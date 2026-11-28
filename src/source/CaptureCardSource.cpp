@@ -429,6 +429,18 @@ std::wstring encodePath(std::wstring_view value){
     static constexpr wchar_t digits[]=L"0123456789ABCDEF";std::wstring encoded;encoded.reserve(value.size()*4);
     for(const wchar_t character:value){const uint16_t unit=static_cast<uint16_t>(character);for(int shift=12;shift>=0;shift-=4)encoded.push_back(digits[(unit>>shift)&0xF]);}return encoded;
 }
+// The card's Windows endpoint for a DirectShow audio device; the names differ at most in spacing or a
+// 31-character cut.
+std::wstring matchingWasapiEndpoint(std::wstring_view name){
+    const auto key=[](std::wstring_view text){std::wstring out;for(const wchar_t c:text)if(!iswspace(c))out.push_back(wchar_t(towlower(c)));return out;};
+    const auto wanted=key(name);
+    if(wanted.empty())return {};
+    for(const auto& endpoint:WasapiAudioInput::devices()){
+        const auto candidate=key(endpoint.name);
+        if(candidate==wanted||(wanted.size()>=24&&candidate.starts_with(wanted)))return endpoint.id;
+    }
+    return {};
+}
 std::string pathTag(std::wstring_view value){const auto encoded=encodePath(value);std::string tag;tag.reserve(encoded.size());for(const wchar_t character:encoded)tag.push_back(static_cast<char>(character));return tag;}
 // Audio devices are selected by ordinal in the legacy path form, so the log has
 // to carry the friendly name: without it a field log cannot say which endpoint
@@ -601,6 +613,14 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     // "Use the video device's built-in audio" is unrecoverable when the video
     // filter has no audio pin at all: retrying that is pure log noise.
     bool embeddedAudioUnavailable=false;
+    // The graph ran only without its DirectShow audio; restarting it for audio would stop the video again.
+    bool audioStartFailed=false;
+    std::wstring directShowAudioName;
+    // Test: a DirectShow audio pin that makes the shared graph fail to run (Live Gamer Ultra 2.1 report).
+    bool testAudioRunFails() const {
+        static const bool on=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_AUDIO_RUN_FAIL",nullptr,0)>0;
+        return on&&(audioSink||(audioFilter&&audioFilter.Get()!=device.Get()));
+    }
     // 0 automatic, 1 PCM only, 2 bitstream preferred (see
     // engine::CaptureAudioIngress). Read when the audio graph is built.
     unsigned audioIngressMode=0;
@@ -1879,7 +1899,7 @@ bool CaptureCardSource::connectDirectShowAudio(const SourceOpenDesc& desc){
         hr=p.graph->AddFilter(audioFilter.Get(),L"Capture audio");
         if(FAILED(hr)){log::warn("capture-audio",std::format("binding=separate AddFilter hr=0x{:08X}",uint32_t(hr)));return false;}
         const std::wstring deviceName=p.pendingAudioName.empty()?filterName(audioFilter.Get()):p.pendingAudioName;
-        p.audioFilter=audioFilter;log::info("capture-audio",std::format("binding=separate embedded=0 audioIndex={} device=\"{}\" pathTag={}",audio,narrowForLog(deviceName),pathTag(selection.audioPath)));
+        p.audioFilter=audioFilter;p.directShowAudioName=deviceName;log::info("capture-audio",std::format("binding=separate embedded=0 audioIndex={} device=\"{}\" pathTag={}",audio,narrowForLog(deviceName),pathTag(selection.audioPath)));
     }
     ComPtr<IPin> audioPin;hr=audioPinFor(p.builder.Get(),audioFilter.Get(),audioPin);
     if(FAILED(hr)){
@@ -2221,6 +2241,7 @@ bool CaptureCardSource::start(){
     const auto started=startCaptureGraph(bool(p.audioSink)||separateAudioFilter,
         [&]{
             if(p.magewellDeferredGraph)return HRESULT(S_OK);
+            if(p.testAudioRunFails())return HRESULT(E_FAIL);
             p.markDriverRun();
             return p.control->Run();
         },
@@ -2255,8 +2276,17 @@ bool CaptureCardSource::start(){
     const auto hr=started.result;
     if(started.retried){
         log::warn("capture-audio-fallback",std::format("withAudio=0x{:08X} videoOnly=0x{:08X}",uint32_t(started.initial),uint32_t(hr)));
-        if(SUCCEEDED(hr))
-            p.audioError=std::format(L"采集卡音频启动失败（0x{:08X}），画面继续。请改用该采集卡的 WASAPI 音频端点。",uint32_t(started.initial));
+        if(SUCCEEDED(hr)){
+            p.audioStartFailed=true;
+            const auto endpoint=matchingWasapiEndpoint(p.directShowAudioName);
+            if(!endpoint.empty()){
+                p.wasapi=std::make_unique<WasapiAudioInput>();
+                if(!p.wasapi->configure(endpoint))p.wasapi.reset();
+            }
+            log::warn("capture-audio-fallback",std::format("device=\"{}\" wasapiEndpoint={}",narrowForLog(p.directShowAudioName),p.wasapi?"matched":"none"));
+            p.audioError=p.wasapi?L"采集卡音频无法与画面一起启动，已改用该采集卡的 Windows 音频输入。"
+                                 :L"采集卡音频启动失败，画面继续。可在采集卡设置中选择其他音频输入或关闭音频。";
+        }
     }
     p.info.opened=SUCCEEDED(hr);
     p.lastFrame=Impl::Clock::now();
@@ -2268,7 +2298,7 @@ bool CaptureCardSource::start(){
 }
 bool CaptureCardSource::audioRecoveryNeeded(){
     auto& p=*p_;
-    if(!p.info.opened||!p.control||p.wasapi||p.magewellDeferredGraph)return false;
+    if(!p.info.opened||!p.control||p.wasapi||p.magewellDeferredGraph||p.audioStartFailed)return false;
     if(p.vendorAudio)return p.vendorAudio->state().failed; // Its watchdog owns this graph.
     CaptureSelection selection;
     if(!parseCapturePath(reconnectDesc_.path,selection)||!selection.stable
@@ -2286,6 +2316,7 @@ bool CaptureCardSource::audioRecoveryNeeded(){
 void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,bool due){
     if(!due&&!audioRecoveryNeeded())return;
     auto& p=*p_;
+    if(p.audioStartFailed)return;
     DriverCall recovery(*this,CaptureDriverStage::Configure);
     if(p.vendorAudio){
         if(p.vendorDelivering)p.vendorDelivering->store(false);
@@ -2325,7 +2356,7 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
     HRESULT resumed;
     {
         DriverCall driver(*this,CaptureDriverStage::Run);
-        resumed=p.control->Run();
+        resumed=p.testAudioRunFails()?E_FAIL:p.control->Run();
     }
     p.info.opened=SUCCEEDED(resumed);
     p.audioError=connected&&p.info.opened?L"":L"采集音频暂不可用，正在重试原音频设备";
@@ -2577,7 +2608,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
     p.elgatoHdr.reset();
     if(p.vendorDelivering)p.vendorDelivering->store(false);
     if(p.vendorAudio){p.vendorAudio->stop();p.vendorAudio.reset();}p.vendorDelivering.reset();
-    p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;
+    p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;p.audioStartFailed=false;p.directShowAudioName.clear();
     if(p.audioSession)p.audioSession->stop();p.audioError.clear();
     if(p.audioPassthrough)p.audioPassthrough->close();
     p.events.Reset();p.control.Reset();p.grab.Reset();p.nullFilter.Reset();p.grabFilter.Reset();p.audioSink.Reset();p.audioFilter.Reset();p.config.Reset();p.device.Reset();p.builder.Reset();p.graph.Reset();p.referenceClock.Reset();p.driverRunAt={};p.driverCadence.reset();p.driverCadenceLost=false;p.watchDriverCadence=false;p.audioSession.reset();p.audioPassthrough.reset();
