@@ -25,6 +25,7 @@ QVariantMap QmlPlayerBridge::fdLiveStats() const {
                     flow.latest.frame.settingsRevision == s.applied.revision},
         {"submitFps", optionalNumber(s.submissionFps)},
         {"submitLowFps", optionalNumber(s.submissionLow1Fps)},
+        {"hitches", flow.presentHitches}, {"maxIntervalMs", flow.presentMaxIntervalMs},
         {"sourceFps", s.fps}, {"contentFps", s.contentFps}, {"captureFps", s.captureFps},
         {"captureReceived", qulonglong(s.captureReceived)}, {"captureDropped", qulonglong(s.captureDropped)},
         {"latencyMs", optionalNumber(flow.softwareLatencyMs)},

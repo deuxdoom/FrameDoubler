@@ -7,6 +7,7 @@
 #include <mutex>
 #include <memory>
 #include <cmath>
+#include <tuple>
 #include <vector>
 
 namespace framedoubler::engine {
@@ -38,6 +39,7 @@ public:
         m.sourceCompletedFps=source_.rate(now);m.outputCompletedFps=output_.rate(now);m.xessSdkSubmitFps=xess_.rate(now);m.rateWindowReady=now-start_>=10000000;
         m.realPresentFps=realPresented_.rate(now);m.generatedPresentFps=generatedPresented_.rate(now);
         m.presentLow1Fps=includePresentPace?presentPace_.lowFps(now):std::nullopt;
+        if(includePresentPace)std::tie(m.presentHitches,m.presentMaxIntervalMs)=presentPace_.hitches(now);
     }
 };
 // Each asynchronous job retains its own window. Replacing the current window

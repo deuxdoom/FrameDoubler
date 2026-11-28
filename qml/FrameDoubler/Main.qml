@@ -1102,14 +1102,14 @@ Window {
             root.page = ["home", "min", "pro", "exp", "set"].indexOf(framedoubler.initialPage) >= 0 ? framedoubler.initialPage : "home"
         if (root.test.tab !== undefined) proPage.tab = root.test.tab
         if (root.test.section !== undefined) settingsPage.section = root.test.section
-        // Test switch --fg <backend>[:<multiplier>][:q<vfgQuality>][:dedup], e.g. vfg:2:q2:dedup (VFG High, auto dedup).
+        // Test switch --fg <backend>[:<multiplier>][:q<vfgQuality>][:dedup[N]], e.g. vfg:2:q2:dedup (auto), dedup6 (fixed 60->30).
         if (root.test.fg !== undefined) {
             const fg = String(root.test.fg).split(":")
             framedoubler.fgBackendName = fg[0]
             for (const token of fg.slice(1)) {
                 if (/^[0-9]+$/.test(token)) framedoubler.fgMultiplier = Number(token)
                 else if (token.startsWith("q")) framedoubler.vfgQuality = Number(token.slice(1))
-                else if (token === "dedup") framedoubler.contentRate = 1
+                else if (token.startsWith("dedup")) framedoubler.contentRate = Number(token.slice(5) || 1)
             }
             framedoubler.fgEnabled = true
         }
@@ -1140,6 +1140,8 @@ Window {
             framedoubler.logUi("qml-test", "stats submitFps=" + Number(framedoubler.submitFps).toFixed(1)
                         + " low1=" + (framedoubler.submitLowFpsKnown ? Number(framedoubler.submitLowFps).toFixed(1) : "-")
                         + " latencyMs=" + (st.latencyMs !== undefined && st.latencyMs !== null ? Number(st.latencyMs).toFixed(1) : "-")
+                        + " p95=" + (st.latencyP95Ms !== undefined && st.latencyP95Ms !== null ? Number(st.latencyP95Ms).toFixed(1) : "-")
+                        + " hitch25=" + (st.hitches || 0) + " maxMs=" + Number(st.maxIntervalMs || 0).toFixed(1)
                         + " captureFps=" + Number(st.captureFps || 0).toFixed(1) + " contentFps=" + Number(st.contentFps || 0).toFixed(1)
                         + " fgNow=" + (st.fgMultiplierNow || 0) + " chainMs=" + (framedoubler.chainTotalMsKnown ? Number(framedoubler.chainTotalMs).toFixed(2) : "-")
                         + " gpu=" + (framedoubler.gpuUtilizationKnown ? Math.round(framedoubler.gpuUtilization) : "-"))

@@ -78,6 +78,7 @@ struct FrameFlowMetrics {
     bool rateWindowReady=false;
     // 1% low of the present rate (FramePaceWindow); unknown until enough presents.
     std::optional<double> presentLow1Fps;
+    uint32_t presentHitches=0;double presentMaxIntervalMs=0; // same window: intervals over 25 ms, longest
     std::optional<double> softwareLatencyMs,softwareLatencyP95Ms,slotWaitPerFrameMs;
     uint64_t latencySamples=0;
     uint32_t pendingOutputFrames=0; // valid frame opportunities retained by presenter jobs

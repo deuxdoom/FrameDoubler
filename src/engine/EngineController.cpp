@@ -45,6 +45,7 @@
 #include "framedoubler/diagnostics/CpuStallTrace.h"
 #include "framedoubler/sink/WasapiAudioSink.h"
 #include "framedoubler/sink/ImageExportSink.h"
+#include "framedoubler/engine/LiveScreenshot.h"
 #include "framedoubler/gfx/D3D12DeviceContext.h"
 #include "framedoubler/gfx/CommandSlotRing.h"
 #include "framedoubler/gfx/PresentationHooks.h"
@@ -317,7 +318,7 @@ PlayerSnapshot EngineController::snapshot()const{
     }
     copy.fgBudgetLimited=playing&&copy.metrics.flow.lastFgRejected100ns>0&&monotonic100ns()-copy.metrics.flow.lastFgRejected100ns<10000000;
     auto& flow=copy.metrics.flow;
-    if(!playing){flow.sourceCompletedFps=flow.outputCompletedFps=flow.validGeneratedFps=flow.presentSubmitFps=0;flow.presentLow1Fps.reset();}
+    if(!playing){flow.sourceCompletedFps=flow.outputCompletedFps=flow.validGeneratedFps=flow.presentSubmitFps=0;flow.presentLow1Fps.reset();flow.presentHitches=0;flow.presentMaxIntervalMs=0;}
     copy.fps=flow.sourceCompletedFps;copy.submissionFps=flow.presentSubmitFps;copy.submissionLow1Fps=flow.presentLow1Fps;
     return copy;
 }
@@ -375,6 +376,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
     sink::AudioPipeline audioPipe;sink::AudioRenderer audio;
     CapturePreviewWindow capturePreviewWindow;
     HWND provisionalCaptureSurface=nullptr;
+    LiveScreenshot liveScreenshot;
+    PresentCaptureFanout capturesWithScreenshot(captures_, liveScreenshot);
+    const uint64_t screenshotSessionId=[&]{std::lock_guard lock(mutex_);return snapshot_.sessionId;}();
+    const auto publishScreenshot = [&](const LiveScreenshot::Result& result) {
+        std::lock_guard lock(mutex_);
+        if (snapshot_.sessionId != screenshotSessionId) return;
+        if (result.saved) snapshot_.savedFramePath = result.path;
+        if (snapshot_.failed) return;
+        if (result.saved) snapshot_.status = (result.hdr ? L"HDR截图已保存：" : L"图片已保存：") + result.path;
+        else snapshot_.status = result.hdr ? L"HDR截图保存失败，请查看日志" : L"保存失败（目标文件可能已存在），播放已保留";
+    };
     auto presenter=std::make_unique<VideoPresenter>();
     presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
     auto& coreCache=gpu->core;auto& recentGraphCache=gpu->recent;auto& graph=gpu->graph;
@@ -1813,11 +1825,19 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 captureSource.setAudioSync(unsigned(options.settings.audioSync),options.settings.audioOffsetMs);
                 captureSource.setVerticalFlip(options.settings.captureFlipVertical);
                 if(physicalCapture){const bool available=captureSource.setAudioGain(captureGain);const auto audioState=captureSource.audioState();std::lock_guard lock(mutex_);snapshot_.audioAvailable=available;snapshot_.captureAudio=audioState;snapshot_.audioInputChannels=audioState.inputChannels;snapshot_.audioOutputChannels=audioState.outputChannels;}
-                // Save the latest processed real frame before a settings transaction
-                // invalidates it (live rendering can be one batch behind processing).
+                if (isCapture && liveScreenshot.active()) {
+                    if (auto result = liveScreenshot.poll()) publishScreenshot(*result);
+                    presenter->setCapture(liveScreenshot.needsFrame() ? &capturesWithScreenshot : &captures_);
+                }
+                // A live shot copies the next real presented frame with the same
+                // command list and frame lease as recording and replay.
                 std::wstring save;EnhancementSettings requested;std::optional<ChainRuntimeOrder> requestedOrder;
-                {std::lock_guard lock(mutex_);requested=desired_;requestedOrder=desiredNodeOrder_;if(hasOutput)save.swap(savePath_);}
-                if(!save.empty()){try{sink::RgbaImage result;const auto e=std::filesystem::path(save).extension().wstring();
+                {std::lock_guard lock(mutex_);requested=desired_;requestedOrder=desiredNodeOrder_;
+                 if(hasOutput&&!liveScreenshot.active())save.swap(savePath_);}
+                if (!save.empty() && isCapture) {
+                    liveScreenshot.request(std::move(save));
+                    presenter->setCapture(&capturesWithScreenshot);
+                } else if(!save.empty()){try{sink::RgbaImage result;const auto e=std::filesystem::path(save).extension().wstring();
                     const auto saved=[this](const std::wstring& path,const std::wstring& message){
                         {std::lock_guard lock(mutex_);snapshot_.savedFramePath=path;}
                         status(message);
@@ -2280,7 +2300,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         graph=std::move(prepared.graph);
                         if(prepared.presenter){
                             std::swap(presenter,prepared.presenter);
-                            presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
+                            presenter->setCapture(liveScreenshot.needsFrame() ? &capturesWithScreenshot : &captures_);
+                            presenter->setDisplayStates(&displayStates_);
                             presenterGeneration=0;
                             provisionalCaptureSurface=nullptr;
                         }else if(!openPreparedPresenter(startupRequest->selected,false,std::move(prepared.opening))){
@@ -3634,7 +3655,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
     // Each step is logged: a session that stopped responding after a remote
     // play failure left "graph shutdown complete" as its last line.
     audioPipe.stopThread();audio.shutdown();framedoubler::log::info("engine","teardown: audio stopped");
-    ring.drainQueue();presenter->close();graph->shutdown();recentGraphCache.evict("session-close");
+    ring.drainQueue();presenter->close();
+    if (auto result = liveScreenshot.finish()) publishScreenshot(*result);
+    graph->shutdown();recentGraphCache.evict("session-close");
     framedoubler::log::info("engine","teardown: closing sources");
     captureSource.close();source.close();av_frame_free(&cachedFrame);av_frame_free(&imageFrame);
     framedoubler::log::info("engine","teardown: sources closed");

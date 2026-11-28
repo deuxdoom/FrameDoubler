@@ -75,7 +75,13 @@ public:
         if(recent[at]<=0)return {};
         return 10000000.0/double(recent[at]);
     }
-    static constexpr int64_t kWindow=100000000,kGap=5000000;
+    // Hitches in the same window: intervals over 25 ms and the longest one.
+    std::pair<uint32_t,double> hitches(int64_t now)const{
+        uint32_t over=0;int64_t longest=0;
+        for(const auto& entry:intervals_)if(entry.first>now-kWindow){if(entry.second>kHitch)++over;longest=(std::max)(longest,entry.second);}
+        return {over,double(longest)/10000.0};
+    }
+    static constexpr int64_t kWindow=100000000,kGap=5000000,kHitch=250000;
     static constexpr size_t kMinIntervals=100;
 private:
     int64_t last_=0;
