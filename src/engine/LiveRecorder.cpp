@@ -81,6 +81,13 @@ std::wstring fileStamp(){
     swprintf_s(buffer,L"%04d-%02d-%02d-%02d%02d%02d",local.tm_year+1900,local.tm_mon+1,local.tm_mday,local.tm_hour,local.tm_min,local.tm_sec);
     return buffer;
 }
+// A short measuring window reads 58 to 61 at a steady 60 fps; keep the standard rate it is near.
+uint32_t recordingFps(double measured){
+    if(!(measured>1))return 60;
+    static constexpr uint32_t rates[]{24,25,30,48,50,60,72,75,90,100,120,144,165,180,240,360,480};
+    for(const auto rate:rates)if(std::abs(measured-rate)<=rate*0.05)return rate;
+    return uint32_t(std::clamp<long>(std::lround(measured),10,480));
+}
 // About 0.15 bit per pixel for H.264 at the recorded rate; HEVC needs ~2/3 of it.
 uint32_t autoBitrateMbps(uint32_t width,uint32_t height,uint32_t fps,bool hevc){
     const double mbps=double(width)*height*fps*0.15*(hevc?0.65:1.0)/1e6;
@@ -1556,7 +1563,7 @@ bool LiveRecorder::record(ID3D12GraphicsCommandList* list,const Frame& frame){
         segment->hevc=s.settings.hevc||frame.hdrMode!=0||segment->width>4096||segment->height>4096;
         const double hint=s.presentFps.load();
         segment->cfr=s.settings.cfr;
-        segment->fps=s.settings.fpsLimit?s.settings.fpsLimit:uint32_t(std::clamp<long>(std::lround(hint>1?hint:60.0),10,480));
+        segment->fps=s.settings.fpsLimit?s.settings.fpsLimit:recordingFps(hint);
         segment->bitrateMbps=s.settings.bitrateMbps?s.settings.bitrateMbps:autoBitrateMbps(segment->width,segment->height,segment->fps,segment->hevc);
         segment->multipass=std::min(s.settings.multipass,2u);segment->psychoAq=s.settings.psychoAq;
         segment->sound=s.settings.audio;
