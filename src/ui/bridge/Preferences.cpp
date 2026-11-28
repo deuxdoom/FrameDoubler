@@ -655,7 +655,7 @@ namespace {
 const QVariantMap& shortcutDefaults() {
     // Screenshot was Ctrl+S before 2026-10-27; saved custom keys are kept.
     static const QVariantMap d{{"playPause", "Space"}, {"fullscreen", "F"}, {"lock", "Ctrl+L"},
-                               {"hold", "V"}, {"screenshot", "F7"}, {"record", "F8"}, {"replay", "F9"}, {"fullscreenStats", "F10"}, {"toggleMode", "Tab"},
+                               {"hold", "V"}, {"screenshot", "F7"}, {"record", "F8"}, {"replay", "F9"}, {"fullscreenStats", "F10"}, {"latencyToggle", "F11"}, {"toggleMode", "Tab"},
                                {"fgToggle", "F4"}, {"dedupToggle", "F5"}, {"enhanceToggle", "F6"}};
     return d;
 }
@@ -694,7 +694,7 @@ bool QmlPlayerBridge::setShortcut(const QString& action, const QString& sequence
     if (seq.isEmpty() || seq.count() != 1) { emit notice(tr("无效的按键"), true); return false; }
     const QString text = seq.toString(QKeySequence::PortableText);
     // Keys the shell already owns cannot be taken over.
-    static const QStringList reserved{"Esc", "F11", "Home", "Left", "Right", "Up", "Down", "Ctrl+O", "Ctrl+E",
+    static const QStringList reserved{"Esc", "F12", "Home", "Left", "Right", "Up", "Down", "Ctrl+O", "Ctrl+E",
                                       "B", "Z", "X", "T", "Y", "Shift+Z", "Shift+X", "Alt+Return"};
     if (reserved.contains(text)) { emit notice(tr("%1 已被固定功能占用").arg(text), true); return false; }
     const auto current = shortcuts();

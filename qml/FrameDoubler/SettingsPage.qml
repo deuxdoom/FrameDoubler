@@ -1080,7 +1080,7 @@ VPage {
                         Repeater {
                             model: [
                                 { id: "playPause", a: qsTr("播放 / 暂停") },
-                                { id: "fullscreen", a: qsTr("全屏"), note: qsTr("F11 / Alt+Enter 也可以") },
+                                { id: "fullscreen", a: qsTr("全屏"), note: qsTr("F12 / Alt+Enter 也可以") },
                                 { id: "lock", a: qsTr("锁定全屏控制条") },
                                 { id: "hold", a: qsTr("按住查看原画") },
                                 // FrameDoubler (user request 2026-11-27): F4 / F5 / F6, in key order before F7~F10.
@@ -1091,6 +1091,7 @@ VPage {
                                 { id: "record", a: qsTr("开始 / 停止录制") },
                                 { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 播放」开启即时回放") },
                                 { id: "fullscreenStats", a: qsTr("显示 / 隐藏全屏帧率") },
+                                { id: "latencyToggle", a: qsTr("지연 시간 표시 켜기 / 끄기") },
                                 { id: "toggleMode", a: qsTr("切换极简 / 专业") }
                             ]
                             delegate: VRow {
@@ -1129,6 +1130,7 @@ VPage {
                         Repeater {
                             model: [
                                 // FrameDoubler: file playback, subtitle and open-file keys went with those features (P1).
+                                { a: qsTr("全屏"), k: "F12 / Alt+Enter" },
                                 { a: qsTr("음량"), k: "↑ / ↓" },
                                 { a: qsTr("파일 변환 페이지"), k: "Ctrl+E" },
                                 { a: qsTr("전체 화면 빠른 설정 패널"), k: "Home" },

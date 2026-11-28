@@ -761,7 +761,7 @@ Window {
     Shortcut { sequence: framedoubler.shortcuts.screenshot; onActivated: framedoubler.takeScreenshot() }
     Shortcut { sequence: framedoubler.shortcuts.record; autoRepeat: false; onActivated: framedoubler.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
     Shortcut { sequence: framedoubler.shortcuts.replay; autoRepeat: false; onActivated: framedoubler.saveReplay("shortcut") }
-    Shortcut { sequences: ["F11", "Alt+Return", "Alt+Enter"]; onActivated: root.toggleFullscreen() }
+    Shortcut { sequences: ["F12", "Alt+Return", "Alt+Enter"]; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
         enabled: root.fullscreen && !maskInput.moving && !dialogs.captureGuideOpen
@@ -840,6 +840,16 @@ Window {
         autoRepeat: false
         enabled: settingsPage.capturingKey === ""
         onActivated: root.toggleNoiseReduction()
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.latencyToggle
+        autoRepeat: false
+        enabled: settingsPage.capturingKey === ""
+        onActivated: {
+            const on = framedoubler.preferences.fdLatencyOverlay !== true
+            framedoubler.setPreference("fdLatencyOverlay", on)
+            root.shortcutToast(qsTr("화면에 지연 표시"), on)
+        }
     }
     // 5 s steps (field request 2026-10-02).
     Shortcut { sequence: "Left"; onActivated: framedoubler.seekBy(-5) }

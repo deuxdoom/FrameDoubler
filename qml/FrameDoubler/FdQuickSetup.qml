@@ -1584,7 +1584,7 @@ VGroup {
             objectName: "fd-auto-fullscreen-row"
             visible: !quick.shortForm
             label: qsTr("连接后自动全屏")
-            hint: qsTr("캡처 카드 화면이 나오면 전체 화면으로 들어갑니다. F11이나 Esc로 나옵니다")
+            hint: qsTr("캡처 카드 화면이 나오면 전체 화면으로 들어갑니다. F12나 Esc로 나옵니다")
             VSwitch {
                 objectName: "fd-auto-fullscreen"
                 checked: framedoubler.preferences.fdAutoFullscreen === true
