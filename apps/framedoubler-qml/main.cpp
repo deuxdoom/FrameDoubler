@@ -12,6 +12,7 @@
 // pixels in D3D12 (where the latency budget lives).
 #include "framedoubler/Brand.h"
 #include <QApplication>
+#include <QFontDatabase>
 #include <QProcess>
 #include <QIcon>
 #include <QImage>
@@ -780,7 +781,21 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         if (length && program.exists(QStringLiteral("qt/plugins")))
             QCoreApplication::addLibraryPath(program.filePath(QStringLiteral("qt/plugins")));
     }
+    // FreeType can disable hinting when the software scene graph rasterizes text.
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "windows:fontengine=freetype");
     QApplication app(argc, argv);
+    const int uiFontId = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/PretendardVariable.ttf"));
+    const auto uiFontFamilies = QFontDatabase::applicationFontFamilies(uiFontId);
+    auto uiFont = app.font();
+    if (!uiFontFamilies.isEmpty()) {
+        uiFont.setFamily(uiFontFamilies.front());
+    } else {
+        framedoubler::log::warn("ui-font", "bundled Pretendard Variable could not be loaded");
+    }
+    uiFont.setHintingPreference(QFont::PreferNoHinting);
+    app.setFont(uiFont);
+    framedoubler::log::info("ui-font", std::format("family={} hinting=none", uiFont.family().toStdString()));
     // Qt does not automatically use the executable's Win32 icon for its windows.
     // Load the same embedded multi-size resource for the taskbar and Alt+Tab.
     QIcon appIcon;

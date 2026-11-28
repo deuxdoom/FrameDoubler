@@ -973,14 +973,14 @@ VPage {
                     Text {
                         Layout.fillWidth: true
                         text: framedoubler.flowBackend.length > 0 ? framedoubler.flowBackend : qsTr("未执行")
-                        color: Theme.t1; font.family: Theme.fontMono; font.pixelSize: 12
+                        color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
                     }
                     Text { text: qsTr("色彩"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }
                     Text {
                         Layout.fillWidth: true
                         text: framedoubler.colorStatus.length > 0 ? framedoubler.colorStatus : "—"
-                        color: Theme.t1; font.family: Theme.fontMono; font.pixelSize: 12
+                        color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
                         elide: Text.ElideRight
                     }
@@ -990,7 +990,7 @@ VPage {
                         objectName: "pro-display-hdr"
                         Layout.fillWidth: true
                         text: framedoubler.displayHdr > 0 ? qsTr("开") : framedoubler.displayHdr === 0 ? qsTr("关") : qsTr("未知")
-                        color: Theme.t1; font.family: Theme.fontMono; font.pixelSize: 12
+                        color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
                     }
                     Text { text: qsTr("可变刷新"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }
@@ -998,7 +998,7 @@ VPage {
                         objectName: "pro-display-vrr"
                         Layout.fillWidth: true
                         text: framedoubler.vrrSummary + (framedoubler.displayRefreshHz > 0 ? " · " + framedoubler.displayRefreshHz.toFixed(0) + " Hz" : "")
-                        color: framedoubler.vrrState >= 4 ? Theme.ok : Theme.t1; font.family: Theme.fontMono; font.pixelSize: 12
+                        color: framedoubler.vrrState >= 4 ? Theme.ok : Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
                         elide: Text.ElideRight
                     }
@@ -1048,7 +1048,7 @@ VPage {
                         visible: !meter2.narrow
                         text: qsTr("预算 ") + framedoubler.stageBudgetMs.toFixed(1) + qsTr(" ms / 源帧")
                         color: Theme.t3
-                        font.family: Theme.fontMono
+                        font.family: Theme.fontUi
                         font.pixelSize: 11
                     }
                 }
@@ -1064,10 +1064,9 @@ VPage {
                         for (const r of framedoubler.stageTimings) w = Math.max(w, Math.ceil(stageLabelMetrics.advanceWidth(r.label || "")) + 6)
                         return w
                     }
-                    // The value column fits "000.0 ms" and the unmeasured word in the interface
-                    // language (a fixed 48px let the English "Not measured" run out of the card).
                     FontMetrics { id: stageValueMetrics; font.family: Theme.fontMono; font.pixelSize: 11 }
-                    readonly property real stageValueWidth: Math.min(120, Math.ceil(Math.max(stageValueMetrics.advanceWidth("000.0 ms"), stageValueMetrics.advanceWidth(qsTr("未测量")))) + 2)
+                    FontMetrics { id: stageStatusMetrics; font.family: Theme.fontUi; font.pixelSize: 11 }
+                    readonly property real stageValueWidth: Math.min(120, Math.ceil(Math.max(stageValueMetrics.advanceWidth("000.0 ms"), stageStatusMetrics.advanceWidth(qsTr("未测量")))) + 2)
                     Layout.fillWidth: true
                     columns: meter2.width - 28 >= 2 * (stageLabelWidth + stageValueWidth + 16) + 16 ? 2 : 1
                     columnSpacing: 16
@@ -1124,7 +1123,7 @@ VPage {
                             }
                         }
                         Text {
-                            Layout.preferredWidth: stageRow.parent ? stageRow.parent.stageValueWidth : 48
+                            Layout.preferredWidth: stageGrid.stageValueWidth
                             Layout.minimumWidth: Math.min(stageGrid.stageValueWidth, stageRow.width * 0.54)
                             elide: Text.ElideRight
                             text: modelData.measured ? modelData.ms.toFixed(1) + " ms" : qsTr("未测量")
@@ -1132,7 +1131,7 @@ VPage {
                             ToolTip.visible: stageValueHover.hovered && modelData.measured
                             ToolTip.text: qsTr("平均 ") + modelData.ms.toFixed(2) + " ms · P95 " + (modelData.p95 || 0).toFixed(2) + qsTr(" ms（最近一秒）")
                             color: modelData.measured ? Theme.t1 : Theme.t3
-                            font.family: Theme.fontMono
+                            font.family: modelData.measured ? Theme.fontMono : Theme.fontUi
                             font.pixelSize: 11
                             horizontalAlignment: Text.AlignRight
                         }

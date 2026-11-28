@@ -1210,6 +1210,8 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # Interface translations (设置 → 界面语言): one catalog, compiled in so a package
   # cannot ship without it. scripts/i18n/ builds it from the source strings.
   qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n" FILES i18n/catalog.json)
+  qt_add_resources(framedoubler_qml_ui "framedoubler_fonts" PREFIX "/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
+    FILES assets/fonts/PretendardVariable.ttf)
   qt_add_resources(framedoubler_qml_ui "framedoubler_tray" PREFIX "/tray" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tray"
     FILES assets/icons/tray/window.svg assets/icons/tray/flash.svg assets/icons/tray/copy.svg
           assets/icons/tray/sparkle.svg assets/icons/tray/globe.svg assets/icons/tray/power.svg)

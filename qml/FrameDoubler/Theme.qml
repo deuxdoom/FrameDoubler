@@ -117,19 +117,10 @@ QtObject {
     // cubic-bezier(.2,.8,.2,1)
     readonly property var easeOut: [0.2, 0.8, 0.2, 1.0, 1.0, 1.0]
 
-    // --- type (--f-ui / --f-mono and the .h1/.h2/.h3 scale) ---------------
-    // --f-ui is "Geist", "Noto Sans SC", ...: Geist is not on this machine (D4), so
-    // the design's own second choice, which is also what Edge rendered the reference
-    // with. Noto Sans SC ships as a variable font; Qt 6.8.3 maps font.weight 600 to a
-    // thin instance of it (500 and 700 are fine), so every DemiBold also sets the wght
-    // axis directly (G1.3, tmp/.../min/Font.qml).
-    // Per interface language (Qt.uiLanguage, set by the bridge): Japanese kana and kanji
-    // and Traditional characters read best in their own Windows UI fonts.
-    // Korean uses Windows' Hangul UI font instead of Simplified Chinese glyph fallback.
+    // Use localized Han glyphs for the Japanese and Chinese interfaces.
     readonly property string fontUi: Qt.uiLanguage === "ja" ? "Yu Gothic UI"
-                                   : Qt.uiLanguage === "ko" ? "Malgun Gothic"
                                    : Qt.uiLanguage === "zh-TW" ? "Microsoft JhengHei UI"
-                                   : Qt.uiLanguage.startsWith("zh") ? "Noto Sans SC" : "Segoe UI"
+                                   : Qt.uiLanguage.startsWith("zh") ? "Noto Sans SC" : Qt.application.font.family
     readonly property var axesDemiBold: ({ "wght": 600 })
     // 500: the design's .seek .peek time strip is `font: 500 11px/1 var(--f-mono)`.
     // Same reason as DemiBold - 600 lands on a thin instance, so the axis is set

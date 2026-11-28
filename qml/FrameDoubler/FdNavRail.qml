@@ -60,11 +60,15 @@ Rectangle {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                width: rail.width - 6
                 text: button.modelData.label
                 color: button.on ? Theme.t1 : Theme.t3
                 font.family: Theme.fontUi
                 font.pixelSize: 11
                 horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
