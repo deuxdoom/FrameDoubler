@@ -736,6 +736,11 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     }
     void discardPending(){
         if(pending<0)return;
+        // Before the first submit the recorded transitions never ran; the textures are still COMMON.
+        if(frames.load(std::memory_order_relaxed)==0){
+            states.set(y.Get(),D3D12_RESOURCE_STATE_COMMON);
+            states.set(uv.Get(),D3D12_RESOURCE_STATE_COMMON);
+        }
         slots[size_t(pending)].state=0;pending=-1;
         if(closing.load())closeJobs();
     }

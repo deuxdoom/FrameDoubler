@@ -1447,7 +1447,7 @@ void EnhanceGraph::applyAdaMfgUnlock(HMODULE module)
     const auto modulePath = std::filesystem::path(desc_.runtimeAbsPath) / L"nvngx_dlssg.dll";
     if (module == nullptr) {
         framedoubler::log::warn("ada-mfg", std::format("DLSS-G runtime could not be opened for the unlock (path={} win32={})",
-                                                modulePath.string(), GetLastError()));
+                                                runtime::pathText(modulePath), GetLastError()));
         return;
     }
     const auto scan = ngx::AdaMfgUnlock::scan(module);
@@ -1493,7 +1493,7 @@ void EnhanceGraph::prepareAmpereFgSpoof(HMODULE module)
     const auto modulePath = std::filesystem::path(desc_.runtimeAbsPath) / L"nvngx_dlssg.dll";
     if (module == nullptr) {
         framedoubler::log::warn("ampere-mfg", std::format("DLSS-G runtime could not be preloaded for the architecture spoof (path={} win32={})",
-                                                   modulePath.string(), GetLastError()));
+                                                   runtime::pathText(modulePath), GetLastError()));
         return;
     }
     // Preserve real architecture for DL4RT's hardware-specific network choice.
@@ -1538,7 +1538,7 @@ void EnhanceGraph::applyAmpereMfgUnlock(HMODULE module)
     const auto modulePath = std::filesystem::path(desc_.runtimeAbsPath) / L"nvngx_dlssg.dll";
     if (module == nullptr) {
         framedoubler::log::warn("ampere-mfg", std::format("DLSS-G runtime could not be opened for the RTX 30 unlock (path={} win32={})",
-                                                   modulePath.string(), GetLastError()));
+                                                   runtime::pathText(modulePath), GetLastError()));
         return;
     }
     const auto scan = ngx::AmpereMfgUnlock::scan(module);
@@ -1855,7 +1855,7 @@ bool EnhanceGraph::initNgxFeatures()
     auto nrDirectory=std::filesystem::path(desc_.runtimeAbsPath);
     if(selectedNr==engine::NrRuntime::Ampere)nrDirectory/=L"nr-ampere";
     if(selectedNr==engine::NrRuntime::NvidiaOriginal)nrDirectory/=L"nr-original";
-    framedoubler::log::info("nr-runtime",std::format("selected={} requestedId={} path={}",engine::nrRuntimeName(selectedNr),int(desc_.nrRuntime),nrDirectory.string()));
+    framedoubler::log::info("nr-runtime",std::format("selected={} requestedId={} path={}",engine::nrRuntimeName(selectedNr),int(desc_.nrRuntime),runtime::pathText(nrDirectory)));
     nrAdapter_ = std::make_unique<ngx::DlssNrRuntimeAdapter>();
     if (!nrAdapter_->load(nrDirectory.wstring(), st) ||
         !nrAdapter_->installCallerCompatibility(st) ||
