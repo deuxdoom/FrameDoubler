@@ -162,8 +162,11 @@ public:
             return false;
         }
         if(!evaluated)return false;
+        // The first interpolation after a reset is still cold.
+        const bool first=lastEvaluated_==0;
         const bool idle=lastEvaluated_&&now-lastEvaluated_>=kIdle100ns;
         lastEvaluated_=now;
+        if(first)return true;
         if(idle){left_=kEvaluations;recorded_=0;probing_=true;warmupUntil_=now+kWarmupWindow100ns;}
         if(left_){--left_;return true;}
         if(probing_&&++recorded_>=kProbeGroups){probing_=false;failures_=0;}

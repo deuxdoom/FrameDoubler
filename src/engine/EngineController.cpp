@@ -1267,10 +1267,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         watch.presentationGeneration==presentationGeneration.load();
                     const auto vfgHeldUntil=vfgCostSettling.holdUntil();
                     const bool costSettling=currentCost&&isCapture&&!legacyLivePacing&&options.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
-                        vfgCostSettling.observe((batch.fgCandidates>0&&batch.fgEvaluated==0)||batch.fgFastForBudget,batch.fgEvaluated>0&&!batch.fgFast,host100ns());
+                        vfgCostSettling.observe((batch.fgCandidates>0&&batch.fgEvaluated==0)||batch.fgFastForBudget,
+                            batch.fgEvaluated>0&&!batch.fgFast&&!batch.historyReset&&!batch.fgRecovery,host100ns());
                     // Each model's own time. The steady time is the low envelope: an
                     // evaluation after skips can cost 1.7x (see FgCostSettling).
-                    if(currentCost&&watch.fgExecutionMs&&batch.fgEvaluated>0&&!batch.fgReduced&&!batch.historyReset&&!batch.fgRecovery){
+                    if(currentCost&&watch.fgExecutionMs&&batch.fgEvaluated>0&&!batch.fgReduced&&!batch.historyReset&&!batch.fgRecovery&&!costSettling){
                         auto& cost=batch.fgFast?vfgFastFgMs:vfgChosenFgMs;const double ms=*watch.fgExecutionMs;
                         cost=cost>0&&ms>=cost?cost+.1*(ms-cost):ms;
                         if(!batch.fgFast){vfgChosenAt=host100ns();++vfgChosenPairs;}
@@ -1279,7 +1280,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     if(currentCost)fgBudget.complete(watch.gpuExecutionMs,batch.fgEvaluated>0,batch.historyReset||batch.fgRecovery||costSettling,host100ns(),watch.fgExecutionMs,!batch.fgReduced&&!batch.fgFast);
                     if(options.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&currentCost){
                         if(batch.historyReset)vfgOverload.reset();
-                        if(!batch.historyReset&&!batch.fgRecovery&&!batch.fgReduced&&batch.fgEvaluated+1==options.fgMultiplier)
+                        if(!batch.historyReset&&!batch.fgRecovery&&!batch.fgReduced&&!costSettling&&batch.fgEvaluated+1==options.fgMultiplier)
                             vfgOverload.observe(watch.fgExecutionMs,watch.firstFgExecutionMs,host100ns());
                     }
                     // A group whose frames were all evaluated but then marked a content
@@ -1706,6 +1707,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             const bool testCaptureHang=ordinaryFile&&testHangMs>0
                 &&GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_DRIVER_STALLS",nullptr,0);
             unsigned testHangsLeft=testCaptureHang?2:1;
+            // "<ms>x<count>" repeats the block about every 40 frames (FG recovery after repeated stalls).
+            if(const wchar_t* repeat=wcschr(testHangText,L'x'))testHangsLeft=unsigned(std::max(1,_wtoi(repeat+1)));
             uint64_t testHangAt=120;
             // Test hook: FRAMEDOUBLER_TEST_GPU_FAILURE=<frames>:<removeAfterMs> fails live presentation
             // once, as a GPU frame-ready timeout does, and removes this device that many ms
