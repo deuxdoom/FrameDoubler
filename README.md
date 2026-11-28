@@ -1,5 +1,8 @@
+<h1 align="center"><img src="assets/icons/app-icon.svg" width="32" alt="FrameDoubler 아이콘"> FrameDoubler</h1>
+
 <p align="center">
-  <img src="assets/brand/logo-on-dark.svg" width="300" alt="FrameDoubler">
+  <a href="https://deuxdoom.github.io/FrameDoubler/"><img src="https://img.shields.io/badge/%EA%B3%B5%EC%8B%9D%20%ED%99%88%ED%8E%98%EC%9D%B4%EC%A7%80-%EB%B0%94%EB%A1%9C%EA%B0%80%EA%B8%B0-FF6B3D?style=for-the-badge&logo=github&logoColor=white&labelColor=2f353a" alt="FrameDoubler 공식 홈페이지 바로가기"></a>
+  <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=for-the-badge&label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=2f353a&color=16a34a" alt="최신 버전 다운로드"></a>
 </p>
 
 <p align="center">
@@ -8,22 +11,52 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?label=RELEASE&color=FF6B3D" alt="최신 릴리스"></a>
-  <a href="https://github.com/deuxdoom/FrameDoubler/releases"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/total?label=DOWNLOADS&color=46535B" alt="다운로드 수"></a>
-  <img src="https://img.shields.io/badge/WINDOWS%2011-x64-46535B?logo=windows" alt="Windows 11 x64">
-  <img src="https://img.shields.io/badge/NVIDIA-RTX-76B900?logo=nvidia&logoColor=white" alt="NVIDIA RTX">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-GPL--3.0-46535B" alt="GPL-3.0"></a>
+  <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=flat&logo=github&logoColor=white&label=RELEASE&labelColor=2f353a&color=FF6B3D" alt="RELEASE"></a>
+  <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/latest/total?style=flat&logo=github&logoColor=white&label=DOWNLOADS@LATEST&labelColor=2f353a" alt="Downloads Latest"></a>
+  <a href="https://github.com/deuxdoom/FrameDoubler/releases"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/total?style=flat&logo=github&logoColor=white&label=DOWNLOADS&labelColor=2f353a" alt="Downloads Total"></a>
+  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%2011%20X64-0078d4?style=flat&logo=windows&logoColor=white&labelColor=2f353a" alt="Platform">
+  <a href="#license"><img src="https://img.shields.io/badge/LICENSE-GPL--3.0-2563eb?style=flat&labelColor=2f353a" alt="LICENSE"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><b>다운로드</b></a> ·
-  <a href="https://deuxdoom.github.io/FrameDoubler/"><b>홈페이지</b></a> ·
-  <a href="CHANGELOG.md">변경 내역</a>
+  <img src="https://img.shields.io/badge/C%2B%2B-20-00599c?style=flat&logo=cplusplus&logoColor=white&labelColor=2f353a" alt="C++20">
+  <a href="https://www.qt.io/"><img src="https://img.shields.io/badge/QT%206-QML-41cd52?style=flat&logo=qt&logoColor=white&labelColor=2f353a" alt="Qt 6 QML"></a>
+  <img src="https://img.shields.io/badge/GPU-NVIDIA%20RTX-76b900?style=flat&logo=nvidia&logoColor=white&labelColor=2f353a" alt="NVIDIA RTX">
+  <a href="https://ffmpeg.org/"><img src="https://img.shields.io/badge/MADE%20WITH-FFmpeg-007808?style=flat&logo=ffmpeg&logoColor=white&labelColor=2f353a" alt="Made with FFmpeg"></a>
+  <a href="https://github.com/Likely7/Veyra-NRVideo"><img src="https://img.shields.io/badge/BASED%20ON-Veyra-f97316?style=flat&labelColor=2f353a" alt="Based on Veyra"></a>
 </p>
 
 ![프레임 생성 패널을 연 FrameDoubler 프로 모드](assets/screenshots/pro-mode.webp)
 
-## 30fps가 60fps가 되는 과정
+---
+
+<p align="center">
+  <a href="#introduction"><img src="https://img.shields.io/badge/%EC%86%8C%EA%B0%9C-2f353a?style=for-the-badge" alt="소개"></a>
+  <a href="#how-it-works"><img src="https://img.shields.io/badge/%EC%9E%91%EB%8F%99_%EB%B0%A9%EC%8B%9D-2f353a?style=for-the-badge" alt="작동 방식"></a>
+  <a href="#usage"><img src="https://img.shields.io/badge/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C_%EB%B0%8F_%EC%8B%A4%ED%96%89-2f353a?style=for-the-badge" alt="다운로드 및 실행"></a>
+  <a href="#features"><img src="https://img.shields.io/badge/%ED%99%94%EB%A9%B4%EB%B3%84_%EA%B8%B0%EB%8A%A5-2f353a?style=for-the-badge" alt="화면별 기능"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/%EC%8B%9C%EC%8A%A4%ED%85%9C_%EC%9A%94%EA%B5%AC_%EC%82%AC%ED%95%AD-2f353a?style=for-the-badge" alt="시스템 요구 사항"></a>
+  <a href="#shortcuts"><img src="https://img.shields.io/badge/%EB%8B%A8%EC%B6%95%ED%82%A4-2f353a?style=for-the-badge" alt="단축키"></a>
+  <a href="#faq"><img src="https://img.shields.io/badge/%EC%9E%90%EC%A3%BC_%EB%AC%BB%EB%8A%94_%EC%A7%88%EB%AC%B8-2f353a?style=for-the-badge" alt="자주 묻는 질문"></a>
+  <a href="#support"><img src="https://img.shields.io/badge/%EB%AC%B8%EC%9D%98_%EB%B0%8F_%EC%A7%80%EC%9B%90-2f353a?style=for-the-badge" alt="문의 및 지원"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4_%EB%B0%8F_%EC%A0%80%EC%9E%91%EA%B6%8C-2f353a?style=for-the-badge" alt="라이선스 및 저작권"></a>
+</p>
+
+<a id="introduction"></a>
+
+## 📌 소개
+
+- **FrameDoubler**는 캡처 카드로 받은 콘솔 게임 화면에 NVIDIA 프레임 생성을 실시간으로 적용하는 Windows 프로그램입니다.
+- 30fps 게임은 60fps로, 60fps 게임은 120fps로 보여 주며, 화면에 보이는 결과를 그대로 녹화합니다.
+- 캡처 카드가 없어도 **파일 변환**으로 저장해 둔 30fps 영상을 60fps로 바꿀 수 있습니다.
+- 인터페이스는 15개 언어를 지원합니다. Windows 표시 언어를 따르고, 설정에서 직접 고를 수도 있습니다.
+- 새 버전이 나오면 프로그램 안에서 내려받아 검증한 뒤 교체하고 다시 시작합니다.
+
+---
+
+<a id="how-it-works"></a>
+
+## ⚙️ 작동 방식
 
 콘솔은 30fps 게임도 60Hz 신호로 보내기 때문에 캡처 카드에는 같은 화면이 두 번씩 들어옵니다. FrameDoubler는 반복된 화면을 걸러 실제 프레임만 남기고, 그 사이에 새 프레임을 만들어 넣습니다. 화면에 보이는 결과가 그대로 녹화 파일이 됩니다.
 
@@ -40,14 +73,24 @@ flowchart LR
 - **프레임 생성**은 NVIDIA VFG(2~8배)와 DLSS 프레임 생성 중에서 고릅니다. 새 프로필은 VFG를 기본으로 고르며, 프레임 생성 자체는 꺼진 상태로 시작합니다.
 - **HUD 잠금·크로스헤어 유지**는 점수판이나 조준점처럼 움직이지 않는 화면 요소가 보간되면서 흔들리지 않도록 원래 모양을 유지합니다.
 
-## 시작하기
+---
 
-1. [최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 `FrameDoubler_v300.zip`을 받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행합니다.
-2. 처음 실행하면 NVIDIA 런타임(약 600MB)을 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)에서 내려받아 설치합니다. 한 번만 설치하면 되고, 앱을 업데이트해도 유지됩니다.
-3. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
-4. **프로 모드 → 프레임 생성**에서 프레임 생성을 켜고, 30fps 게임이면 중복 프레임 제거를 **자동 제거**로 둡니다. 실행 중에는 F4·F5로 바로 전환할 수 있습니다.
+<a id="usage"></a>
 
-## 화면별로 하는 일
+## 🚀 다운로드 및 실행
+
+[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 `FrameDoubler_v300.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
+
+1. 처음 실행하면 NVIDIA 런타임(약 600MB)을 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)에서 내려받아 설치합니다. 한 번만 설치하면 되고, 앱을 업데이트해도 유지됩니다.
+2. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
+3. **프로 모드 → 프레임 생성**에서 프레임 생성을 켜고, 30fps 게임이면 중복 프레임 제거를 **자동 제거**로 둡니다.
+4. 실행 중에는 `F4`·`F5`로 프레임 생성과 중복 프레임 제거를 바로 전환하고, `F8`로 녹화를 시작합니다.
+
+---
+
+<a id="features"></a>
+
+## ✨ 화면별 기능
 
 <details>
 <summary><b>홈</b>: 캡처 카드를 연결하고 원하는 화면으로 들어갑니다</summary>
@@ -62,7 +105,7 @@ flowchart LR
 <summary><b>간단 모드</b>: 게임 화면만 크게 봅니다</summary>
 <br>
 
-앱 테두리를 숨기고 창을 영상 비율에 맞춥니다. 마우스를 화면 아래쪽 끝으로 가져가면 페이지 이동과 창 조작 막대가 나타납니다. Tab으로 프로 모드와 오갈 수 있습니다.
+앱 테두리를 숨기고 창을 영상 비율에 맞춥니다. 마우스를 화면 아래쪽 끝으로 가져가면 페이지 이동과 창 조작 막대가 나타납니다. `Tab`으로 프로 모드와 오갈 수 있습니다.
 </details>
 
 <details>
@@ -90,7 +133,11 @@ flowchart LR
 ![녹화 폴더, 화질, 소리 설정을 보여 주는 설정의 녹화 탭](assets/screenshots/recording.webp)
 </details>
 
-## 필요 환경
+---
+
+<a id="requirements"></a>
+
+## 💻 시스템 요구 사항
 
 | 항목 | 기준 |
 | --- | --- |
@@ -99,23 +146,45 @@ flowchart LR
 | 캡처 장치 | Windows에서 인식되는 HDMI 캡처 카드(UVC·DirectShow). AVerMedia, Magewell, Blackmagic DeckLink 장치도 지원합니다 |
 | 저장 공간 | 앱 약 170MB, NVIDIA 런타임 약 600MB |
 
-AMD와 Intel GPU는 지원하지 않습니다. 사용할 수 있는 효과와 배율은 GPU, 드라이버, 입력 해상도에 따라 앱이 직접 표시합니다.
+- AMD와 Intel GPU는 지원하지 않습니다.
+- 사용할 수 있는 효과와 배율은 GPU, 드라이버, 입력 해상도에 따라 앱이 직접 표시합니다.
 
-## 단축키
+---
+
+<a id="shortcuts"></a>
+
+## ⌨️ 단축키
 
 | 키 | 동작 | 키 | 동작 |
 | --- | --- | --- | --- |
-| F4 | 프레임 생성 켜기·끄기 | F8 | 녹화 시작·정지 |
-| F5 | 중복 프레임 제거 켜기·끄기 | F9 | 즉시 리플레이 저장 |
-| F6 | NR 화질 개선 켜기·끄기 | F10 | 전체 화면 프레임률 표시 |
-| F7 | 스크린샷 | F | 전체 화면 |
-| Tab | 간단 모드·프로 모드 전환 | V | 누르는 동안 원본 보기 |
+| `F4` | 프레임 생성 켜기·끄기 | `F8` | 녹화 시작·정지 |
+| `F5` | 중복 프레임 제거 켜기·끄기 | `F9` | 즉시 리플레이 저장 |
+| `F6` | NR 화질 개선 켜기·끄기 | `F10` | 전체 화면 프레임률 표시 |
+| `F7` | 스크린샷 | `F` | 전체 화면 |
+| `Tab` | 간단 모드·프로 모드 전환 | `V` | 누르는 동안 원본 보기 |
 
 키는 **설정 → 단축키**에서 바꿀 수 있습니다.
 
-Windows 알림 영역의 FrameDoubler 아이콘을 두 번 클릭하면 기존 창이 열립니다. 트레이 메뉴에서도 프레임 생성·중복 프레임 제거·NR을 전환할 수 있습니다. **설정 → 시작 및 창**에서 **최소화할 때 트레이로 보내기**를 켤 수 있습니다.
+### 트레이 아이콘
 
-## 자주 묻는 질문
+FrameDoubler는 한 Windows 로그인 세션에서 창 하나만 사용합니다. 다시 실행하거나 알림 영역의 아이콘을 두 번 클릭하면 기존 창이 열립니다. **설정 → 시작 및 창**에서 **최소화할 때 트레이로 보내기**를 켤 수 있습니다.
+
+트레이 아이콘을 **오른쪽 클릭**하면 다음 메뉴가 열립니다.
+
+| 항목 | 하는 일 |
+| --- | --- |
+| `프로그램 띄우기` | 창을 다시 꺼냅니다 (아이콘 더블클릭과 같은 동작) |
+| `프레임 생성` | 프레임 생성을 켜고 끕니다. 현재 상태가 항목 옆에 표시됩니다 |
+| `중복 프레임 제거` | 중복 프레임 제거를 켜고 끕니다 |
+| `NR 화질 개선` | NR 화질 개선을 켜고 끕니다 |
+| `홈페이지` | FrameDoubler 홈페이지를 브라우저로 엽니다 |
+| `종료` | 프로그램을 종료합니다 |
+
+---
+
+<a id="faq"></a>
+
+## ❓ 자주 묻는 질문
 
 <details>
 <summary>60fps 게임에도 쓸 수 있나요?</summary>
@@ -139,14 +208,68 @@ Windows 알림 영역의 FrameDoubler 아이콘을 두 번 클릭하면 기존 �
 </details>
 
 <details>
+<summary>Windows에서 'PC 보호' 경고가 나옵니다.</summary>
+<br>
+
+배포 파일에 코드 서명이 없어서 Windows SmartScreen이 경고를 표시할 수 있습니다. 배포 파일은 [공식 GitHub 릴리스](https://github.com/deuxdoom/FrameDoubler/releases)에서만 내려받아 주세요.
+</details>
+
+<details>
 <summary>2.x와 무엇이 다른가요?</summary>
 <br>
 
-3.0은 캡처 카드 콘솔 게임에 맞춰 처음부터 다시 만든 버전입니다. C#·.NET 구조와 RIFE 파일 변환을 쓰던 2.x는 저장소의 `v2.0.3` 태그에 남아 있습니다. 3.0의 파일 변환은 NVIDIA VFG와 DLSS 프레임 생성을 사용합니다.
+3.0은 캡처 카드 콘솔 게임에 맞춰 처음부터 다시 만든 버전입니다. C#·.NET 구조와 RIFE 파일 변환을 쓰던 2.x는 저장소의 `v2.0.3` 태그에 남아 있습니다. 3.0의 파일 변환은 NVIDIA VFG와 DLSS 프레임 생성을 사용합니다. 2.x에서 옮기는 경우 3.0 ZIP을 새 폴더에 풀어 실행합니다.
 </details>
 
-## 기반과 라이선스
+---
 
-FrameDoubler 3.0은 [Veyra](https://github.com/Likely7/Veyra-NRVideo)(Likely7) 2.2.1의 영상 엔진과 CFR 녹화 경로 위에 만들었고, [PushFPS](https://github.com/DosukaSOL/PushFPS)(DosukaSOL)의 캡처 진단, HUD 보호, 녹화 편의 기능을 가져와 FrameDoubler에 맞게 고쳤습니다.
+<a id="support"></a>
 
-프로젝트는 [GPL-3.0](LICENSE)을 따릅니다. 구성 요소별 고지는 `licenses\` 폴더에 있습니다.
+## 🤝 문의 및 지원
+
+- **버그 제보 및 기능 제안:** [GitHub Issues](https://github.com/deuxdoom/FrameDoubler/issues)
+- **변경 내역:** [CHANGELOG.md](CHANGELOG.md)
+- **홈페이지:** [deuxdoom.github.io/FrameDoubler](https://deuxdoom.github.io/FrameDoubler/)
+- Star 별 ⭐️을 눌러 주시면 큰 힘이 됩니다.
+
+---
+
+<a id="license"></a>
+
+## 📜 라이선스 및 저작권
+
+**Copyright © 2026 SAKURA.**
+
+| 항목 | 내용 |
+| --- | --- |
+| 배포 형태 | 오픈 소스 (GNU GPL v3.0) |
+| 소스 코드 | 공개 |
+| 기반 프로젝트 | Veyra 2.2.1, PushFPS (모두 GPL-3.0) |
+
+- **허용:** 누구나 무료로 사용·복제·수정·배포할 수 있으며, 상업적으로 이용할 수도 있습니다.
+- **조건:** 수정하거나 배포할 때는 같은 GPL-3.0으로 소스 코드를 함께 공개하고, 저작권 표시와 라이선스 전문을 유지해야 합니다. 소프트웨어는 어떠한 보증 없이 있는 그대로 제공됩니다.
+- **전문:** [LICENSE](LICENSE)
+
+### 기반 프로젝트
+
+FrameDoubler 3.0은 아래 GPL-3.0 프로젝트를 수정한 저작물입니다. 원저작자의 저작권 표시와 크레딧은 소스 코드와 프로그램 정보 화면에 남아 있습니다.
+
+| 프로젝트 | 저작권 | 가져온 부분 |
+| --- | --- | --- |
+| [Veyra](https://github.com/Likely7/Veyra-NRVideo) 2.2.1 | Likely7 and the Veyra contributors | 영상 엔진, CFR 녹화 경로 |
+| [PushFPS](https://github.com/DosukaSOL/PushFPS) | DosukaSOL and the PushFPS contributors | 캡처 진단, HUD 보호, 녹화 편의 기능 |
+
+### 제3자 구성 요소
+
+함께 배포하는 제3자 구성 요소는 각자의 라이선스를 따르며, 위 조건은 그 라이선스가 부여하는 권리를 제한하지 않습니다. 구성 요소별 라이선스 전문은 [`licenses`](licenses) 폴더와 배포 ZIP의 `licenses\` 폴더에 있습니다. 주요 구성 요소는 다음과 같습니다.
+
+- 앱 프레임워크: [Qt 6](https://www.qt.io/)
+- 디코딩과 인코딩: [FFmpeg](https://ffmpeg.org/)
+- 캡처: [libdshowcapture](https://github.com/obsproject/libdshowcapture) (LGPL-2.1), Elgato NitLink (MIT), Magewell Capture SDK
+- 아이콘: [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT)
+- 기타: NVIDIA NVAPI (MIT), Anime4K (MIT), Win32CaptureSample (MIT)
+- NVIDIA 런타임(DLSS, VFG 등)은 앱과 분리해 [런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)로 배포하며, NVIDIA의 배포 조건을 따릅니다.
+
+### 상표
+
+NVIDIA, GeForce RTX, DLSS는 NVIDIA Corporation의 상표입니다. FrameDoubler는 독립적으로 만든 비공식 프로그램이며, 해당 기업과 제휴하거나 승인을 받지 않았습니다. 스크린샷에 보이는 영상의 저작권은 해당 권리자에게 있습니다.
