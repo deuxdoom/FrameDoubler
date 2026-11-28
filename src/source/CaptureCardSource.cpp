@@ -482,7 +482,7 @@ bool parseCapturePath(std::wstring_view path,CaptureSelection& selection){
 // component of every plane, never the write-combined copy - with the last new
 // picture (PictureCompare.h) and tags the frame with its picture number. About
 // 0.3 ms for 1440p NV12 plus a copy of each new picture, so only while a
-// content mode asks for it.
+// consumer asks for comparison.
 static unsigned capturePicturePlanes(const CaptureMediaLayout& layout,const uint8_t* data,pipeline::PicturePlane (&planes)[3]){
     planes[0]={data,layout.stride,layout.rowBytes,layout.height};unsigned count=1;
     for(unsigned p=1;p<layout.planes&&p<3;++p)planes[count++]={data+(p==1?layout.chromaOffset:layout.secondChromaOffset),layout.chromaStride,layout.chromaRowBytes,layout.height/2};
@@ -501,7 +501,8 @@ static bool compareCaptureSample(const CaptureMediaLayout& layout,const uint8_t*
         layout.packing==CapturePacking::Rgb565||layout.packing==CapturePacking::Unknown;
     const auto r=reference.observe(planes,count,exact?pipeline::PictureComponents::Exact:words?pipeline::PictureComponents::Words:pipeline::PictureComponents::Bytes,
         words?pipeline::PictureReference::bandFor(p016?16:10,p016?0:6):pipeline::PictureReference::kBand8,true);
-    info->pictureId=r.id;info->pictureRepeat=r.repeat;info->pictureOver=r.over;info->pictureMax8=r.max8;info->pictureValid=true;
+    info->pictureId=r.id;info->pictureRepeat=r.repeat;info->pictureExactRepeat=r.exactRepeat;
+    info->pictureOver=r.over;info->pictureMax8=r.max8;info->pictureValid=true;
     return r.commit;
 }
 static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t* data,pipeline::PictureReference& reference){

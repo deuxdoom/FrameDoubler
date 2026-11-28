@@ -63,9 +63,9 @@ struct CaptureUploadFrame {
     // proxyPitch(): a tiny frame with the same packing as the real one.
     uint8_t proxy[kProxyWidth * kProxyHeight * kMaxPixelBytes] = {};
     int proxyPitch() const { return int(kProxyWidth * pixelBytes); }
-    // Picture number (content dedup only; see the rules above): frames with equal
+    // Picture number: frames with equal
     // numbers show the same picture within the capture-noise band.
-    bool pictureValid = false, pictureRepeat = false;
+    bool pictureValid = false, pictureRepeat = false, pictureExactRepeat = false;
     uint64_t pictureId = 0, pictureOver = 0;
     unsigned pictureMax8 = 0;
     uint64_t fallbacks = 0;
@@ -195,7 +195,10 @@ inline void sampleCaptureUploadProxy(AVFrame& frame, const uint8_t* source, size
 inline bool captureFramePicture(const AVFrame* frame, PictureReference& reference, bool packedCarrier, PictureReference::Result& out) {
     if (!frame || !frame->data[0] || frame->width <= 0 || frame->height <= 0) return false;
     if (const auto* info = captureUploadFrame(frame)) {
-        if (info->pictureValid) { out = {info->pictureId, info->pictureRepeat, info->pictureOver, info->pictureMax8}; return true; }
+        if (info->pictureValid) {
+            out = {info->pictureId, info->pictureRepeat, info->pictureOver, info->pictureMax8, false, info->pictureExactRepeat};
+            return true;
+        }
         if (info->direct) return false;
     }
     const auto format = AVPixelFormat(frame->format);

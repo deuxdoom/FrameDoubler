@@ -272,6 +272,7 @@ double QmlPlayerBridge::stageBudgetMs() const {
     // playback speed change that interval; a presentation cap alone does not.
     // Reuse the bounded status sample, without sampling or repainting faster.
     const auto& s=impl_->snapshot;const auto& h=impl_->history;
+    if (s.captureStaticPreview) return 0.0;
     const double fps=h.session==s.sessionId&&h.revision==s.applied.revision&&h.output.contentFps>0
         ?h.output.contentFps:s.nominalSourceFps*(s.captureHalfRate?.5:1.0);
     return fps > 0.01 ? 1000.0 / fps : 0.0;
@@ -358,7 +359,7 @@ void QmlPlayerBridge::updateRunStatus() {
     i.history.sample(s,{refresh,i.compareMode!=0});
     const auto& rate=i.history.output;
     const auto& f = s.metrics.flow;
-    const bool active = s.running && !s.image && s.transport == engine::TransportState::Playing;
+    const bool active = s.running && !s.image && s.transport == engine::TransportState::Playing && !s.captureStaticPreview;
     QString status = tr("待机"), level = QStringLiteral("idle");
     QString action, hint;
     bool secondaryFgWarning = false;
@@ -505,7 +506,7 @@ void QmlPlayerBridge::updateRunStatus() {
                 detail << tr("自适应 · 现在 %1X").arg(s.previewFgMultiplier);
         }
         else detail << tr("未补帧");
-        if (s.applied.multiplier > 1 && impl_->compareMode != 0) detail << tr("补帧暂停");
+        if (s.applied.multiplier > 1 && (impl_->compareMode != 0 || s.captureStaticPreview || s.captureFgCapped)) detail << tr("补帧暂停");
         // Live output hint (DisplayFgBudget.h): a suggestion only, the
         // multiplier stays the user's choice.
         else if (!fgHint.isEmpty()) detail << fgHint;
@@ -513,7 +514,7 @@ void QmlPlayerBridge::updateRunStatus() {
         // costs about the same at any resolution, so what fits follows from its
         // measured cost, the rest of the chain and the source interval; the
         // display refresh caps what can be shown. A hint only: no setting changes.
-        if (s.applied.multiplier > 1 && s.applied.frameGenerationBackend == engine::FrameGenerationBackend::Vfg && i.compareMode == 0) {
+        if (active && s.applied.multiplier > 1 && s.applied.frameGenerationBackend == engine::FrameGenerationBackend::Vfg && i.compareMode == 0) {
             const double source = rate.contentFps;
             const auto perRun = f.gpuTiming[size_t(diagnostics::GpuStage::Fg1)].p95;
             const auto batch = f.gpuTiming[size_t(diagnostics::GpuStage::FgBatch)].p95;

@@ -26,6 +26,7 @@
 #include "framedoubler/engine/LivePairLatency.h"
 #include "framedoubler/engine/RealtimePreviewScheduling.h"
 #include "framedoubler/engine/CaptureHalfRate.h"
+#include "framedoubler/engine/CaptureStaticPreview.h"
 #include "framedoubler/engine/ContentDedup.h"
 #include "framedoubler/engine/CapturePreviewClock.h"
 #include "framedoubler/engine/CaptureReconnectBudget.h"
@@ -1076,6 +1077,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             // FRAMEDOUBLER_TEST_CONTENT_DEDUP_LEGACY=1 restores the report-only content modes
             // for A/B runs.
             ContentDedup contentDedup;uint64_t dedupRevision=0;
+            CaptureStaticPreview staticPreview;
+            bool staticPreviewIdle=false;
+            CaptureOutputCapGate outputCapGate;
             // Frame pacing repair (FramePacingRepair.h, from PushFPS): even times for the kept
             // frames of a locked game whose frames the console shows unevenly.
             FramePacingRepair pacingRepair;int64_t pacingLastPts=0;bool pacingHaveLast=false;int64_t nextPacingLog=0;
@@ -2575,8 +2579,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     framedoubler::log::info("capture-rate",std::format("revision={} mode={} samplerReset=1",
                         options.settings.revision,halfRateMode));
                 const bool dedupActive=isCapture&&!isImage&&!legacyCadence&&dedupContent(options.settings.content);
-                // The callback compares whole pictures only while dedup or the 60->30 phase needs them.
-                if(physicalCapture)captureSource.setPictureCompare(dedupActive||halfRate);
+                const bool checkStatic = physicalCapture && !captureStarting && !firstEnhancedRevision &&
+                    (options.nr || options.fg || options.sr || options.settings.videoHdr.enabled);
+                if(physicalCapture)captureSource.setPictureCompare(dedupActive||halfRate||checkStatic);
                 const int64_t driverPts100ns=pkt.pts.isUnknown()?0:pkt.pts.to100ns();
                 const auto capturePeriod=liveSourceInterval100ns(pipeline::Rational::unknown(),activeSource->info().averageFps);
                 bool captureClockCorrected=false;
@@ -2596,6 +2601,30 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         pkt.duration={capturePeriod,10000000};
                     }
                 }
+                const auto compareStart=Clock::now();
+                pipeline::PictureReference::Result picture;
+                const bool pictured = !rereadCached && (dedupActive || checkStatic) &&
+                    pipeline::captureFramePicture(frame, enginePictures, gd.packedInput==6||gd.packedInput==7, picture);
+                const uint64_t exactPicture = checkStatic && pictured && picture.exactRepeat ? picture.id : 0;
+                const bool continuousOutput = exactPicture &&
+                    (liveScreenshot.needsFrame() || captures_.needsFrame() ||
+                     recorder_->active() || verticalRecording_->active() || replay_->active());
+                const bool staticBoundary = presentationGenerationResetRequired(reset, pkt.flags);
+                const auto staticAction = staticPreview.observe(exactPicture, pkt.arrivalHost100ns, staticBoundary, continuousOutput);
+                const bool staticRefresh = staticAction == CaptureStaticPreview::Action::Refresh;
+                const bool staticIdle = staticAction != CaptureStaticPreview::Action::Normal;
+                if (staticPreviewIdle != staticIdle) {
+                    log::info("capture-static-preview", std::format("idle={} source={}", staticIdle, pkt.sequence));
+                    if (!staticIdle) pkt.flags |= static_cast<pipeline::FrameFlags>(pipeline::FrameFlagBits::Discontinuity);
+                    staticPreviewIdle = staticIdle;
+                    std::lock_guard lock(mutex_);
+                    snapshot_.captureStaticPreview = staticIdle;
+                }
+                if (staticAction == CaptureStaticPreview::Action::Skip) {
+                    traceSourceSkip(pkt, "CaptureStaticPreview", options.settings.revision);
+                    publishWaitingProgress();
+                    continue;
+                }
                 // Drop is a late capacity-one mailbox reader, not a source clock
                 // boundary. Resetting the half-rate sampler here accepted each
                 // dropped packet as a new first frame, defeating 60->30 under load.
@@ -2604,9 +2633,6 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 const int64_t samplePts100ns=captureClockCorrected?pkt.pts.to100ns():driverPts100ns;
                 if(dedupActive&&!rereadCached&&!pkt.pts.isUnknown()){
                     const auto interval=capturePeriod;
-                    pipeline::PictureReference::Result picture;
-                    const auto compareStart=Clock::now();
-                    const bool pictured=pipeline::captureFramePicture(frame,enginePictures,gd.packedInput==6||gd.packedInput==7,picture);
                     if(pictured&&picture.repeat){dedupRepeatMax8=std::max(dedupRepeatMax8,picture.max8);dedupRepeatMaxOver=std::max(dedupRepeatMaxOver,picture.over);}
                     else if(pictured&&picture.over)dedupNewMinOver=std::min(dedupNewMinOver,picture.over);
                     const bool boundary=cadenceBoundary||dedupRevision!=options.settings.revision;
@@ -2873,6 +2899,21 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // at ~10 pairs/s (field log 2026-10-04, 60 -> 22 fps until refocus).
                     capturePairInterval100ns(phaseDuration,activeSource->info().averageFps,lastProcessedPtsMs,pts,historyReset||gapCandidate||dedupHoldInterval100ns>0):
                     liveSourceInterval100ns(pkt.duration,activeSource->info().averageFps);
+                // Transport samples may repeat content at a lower game frame rate.
+                const bool capGateApplies = physicalCapture && options.fg && !qualityTrial && !rereadCached &&
+                    (dedupActive || halfRate) && presentationEffective.outputRate == OutputRateMode::Custom;
+                // Per pair, on the FG phase like a budget-rejected pair.
+                const bool captureFgCapped = capGateApplies &&
+                    captureFramesFillOutputCap(liveInterval, presentationEffective.customFps);
+                const bool wasFgCapped = outputCapGate.capped();
+                if (!capGateApplies) outputCapGate.reset();
+                else outputCapGate.observe(captureFgCapped, pkt.arrivalHost100ns);
+                if (outputCapGate.capped() != wasFgCapped) {
+                    log::info("capture-fg-cap", std::format("capped={} source={} intervalMs={:.2f} capFps={:.2f}",
+                        outputCapGate.capped(), pkt.sequence, double(liveInterval) / 10000, presentationEffective.customFps));
+                    std::lock_guard lock(mutex_);
+                    snapshot_.captureFgCapped = outputCapGate.capped();
+                }
                 const auto processingAllowance=isCapture&&options.fg?
                     fgBudget.processingAllowance(host100ns(),liveInterval):0;
                 // Graph FG needs the A/B presentation phase.
@@ -2910,6 +2951,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 if(isCapture&&!rereadCached){
                     const auto presentP95=livePresentGpu.p95();
                     admitFg=[&,presentP95](const pipeline::FrameBatch& batch,bool warmingHistory){
+                        if (staticRefresh || captureFgCapped) return pipeline::EnhanceGraph::FgDecision::Skip;
                         // Physical capture and PS5 delivery clocks are not
                         // guaranteed to match the host clock. Anchor each new
                         // input pair before enhancement, so a 59.94-vs-60Hz
@@ -3209,7 +3251,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 frameFlow->update([&](auto& m){m.lastSubmit100ns=host100ns();});
                 frameFlow->cpu(diagnostics::CpuStage::Submit,processMs,host100ns());
                 frameFlow->cpu(diagnostics::CpuStage::SlotWait,processSlotWaitMs,host100ns());
-                frameFlow->update([&](auto& m){m.latest.frame=out.batch.identity;m.latest.batchId=out.batch.batchId;m.latest.readyFence=std::max(out.videoFenceValue,out.genFenceValue);m.counters.sourceAccepted+=!rereadCached;++m.counters.realSubmitted;m.counters.previewSkippedBeforeGraph+=previewSkippedSinceSubmit;m.counters.fgCandidate+=out.fgCandidates;m.counters.fgEvaluated+=out.fgEvaluated;m.counters.fgSkippedForReset+=out.fgSkippedForReset;m.counters.fgSkippedBeforeEval+=out.fgSkippedBeforeEval;m.counters.fgReduced+=uint64_t(out.fgReduced);if(out.fgSkippedBeforeEval||out.fgBudgetSeed)m.lastFgRejected100ns=host100ns();if(!out.hasGenerated)m.counters.fgWarmup+=out.fgEvaluated;});
+                frameFlow->update([&](auto& m){m.latest.frame=out.batch.identity;m.latest.batchId=out.batch.batchId;m.latest.readyFence=std::max(out.videoFenceValue,out.genFenceValue);m.counters.sourceAccepted+=!rereadCached;++m.counters.realSubmitted;m.counters.previewSkippedBeforeGraph+=previewSkippedSinceSubmit;m.counters.fgCandidate+=out.fgCandidates;m.counters.fgEvaluated+=out.fgEvaluated;m.counters.fgSkippedForReset+=out.fgSkippedForReset;m.counters.fgSkippedBeforeEval+=out.fgSkippedBeforeEval;m.counters.fgReduced+=uint64_t(out.fgReduced);if(!staticRefresh&&!captureFgCapped&&(out.fgSkippedBeforeEval||out.fgBudgetSeed))m.lastFgRejected100ns=host100ns();if(!out.hasGenerated)m.counters.fgWarmup+=out.fgEvaluated;});
                 previewSkippedSinceSubmit=0;
                 if(transaction||frames==0){
                     std::lock_guard lock(mutex_);snapshot_.captureHalfRate=halfRate;
@@ -3242,7 +3284,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     if(pairPacing){
                         // LiveFgRejectionHold: after a second of FG rejections the real frame goes
                         // out when ready. Admission above still used the FG phase.
-                        bool fgHeld=false;
+                        bool fgHeld=captureFgCapped&&fgRejectionHold.held();
                         if(marginPair&&capturePairDecision){
                             const bool wasHeld=fgRejectionHold.held();
                             const bool admittedPair=*capturePairDecision!=pipeline::EnhanceGraph::FgDecision::Skip;
@@ -3641,9 +3683,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 measured.flow=frameFlow->snapshot(host100ns(),updateFrameStats);
                 if(updateFrameStats)
                     presenter->updateFrameStats(measured.flow.presentSubmitFps,measured.flow.presentLow1Fps);
-                recorder_->setPresentRateHint(measured.flow.presentSubmitFps);
-                verticalRecording_->setPresentRateHint(measured.flow.presentSubmitFps);
-                replay_->setPresentRateHint(measured.flow.presentSubmitFps);
+                const double recordingRateHint = staticRefresh ? activeSource->info().averageFps * (halfRate ? 0.5 : 1.0)
+                    : measured.flow.presentSubmitFps;
+                recorder_->setPresentRateHint(recordingRateHint);
+                verticalRecording_->setPresentRateHint(recordingRateHint);
+                replay_->setPresentRateHint(recordingRateHint);
                 loopTrace.mark("flowSnapshot");
                 measured.sourceFrames=measured.flow.counters.sourceAccepted;measured.validGenerated=measured.flow.counters.fgReadyValid;measured.submitted=measured.flow.counters.realPresented+measured.flow.counters.generatedPresented;measured.expired=measured.flow.counters.generatedExpiredAfterEval;
                 const double ageP95=liveScheduler?completed.ageP95:captureAges.p95(),waitP95=liveScheduler?completed.waitP95:scheduleWaits.p95(),presentP95=liveScheduler?completed.presentP95:presentTimes.p95();

@@ -36,6 +36,7 @@ public:
         uint64_t over = 0;     // components beyond the band (saturates at kDecidedOver for a new picture)
         unsigned max8 = 0;     // largest difference, 8-bit scale
         bool commit = false;   // deferred: commit() must copy this new picture into the reference
+        bool exactRepeat = false;
     };
     // Ids of different references never collide (space in the top byte).
     explicit PictureReference(unsigned space = 0) : space_(uint64_t(space & 0xFF) << 56) {}
@@ -62,7 +63,7 @@ public:
                     else compareBytes(row, ref, planes[p].rowBytes, band, r.over, max);
                 }
             r.max8 = band ? (max * kBand8 + band / 2) / band : max;
-            if (r.over <= tolerance) { r.id = space_ | id_; r.repeat = true; return r; }
+            if (r.over <= tolerance) { r.id = space_ | id_; r.repeat = true; r.exactRepeat = max == 0; return r; }
         }
         // A new picture becomes the reference.
         bytes_ = total; kind_ = kind; band_ = band; id_ = (id_ + 1) & 0x00FFFFFFFFFFFFFFull;

@@ -25,6 +25,38 @@ namespace framedoubler::engine {
 inline constexpr double kDisplayFgFitTolerance=1.02;
 inline constexpr double kDisplayFgFillRatio=0.97;
 
+// A capture pair this short leaves no output-cap slot for a generated frame.
+// Deduplicated 55-60 fps content (17-18 ms pairs) frees a slot only every
+// few frames, not worth VFG on every pair.
+inline constexpr double kCaptureCapFitTolerance = 1.10;
+inline bool captureFramesFillOutputCap(int64_t pairInterval100ns, double capFps) {
+    return pairInterval100ns > 0 && std::isfinite(capFps) && capFps > 0 &&
+        double(pairInterval100ns) * capFps <= 10'000'000 * kCaptureCapFitTolerance;
+}
+// Status only: real capture frames have filled the output cap for 0.5 s.
+// Two pairs in a row with room end it.
+class CaptureOutputCapGate {
+public:
+    bool observe(bool fills, int64_t now100ns) {
+        if (fills) {
+            misses_ = 0;
+            if (!since_) since_ = now100ns;
+            capped_ = capped_ || now100ns - since_ >= kEnter100ns;
+        } else if (!capped_ || ++misses_ >= 2) {
+            *this = {};
+        }
+        return capped_;
+    }
+    void reset() { *this = {}; }
+    bool capped() const { return capped_; }
+
+private:
+    static constexpr int64_t kEnter100ns = 5'000'000;
+    int64_t since_ = 0;
+    unsigned misses_ = 0;
+    bool capped_ = false;
+};
+
 // Multipliers the user can pick for the backend (fgMultiplierChoices). Lower values
 // than an accepted request are always within the runtime limits.
 constexpr bool displayFgMultiplierSelectable(FrameGenerationBackend backend,unsigned multiplier){

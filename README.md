@@ -79,7 +79,7 @@ flowchart LR
 
 ## 🚀 다운로드 및 실행
 
-[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 `FrameDoubler_v301.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
+[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 `FrameDoubler_v`로 시작하는 Windows용 ZIP을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
 
 3.0.0을 사용 중이라면 앱의 업데이트 알림에서도 설치할 수 있습니다.
 
@@ -207,7 +207,7 @@ FrameDoubler는 한 Windows 로그인 세션에서 창 하나만 사용합니다
 <summary>NVIDIA 런타임은 왜 따로 받나요?</summary>
 <br>
 
-프레임 생성과 화질 개선에 쓰는 NVIDIA 구성 요소가 약 600MB라서 앱과 분리해 배포합니다. 앱은 파일 크기와 SHA-256을 확인한 뒤 프로그램 폴더의 `runtime\`에 설치합니다. 3.0.1에서 수동으로 설치하려면 [NVIDIA-runtime-310.9.16.zip](https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip)을 `FrameDoubler.exe`가 있는 폴더에 풀면 됩니다.
+프레임 생성과 화질 개선에 쓰는 NVIDIA 구성 요소가 약 600MB라서 앱과 분리해 배포합니다. 앱은 파일 크기와 SHA-256을 확인한 뒤 프로그램 폴더의 `runtime\`에 설치합니다. 3.0.1 이상에서 수동으로 설치하려면 [NVIDIA-runtime-310.9.16.zip](https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip)을 `FrameDoubler.exe`가 있는 폴더에 풀면 됩니다.
 </details>
 
 <details>

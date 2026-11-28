@@ -159,6 +159,7 @@ struct PlayerSnapshot {
     uint64_t captureReceived=0,captureDropped=0,nrEvaluated=0,nvofExecuted=0;
     uint64_t captureRateSkipped=0,processedCompleted=0;
     bool captureHalfRate=false,captureHalfRateSuggested=false;
+    bool captureStaticPreview=false,captureFgCapped=false;
     bool captureSampledBlack=false; // Sparse CPU-source samples, not no-signal detection.
     bool captureRecovering=false;unsigned captureReconnectAttempts=0;
     uint64_t captureDriverWaitMs=0;
