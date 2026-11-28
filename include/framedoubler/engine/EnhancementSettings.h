@@ -53,11 +53,9 @@ constexpr FrameGenerationBackend frameGenerationBackendFromSavedId(int id) {
 constexpr bool crossVendorFrameGeneration(FrameGenerationBackend backend) {
     return backend == FrameGenerationBackend::Anr;
 }
-// Multipliers the UI offers. 5X is intentionally absent: the DLSS runtime
-// exposes 2/3/4/6 and MFG buyers pick from those; 1 = generation off.
-inline constexpr uint32_t kFgMultiplierChoices[]={1,2,3,4,6};
-inline constexpr uint32_t kAnrMultiplierChoices[]={1,2,3,4,5,6};
-inline constexpr uint32_t kVfgMultiplierChoices[]={1,2,3,4,5,6,7,8};
+// Multipliers the UI offers; 1 = generation off. FrameDoubler stops at 4X.
+inline constexpr uint32_t kFgMultiplierMax=4;
+inline constexpr uint32_t kFgMultiplierChoices[]={1,2,3,4};
 // VFG quality: 0-2 run one NvVFX model (Low/Medium/High) for every subframe.
 // 3-5 are mixed tiers (3 High+Medium, 4 High+Low, 5 Medium+Low): one subframe
 // per source pair, the one nearest the middle where interpolation is hardest,

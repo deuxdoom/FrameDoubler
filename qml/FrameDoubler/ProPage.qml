@@ -2031,18 +2031,12 @@ VPage {
                                 // 档位与作者原版一致（只有数字档）；自动选择由下方独立开关控制。
                                 hint: framedoubler.fgDisplayHint.length > 0 ? framedoubler.fgDisplayHint : framedoubler.fgMaxMultiplier + qsTr("X 为上限")
                                 hintColor: framedoubler.fgDisplayHint.length > 0 ? Theme.warn : Theme.t3
+                                // 1X turns frame generation off.
                                 VSeg {
-                                    visible: framedoubler.fgBackendName !== "vfg"
-                                    options: framedoubler.fgMultiplierChoices
+                                    objectName: "list-fg-multiplier"
+                                    options: [{ id: "1", label: "1X" }].concat(framedoubler.fgMultiplierChoices)
                                     current: String(framedoubler.fgMultiplier)
                                     onPicked: id => framedoubler.fgMultiplier = parseInt(id)
-                                }
-                                VSelect {
-                                    objectName: "list-vfg-multiplier"
-                                    visible: framedoubler.fgBackendName === "vfg"
-                                    options: framedoubler.fgMultiplierChoices
-                                    value: String(framedoubler.fgMultiplier) + "X"
-                                    onPicked: id => framedoubler.fgMultiplier = Number(id)
                                 }
                             }
                             // FrameDoubler: duplicate-frame removal matters for every 30 fps console game, so it

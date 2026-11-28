@@ -5522,25 +5522,6 @@
    "ru": "Не удалось запустить RIFE. Нужны компоненты из runtime/rife и вывод SDR. Генерация кадров отключена. Подробности в журнале."
   },
   {
-   "zh": "RTX 30 VFG 为实验兼容，复用现有模型；支持 2X～8X，实际画质与速度需实卡验证",
-   "src": "src/ui/bridge/FrameGeneration.cpp",
-   "zh-CN": "RTX 30 VFG 为实验兼容，复用现有模型（2X～8X）。",
-   "zh-TW": "RTX 30 VFG 為實驗相容，沿用現有模型（2X～8X）。",
-   "en": "RTX 30 VFG is experimental and reuses existing models (2X–8X).",
-   "ja": "RTX 30 の VFG は既存モデルを使う実験機能です（2～8 倍）。",
-   "ko": "RTX 30 VFG는 기존 모델을 쓰는 실험 기능입니다(2~8배).",
-   "nl": "RTX 30-VFG is experimenteel en hergebruikt bestaande modellen (2X–8X).",
-   "de": "RTX-30-VFG ist experimentell und nutzt vorhandene Modelle (2X–8X).",
-   "es": "VFG en RTX 30 es experimental y reutiliza modelos existentes (2X–8X).",
-   "fr": "VFG sur RTX 30 est expérimental et réutilise les modèles existants (2X–8X).",
-   "it": "VFG su RTX 30 è sperimentale e riusa i modelli esistenti (2X–8X).",
-   "pt-BR": "VFG na RTX 30 é experimental e reutiliza modelos existentes (2X–8X).",
-   "tr": "RTX 30 VFG deneyseldir ve mevcut modelleri kullanır (2X–8X).",
-   "ar": "VFG على RTX 30 تجريبي ويعيد استخدام النماذج الحالية (2X–8X).",
-   "pl": "VFG na RTX 30 jest eksperymentalne i używa istniejących modeli (2X–8X).",
-   "ru": "VFG на RTX 30 — экспериментально, использует имеющиеся модели (2X–8X)."
-  },
-  {
    "zh": "RTX 50 · NVIDIA 原版",
    "src": "qml/NrLayerEditor.qml",
    "zh-TW": "RTX 50 · NVIDIA 原版",
@@ -5972,25 +5953,6 @@
    "ar": "VFG takes about %1 ms for the middle frame and %2 ms for each other frame; about %3X holds at the current load",
    "pl": "VFG zajmuje około %1 ms dla środkowej ramy i %2 ms dla każdej innej ramy; około %3 X utrzymuje przy bieżącym obciążeniu",
    "ru": "VFG занимает около %1 ms для среднего кадра и %2 ms для друг друга кадра; около %3 X удерживает при текущей нагрузке"
-  },
-  {
-   "zh": "VFG 支持 2X～8X 和低 / 中 / 高质量；6X～8X 为实验档，高倍高质量会增加处理时间",
-   "src": "src/ui/bridge/FrameGeneration.cpp",
-   "zh-CN": "VFG 支持 2X～8X 和低 / 中 / 高质量；6X～8X 为实验档。",
-   "zh-TW": "VFG 支援 2X～8X 與低 / 中 / 高品質；6X～8X 為實驗檔。",
-   "en": "VFG supports 2X–8X at Low, Medium or High quality. 6X–8X are experimental.",
-   "ja": "VFG は 2～8 倍と低・中・高品質に対応します。6～8 倍は実験機能です。",
-   "ko": "VFG는 2~8배, 낮음·중간·높음 품질을 지원합니다. 6~8배는 실험 기능입니다.",
-   "nl": "VFG ondersteunt 2X–8X in lage, middelmatige of hoge kwaliteit. 6X–8X zijn experimenteel.",
-   "de": "VFG unterstützt 2X–8X in niedriger, mittlerer oder hoher Qualität. 6X–8X sind experimentell.",
-   "es": "VFG admite de 2X a 8X con calidad baja, media o alta. 6X–8X son experimentales.",
-   "fr": "VFG prend en charge 2X à 8X en qualité basse, moyenne ou haute. 6X à 8X sont expérimentaux.",
-   "it": "VFG supporta da 2X a 8X con qualità bassa, media o alta. 6X–8X sono sperimentali.",
-   "pt-BR": "O VFG suporta de 2X a 8X com qualidade baixa, média ou alta. 6X–8X são experimentais.",
-   "tr": "VFG düşük, orta veya yüksek kalitede 2X–8X destekler. 6X–8X deneyseldir.",
-   "ar": "يدعم VFG من 2X إلى 8X بجودة منخفضة أو متوسطة أو عالية. 6X–8X تجريبية.",
-   "pl": "VFG obsługuje 2X–8X w niskiej, średniej lub wysokiej jakości. 6X–8X są eksperymentalne.",
-   "ru": "VFG поддерживает 2X–8X при низком, среднем или высоком качестве. 6X–8X — экспериментально."
   },
   {
    "zh": "VFG 每张约 %1 ms，当前负载约可稳定 %2X",
@@ -65515,6 +65477,44 @@
    "ar": "تعذّر تشغيل صوت بطاقة الالتقاط. تستمر الصورة. اختر إدخال صوت آخر أو أوقف الصوت من إعدادات بطاقة الالتقاط.",
    "pl": "Nie udało się uruchomić dźwięku karty przechwytującej. Obraz działa dalej. Wybierz inne wejście audio lub wyłącz dźwięk w ustawieniach karty.",
    "ru": "Не удалось запустить звук карты захвата. Видео продолжается. Выберите другой аудиовход или отключите звук в настройках карты захвата."
+  },
+  {
+   "zh": "VFG 支持 2X～4X 和低 / 中 / 高质量；高倍高质量会增加处理时间",
+   "src": "FrameDoubler",
+   "zh-CN": "VFG 支持 2X～4X 和低 / 中 / 高质量；越高处理越久。",
+   "zh-TW": "VFG 支援 2X～4X 與低 / 中 / 高品質；越高處理越久。",
+   "en": "VFG supports 2X–4X at Low, Medium or High quality. Higher settings take longer.",
+   "ja": "VFG は 2～4 倍と低・中・高品質に対応します。高いほど処理時間が増えます。",
+   "ko": "VFG는 2~4배, 낮음·중간·높음 품질을 지원합니다. 높일수록 처리 시간이 늘어납니다.",
+   "nl": "VFG ondersteunt 2X–4X in lage, middelmatige of hoge kwaliteit. Hoger kost meer tijd.",
+   "de": "VFG unterstützt 2X–4X in niedriger, mittlerer oder hoher Qualität. Höhere Stufen dauern länger.",
+   "es": "VFG admite de 2X a 4X con calidad baja, media o alta. Cuanto más alto, más tarda.",
+   "fr": "VFG prend en charge 2X à 4X en qualité basse, moyenne ou haute. Plus c’est élevé, plus c’est long.",
+   "it": "VFG supporta da 2X a 4X con qualità bassa, media o alta. Più alto richiede più tempo.",
+   "pt-BR": "O VFG suporta de 2X a 4X com qualidade baixa, média ou alta. Mais alto leva mais tempo.",
+   "tr": "VFG düşük, orta veya yüksek kalitede 2X–4X destekler. Yüksek ayarlar daha uzun sürer.",
+   "ar": "يدعم VFG من 2X إلى 4X بجودة منخفضة أو متوسطة أو عالية. الإعدادات الأعلى تستغرق وقتًا أطول.",
+   "pl": "VFG obsługuje 2X–4X w niskiej, średniej lub wysokiej jakości. Wyższe ustawienia trwają dłużej.",
+   "ru": "VFG поддерживает 2X–4X при низком, среднем или высоком качестве. Чем выше, тем дольше обработка."
+  },
+  {
+   "zh": "RTX 30 VFG 为实验兼容，复用现有模型；支持 2X～4X，实际画质与速度需实卡验证",
+   "src": "FrameDoubler",
+   "zh-CN": "RTX 30 VFG 为实验兼容，复用现有模型（2X～4X）。",
+   "zh-TW": "RTX 30 VFG 為實驗相容，沿用現有模型（2X～4X）。",
+   "en": "RTX 30 VFG is experimental and reuses existing models (2X–4X).",
+   "ja": "RTX 30 の VFG は既存モデルを使う実験機能です（2～4 倍）。",
+   "ko": "RTX 30 VFG는 기존 모델을 쓰는 실험 기능입니다(2~4배).",
+   "nl": "RTX 30-VFG is experimenteel en hergebruikt bestaande modellen (2X–4X).",
+   "de": "RTX-30-VFG ist experimentell und nutzt vorhandene Modelle (2X–4X).",
+   "es": "VFG en RTX 30 es experimental y reutiliza modelos existentes (2X–4X).",
+   "fr": "VFG sur RTX 30 est expérimental et réutilise les modèles existants (2X–4X).",
+   "it": "VFG su RTX 30 è sperimentale e riusa i modelli esistenti (2X–4X).",
+   "pt-BR": "VFG na RTX 30 é experimental e reutiliza modelos existentes (2X–4X).",
+   "tr": "RTX 30 VFG deneyseldir ve mevcut modelleri kullanır (2X–4X).",
+   "ar": "VFG على RTX 30 تجريبي ويعيد استخدام النماذج الحالية (2X–4X).",
+   "pl": "VFG na RTX 30 jest eksperymentalne i używa istniejących modeli (2X–4X).",
+   "ru": "VFG на RTX 30 — экспериментально, использует имеющиеся модели (2X–4X)."
   }
  ]
 }

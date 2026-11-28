@@ -41,9 +41,8 @@ bool vfgHardwarePossible(){
     return d->VendorId==0x10DE&&(name.contains(QStringLiteral("GeForce RTX 30"),Qt::CaseInsensitive)||name.contains(QStringLiteral("GeForce RTX 40"),Qt::CaseInsensitive)||
         name.contains(QStringLiteral("GeForce RTX 50"),Qt::CaseInsensitive)||name.contains(QStringLiteral("Ada"),Qt::CaseInsensitive)||name.contains(QStringLiteral("Blackwell"),Qt::CaseInsensitive));
 }
-unsigned normalizeFgMultiplier(unsigned value,engine::FrameGenerationBackend backend,unsigned cap){
-    value=std::clamp(value,2u,cap);
-    return backend==engine::FrameGenerationBackend::Dlss&&value==5?4u:value;
+unsigned normalizeFgMultiplier(unsigned value,engine::FrameGenerationBackend,unsigned cap){
+    return std::clamp(value,2u,std::max(2u,std::min(cap,engine::kFgMultiplierMax)));
 }
 ui::EffectGpu effectGpu() {
     ui::EffectGpu result;
@@ -140,8 +139,10 @@ QString disableUnavailableEffects(engine::ChainConfiguration& configuration) {
         // Also migrate disabled stages.
         const auto savedBackend = globals.fgBackend;
         globals.fgBackend = engine::restoredFrameGenerationBackend(savedBackend,fgAvailable);
+        // Profiles saved with 5X-8X come back as 4X.
+        chain.fgMultiplier = std::min(chain.fgMultiplier, engine::kFgMultiplierMax);
         if (globals.fgBackend != savedBackend) {
-            chain.fgMultiplier=normalizeFgMultiplier(chain.fgMultiplier,globals.fgBackend,6);
+            chain.fgMultiplier=normalizeFgMultiplier(chain.fgMultiplier,globals.fgBackend,engine::kFgMultiplierMax);
             framedoubler::log::warn("fg-default",std::format("unavailable saved backend={} selected={} rememberedMultiplier={} enabled flags preserved",
                 engine::frameGenerationBackendName(savedBackend),engine::frameGenerationBackendName(globals.fgBackend),chain.fgMultiplier));
         }

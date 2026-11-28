@@ -400,7 +400,7 @@ int QmlPlayerBridge::addEffect(const QString& type) {
     const bool fgType=type==QLatin1String("dlss-fg")||type==QLatin1String("vfg-fg")||type==QLatin1String("anr-fg");
     const auto fgBackend=type==QLatin1String("anr-fg")?engine::FrameGenerationBackend::Anr:type==QLatin1String("vfg-fg")?engine::FrameGenerationBackend::Vfg:
         engine::FrameGenerationBackend::Dlss;
-    const auto fgCeiling=fgBackend==engine::FrameGenerationBackend::Vfg?8u:6u;
+    const auto fgCeiling=engine::kFgMultiplierMax;
     if(fgType&&fgBackend==engine::FrameGenerationBackend::Vfg&&(!vfgHardwarePossible()||!pipeline::VfgBackend::runtimeAvailable(runtime::localRuntimeDirectory().wstring()))){
         emit notice(!vfgHardwarePossible()?tr("VFG 需要 NVIDIA RTX 30 / 40 / 50（30 系为实验兼容）"):tr("未找到 VFG 运行组件，请在组件页核对路径"),true);return -1;
     }

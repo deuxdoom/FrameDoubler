@@ -32,8 +32,8 @@ QString QmlPlayerBridge::fgProviderText() const {
     if(fgBackendName()==QLatin1String("vfg")){
         if(!vfgHardwarePossible())return tr("VFG 需要 NVIDIA RTX 30 / 40 / 50（30 系为实验兼容）");
         if(!effectCapabilities().value("vfg").toMap().value("available").toBool())return tr("未找到 VFG 运行组件，请在组件页核对路径");
-        if(effectGpu().ampere)return tr("RTX 30 VFG 为实验兼容，复用现有模型；支持 2X～8X，实际画质与速度需实卡验证");
-        return tr("VFG 支持 2X～8X 和低 / 中 / 高质量；6X～8X 为实验档，高倍高质量会增加处理时间");
+        if(effectGpu().ampere)return tr("RTX 30 VFG 为实验兼容，复用现有模型；支持 2X～4X，实际画质与速度需实卡验证");
+        return tr("VFG 支持 2X～4X 和低 / 中 / 高质量；高倍高质量会增加处理时间");
     }
     return tr("NVIDIA RTX 补帧；倍率以运行库实际能力为准");
 }
@@ -53,8 +53,7 @@ void QmlPlayerBridge::setFgBackendName(const QString& value) {
     // Clamp the multiplier to the new backend's ceiling.
     auto& chain = impl_->chain;
     const auto beforeMultiplier = chain.fgMultiplier;
-    const int cap = want==engine::FrameGenerationBackend::Vfg?8:6;
-    chain.fgMultiplier=normalizeFgMultiplier(chain.fgMultiplier,want,uint32_t(cap));
+    chain.fgMultiplier=normalizeFgMultiplier(chain.fgMultiplier,want,engine::kFgMultiplierMax);
     const bool clamped = chain.fgMultiplier != beforeMultiplier;
     if(!impl_->commit(s)){
         chain.fgMultiplier = beforeMultiplier;
@@ -66,27 +65,20 @@ void QmlPlayerBridge::setFgBackendName(const QString& value) {
 }
 
 int QmlPlayerBridge::fgMaxMultiplier() const {
-    // AppShell/SettingsWindow rules. Capabilities report GENERATED frames, so the
-    // multiplier ceiling is that count + 1 (DLSS MultiFrameCountMax 5 = 6X on
-    // Blackwell, 1 = 2X on Ada). Unknown DLSS capability offers the full list; a
-    // new context validates it.
+    // Capabilities report GENERATED frames, so the ceiling is that count + 1
+    // (DLSS 1 = 2X on Ada), never above 4X. Unknown capability offers 4X.
     const auto& s = impl_->snapshot;
-    if(settings().frameGenerationBackend==engine::FrameGenerationBackend::Anr)
-        return s.applied.frameGenerationBackend==engine::FrameGenerationBackend::Anr&&s.fgCapabilityKnown&&s.fgMultiFrameMax>0?std::clamp(s.fgMultiFrameMax+1,2,6):6;
-    if(settings().frameGenerationBackend==engine::FrameGenerationBackend::Vfg)return 8;
-    if (s.fgCapabilityKnown && s.fgMultiFrameMax > 0) return std::clamp(s.fgMultiFrameMax + 1, 2, 6);
-    return 6;
+    constexpr int top = int(engine::kFgMultiplierMax);
+    if(settings().frameGenerationBackend==engine::FrameGenerationBackend::Vfg)return top;
+    if (s.fgCapabilityKnown && s.fgMultiFrameMax > 0) return std::clamp(s.fgMultiFrameMax + 1, 2, top);
+    return top;
 }
 
 QVariantList QmlPlayerBridge::fgMultiplierChoices() const {
-    // Only multipliers the chosen backend supports are offered: DLSS reaches 6X on
-    // capable hardware. Offering a value the provider would refuse is the same lie
-    // as a dead control.
+    // 2X up to the backend's ceiling; ProPage adds 1X (off).
     const int ceiling = fgMaxMultiplier();
     QVariantList out;
-    const auto choices=settings().frameGenerationBackend==engine::FrameGenerationBackend::Vfg?
-        std::span<const uint32_t>(engine::kVfgMultiplierChoices):settings().frameGenerationBackend==engine::FrameGenerationBackend::Anr?std::span<const uint32_t>(engine::kAnrMultiplierChoices):std::span<const uint32_t>(engine::kFgMultiplierChoices);
-    for (const auto choice : choices) {
+    for (const auto choice : engine::kFgMultiplierChoices) {
         const int m = int(choice);
         if (m < 2 || m > ceiling) continue;
         QVariantMap item;
@@ -501,8 +493,7 @@ void QmlPlayerBridge::setFgAutoMultiplier(bool value) {
 // sourceFps 来自容器/DASH 元数据；拿不到就返回 false，由首帧后的决策兜底。
 
 void QmlPlayerBridge::applyFgMultiplier(int multiplier) {
-    const auto choices=settings().frameGenerationBackend==engine::FrameGenerationBackend::Vfg?
-        std::span<const uint32_t>(engine::kVfgMultiplierChoices):std::span<const uint32_t>(engine::kFgMultiplierChoices);
+    const auto choices=std::span<const uint32_t>(engine::kFgMultiplierChoices);
     const bool legal = std::find(choices.begin(),choices.end(),uint32_t(std::max(multiplier,0)))!=choices.end();
     if (!legal || multiplier > fgMaxMultiplier()) {
         emit notice(tr("补帧倍率超出当前后端范围"), true); return;
