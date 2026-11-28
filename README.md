@@ -79,7 +79,9 @@ flowchart LR
 
 ## 🚀 다운로드 및 실행
 
-[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 `FrameDoubler_v300.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
+[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 `FrameDoubler_v301.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
+
+3.0.0을 사용 중이라면 앱의 업데이트 알림에서도 설치할 수 있습니다.
 
 1. 처음 실행하면 NVIDIA 런타임(약 600MB)을 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)에서 내려받아 설치합니다. 한 번만 설치하면 되고, 앱을 업데이트해도 유지됩니다.
 2. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
@@ -205,7 +207,7 @@ FrameDoubler는 한 Windows 로그인 세션에서 창 하나만 사용합니다
 <summary>NVIDIA 런타임은 왜 따로 받나요?</summary>
 <br>
 
-프레임 생성과 화질 개선에 쓰는 NVIDIA 구성 요소가 약 600MB라서 앱과 분리해 배포합니다. 앱은 파일 크기와 SHA-256을 확인한 뒤 프로그램 폴더의 `runtime\`에 설치합니다. 자동 설치를 쓰지 않으려면 런타임 릴리스의 `NVIDIA-runtime.zip`을 `FrameDoubler.exe`가 있는 폴더에 풀면 됩니다.
+프레임 생성과 화질 개선에 쓰는 NVIDIA 구성 요소가 약 600MB라서 앱과 분리해 배포합니다. 앱은 파일 크기와 SHA-256을 확인한 뒤 프로그램 폴더의 `runtime\`에 설치합니다. 3.0.1에서 수동으로 설치하려면 [NVIDIA-runtime-310.9.16.zip](https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip)을 `FrameDoubler.exe`가 있는 폴더에 풀면 됩니다.
 </details>
 
 <details>
@@ -245,7 +247,7 @@ FrameDoubler는 한 Windows 로그인 세션에서 창 하나만 사용합니다
 | --- | --- |
 | 배포 형태 | 오픈 소스 (GNU GPL v3.0) |
 | 소스 코드 | 공개 |
-| 기반 프로젝트 | Veyra 2.2.1, PushFPS (모두 GPL-3.0) |
+| 기반 프로젝트 | Veyra, PushFPS (모두 GPL-3.0) |
 
 - **허용:** 누구나 무료로 사용·복제·수정·배포할 수 있으며, 상업적으로 이용할 수도 있습니다.
 - **조건:** 수정하거나 배포할 때는 같은 GPL-3.0으로 소스 코드를 함께 공개하고, 저작권 표시와 라이선스 전문을 유지해야 합니다. 소프트웨어는 어떠한 보증 없이 있는 그대로 제공됩니다.
@@ -257,7 +259,7 @@ FrameDoubler 3.0은 아래 GPL-3.0 프로젝트를 수정한 저작물입니다.
 
 | 프로젝트 | 저작권 | 가져온 부분 |
 | --- | --- | --- |
-| [Veyra](https://github.com/Likely7/Veyra-NRVideo) 2.2.1 | Likely7 and the Veyra contributors | 영상 엔진, CFR 녹화 경로 |
+| [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 and the Veyra contributors | 영상 엔진, CFR 녹화 경로 |
 | [PushFPS](https://github.com/DosukaSOL/PushFPS) | DosukaSOL and the PushFPS contributors | 캡처 진단, HUD 보호, 녹화 편의 기능 |
 
 ### 제3자 구성 요소
@@ -268,6 +270,7 @@ FrameDoubler 3.0은 아래 GPL-3.0 프로젝트를 수정한 저작물입니다.
 - 디코딩과 인코딩: [FFmpeg](https://ffmpeg.org/)
 - 캡처: [libdshowcapture](https://github.com/obsproject/libdshowcapture) (LGPL-2.1), Elgato NitLink (MIT), Magewell Capture SDK
 - 아이콘: [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT)
+- 글꼴: [Pretendard Variable](licenses/PRETENDARD-OFL.txt) (SIL OFL 1.1)
 - 기타: NVIDIA NVAPI (MIT), Anime4K (MIT), Win32CaptureSample (MIT)
 - NVIDIA 런타임(DLSS, VFG 등)은 앱과 분리해 [런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)로 배포하며, NVIDIA의 배포 조건을 따릅니다.
 
