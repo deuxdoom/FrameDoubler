@@ -8,8 +8,10 @@ Item {
     readonly property var r: framedoubler.runtimeInstall
     property bool hiddenByUser: false
     property bool started: false
-    readonly property bool done: started && r.installed === true
-    readonly property bool shown: started && !hiddenByUser && (r.installed !== true || done)
+    // Replacing an older runtime (Settings → Components) rather than a first install.
+    property bool updating: false
+    readonly property bool done: started && (updating ? r.version === r.latestVersion : r.installed === true)
+    readonly property bool shown: started && !hiddenByUser && (updating || r.installed !== true || done)
     readonly property bool blocksUpdates: shown || r.active === true || countdown > 0
     visible: shown
 
@@ -18,10 +20,22 @@ Item {
         started = true
         framedoubler.installRuntime()
     }
+    function beginUpdate() {
+        if (r.updateAvailable !== true || r.disabled === true) return
+        // updating first: with started alone the old runtime already reads as done.
+        updating = true
+        hiddenByUser = false
+        started = true
+        framedoubler.updateRuntime()
+    }
 
     // Restart on its own when nothing is open; a running capture keeps going until the user chooses.
     property int countdown: 0
-    onDoneChanged: if (done) { countdown = framedoubler.hasSource ? 0 : 5; if (countdown > 0) tick.start() }
+    onDoneChanged: {
+        if (!done) { tick.stop(); countdown = 0; return }
+        countdown = framedoubler.hasSource ? 0 : 5
+        if (countdown > 0) tick.start()
+    }
     Timer {
         id: tick
         interval: 1000
@@ -58,7 +72,8 @@ Item {
                 Image { source: "fd-symbol.png"; width: 28; height: 28; anchors.verticalCenter: parent.verticalCenter }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: dlg.done ? qsTr("NVIDIA 런타임 설치 완료") : qsTr("NVIDIA 런타임 설치")
+                    text: dlg.updating ? (dlg.done ? qsTr("NVIDIA 런타임 업데이트 완료") : qsTr("NVIDIA 런타임 업데이트"))
+                                       : dlg.done ? qsTr("NVIDIA 런타임 설치 완료") : qsTr("NVIDIA 런타임 설치")
                     color: Theme.t1
                     font.family: Theme.fontUi
                     font.pixelSize: 17
@@ -75,7 +90,9 @@ Item {
                 text: dlg.done
                       ? (dlg.countdown > 0 ? qsTr("구성 요소를 적용하기 위해 %1초 뒤 다시 시작합니다.").arg(dlg.countdown)
                                            : qsTr("구성 요소를 적용하려면 다시 시작하세요."))
-                      : qsTr("프레임 생성(DLSS FG·NVIDIA VFG), NR, 초해상도, RTX Video HDR에 필요한 NVIDIA 구성 요소를 FrameDoubler 공식 릴리스에서 자동으로 내려받습니다. 파일은 원본 그대로 쓰고, 내려받은 파일의 SHA-256을 확인한 뒤 FrameDoubler 폴더에 설치합니다.")
+                      : dlg.updating
+                        ? qsTr("NVIDIA 런타임을 %1에서 %2(으)로 업데이트합니다. 새 런타임을 FrameDoubler 공식 릴리스에서 내려받아 SHA-256을 확인한 뒤 기존 런타임과 바꿉니다.").arg(dlg.r.version || "").arg(dlg.r.latestVersion || "")
+                        : qsTr("프레임 생성(DLSS FG·NVIDIA VFG), NR, 초해상도, RTX Video HDR에 필요한 NVIDIA 구성 요소를 FrameDoubler 공식 릴리스에서 자동으로 내려받습니다. 파일은 원본 그대로 쓰고, 내려받은 파일의 SHA-256을 확인한 뒤 FrameDoubler 폴더에 설치합니다.")
             }
 
             // Progress

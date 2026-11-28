@@ -466,6 +466,11 @@ void QmlPlayerBridge::autoResumeLastSource(bool allowCapture) {
             framedoubler::log::info("ui-startup", "automatic capture skipped until the NVIDIA runtime is installed");
             return;
         }
+        // Loading the runtime now would block its replacement.
+        if (runtime.value(QStringLiteral("updateAtStart")).toBool() || runtime.value(QStringLiteral("active")).toBool()) {
+            framedoubler::log::info("ui-startup", "automatic capture skipped while the NVIDIA runtime updates");
+            return;
+        }
     }
     framedoubler::log::info("ui-startup","automatically resuming the last source");
     resumeLastSource();

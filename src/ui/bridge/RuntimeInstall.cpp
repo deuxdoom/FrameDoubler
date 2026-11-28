@@ -6,6 +6,9 @@
 #include "framedoubler/Log.h"
 #include "framedoubler/RuntimePaths.h"
 #include <QCoreApplication>
+#include <QFileInfo>
+#include <QUrl>
+#include <filesystem>
 #include <array>
 #include <format>
 #include <string_view>
@@ -99,26 +102,55 @@ constexpr ModelAsset legacyInstalledRuntime{
     .members = legacyRuntimeFiles,
     .allowAdditionalFiles = true,
 };
+constexpr const char* kRuntimeVersion = "310.9.16";
+constexpr const char* kLegacyRuntimeVersion = "310.7.0";
 QString runtimeRoot() { return QString::fromStdWString(runtime::applicationRoot().wstring()); }
 bool downloadsDisabled() { return qEnvironmentVariableIsSet("FRAMEDOUBLER_NO_RUNTIME_DOWNLOAD"); }
+// A loaded runtime DLL keeps the folder from being replaced.
+bool runtimeModulesLoaded() {
+    const auto folder = runtime::applicationRoot() / runtimeAsset.destination;
+    for (const auto& file : runtimeFiles) {
+        const std::string_view name = file.name;
+        if (!name.ends_with(".dll")) continue;
+        const auto dll = (folder / std::filesystem::path(name).make_preferred()).wstring();
+        if (GetModuleHandleW(dll.c_str())) return true;
+    }
+    return false;
+}
 } // namespace
 
 QVariantMap QmlPlayerBridge::runtimeInstall() const {
     if (!impl_->runtimeChecked) {
         impl_->runtimeChecked = true;
         const auto root = runtimeRoot();
-        impl_->runtimeInstalled = ModelAssets::verify(root, runtimeAsset, false)
-                               || ModelAssets::verify(root, legacyInstalledRuntime, false);
-        framedoubler::log::info("runtime-install", std::format("installed={} root={}", impl_->runtimeInstalled,
-                                                         root.toStdString()));
+        impl_->runtimeCurrent = ModelAssets::verify(root, runtimeAsset, false);
+        impl_->runtimeLegacy = !impl_->runtimeCurrent && ModelAssets::verify(root, legacyInstalledRuntime, false);
+        impl_->runtimeInstalled = impl_->runtimeCurrent || impl_->runtimeLegacy;
+        // Set by updateRuntime() before a restart; read once so a failed update cannot loop.
+        if (impl_->prefBool("runtimeUpdatePending", false)) {
+            impl_->prefs.remove(QStringLiteral("runtimeUpdatePending"));
+            impl_->savePrefs();
+            impl_->runtimeUpdateAtStart = impl_->runtimeLegacy;
+        }
+        framedoubler::log::info("runtime-install", std::format("installed={} version={} updateAtStart={} root={}", impl_->runtimeInstalled,
+            impl_->runtimeCurrent ? kRuntimeVersion : impl_->runtimeLegacy ? kLegacyRuntimeVersion : "none",
+            impl_->runtimeUpdateAtStart, root.toStdString()));
     }
     const auto* job = impl_->runtimeInstaller;
     const bool active = job && job->downloading();
     const qint64 got = job ? std::min(job->received(), runtimeAsset.bytes) : 0;
+    const bool missing = impl_->runtimeUpdating ? !impl_->runtimeCurrent : !impl_->runtimeInstalled;
     return {
         {"installed", impl_->runtimeInstalled},
+        {"version", impl_->runtimeCurrent ? QString::fromLatin1(kRuntimeVersion)
+                    : impl_->runtimeLegacy ? QString::fromLatin1(kLegacyRuntimeVersion) : QString()},
+        {"latestVersion", QString::fromLatin1(kRuntimeVersion)},
+        {"updateAvailable", impl_->runtimeLegacy},
+        {"updating", impl_->runtimeUpdating},
+        {"updateAtStart", impl_->runtimeUpdateAtStart},
+        {"path", QDir::toNativeSeparators(QDir(runtimeRoot()).filePath(QString::fromLatin1(runtimeAsset.destination)))},
         {"active", active},
-        {"failed", job && !active && !impl_->runtimeInstalled},
+        {"failed", job && !active && missing},
         {"disabled", downloadsDisabled()},
         {"percent", int(got * 100 / runtimeAsset.bytes)},
         {"receivedMB", double(got) / 1048576.0},
@@ -140,16 +172,18 @@ void QmlPlayerBridge::installRuntime() {
     job->setParent(this);
     job->refreshInstalled();
     if (job->installed()) {
-        impl_->runtimeInstalled = impl_->runtimeChecked = true;
+        impl_->runtimeInstalled = impl_->runtimeCurrent = impl_->runtimeChecked = true;
+        impl_->runtimeLegacy = false;
         emit runtimeInstallChanged();
         return;
     }
     connect(job, &ModelAssets::changed, this, [this, current = job] {
         if (current != impl_->runtimeInstaller) return;
         if (!current->downloading()) {
-            impl_->runtimeInstalled = current->installed();
             impl_->runtimeChecked = true;
-            if (impl_->runtimeInstalled) {
+            if (current->installed()) {
+                impl_->runtimeInstalled = impl_->runtimeCurrent = true;
+                impl_->runtimeLegacy = false;
                 framedoubler::log::info("runtime-install", "NVIDIA runtime installed");
                 (void)currentEffectCapabilities(true);
                 emit effectCapabilitiesChanged();
@@ -163,6 +197,33 @@ void QmlPlayerBridge::installRuntime() {
     framedoubler::log::info("runtime-install", std::format("download {} -> {}/runtime", runtimeAsset.url, runtimeRoot().toStdString()));
     job->download();
     emit runtimeInstallChanged();
+}
+
+void QmlPlayerBridge::updateRuntime() {
+    (void)runtimeInstall();
+    if (!impl_->runtimeLegacy || (impl_->runtimeInstaller && impl_->runtimeInstaller->downloading())) return;
+    if (downloadsDisabled()) {
+        framedoubler::log::info("runtime-install", "update skipped: FRAMEDOUBLER_NO_RUNTIME_DOWNLOAD");
+        return;
+    }
+    if (impl_->snapshot.running || runtimeModulesLoaded()) {
+        framedoubler::log::info("runtime-install", std::format("update after restart: running={} modulesLoaded={}",
+            impl_->snapshot.running, runtimeModulesLoaded()));
+        if (!setPreference(QStringLiteral("runtimeUpdatePending"), true)) return;
+        qApp->setProperty("frameDoublerRestartPage", QStringLiteral("home"));
+        requestApplicationRestart(false);
+        return;
+    }
+    framedoubler::log::info("runtime-install", std::format("update {} -> {}", kLegacyRuntimeVersion, kRuntimeVersion));
+    impl_->runtimeUpdating = true;
+    impl_->runtimeUpdateAtStart = false;
+    installRuntime();
+}
+
+void QmlPlayerBridge::openRuntimeFolder() {
+    const QString folder = QDir(runtimeRoot()).filePath(QString::fromLatin1(runtimeAsset.destination));
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo::exists(folder) ? folder : runtimeRoot())))
+        emit notice(tr("无法打开目录：%1").arg(QDir::toNativeSeparators(folder)), true);
 }
 
 void QmlPlayerBridge::cancelRuntimeInstall() {

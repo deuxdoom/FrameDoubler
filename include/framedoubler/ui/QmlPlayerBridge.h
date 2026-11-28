@@ -670,6 +670,9 @@ public:
     Q_INVOKABLE void installRuntime();
     Q_INVOKABLE void cancelRuntimeInstall();
     Q_INVOKABLE void restartAfterRuntimeInstall();
+    // Replaces an older installed runtime; restarts first when its DLLs are in use.
+    Q_INVOKABLE void updateRuntime();
+    Q_INVOKABLE void openRuntimeFolder();
     // FrameDoubler: FrameDoubler.lnk on the desktop, once per copy (DesktopShortcut.cpp).
     void createDesktopShortcutOnFirstRun();
     // FrameDoubler, ported from PushFPS 4.5.5 (src/ui/bridge/FdPorts.cpp, todo P3): automatic HUD detection,
@@ -1391,6 +1394,11 @@ public:
     Q_INVOKABLE QString diagnosticsReport() const;
     Q_INVOKABLE void openProjectPage();
     Q_INVOKABLE void copyDiagnostics();
+    // homepage, source, license, veyra, pushfps
+    Q_INVOKABLE void openLink(const QString& key);
+    QString performanceReport() const;
+    Q_INVOKABLE bool copyPerformanceReport();
+    Q_INVOKABLE bool setAlwaysOnTop(QObject* window, bool onTop);
     Q_INVOKABLE QVariantMap fdLiveStats() const;
     Q_INVOKABLE void fdBenchmarkBegin();
     Q_INVOKABLE QVariantMap fdBenchmarkEnd();

@@ -26,4 +26,7 @@ inline constexpr const char* kRuntimeDownloadUrl = "https://github.com/deuxdoom/
 // The project FrameDoubler is built on; credited in About and the README.
 inline constexpr const char* kUpstreamName = "Veyra";
 inline constexpr const char* kUpstreamUrl = "https://github.com/Likely7/Veyra-NRVideo";
+// Features ported from PushFPS (DosukaSOL); credited in About.
+inline constexpr const char* kPushFpsUrl = "https://github.com/DosukaSOL/PushFPS";
+inline constexpr const char* kLicenseUrl = "https://github.com/deuxdoom/FrameDoubler/blob/main/LICENSE";
 }

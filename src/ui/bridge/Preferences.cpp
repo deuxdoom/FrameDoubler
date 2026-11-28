@@ -9,6 +9,10 @@
 #include "framedoubler/pipeline/FdEnhanceShape.h"
 #include "framedoubler/sink/SoundProfile.h"
 #include <QColor>
+#include <QSysInfo>
+#include <QWindow>
+#include "framedoubler/engine/PerfReport.h"
+#include "framedoubler/gfx/D3D12DeviceContext.h"
 
 namespace framedoubler::ui {
 namespace {
@@ -156,6 +160,89 @@ void QmlPlayerBridge::copyDiagnostics() {
     }
 }
 
+void QmlPlayerBridge::openLink(const QString& key) {
+    QUrl url;
+    if (key == u"homepage") url = QUrl(QString::fromLatin1(brand::kHomepageUrl));
+    else if (key == u"source") url = QUrl(QString::fromLatin1(brand::kRepositoryUrl));
+    else if (key == u"veyra") url = QUrl(QString::fromLatin1(brand::kUpstreamUrl));
+    else if (key == u"pushfps") url = QUrl(QString::fromLatin1(brand::kPushFpsUrl));
+    else if (key == u"license") {
+        const QString local = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("licenses/LICENSE"));
+        url = QFileInfo::exists(local) ? QUrl::fromLocalFile(local) : QUrl(QString::fromLatin1(brand::kLicenseUrl));
+    }
+    if (!url.isValid() || url.isEmpty()) return;
+    if (!QDesktopServices::openUrl(url)) emit notice(tr("无法打开浏览器"), true);
+}
+
+// The z-order only: Qt's WindowStaysOnTopHint can recreate the native window,
+// which the video child window cannot follow (PushFPS).
+bool QmlPlayerBridge::setAlwaysOnTop(QObject* window, bool onTop) {
+    auto* w = qobject_cast<QWindow*>(window);
+    if (!w) return false;
+    const auto hwnd = reinterpret_cast<HWND>(w->winId());
+    if (!hwnd) return false;
+    const BOOL ok = SetWindowPos(hwnd, onTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    if (!ok) framedoubler::log::warn("ui-window", std::format("always on top failed error={}", GetLastError()));
+    return ok != FALSE;
+}
+
+QString QmlPlayerBridge::performanceReport() const {
+    const auto& s = impl_->snapshot;
+    const auto& flow = s.metrics.flow;
+    engine::perfreport::Facts f;
+    f.version = version().toStdString();
+    f.windows = QSysInfo::kernelVersion().toStdString();
+    f.runtime = runtimeInstall().value(QStringLiteral("version")).toString().toStdString();
+    if (const auto* adapter = engineAdapterDesc()) {
+        f.gpu = QString::fromWCharArray(adapter->Description).toStdString();
+        f.gpuMemoryMb = uint64_t(adapter->DedicatedVideoMemory) >> 20;
+        if (adapter->VendorId == 0x10DE) f.driver = QString::fromStdWString(gfx::nvidiaDriverVersion()).toStdString();
+    }
+    f.displayHz = impl_->displayRefreshHz;
+    f.vrrState = vrrState();
+    f.playing = s.running && !s.image && hasSource();
+    f.capture = s.capture;
+    f.sourceWidth = s.sourceWidth; f.sourceHeight = s.sourceHeight;
+    f.sourceFps = s.nominalSourceFps;
+    f.hdr = s.sourceHdr;
+    if (s.capture) { f.captureFps = s.captureFps; f.captureReceived = s.captureReceived; f.captureDropped = s.captureDropped; }
+    f.contentFps = s.contentFps;
+    f.fgOn = fgEnabled();
+    if (f.fgOn) {
+        f.fgMethod = fgBackendName().toStdString();
+        static constexpr const char* qualities[] = {"low", "medium", "high", "high-medium", "high-low", "medium-low"};
+        const int q = vfgQuality();
+        if (f.fgMethod == "vfg" && q >= 0 && q < 6) f.fgQuality = qualities[q];
+        f.multiplier = uint32_t(std::max(1, fgMultiplier()));
+        f.multiplierNow = s.previewFgMultiplier;
+    }
+    f.duplicateRemoval = contentRate();
+    const int cap = outputRateMode();
+    f.outputCap = cap == 0 ? "off" : cap == 1 ? "display" : std::to_string(int(std::lround(outputCustomFps())));
+    f.nr = nrAnyEnabled(); f.sr = srEnabled(); f.videoHdr = videoHdr();
+    f.ratesReady = flow.rateWindowReady;
+    f.fgActive = s.fgActive; f.budgetLimited = s.fgBudgetLimited;
+    f.capSkipping = s.captureFgCapped; f.staticPreview = s.captureStaticPreview;
+    f.realFps = flow.realPresentFps; f.generatedFps = flow.generatedPresentFps;
+    f.presentedFps = s.submissionFps; f.low1Fps = s.submissionLow1Fps;
+    f.latencyMs = flow.softwareLatencyMs; f.latencyP95Ms = flow.softwareLatencyP95Ms; f.latencySamples = flow.latencySamples;
+    if (gpuUtilizationKnown()) f.gpuPercent = gpuUtilization();
+    return QString::fromStdString(engine::perfreport::json(f));
+}
+
+bool QmlPlayerBridge::copyPerformanceReport() {
+    auto* clipboard = QGuiApplication::clipboard();
+    if (!clipboard) { emit notice(tr("无法复制到剪贴板"), true); return false; }
+    const QString report = performanceReport();
+    clipboard->setText(report);
+    const bool playing = impl_->snapshot.running && !impl_->snapshot.image && hasSource();
+    framedoubler::log::info("perf-report", std::format("copied playing={} bytes={}", playing, report.size()));
+    emit notice(playing ? tr("성능 보고서를 복사했습니다. 개인 정보 없이 문제 신고에 붙여 넣을 수 있습니다.")
+                        : tr("성능 보고서를 복사했습니다. 지금은 화면이 없어 그래픽 카드와 설정만 들어 있습니다."), false);
+    return true;
+}
+
 
 // --- shell preferences (P4-f / P4-c / P4-d) --------------------------------
 QVariantMap QmlPlayerBridge::preferences() const { return impl_->prefs; }
@@ -241,7 +328,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "fdHudStill", "fdCrosshairHold", "fdLatencyOverlay", "fdAutoFullscreen",
                                    "recordAsk", "recordVertical", "recordVerticalFill", "recordVerticalCopy", "captureCrop", "fdAmbientFill",
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
-                                   "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray"};
+                                   "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
+                                   "runtimeUpdatePending", "alwaysOnTop"};
     QVariant stored;
     if (ranges.contains(key)) {
         bool ok = false; const int n = value.toInt(&ok);
@@ -296,11 +384,13 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         stored = v;
     } else if (key == QLatin1String("palette")) {
         const QString v = value.toString();
-        if (v != QLatin1String("sunset") && v != QLatin1String("classic") && v != QLatin1String("dusk")) return false;
-        stored = v == QLatin1String("dusk") ? QStringLiteral("sunset") : v;
+        static const QStringList palettes{"sunset", "dusk", "alien", "classic", "blossom", "ruby", "mocha", "nebula", "midnight"};
+        if (!palettes.contains(v)) return false;
+        stored = v;
     } else if (key == QLatin1String("accent")) {
         const QString v = value.toString();
-        if (v != QLatin1String("orange") && v != QLatin1String("white")) return false;
+        static const QStringList accents{"orange", "white", "pink", "red", "brown", "purple", "blue"};
+        if (!accents.contains(v)) return false;
         stored = v;
     } else if (key == QLatin1String("backdrop")) {
         bool ok = false; const int n = value.toInt(&ok);

@@ -395,6 +395,8 @@ struct QmlPlayerBridge::Impl {
     QVariantList componentList; bool componentListRead = false;
     ModelAssets* runtimeInstaller = nullptr; // FrameDoubler: NVIDIA runtime from FrameDoubler's release (RuntimeInstall.cpp).
     bool runtimeInstalled = false, runtimeChecked = false;
+    // Current: the release this build downloads; legacy: the 3.0.0 runtime (DLSS SR 310.7).
+    bool runtimeCurrent = false, runtimeLegacy = false, runtimeUpdating = false, runtimeUpdateAtStart = false;
     bool liveCompanionCap = false;   // updateLiveCompanionCompat
     int captureHiddenRates = 0;   // set with captureRateCache
     template <class Build> const QVariantList& captureList(CaptureListCache& cache, const std::wstring& a, const std::wstring& b, Build&& build) {

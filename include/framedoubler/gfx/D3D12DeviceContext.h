@@ -36,6 +36,8 @@ struct AdapterInfo {
 // processes, which create their own device, inherit it.
 void setPreferredAdapterLuid(uint64_t luid);
 uint64_t preferredAdapterLuid();
+// The NVIDIA display driver version from the registry, empty when unknown.
+std::wstring nvidiaDriverVersion();
 
 struct DeviceContextDesc {
     bool enableDebugLayer = false;

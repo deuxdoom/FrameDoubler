@@ -17,6 +17,7 @@ VPage {
     property Item fullscreenBackground
 
     property string section: "look"
+    readonly property var runtimeState: framedoubler.runtimeInstall
     property bool hdrAdvancedExpanded: false
     // The shortcut row waiting for a new key ("" = none).
     property string capturingKey: ""
@@ -186,51 +187,179 @@ VPage {
                             PortraitBackgroundSettings { controller: root.fullscreenBackground }
                         }
                     }
+                    VH3 { text: qsTr("颜色"); Layout.topMargin: 6 }
                     VGroup {
-                        // FrameDoubler: Sunset is the default appearance (2026-11-27).
+                        // FrameDoubler colour sets (2026-11-29): Sunset stays the default.
                         VRow {
-                            label: qsTr("界面配色")
-                            VSeg {
-                                objectName: "set-palette"
-                                options: [{ id: "sunset", label: qsTr("日落") }, { id: "classic", label: qsTr("经典") }]
-                                current: Theme.sunset ? "sunset" : "classic"
-                                onPicked: id => framedoubler.setPreference("palette", id)
+                            objectName: "set-theme-row"
+                            label: qsTr("主题")
+                            hint: qsTr("화면 바탕색입니다. 기본은 선셋이며, 강조색은 테마와 따로 고를 수 있습니다.")
+                            hintBelow: true
+                            RowLayout {
+                                id: themePicker
+                                spacing: 12
+                                readonly property var themes: [
+                                    { id: "sunset", tip: qsTr("日落") }, { id: "dusk", tip: qsTr("더스크") },
+                                    { id: "alien", tip: qsTr("에일리언") }, { id: "classic", tip: qsTr("经典") },
+                                    { id: "blossom", tip: qsTr("블라썸") }, { id: "ruby", tip: qsTr("루비") },
+                                    { id: "mocha", tip: qsTr("모카") }, { id: "nebula", tip: qsTr("네뷸라") },
+                                    { id: "midnight", tip: qsTr("미드나이트") }]
+                                Text {
+                                    objectName: "set-theme-name"
+                                    text: (themePicker.themes.find(t => t.id === Theme.paletteShown) || themePicker.themes[0]).tip
+                                    color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12
+                                }
+                                Row {
+                                    objectName: "set-palette"
+                                    spacing: 8
+                                    Repeater {
+                                        model: themePicker.themes
+                                        delegate: Rectangle {
+                                            id: themeTile
+                                            required property var modelData
+                                            readonly property var look: Theme.surfaceOf(modelData.id)
+                                            readonly property bool on: Theme.paletteShown === modelData.id
+                                            objectName: "set-palette-" + modelData.id
+                                            width: 50; height: 36; radius: 8
+                                            antialiasing: true
+                                            color: look.bgInner
+                                            border.width: on ? 2 : 1
+                                            border.color: on ? Theme.accent : tileHover.hovered ? Theme.t3 : Theme.stroke2
+                                            // A card of that theme: two lines of text and a switch in the accent.
+                                            Rectangle {
+                                                x: 6; y: 6; width: parent.width - 12; height: parent.height - 12; radius: 5
+                                                color: themeTile.look.card3
+                                                antialiasing: true
+                                                Rectangle { x: 6; y: 7; width: 18; height: 3; radius: 1.5; color: Theme.t1; opacity: 0.85 }
+                                                Rectangle { x: 6; y: 14; width: 11; height: 3; radius: 1.5; color: Theme.t1; opacity: 0.4 }
+                                                Rectangle {
+                                                    anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter
+                                                    width: 12; height: 8; radius: 4
+                                                    color: Theme.accentShown === "orange" ? themeTile.look.accent : Theme.accent
+                                                }
+                                            }
+                                            HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: framedoubler.setPreference("palette", themeTile.modelData.id) }
+                                            ToolTip.visible: tileHover.hovered
+                                            ToolTip.text: modelData.tip
+                                            Accessible.role: Accessible.RadioButton
+                                            Accessible.name: modelData.tip
+                                            Accessible.checked: on
+                                        }
+                                    }
+                                }
                             }
                         }
                         VRow {
                             label: qsTr("强调色")
                             hint: qsTr("开关、进度、选中状态")
-                            // .swatch: two colour dots, the chosen one ringed and 1.12x.
-                            Row {
-                                objectName: "set-accent"
-                                spacing: 10
-                                Repeater {
-                                    model: [{ id: "orange", c: "#FF6B3D", tip: Theme.sunset ? qsTr("日落渐变") : qsTr("橙色") },
-                                            { id: "white", c: Theme.sunset ? "#FFF5EF" : "#F3F3F5", tip: qsTr("白色光晕") }]
-                                    delegate: Rectangle {
-                                        id: swatch
-                                        required property var modelData
-                                        readonly property bool on: (framedoubler.preferences.accent || "orange") === modelData.id
-                                        objectName: "set-accent-" + modelData.id
-                                        width: 24; height: 24; radius: 12
-                                        color: modelData.c
-                                        gradient: Theme.sunset && modelData.id === "orange" ? sunset : null
-                                        Gradient {
-                                            id: sunset
-                                            orientation: Gradient.Horizontal
-                                            GradientStop { position: 0.0; color: Theme.accentFrom }
-                                            GradientStop { position: 1.0; color: Theme.accentTo }
+                            RowLayout {
+                                id: accentPicker
+                                spacing: 12
+                                readonly property var accentList: [
+                                    { id: "orange", tip: Theme.accentGradient || Theme.surface.gradient ? qsTr("日落渐变") : Theme.paletteShown === "alien" ? qsTr("에일리언 그린") : qsTr("橙色") }, { id: "white", tip: qsTr("白色光晕") },
+                                    { id: "pink", tip: qsTr("핑크") }, { id: "red", tip: qsTr("레드") },
+                                    { id: "brown", tip: qsTr("브라운") }, { id: "purple", tip: qsTr("퍼플") },
+                                    { id: "blue", tip: qsTr("블루") }]
+                                Text {
+                                    objectName: "set-accent-name"
+                                    text: (accentPicker.accentList.find(a => a.id === Theme.accentShown) || accentPicker.accentList[0]).tip
+                                    color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12
+                                }
+                                Row {
+                                    objectName: "set-accent"
+                                    spacing: 10
+                                    Repeater {
+                                        model: accentPicker.accentList
+                                        // No scale transform: the ring and the dot are separate antialiased
+                                        // circles, so the software renderer draws both edges smooth.
+                                        delegate: Item {
+                                            id: swatch
+                                            required property var modelData
+                                            readonly property bool on: Theme.accentShown === modelData.id
+                                            objectName: "set-accent-" + modelData.id
+                                            width: 28; height: 28
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                radius: width / 2
+                                                antialiasing: true
+                                                color: "transparent"
+                                                border.width: 2
+                                                border.color: Theme.t1
+                                                opacity: swatch.on ? 1 : 0
+                                                Behavior on opacity { NumberAnimation { duration: Theme.d(160) } }
+                                            }
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                width: swatch.on ? 20 : (swHover.hovered ? 24 : 22)
+                                                height: width
+                                                radius: width / 2
+                                                antialiasing: true
+                                                color: Theme.accents[swatch.modelData.id].color
+                                                gradient: Theme.surface.gradient && swatch.modelData.id === "orange" ? sunsetFill : null
+                                                Gradient {
+                                                    id: sunsetFill
+                                                    orientation: Gradient.Horizontal
+                                                    GradientStop { position: 0.0; color: Theme.accentFrom }
+                                                    GradientStop { position: 1.0; color: Theme.accentTo }
+                                                }
+                                                Behavior on width { NumberAnimation { duration: Theme.d(220); easing.type: Easing.OutCubic } }
+                                            }
+                                            HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: framedoubler.setPreference("accent", swatch.modelData.id) }
+                                            ToolTip.visible: swHover.hovered
+                                            ToolTip.text: modelData.tip
+                                            Accessible.role: Accessible.RadioButton
+                                            Accessible.name: modelData.tip
+                                            Accessible.checked: on
                                         }
-                                        border.width: 2
-                                        border.color: on ? "#FFFFFF" : "transparent"
-                                        scale: on ? 1.12 : 1
-                                        Behavior on scale { NumberAnimation { duration: Theme.d(400); easing.bezierCurve: Theme.spring } }
-                                        HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: framedoubler.setPreference("accent", modelData.id) }
-                                        ToolTip.visible: swHover.hovered
-                                        ToolTip.text: modelData.tip
                                     }
                                 }
+                            }
+                        }
+                        VRow {
+                            visible: Theme.backdropAvailable
+                            label: qsTr("背景渐变强度")
+                            hint: Theme.surface.gradient ? qsTr("日落天空的渐变强度，带抖动防色带") : qsTr("深黑底上的极轻渐变与抖动（防色带）")
+                            VSeg {
+                                objectName: "set-backdrop"
+                                options: [{ id: "0", label: qsTr("无") }, { id: "1", label: qsTr("轻") }, { id: "2", label: qsTr("中") }]
+                                current: String(framedoubler.preferences.backdrop !== undefined ? framedoubler.preferences.backdrop : 1)
+                                onPicked: id => framedoubler.setPreference("backdrop", Number(id))
+                            }
+                        }
+                    }
+                    VH3 { text: qsTr("窗口与操作"); Layout.topMargin: 6 }
+                    VGroup {
+                        VRow {
+                            label: qsTr("간단 모드 독")
+                            hint: qsTr("간단 모드와 전체 화면에서 평소에는 숨기고, 포인터를 창 아래쪽 끝으로 가져가면 나타납니다.")
+                            VSeg {
+                                objectName: "set-dock"
+                                options: [{ id: "auto", label: qsTr("自动隐藏") }, { id: "always", label: qsTr("始终显示") }]
+                                current: framedoubler.preferences.dockPinned === true ? "always" : "auto"
+                                onPicked: id => framedoubler.setPreference("dockPinned", id === "always")
+                            }
+                        }
+                        VRow {
+                            objectName: "set-readout-size-row"
+                            label: qsTr("画面读数大小")
+                            hint: qsTr("画面上的延迟和帧率读数。坐得远或用手柄玩时，大一些更容易看清")
+                            VSeg {
+                                objectName: "set-readout-size"
+                                options: [{ id: "0", label: qsTr("标准") }, { id: "1", label: qsTr("大") }, { id: "2", label: qsTr("特大") }]
+                                current: String(Math.max(0, Math.min(2, Number(framedoubler.preferences.fdLatencySize || 0))))
+                                onPicked: id => framedoubler.setPreference("fdLatencySize", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("界面缩放")
+                            hint: (framedoubler.preferences.uiScale || 0) !== framedoubler.uiScaleActive ? qsTr("重启后生效") : qsTr("自动 = 跟随 Windows 显示缩放")
+                            VSeg {
+                                objectName: "set-scale"
+                                options: [{ id: "0", label: qsTr("自动") }, { id: "100", label: "100%" }, { id: "125", label: "125%" }, { id: "150", label: "150%" }]
+                                current: String(framedoubler.preferences.uiScale || 0)
+                                onPicked: id => framedoubler.setPreference("uiScale", Number(id))
                             }
                         }
                         VRow {
@@ -251,26 +380,9 @@ VPage {
                                 onPicked: id => framedoubler.setPreference("sliderKeyStep", Number(id))
                             }
                         }
-                        VRow {
-                            label: qsTr("背景渐变强度")
-                            hint: Theme.sunset ? qsTr("日落天空的渐变强度，带抖动防色带") : qsTr("深黑底上的极轻渐变与抖动（防色带）")
-                            VSeg {
-                                objectName: "set-backdrop"
-                                options: [{ id: "0", label: qsTr("无") }, { id: "1", label: qsTr("轻") }, { id: "2", label: qsTr("中") }]
-                                current: String(framedoubler.preferences.backdrop !== undefined ? framedoubler.preferences.backdrop : 1)
-                                onPicked: id => framedoubler.setPreference("backdrop", Number(id))
-                            }
-                        }
-                        VRow {
-                            label: qsTr("界面缩放")
-                            hint: (framedoubler.preferences.uiScale || 0) !== framedoubler.uiScaleActive ? qsTr("重启后生效") : qsTr("自动 = 跟随 Windows 显示缩放")
-                            VSeg {
-                                objectName: "set-scale"
-                                options: [{ id: "0", label: qsTr("自动") }, { id: "100", label: "100%" }, { id: "125", label: "125%" }, { id: "150", label: "150%" }]
-                                current: String(framedoubler.preferences.uiScale || 0)
-                                onPicked: id => framedoubler.setPreference("uiScale", Number(id))
-                            }
-                        }
+                    }
+                    VH3 { text: qsTr("语言"); Layout.topMargin: 6 }
+                    VGroup {
                         VRow {
                             label: qsTr("界面语言")
                             hint: qsTr("立即生效；日志保持中文，方便反馈问题")
@@ -362,6 +474,15 @@ VPage {
                                 objectName: "set-minimize-to-tray"
                                 checked: framedoubler.preferences.minimizeToTray === true
                                 onToggled: checked => framedoubler.setPreference("minimizeToTray", checked)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("窗口置顶")
+                            hint: qsTr("FrameDoubler 창을 다른 창보다 항상 위에 둡니다. 공략이나 채팅 창을 함께 볼 때 편합니다.")
+                            VSwitch {
+                                objectName: "set-always-on-top"
+                                checked: framedoubler.preferences.alwaysOnTop === true
+                                onToggled: checked => framedoubler.setPreference("alwaysOnTop", checked)
                             }
                         }
                         VRow {
@@ -1182,6 +1303,52 @@ VPage {
                     visible: root.section === "comp"
                     onVisibleChanged: if (visible) framedoubler.refreshComponentList()
                     VH1 { text: qsTr("组件与许可") }
+                    // FrameDoubler: the NVIDIA runtime release, its version and update (2026-11-29).
+                    VGroup {
+                        objectName: "set-runtime-card"
+                        VRow {
+                            label: qsTr("NVIDIA 런타임")
+                            hint: (root.runtimeState.version ? qsTr("설치된 버전 %1").arg(root.runtimeState.version) : qsTr("설치되지 않음"))
+                                  + (root.runtimeState.path ? " · " + root.runtimeState.path : "")
+                            hintBelow: true
+                            VTag {
+                                objectName: "set-runtime-state"
+                                text: root.runtimeState.active === true ? qsTr("내려받는 중 %1%").arg(root.runtimeState.percent || 0)
+                                      : root.runtimeState.updateAvailable === true ? qsTr("업데이트 있음")
+                                      : root.runtimeState.installed === true ? qsTr("최신") : qsTr("설치되지 않음")
+                                kind: root.runtimeState.updateAvailable === true ? "exp" : root.runtimeState.installed === true ? "ok" : ""
+                            }
+                        }
+                        VRow {
+                            label: qsTr("런타임 관리")
+                            hint: root.runtimeState.updateAvailable === true
+                                  ? qsTr("%1 버전을 쓰고 있습니다. 업데이트하면 DLSS 초해상도가 %2 버전으로 바뀝니다. 캡처 중이면 다시 시작한 뒤 업데이트합니다.")
+                                        .arg(root.runtimeState.version).arg(root.runtimeState.latestVersion)
+                                  : qsTr("FrameDoubler 공식 릴리스에서 내려받아 SHA-256을 확인한 NVIDIA 구성 요소입니다.")
+                            hintBelow: true
+                            Row {
+                                spacing: 6
+                                VButton {
+                                    objectName: "set-runtime-update"
+                                    visible: root.runtimeState.updateAvailable === true
+                                    enabled: root.runtimeState.active !== true && root.runtimeState.disabled !== true
+                                    primary: true
+                                    text: qsTr("업데이트")
+                                    onClicked: framedoubler.navigate("runtime-update")
+                                }
+                                VButton {
+                                    objectName: "set-runtime-install"
+                                    visible: root.runtimeState.installed !== true
+                                    enabled: root.runtimeState.active !== true && root.runtimeState.disabled !== true
+                                    primary: true
+                                    text: qsTr("설치")
+                                    onClicked: framedoubler.navigate("runtime-install")
+                                }
+                                VButton { text: qsTr("打开目录"); ghost: true; iconName: "folder"; onClicked: framedoubler.openRuntimeFolder() }
+                                VButton { text: qsTr("릴리스 페이지"); ghost: true; iconName: "external"; onClicked: Qt.openUrlExternally(root.runtimeState.source) }
+                            }
+                        }
+                    }
                     Text {
                         Layout.fillWidth: true
                         text: qsTr("运行组件均为实验运行时，非 NVIDIA 官方合作或认证。详细哈希见 release-runtime-manifest.json。")
@@ -1210,6 +1377,7 @@ VPage {
                 }
 
                 // --- 关于 ------------------------------------------------
+                // FrameDoubler (2026-11-29): laid out like PushFPS's About.
                 ColumnLayout {
                     id: secAbout
                     Layout.fillWidth: true
@@ -1226,6 +1394,7 @@ VPage {
                             spacing: 4
                             VH1 { text: framedoubler.appName }
                             Text {
+                                objectName: "about-version"
                                 text: qsTr("版本 ") + framedoubler.version
                                 color: Theme.t2
                                 font.family: Theme.fontUi
@@ -1234,16 +1403,73 @@ VPage {
                             Text {
                                 objectName: "about-upstream"
                                 text: qsTr("Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성")
+                                color: Theme.t2
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fsBody
+                            }
+                            Text {
+                                objectName: "about-pushfps"
+                                text: qsTr("HUD 보호와 프레임 페이싱 등 일부 기능은 PushFPS(DosukaSOL)에서 가져왔습니다")
                                 color: Theme.t3
                                 font.family: Theme.fontUi
                                 font.pixelSize: Theme.fsSmall
                             }
                         }
                     }
+                    // GPL-3.0 notices: the licence, no warranty, the right to redistribute.
+                    Text {
+                        objectName: "about-license-notice"
+                        Layout.fillWidth: true
+                        text: qsTr("FrameDoubler는 Veyra를 수정한 자유 소프트웨어이며 GNU 일반 공중 사용 허가서 버전 3(GPL-3.0)에 따라 배포됩니다. 이 라이선스의 조건에 따라 사용, 수정, 재배포할 수 있습니다. 어떠한 보증도 제공되지 않습니다.")
+                        color: Theme.t3
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsSmall
+                        lineHeight: 1.1
+                        wrapMode: Text.WordWrap
+                    }
+                    // NVIDIA RTX SDKs licence: the SDK and the marks are attributed in About.
+                    Text {
+                        objectName: "about-sdk-attribution"
+                        Layout.fillWidth: true
+                        text: qsTr("FrameDoubler는 NVIDIA® DLSS SDK, NGX SDK와 NVIDIA Video Effects SDK를 사용합니다. NVIDIA, NVIDIA RTX™, DLSS는 NVIDIA Corporation의 상표이며, FrameDoubler는 NVIDIA의 후원이나 보증을 받지 않습니다. SDK 라이선스는 프로그램과 함께 제공됩니다.")
+                        color: Theme.t3
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsSmall
+                        lineHeight: 1.1
+                        wrapMode: Text.WordWrap
+                    }
+                    VH3 { text: qsTr("프로젝트와 라이선스"); Layout.topMargin: 6 }
                     VGroup {
-                        // FrameDoubler (user request 2026-11-27): updates come from the GitHub repository only, so
-                        // FrameDoubler's download route choice (GitHub and two mirrors) is gone. A new version opens the
-                        // update popup (FdUpdateDialog.qml); this row checks again or opens it.
+                        VRow {
+                            label: "FrameDoubler"
+                            hint: qsTr("홈페이지에서 설치 방법과 새 소식을 볼 수 있습니다")
+                            VButton { objectName: "about-open-homepage"; text: qsTr("홈페이지"); iconName: "external"; onClicked: framedoubler.openLink("homepage") }
+                        }
+                        VRow {
+                            label: qsTr("许可证")
+                            hint: "GNU GPL-3.0"
+                            VButton { objectName: "about-open-license"; text: qsTr("查看许可证"); onClicked: framedoubler.openLink("license") }
+                        }
+                        VRow {
+                            label: "Veyra"
+                            hint: qsTr("FrameDoubler의 기반 · Likely7 제작")
+                            VButton { objectName: "about-open-veyra"; text: qsTr("访问页面"); iconName: "external"; onClicked: framedoubler.openLink("veyra") }
+                        }
+                        VRow {
+                            label: "PushFPS"
+                            hint: qsTr("일부 기능의 출처 · DosukaSOL 제작")
+                            VButton { objectName: "about-open-pushfps"; text: qsTr("访问页面"); iconName: "external"; onClicked: framedoubler.openLink("pushfps") }
+                        }
+                        VRow {
+                            label: qsTr("源代码")
+                            hint: "github.com/deuxdoom/FrameDoubler"
+                            VButton { objectName: "about-open-source"; text: qsTr("打开源代码页"); iconName: "external"; onClicked: framedoubler.openLink("source") }
+                        }
+                    }
+                    VH3 { text: qsTr("업데이트와 지원"); Layout.topMargin: 6 }
+                    VGroup {
+                        // FrameDoubler (user request 2026-11-27): updates come from the GitHub repository only.
+                        // A new version opens the update popup (FdUpdateDialog.qml); this row checks again or opens it.
                         VRow {
                             label: qsTr("检查更新")
                             hint: framedoubler.updates.latestVersion.length > 0
@@ -1267,6 +1493,58 @@ VPage {
                             label: qsTr("反馈问题")
                             hint: qsTr("打开 GitHub Issues，诊断信息已自动复制")
                             VButton { text: qsTr("打开"); onClicked: framedoubler.openFeedbackPage() }
+                        }
+                        VRow {
+                            label: qsTr("诊断信息")
+                            hint: qsTr("复制后附在反馈里")
+                            VButton { objectName: "about-copy-diagnostics"; text: qsTr("复制"); iconName: "copy"; onClicked: framedoubler.copyDiagnostics() }
+                        }
+                        VRow {
+                            objectName: "set-perfreport"
+                            label: qsTr("性能报告")
+                            hint: qsTr("지금 캡처의 실제 수치를 복사합니다: 그래픽 카드와 드라이버, 설정, 게임·생성 프레임률, 소프트웨어 지연. 개인 정보는 들어 있지 않습니다.")
+                            VButton { objectName: "set-perfreport-copy"; text: qsTr("复制"); iconName: "copy"; onClicked: framedoubler.copyPerformanceReport() }
+                        }
+                        VRow {
+                            objectName: "set-diagnose"
+                            label: qsTr("检查我的设置")
+                            hint: qsTr("看看正在运行的画面里，是什么在影响清晰度、流畅度和声音，每一项都有一键更改")
+                            VButton { objectName: "set-diagnose-open"; text: qsTr("检查"); onClicked: framedoubler.navigate("diagnose") }
+                        }
+                        VRow {
+                            label: qsTr("日志")
+                            hint: framedoubler.logFile
+                            VButton { text: qsTr("打开目录"); ghost: true; iconName: "folder"; onClicked: framedoubler.openLogFolder() }
+                        }
+                        VRow {
+                            label: qsTr("用户数据")
+                            hint: framedoubler.dataDirectory
+                            VButton { text: qsTr("打开目录"); ghost: true; iconName: "folder"; onClicked: framedoubler.openDataFolder() }
+                        }
+                    }
+                    // What the engine reports, shown verbatim.
+                    Rectangle {
+                        objectName: "about-diagnostics"
+                        Layout.fillWidth: true
+                        implicitHeight: 200
+                        radius: 9
+                        color: Theme.card2
+                        clip: true
+                        Flickable {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            contentHeight: diagText.implicitHeight
+                            clip: true
+                            ScrollBar.vertical: VScrollBar { }
+                            Text {
+                                id: diagText
+                                width: parent.width
+                                text: secAbout.visible ? framedoubler.diagnosticsReport() : ""
+                                color: Theme.t2
+                                font.family: Theme.fontMono
+                                font.pixelSize: Theme.fsSmall
+                                wrapMode: Text.Wrap
+                            }
                         }
                     }
                 }

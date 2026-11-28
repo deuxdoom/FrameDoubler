@@ -51,6 +51,11 @@ Window {
     Binding { target: Theme; property: "accentName"; value: framedoubler.preferences.accent || "orange" }
     Binding { target: Theme; property: "paletteName"; value: framedoubler.preferences.palette || "sunset" }
     Binding { target: Theme; property: "backdropLevel"; value: framedoubler.preferences.backdrop !== undefined ? framedoubler.preferences.backdrop : 1 }
+    // Settings → Start and window → Always on top.
+    readonly property bool alwaysOnTop: framedoubler.preferences.alwaysOnTop === true
+    function applyOnTop() { framedoubler.setAlwaysOnTop(root, root.alwaysOnTop) }
+    onAlwaysOnTopChanged: applyOnTop()
+    onVisibilityChanged: Qt.callLater(root.applyOnTop)
 
     // Cinema geometry: the main window ends at the picture. The independent pill
     // can extend below it without leaving an opaque strip in this window.
@@ -411,7 +416,7 @@ Window {
         visible: (root.page === "min" && !root.fullscreen) || (root.fullscreen && root.pillHidden)
         currentPage: root.page
         maximized: root.maximized || root.fullscreen
-        pinned: root.test.dockPinned === true
+        pinned: root.test.dockPinned === true || framedoubler.preferences.dockPinned === true
         locked: root.fullLocked
         forcedTip: root.test.tip !== undefined ? root.test.tip : ""
         opened: pinned
@@ -973,6 +978,8 @@ Window {
                 if (framedoubler.hasSource && !root.fullscreen) root.toggleFullscreen()
                 return
             }
+            if (p === "runtime-update") { runtimeDialog.beginUpdate(); return }
+            if (p === "runtime-install") { runtimeDialog.hiddenByUser = false; runtimeDialog.begin(); return }
             // A dialog key opens the dialog; anything else is a page.
             if (["capture", "audio", "save", "manage", "games", "hud", "capturetools", "optimize", "diagnose",
                  "qualitytest", "latencyguide", "record", "archive", "micfilters", "quick", "update"].indexOf(p) >= 0) {
@@ -1105,7 +1112,10 @@ Window {
             framedoubler.setPreference("lastRunVersion", framedoubler.version)
         }
         // FrameDoubler: the NVIDIA runtime is required; download it on first run (FdRuntimeDialog).
-        runtimeDialog.begin()
+        // An update chosen in Settings while the runtime was in use runs here, before any capture.
+        if (framedoubler.runtimeInstall.updateAtStart === true) runtimeDialog.beginUpdate()
+        else runtimeDialog.begin()
+        applyOnTop()
         if (!runtimeDialog.blocksUpdates) framedoubler.updates.startAutomaticCheck()
         // In tests, defer capture auto-connect until the video page is visible.
         captureAutoConnectPending = root.test.autoCapture === true && framedoubler.runtimeInstall.installed === true

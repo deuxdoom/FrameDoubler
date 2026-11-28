@@ -1043,6 +1043,10 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
                 QUnifiedTimer::instance()->setSlowdownFactor(factor);
                 testOptions.insert(QStringLiteral("slowAnimations"), factor);
             }
+        } else if (a == QLatin1String("--runtime-update-at") && hasValue) {
+            // Test switch: presses Settings → Components → Update after N ms.
+            const int ms = args.at(++i).toInt();
+            QTimer::singleShot(ms, &bridge, [&bridge] { emit bridge.navigate(QStringLiteral("runtime-update")); });
         } else if (a == QLatin1String("--output-cap") && hasValue) {
             // Test switch: set the output cap so the automatic multiplier has a target.
             // `<fps>` = custom cap, `display` = follow the monitor, `off` = disabled.

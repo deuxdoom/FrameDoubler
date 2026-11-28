@@ -115,6 +115,8 @@ bool fillAdapterInfo(const DXGI_ADAPTER_DESC1& desc, AdapterInfo& info)
 
 } // namespace
 
+std::wstring nvidiaDriverVersion() { return queryNvidiaDriverVersion(); }
+
 D3D12DeviceContext::~D3D12DeviceContext()
 {
     shutdown();
