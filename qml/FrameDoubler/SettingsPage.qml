@@ -1,0 +1,1290 @@
+// 设置, rebuilt from the design (pages-b.js PAGES.set + pages.css .set).
+//
+// Design: a 220px nav column (外观 / 启动与窗口 / 播放 / 音频 / 性能 / 兼容 /
+// PS5 串流 / 快捷键 / 组件与许可 / 关于 / 赞助作者; split 2026-10-05 because one page held
+// almost every setting) and a large body. The design deliberately has NO
+// capture-card section here: capture settings live in the capture dialog.
+//
+// Rows that would need engine support this build does not have say so, rather than
+// being drawn as switches that would do nothing.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+VPage {
+    id: root
+    signal requestPage(string page)
+    property Item fullscreenBackground
+
+    property string section: "look"
+    property bool hdrAdvancedExpanded: false
+    // The shortcut row waiting for a new key ("" = none).
+    property string capturingKey: ""
+    onSectionChanged: {
+        capturingKey = ""
+        if (settingsBodyScroll) settingsBodyScroll.contentY = settingsBodyScroll.originY
+        // M32: the section's groups redraw one after another (pages-b.js
+        // render(true): 480 ms, i*40 ms, y 12).
+        Qt.callLater(() => stagger(sectionColumns[section] || null))
+    }
+    readonly property var sectionColumns: ({ look: secLook, window: secWindow, play: secPlay, rec: secRec, audio: secAudio, perf: secPerf, compat: secCompat, keys: secKeys, comp: secComp, about: secAbout })
+    Component { id: staggerComp; VRise.Stagger {} }
+    function stagger(col) {
+        if (Theme.reduced || !col) return
+        let i = 0
+        for (let k = 0; k < col.children.length; ++k) {
+            const c = col.children[k]
+            if (!c.visible || c.motionDy === undefined) continue
+            staggerComp.createObject(root, { target: c, delay: i * 40, span: 480, dy: 12 }).start()
+            ++i
+        }
+    }
+
+    readonly property var sections: [
+        { id: "look",   label: qsTr("外观"), icon: "palette" },
+        { id: "window", label: qsTr("启动与窗口"), icon: "appwin" },
+        { id: "play",   label: qsTr("播放", "section"), icon: "play" },
+        { id: "rec",    label: qsTr("녹화"), icon: "video" },  // FrameDoubler: own tab, as PushFPS (2026-11-27)
+        { id: "audio",  label: qsTr("音频"), icon: "vol" },
+        { id: "perf",   label: qsTr("性能"), icon: "gauge" },
+        { id: "compat", label: qsTr("兼容"), icon: "monitor" },
+        { id: "keys",  label: qsTr("快捷键"), icon: "zap" },
+        { id: "comp",  label: qsTr("组件与许可"), icon: "box" },
+        { id: "about", label: qsTr("关于"), icon: "info" }
+    ]
+
+    // --- nav ---------------------------------------------------------------
+    Rectangle {
+        id: navCard
+        anchors.left: parent.left
+        anchors.leftMargin: 14
+        anchors.top: parent.top
+        anchors.topMargin: 14
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 14
+        width: 220
+        radius: Theme.rCard
+        color: Theme.card
+        border.width: 1
+        border.color: Theme.stroke
+
+        Flickable {
+            id: navScroll
+            objectName: "settings-navigation"
+            anchors.fill: parent
+            anchors.margins: 10
+            contentWidth: width
+            contentHeight: navColumn.implicitHeight
+            flickableDirection: Flickable.VerticalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            ScrollBar.vertical: VScrollBar { }
+        }
+        ColumnLayout {
+            id: navColumn
+            parent: navScroll.contentItem
+            width: navScroll.width - (navScroll.contentHeight > navScroll.height ? 8 : 0)
+            spacing: 2
+            VH2 { text: qsTr("设置"); Layout.margins: 8 }
+            Item { implicitHeight: 6 }
+            Repeater {
+                model: root.sections
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    radius: 9
+                    color: root.section === modelData.id ? Theme.card3
+                         : navHover.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.d(200) } }
+                    // .setnav button: icon, 10px, label.
+                    RowLayout {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 10
+                        VIcon {
+                            name: modelData.icon
+                            size: 15
+                            color: modelData.tint !== undefined ? modelData.tint : navLabel.color
+                        }
+                        Text {
+                            id: navLabel
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            elide: Text.ElideRight
+                            text: modelData.label
+                            color: root.section === modelData.id ? Theme.t1 : Theme.t2
+                            font.family: Theme.fontUi
+                            font.pixelSize: 13
+                            font.weight: Font.Medium
+                        }
+                    }
+                    ToolTip.visible: navHover.hovered && navLabel.truncated
+                    ToolTip.text: navLabel.text
+                    ToolTip.delay: 500
+                    HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.section = modelData.id }
+                }
+            }
+        }
+    }
+
+    // --- body --------------------------------------------------------------
+    Rectangle {
+        id: bodyCard
+        anchors.left: parent.left
+        anchors.leftMargin: 14 + 220 + 10
+        anchors.right: parent.right
+        anchors.rightMargin: 14
+        anchors.top: parent.top
+        anchors.topMargin: 14
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 14
+        radius: Theme.rCard
+        color: Theme.card
+        border.width: 1
+        border.color: Theme.stroke
+        clip: true
+
+        Flickable {
+            id: settingsBodyScroll
+            anchors.fill: parent
+            contentHeight: body.implicitHeight + 44
+            clip: true
+            ScrollBar.vertical: VScrollBar { }
+
+            ColumnLayout {
+                id: body
+                x: 26
+                y: 22
+                // .setbody section { max-width: 720px }
+                width: Math.min(parent.width - 52, 720)
+                spacing: 12
+
+                // --- 外观 ---
+                ColumnLayout {
+                    id: secLook
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "look"
+                    VH1 { text: qsTr("外观") }
+                    Text {
+                        text: qsTr("界面随时可调，不影响播放和增强设置。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    Loader {
+                        Layout.fillWidth: true
+                        active: !!root.fullscreenBackground && root.section === "look"
+                        sourceComponent: Component {
+                            PortraitBackgroundSettings { controller: root.fullscreenBackground }
+                        }
+                    }
+                    VGroup {
+                        // FrameDoubler: Sunset is the default appearance (2026-11-27).
+                        VRow {
+                            label: qsTr("界面配色")
+                            VSeg {
+                                objectName: "set-palette"
+                                options: [{ id: "sunset", label: qsTr("日落") }, { id: "classic", label: qsTr("经典") }]
+                                current: Theme.sunset ? "sunset" : "classic"
+                                onPicked: id => framedoubler.setPreference("palette", id)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("强调色")
+                            hint: qsTr("开关、进度、选中状态")
+                            // .swatch: two colour dots, the chosen one ringed and 1.12x.
+                            Row {
+                                objectName: "set-accent"
+                                spacing: 10
+                                Repeater {
+                                    model: [{ id: "orange", c: "#FF6B3D", tip: Theme.sunset ? qsTr("日落渐变") : qsTr("橙色") },
+                                            { id: "white", c: Theme.sunset ? "#FFF5EF" : "#F3F3F5", tip: qsTr("白色光晕") }]
+                                    delegate: Rectangle {
+                                        id: swatch
+                                        required property var modelData
+                                        readonly property bool on: (framedoubler.preferences.accent || "orange") === modelData.id
+                                        objectName: "set-accent-" + modelData.id
+                                        width: 24; height: 24; radius: 12
+                                        color: modelData.c
+                                        gradient: Theme.sunset && modelData.id === "orange" ? sunset : null
+                                        Gradient {
+                                            id: sunset
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0.0; color: Theme.accentFrom }
+                                            GradientStop { position: 1.0; color: Theme.accentTo }
+                                        }
+                                        border.width: 2
+                                        border.color: on ? "#FFFFFF" : "transparent"
+                                        scale: on ? 1.12 : 1
+                                        Behavior on scale { NumberAnimation { duration: Theme.d(400); easing.bezierCurve: Theme.spring } }
+                                        HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: framedoubler.setPreference("accent", modelData.id) }
+                                        ToolTip.visible: swHover.hovered
+                                        ToolTip.text: modelData.tip
+                                    }
+                                }
+                            }
+                        }
+                        VRow {
+                            label: qsTr("减少动画")
+                            hint: qsTr("关闭弹性与转场")
+                            VSwitch {
+                                checked: framedoubler.reducedMotion
+                                onToggled: checked => framedoubler.reducedMotion = checked
+                            }
+                        }
+                        VRow {
+                            label: qsTr("滑块键盘微调")
+                            hint: qsTr("点一下滑块后用 ← → 调整，每次的幅度；Esc 或单击画面交还方向键给快进快退")
+                            VSeg {
+                                objectName: "set-slider-step"
+                                options: [{ id: "1", label: "1" }, { id: "0.1", label: "0.1" }, { id: "0.01", label: "0.01" }]
+                                current: String(framedoubler.preferences.sliderKeyStep !== undefined ? framedoubler.preferences.sliderKeyStep : 0.1)
+                                onPicked: id => framedoubler.setPreference("sliderKeyStep", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("背景渐变强度")
+                            hint: Theme.sunset ? qsTr("日落天空的渐变强度，带抖动防色带") : qsTr("深黑底上的极轻渐变与抖动（防色带）")
+                            VSeg {
+                                objectName: "set-backdrop"
+                                options: [{ id: "0", label: qsTr("无") }, { id: "1", label: qsTr("轻") }, { id: "2", label: qsTr("中") }]
+                                current: String(framedoubler.preferences.backdrop !== undefined ? framedoubler.preferences.backdrop : 1)
+                                onPicked: id => framedoubler.setPreference("backdrop", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("界面缩放")
+                            hint: (framedoubler.preferences.uiScale || 0) !== framedoubler.uiScaleActive ? qsTr("重启后生效") : qsTr("自动 = 跟随 Windows 显示缩放")
+                            VSeg {
+                                objectName: "set-scale"
+                                options: [{ id: "0", label: qsTr("自动") }, { id: "100", label: "100%" }, { id: "125", label: "125%" }, { id: "150", label: "150%" }]
+                                current: String(framedoubler.preferences.uiScale || 0)
+                                onPicked: id => framedoubler.setPreference("uiScale", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("界面语言")
+                            hint: qsTr("立即生效；日志保持中文，方便反馈问题")
+                            VSelect {
+                                objectName: "set-language"
+                                implicitWidth: 190
+                                // Each language is named in itself, so it can be found from any of them.
+                                options: [
+                                    // FrameDoubler: every language FrameDoubler and PushFPS offer (user decision 2026-11-27).
+                                    { id: "auto", label: qsTr("跟随系统") },
+                                    { id: "ko", label: "한국어" },
+                                    { id: "en", label: "English" },
+                                    { id: "zh-CN", label: "简体中文" },
+                                    { id: "zh-TW", label: "繁體中文" },
+                                    { id: "ja", label: "日本語" },
+                                    { id: "nl", label: "Nederlands" },
+                                    { id: "de", label: "Deutsch" },
+                                    { id: "es", label: "Español" },
+                                    { id: "fr", label: "Français" },
+                                    { id: "it", label: "Italiano" },
+                                    { id: "pt-BR", label: "Português (Brasil)" },
+                                    { id: "tr", label: "Türkçe" },
+                                    { id: "pl", label: "Polski" },
+                                    { id: "ru", label: "Русский" },
+                                    { id: "ar", label: "العربية" }
+                                ]
+                                value: (options.find(o => o.id === (framedoubler.preferences.language || "auto")) || options[0]).label
+                                onPicked: id => framedoubler.setPreference("language", id)
+                            }
+                        }
+                    }
+                }
+
+                // --- 启动与窗口 ---
+                ColumnLayout {
+                    id: secWindow
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "window"
+                    VH1 { text: qsTr("启动与窗口") }
+                    Text {
+                        text: qsTr("程序启动时的页面、窗口和恢复行为。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    VGroup {
+                        VRow {
+                            label: qsTr("打开时的默认页面")
+                            hint: framedoubler.preferences.autoResume
+                                  ? qsTr("시작 시 자동으로 재개가 켜져 있어 항상 프로 모드로 시작합니다")
+                                  : qsTr("간단 모드 = 콘솔 화면만, 프로 모드 = 게임 화면과 효과 패널, 파일 변환 = 30→60fps 영상 변환")
+                            VSeg {
+                                objectName: "set-default-page"
+                                enabled: !framedoubler.preferences.autoResume
+                                options: [
+                                    { id: "home", label: qsTr("홈") },
+                                    { id: "min", label: qsTr("간단 모드") },
+                                    { id: "pro", label: qsTr("프로 모드") },
+                                    { id: "exp", label: qsTr("파일 변환") },
+                                    { id: "last", label: qsTr("上次") }
+                                ]
+                                current: framedoubler.preferences.autoResume ? "pro"
+                                         : ["min", "pro", "exp", "last"].indexOf(framedoubler.defaultPage) >= 0 ? framedoubler.defaultPage : "home"
+                                onPicked: id => framedoubler.defaultPage = id
+                            }
+                        }
+                        VRow {
+                            label: qsTr("启动窗口大小")
+                            hint: qsTr("下次启动生效；超过屏幕时按屏幕缩小并居中")
+                            VSelect {
+                                objectName: "set-window-size"
+                                readonly property var sizes: [
+                                    { id: "1280x800", label: "1280 × 800" },
+                                    { id: "1600x1000", label: "1600 × 1000" },
+                                    { id: "1920x1200", label: "1920 × 1200" },
+                                    { id: "last", label: qsTr("记住上次大小") }
+                                ]
+                                options: sizes
+                                value: (sizes.find(o => o.id === (framedoubler.preferences.windowSize || "1280x800")) || sizes[0]).label
+                                onPicked: id => framedoubler.setPreference("windowSize", id)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("최소화할 때 트레이로 보내기")
+                            VSwitch {
+                                objectName: "set-minimize-to-tray"
+                                checked: framedoubler.preferences.minimizeToTray === true
+                                onToggled: checked => framedoubler.setPreference("minimizeToTray", checked)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("启动后自动继续上次内容")
+                            hint: qsTr("视频恢复上次进度；采集卡沿用上次设备与设置")
+                            VSwitch {
+                                objectName: "set-auto-resume"
+                                checked: !!framedoubler.preferences.autoResume
+                                onToggled: v => framedoubler.setPreference("autoResume", v)
+                            }
+                        }
+                    }
+                }
+
+                // --- 播放 ---
+                ColumnLayout {
+                    id: secPlay
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "play"
+                    VH1 { text: qsTr("播放", "section") }
+                    Text {
+                        text: qsTr("文件播放、字幕与截图的默认行为。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    VGroup {
+                        VRow {
+                            label: qsTr("解码")
+                            hint: (framedoubler.preferences.decode || "auto") === "hardware"
+                                  ? qsTr("强制硬解 = 只用硬件解码，打不开时报错不回退；下次打开文件生效")
+                                  : qsTr("自动 = 优先硬解，失败回退软解；下次打开文件生效")
+                            VSeg {
+                                objectName: "set-decode"
+                                options: [{ id: "auto", label: qsTr("自动") }, { id: "hardware", label: qsTr("强制硬解") }, { id: "software", label: qsTr("软解") }]
+                                current: framedoubler.preferences.decode || "auto"
+                                onPicked: id => framedoubler.setPreference("decode", id)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("HDR 输出格式")
+                            hint: qsTr("HDR10 默认；补帧固定 HDR10，需要 Windows HDR 开启")
+                            VSeg { options: [{id:"0",label:"HDR10"},{id:"1",label:qsTr("scRGB 浮点")}]; current: String(framedoubler.hdrOutputMode); onPicked: id => framedoubler.hdrOutputMode = Number(id) }
+                        }
+                        VRow {
+                            label: qsTr("自动去隔行")
+                            hint: framedoubler.deinterlaceAvailable ? qsTr("只处理标记为隔行的视频，优先使用 GPU；软解使用兼容算法。下次打开视频生效。") : qsTr("当前软件包未包含去隔行组件")
+                            VSwitch { enabled: framedoubler.deinterlaceAvailable; checked: framedoubler.preferences.deinterlace !== false; onToggled: checked => framedoubler.setPreference("deinterlace",checked) }
+                        }
+                        VRow {
+                            label: qsTr("HDR 亮度曲线") + " / " + qsTr("HDR 元数据")
+                            VButton {
+                                objectName: "set-hdr-advanced-toggle"
+                                text: root.hdrAdvancedExpanded ? qsTr("收起") : qsTr("展开")
+                                trailingIcon: root.hdrAdvancedExpanded ? "up" : "down"
+                                onClicked: root.hdrAdvancedExpanded = !root.hdrAdvancedExpanded
+                            }
+                        }
+                        ColumnLayout {
+                            objectName: "set-hdr-advanced-body"
+                            Layout.fillWidth: true
+                            spacing: 0
+                            visible: root.hdrAdvancedExpanded
+                            // HDR 亮度曲线: static, so the highlights are protected.
+                            // One-click presets (same ids as the list page).
+                            Flow {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: implicitHeight
+                                spacing: 6
+                                Repeater {
+                                    model: [{id:"standard",label:qsTr("标准")},
+                                            {id:"darkLift",label:qsTr("暗场提亮")},
+                                            {id:"highlightGuard",label:qsTr("高光保护")},
+                                            {id:"darkAndBright",label:qsTr("暗亮双修")},
+                                            {id:"brightRoom",label:qsTr("明亮环境")},
+                                            {id:"darkRoom",label:qsTr("暗室观影")},
+                                            {id:"punch",label:qsTr("强化冲击")}]
+                                    delegate: VButton {
+                                        required property var modelData
+                                        text: modelData.label
+                                        ghost: true
+                                        primary: framedoubler.hdrTuningPreset === modelData.id
+                                        onClicked: framedoubler.applyHdrTuningPreset(modelData.id)
+                                    }
+                                }
+                            }
+                            VRow {
+                                label: qsTr("HDR 亮度曲线")
+                                hint: qsTr("静态曲线：抬暗部、定中灰、压高光")
+                                value: framedoubler.hdrCurve ? qsTr("已开启") : qsTr("已关闭")
+                                VSwitch {
+                                    objectName: "hdrcurve-enabled"
+                                    checked: framedoubler.hdrCurve
+                                    onToggled: checked => framedoubler.hdrCurve = checked
+                                }
+                            }
+                            VRow {
+                                label: qsTr("强度")
+                                hint: qsTr("0% 关闭曲线；峰值保护与元数据独立")
+                                value: framedoubler.hdrCurveStrength + "%"
+                                VSlider {
+                                    objectName: "hdrcurve-strength"
+                                    implicitWidth: 120
+                                    valueFromModel: true
+                                    resettable: true; defaultValue: 100
+                                    from: 0; to: 200
+                                    value: framedoubler.hdrCurveStrength
+                                    onMoved: value => framedoubler.hdrCurveStrength = Math.round(value)
+                                }
+                            }
+                            VRow {
+                                label: qsTr("显示设备峰值 (nit)")
+                                hint: framedoubler.hdrDisplayInfo.valid
+                                    ? qsTr("系统报告：峰值 %1、全屏 %2、黑位 %3 nit")
+                                        .arg(framedoubler.hdrDisplayInfo.peakNits)
+                                        .arg(framedoubler.hdrDisplayInfo.fullFrameNits)
+                                        .arg(Number(framedoubler.hdrDisplayInfo.minNits).toFixed(3))
+                                    : qsTr("0 = 自动使用系统报告值")
+                                value: framedoubler.hdrDisplayPeakNits > 0
+                                    ? (framedoubler.hdrDisplayPeakNits + " nit") : qsTr("自动")
+                                VSlider {
+                                    objectName: "hdrcurve-displaypeak"
+                                    implicitWidth: 120
+                                    valueFromModel: true
+                                    resettable: true; defaultValue: 0
+                                    from: 0; to: 4000
+                                    value: framedoubler.hdrDisplayPeakNits
+                                    onMoved: value => framedoubler.hdrDisplayPeakNits = Math.round(value)
+                                }
+                            }
+                            Repeater {
+                                model: [{key:"shadowLiftEv100",label:qsTr("暗部抬升 (0.01 EV)"),from:-200,to:200,def:0},
+                                        {key:"shadowRangeNits",label:qsTr("抬升范围 (nit)"),from:1,to:100,def:10,hint:qsTr("只在这个亮度以下的暗部生效")},
+                                        {key:"midGrayNits",label:qsTr("中灰 (nit)"),from:100,to:500,def:203,hint:qsTr("203 = 中性；调高整体变亮，峰值不变")},
+                                        {key:"highlightStartNits",label:qsTr("高光起点 (nit)"),from:0,to:2000,def:0,hint:qsTr("0 = 不做高光滚降")},
+                                        {key:"rollOffPercent",label:qsTr("滚降强度 (%)"),from:10,to:200,def:100},
+                                        {key:"peakCapNits",label:qsTr("峰值上限 (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 不限制")}]
+                                delegate: VRow {
+                                    required property var modelData
+                                    label: modelData.label
+                                    hint: modelData.hint || ""
+                                    value: String(framedoubler.hdrCurveParams[modelData.key] ?? "—")
+                                    VSlider {
+                                        objectName: "hdrcurve-" + modelData.key
+                                        implicitWidth: 150
+                                        valueFromModel: true
+                                        resettable: true; defaultValue: modelData.def
+                                        from: modelData.from; to: modelData.to
+                                        value: framedoubler.hdrCurveParams[modelData.key] ?? modelData.def
+                                        onMoved: value => framedoubler.setHdrCurveParameter(modelData.key, Math.round(value))
+                                    }
+                                }
+                            }
+                            // HDR 元数据: what the display's own tone mapping works from.
+                            VRow {
+                                label: qsTr("HDR 元数据")
+                                hint: qsTr("HDR10 提示；系统或显示器可能忽略")
+                                value: framedoubler.hdrMetadataEnabled ? qsTr("已启用（HDR10）") : qsTr("已关闭")
+                                VSwitch {
+                                    objectName: "hdrmeta-enabled"
+                                    checked: framedoubler.hdrMetadataEnabled
+                                    onToggled: checked => framedoubler.hdrMetadataEnabled = checked
+                                }
+                            }
+                            Repeater {
+                                model: [{key:"masteringPeakNits",label:qsTr("母版峰值 (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 跟随片源；实际效果取决于显示设备")},
+                                        {key:"maxCllNits",label:qsTr("MaxCLL (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 跟随片源")},
+                                        {key:"maxFallNits",label:qsTr("MaxFALL (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 跟随片源")}]
+                                delegate: VRow {
+                                    required property var modelData
+                                    label: modelData.label
+                                    hint: modelData.hint || ""
+                                    value: String(framedoubler.hdrMetadataParams[modelData.key] ?? "—")
+                                    VSlider {
+                                        objectName: "hdrmeta-" + modelData.key
+                                        implicitWidth: 150
+                                        valueFromModel: true
+                                        resettable: true; defaultValue: modelData.def
+                                        from: modelData.from; to: modelData.to
+                                        value: framedoubler.hdrMetadataParams[modelData.key] ?? modelData.def
+                                        onMoved: value => framedoubler.setHdrMetadataParameter(modelData.key, Math.round(value))
+                                    }
+                                }
+                            }
+
+                        }
+                        VRow {
+                            label: qsTr("截图保存位置")
+                            hint: framedoubler.screenshotDirectory + qsTr("（SDR 存 PNG，HDR 存 JPEG XR）")
+                            RowLayout {
+                                spacing: 6
+                                VButton { text: qsTr("打开"); ghost: true; onClicked: framedoubler.openScreenshotDirectory() }
+                                VButton { objectName: "set-shotdir"; text: qsTr("更改…"); onClicked: framedoubler.chooseScreenshotDirectory() }
+                            }
+                        }
+                    }
+                    VGroup {
+                        objectName: "set-smooth-motion"
+                        VRow {
+                            label: qsTr("Smooth Motion 开启方法")
+                            hint: qsTr("NVIDIA 驱动级 AI 插帧，与软件内补帧二选一")
+                            VButton {
+                                text: smoothHelp.visible ? qsTr("收起") : qsTr("查看")
+                                ghost: true
+                                onClicked: smoothHelp.visible = !smoothHelp.visible
+                            }
+                        }
+                        Text {
+                            id: smoothHelp
+                            visible: false
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12; Layout.rightMargin: 12; Layout.bottomMargin: 10
+                            text: qsTr("只用驱动补帧时：在专业模式的补帧页关闭补帧，再到 NVIDIA App 打开 Smooth Motion（AI 插帧）。") + "\n"
+                                  + qsTr("只用 DLSS / VFG 补帧时：到 NVIDIA App 关闭 Smooth Motion。") + "\n"
+                                  + qsTr("软件不检测、不拦截两者叠加，也不修改驱动配置。")
+                            color: Theme.t2
+                            font.family: Theme.fontUi
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                            lineHeight: 1.3
+                        }
+                    }
+                }
+
+                // --- 녹화: its own tab, as in PushFPS (user request 2026-11-27); FrameDoubler keeps it under 播放 ---
+                ColumnLayout {
+                    id: secRec
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "rec"
+                    VH1 { text: qsTr("녹화") }
+                    Text {
+                        text: qsTr("녹화 파일, 화질, 소리와 즉시 리플레이 설정입니다. 녹화는 처리된 화면을 저장합니다.")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    VH3 { text: qsTr("파일"); Layout.topMargin: 6 }
+                    VGroup {
+                        objectName: "set-recording"
+                        VRow {
+                            label: qsTr("录制保存位置")
+                            hint: framedoubler.recordingDirectory + qsTr("（MP4，录下处理后的画面和正在播放的声音）")
+                            RowLayout {
+                                spacing: 6
+                                VButton { text: qsTr("打开"); ghost: true; onClicked: framedoubler.openRecordingDirectory() }
+                                VButton { objectName: "set-recdir"; text: qsTr("更改…"); onClicked: framedoubler.chooseRecordingDirectory() }
+                            }
+                        }
+                        VRow {
+                            label: qsTr("录制分段")
+                            hint: qsTr("达到任一限制后，在下一关键帧分段。0 表示关闭，设置在下次录制时生效。")
+                            RowLayout {
+                                DialogHost.VTextField {
+                                    objectName: "record-split-seconds"
+                                    implicitWidth: 74
+                                    text: String(framedoubler.preferences.recordSplitSeconds || 0)
+                                    validator: IntValidator { bottom: 0; top: 86400 }
+                                    onEdited: framedoubler.setPreference("recordSplitSeconds", Number(text))
+                                }
+                                Text { text: qsTr("秒"); color: Theme.t3; font.pixelSize: Theme.fsSmall }
+                                DialogHost.VTextField {
+                                    objectName: "record-split-mib"
+                                    implicitWidth: 88
+                                    text: String(framedoubler.preferences.recordSplitMiB || 0)
+                                    validator: IntValidator { bottom: 0; top: 1048576 }
+                                    onEdited: framedoubler.setPreference("recordSplitMiB", Number(text))
+                                }
+                                Text { text: "MiB"; color: Theme.t3; font.pixelSize: Theme.fsSmall }
+                            }
+                        }
+                    }
+                    VH3 { text: qsTr("화질"); Layout.topMargin: 6 }
+                    VGroup {
+                        objectName: "set-rec-video"
+                        VRow {
+                            label: qsTr("录制码率")
+                            hint: qsTr("自动按画面尺寸和帧率选择；数字为 Mbps，越高越清晰、文件也越大")
+                            VSeg {
+                                objectName: "set-recbitrate"
+                                options: [{ id: "0", label: qsTr("自动") }, { id: "8", label: "8" }, { id: "16", label: "16" }, { id: "20", label: "20" }, { id: "40", label: "40" }, { id: "80", label: "80" }]
+                                current: String(framedoubler.recordingBitrateMbps)
+                                onPicked: id => framedoubler.setPreference("recordBitrateMbps", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("录制帧率")
+                            hint: framedoubler.preferences.recordCfr !== false
+                                  ? qsTr("恒定帧率按所选帧率录制。跟随会在录制开始时确定帧率，并在当前录制段内保持固定。")
+                                  : qsTr("跟随显示可录到补帧后的画面；限速则按该帧率抽帧")
+                            VSeg {
+                                objectName: "set-recfps"
+                                options: [{ id: "0", label: qsTr("跟随") }, { id: "30", label: "30" }, { id: "60", label: "60" }, { id: "120", label: "120" }]
+                                current: String(framedoubler.recordingFpsLimit)
+                                onPicked: id => framedoubler.setPreference("recordFps", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("录制编码")
+                            hint: qsTr("HDR 画面固定使用 HEVC 10bit；宽或高超过 4096 时自动使用 HEVC")
+                            VSeg {
+                                objectName: "set-rechevc"
+                                options: [{ id: "0", label: "H.264" }, { id: "1", label: "HEVC" }]
+                                current: framedoubler.recordingHevc ? "1" : "0"
+                                onPicked: id => framedoubler.setPreference("recordHevc", id === "1")
+                            }
+                        }
+                        VRow {
+                            label: qsTr("录制帧率模式")
+                            hint: qsTr("恒定帧率供剪辑软件使用。缺帧时重复上一画面；下次录制生效。")
+                            VSeg {
+                                objectName: "set-reccfr"
+                                options: [{ id: "vfr", label: "VFR" },
+                                          { id: "cfr", label: "CFR" }]
+                                current: framedoubler.preferences.recordCfr !== false ? "cfr" : "vfr"
+                                onPicked: id => framedoubler.setPreference("recordCfr", id === "cfr")
+                            }
+                        }
+                        VRow {
+                            label: qsTr("二次编码")
+                            hint: qsTr("编码器先快速分析一遍画面再分配码率，同样码率下快速运动和复杂画面更清晰；仅 NVIDIA（NVENC），四分之一分辨率首遍更轻，完整分辨率最好但更重 · 默认关闭")
+                            VSeg {
+                                objectName: "set-recmultipass"
+                                options: [{ id: "0", label: qsTr("关闭") }, { id: "1", label: qsTr("四分之一") }, { id: "2", label: qsTr("完整") }]
+                                current: String(framedoubler.preferences.recordMultipass !== undefined ? framedoubler.preferences.recordMultipass : 0)
+                                onPicked: id => framedoubler.setPreference("recordMultipass", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("心理视觉调优")
+                            hint: qsTr("自适应量化：把码率挪到眼睛更敏感的地方（平坦天空、暗部、静止细节），减少色块；仅 NVIDIA（NVENC），显卡支持时再加时间自适应量化 · 默认关闭")
+                            VSwitch {
+                                objectName: "set-recpsychoaq"
+                                checked: framedoubler.preferences.recordPsychoAq === true
+                                onToggled: v => framedoubler.setPreference("recordPsychoAq", v)
+                            }
+                        }
+                    }
+                    VH3 { text: qsTr("소리"); Layout.topMargin: 6 }
+                    VGroup {
+                        objectName: "set-rec-sound"
+                        VRow {
+                            label: qsTr("录制声音")
+                            hint: qsTr("录入所选音频输入，不受音量、静音和本机音频监听开关影响；采集卡需选择音频输入")
+                            VSwitch {
+                                objectName: "set-recaudio"
+                                checked: framedoubler.recordingAudio
+                                onToggled: v => framedoubler.setPreference("recordAudio", v)
+                            }
+                        }
+                        // Microphone (#101): mixed into the sound, or a track of its own.
+                        VRow {
+                            label: qsTr("录制麦克风")
+                            hint: qsTr("同时录入麦克风；默认混进录制声音，也可以放在单独的音轨")
+                            VSwitch {
+                                objectName: "set-recmic"
+                                checked: framedoubler.recordingMicrophone
+                                onToggled: v => { framedoubler.setPreference("recordMic", v); if (v) framedoubler.refreshMicrophones() }
+                            }
+                        }
+                        VRow {
+                            visible: framedoubler.recordingMicrophone
+                            onVisibleChanged: if (visible) framedoubler.refreshMicrophones()
+                            label: qsTr("麦克风设备")
+                            hint: qsTr("需要在 Windows 设置 → 隐私和安全性 → 麦克风 中允许桌面应用访问")
+                            VSelect {
+                                objectName: "set-recmic-device"
+                                implicitWidth: 230
+                                options: [{ id: "", label: qsTr("系统默认麦克风") }].concat(framedoubler.microphoneDevices)
+                                value: (options.find(o => o.id === framedoubler.recordingMicrophoneId)
+                                        || { label: qsTr("已选设备（未连接）") }).label
+                                onPicked: id => framedoubler.setPreference("recordMicDevice", id)
+                            }
+                        }
+                        VRow {
+                            visible: framedoubler.recordingMicrophone
+                            label: qsTr("麦克风单独音轨")
+                            hint: qsTr("开启后麦克风在第 2 条音轨，剪辑时可单独调整；普通播放器通常只播放第 1 条")
+                            VSwitch {
+                                objectName: "set-recmic-track"
+                                checked: framedoubler.recordingMicrophoneTrack
+                                onToggled: v => framedoubler.setPreference("recordMicTrack", v)
+                            }
+                        }
+                        // FrameDoubler (from PushFPS, todo P3-5): rumble filter, EQ, gate and compressor for the
+                        // recorded voice (engine/FdAudioMix.h).
+                        VRow {
+                            visible: framedoubler.recordingMicrophone
+                            label: qsTr("麦克风滤镜")
+                            hint: {
+                                const on = []
+                                if (framedoubler.preferences.micHighPass === true) on.push(qsTr("低频滤除"))
+                                if (framedoubler.preferences.micEqOn === true) on.push(qsTr("均衡器"))
+                                if (framedoubler.preferences.micGate === true) on.push(qsTr("噪声门"))
+                                if (framedoubler.preferences.micCompressor === true) on.push(qsTr("压缩器"))
+                                return on.length > 0 ? on.join(" · ") : qsTr("녹화와 즉시 리플레이에 들어가는 마이크 소리에만 적용되며, 내가 듣는 소리는 바뀌지 않습니다")
+                            }
+                            VButton {
+                                objectName: "set-recmic-filters"
+                                text: qsTr("设置")
+                                ghost: true
+                                onClicked: framedoubler.navigate("micfilters")
+                            }
+                        }
+                    }
+                    VH3 { text: qsTr("즉시 리플레이"); Layout.topMargin: 6 }
+                    // Instant replay (#103): the last few seconds or minutes in memory.
+                    VGroup {
+                        objectName: "set-replay-group"
+                        VRow {
+                            label: qsTr("即时回放")
+                            hint: qsTr("在内存中保留最近一段画面和声音，按 %1 保存到录制保存位置；会多占用一路硬件编码").arg(framedoubler.shortcuts.replay || qsTr("快捷键"))
+                            VSwitch {
+                                objectName: "set-replay"
+                                checked: framedoubler.replayEnabled
+                                onToggled: v => framedoubler.setPreference("replayEnabled", v)
+                            }
+                        }
+                        VRow {
+                            visible: framedoubler.replayEnabled
+                            label: qsTr("回放长度")
+                            hint: {
+                                const s = framedoubler.replayState || {}
+                                if (!s.active || !(s.seconds > 0)) return qsTr("播放时开始缓存；录制码率越高，占用内存越多")
+                                if (s.memoryLimited) return qsTr("内存上限只够保留 %1 秒（约 %2 MB），可降低录制码率").arg(s.seconds).arg(s.megabytes)
+                                return qsTr("已缓存 %1 秒，占用内存约 %2 MB").arg(s.seconds).arg(s.megabytes)
+                            }
+                            VSeg {
+                                objectName: "set-replay-seconds"
+                                options: [{ id: "15", label: qsTr("15 秒") }, { id: "30", label: qsTr("30 秒") }, { id: "60", label: qsTr("1 分钟") },
+                                          { id: "120", label: qsTr("2 分钟") }, { id: "300", label: qsTr("5 分钟") }, { id: "600", label: qsTr("10 分钟") }]
+                                current: String(framedoubler.replaySeconds)
+                                onPicked: id => framedoubler.setPreference("replaySeconds", Number(id))
+                            }
+                        }
+                    }
+                }
+
+                // --- 音频 ---
+                ColumnLayout {
+                    id: secAudio
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "audio"
+                    VH1 { text: qsTr("音频") }
+                    Text {
+                        text: qsTr("声音同步、音量与输出设备。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    VGroup {
+                        VRow {
+                            label: qsTr("声音同步")
+                            hint: framedoubler.audioSyncMode === 0 ? (framedoubler.audioSyncLive ? qsTr("软件估算补偿 ") + framedoubler.audioCompensationMs.toFixed(0) + " ms" : qsTr("自动估算 · 采集卡 / PS5 实时输入时生效"))
+                                  : framedoubler.audioSyncMode === 1 ? qsTr("手动偏移 · 实时输入时生效") : qsTr("关闭补偿")
+                            VSeg {
+                                options: [{ id: "0", label: qsTr("自动估算") }, { id: "1", label: qsTr("手动") }, { id: "2", label: qsTr("关闭", "off") }]
+                                current: String(framedoubler.audioSyncMode)
+                                onPicked: id => framedoubler.audioSyncMode = Number(id)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("音频偏移")
+                            hint: qsTr("正值延后音频")
+                            value: framedoubler.audioOffsetMs + " ms"
+                            VSlider {
+                                implicitWidth: 150
+                                center: true
+                                from: -250; to: 250; value: framedoubler.audioOffsetMs; enabledControl: framedoubler.audioSyncMode === 1
+                                onMoved: framedoubler.audioOffsetMs = Math.round(value)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("音量")
+                            value: Math.round(framedoubler.volume * 100) + "%"
+                            VSlider {
+                                objectName: "settings-volume"
+                                implicitWidth: 150
+                                from: 0; to: framedoubler.maximumVolume; value: framedoubler.volume; inputScale: 100
+                                valueFromModel: true; defaultValue: 1
+                                onMoved: framedoubler.volume = value
+                            }
+                        }
+                    }
+                    VGroup {
+                        VRow {
+                            label: qsTr("输出设备与下混")
+                            hint: framedoubler.audioOutputStatus
+                            VButton { text: qsTr("音频设置…"); onClicked: framedoubler.openAudioDialog() }
+                        }
+                    }
+                }
+
+                // --- 性能 ---
+                ColumnLayout {
+                    id: secPerf
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "perf"
+                    VH1 { text: qsTr("性能") }
+                    Text {
+                        text: qsTr("显卡调度、预热与资源监控。默认设置适合大多数机器。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    VGroup {
+                        VRow {
+                            label: qsTr("GPU 优先级")
+                            hint: framedoubler.gpuPriorityStatus + qsTr("；默认“高”，同时运行游戏或其他重负载程序变慢时可改为“普通”")
+                            VSeg {
+                                objectName: "set-gpu-priority"
+                                options: [{ id: "normal", label: qsTr("普通") }, { id: "high", label: qsTr("高") }, { id: "realtime", label: qsTr("实时") }]
+                                current: framedoubler.preferences.gpuPriority || "high"
+                                onPicked: id => framedoubler.setPreference("gpuPriority", id)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("启动时预热增强组件")
+                            hint: !framedoubler.enhancementPrewarmAvailable
+                                  ? qsTr("当前显卡不支持预热")
+                                  : qsTr("默认关闭。开启后首页空闲时预先准备已启用的单层 NR 或超分，首次打开约快 2 秒；准备好后会一直占用约 0.8–1.8 GB 显存，直到打开视频")
+                            VSwitch {
+                                objectName: "set-prewarm-enhancement"
+                                enabled: framedoubler.enhancementPrewarmAvailable
+                                checked: framedoubler.preferences.prewarmEnhancement === true
+                                onToggled: v => framedoubler.setPreference("prewarmEnhancement", v)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("GPU 占用监控")
+                            hint: qsTr("专业页「GPU 占用」只统计这一块显卡") + (framedoubler.gpuMonitorName ? qsTr("；当前：") + framedoubler.gpuMonitorName : "")
+                            VSelect {
+                                objectName: "set-monitor-gpu"
+                                implicitWidth: 230
+                                options: framedoubler.gpuMonitorChoices
+                                value: (options.find(o => o.id === (framedoubler.preferences.monitorGpu || "")) || options[0] || { label: "—" }).label
+                                onPicked: id => framedoubler.setPreference("monitorGpu", id)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("同时用这块显卡运算")
+                            hint: framedoubler.computeGpuHint
+                            VSwitch {
+                                objectName: "set-compute-gpu"
+                                checked: framedoubler.preferences.computeOnMonitorGpu === true
+                                onToggled: v => framedoubler.setPreference("computeOnMonitorGpu", v)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("全屏帧率")
+                            hint: qsTr("在视频上显示提交 FPS 和 1% Low。全屏时按 %1 切换。").arg(framedoubler.shortcuts.fullscreenStats || qsTr("快捷键"))
+                            VSwitch {
+                                objectName: "fullscreen-frame-stats"
+                                checked: !!framedoubler.preferences.fullscreenFrameStats
+                                onToggled: v => framedoubler.setPreference("fullscreenFrameStats", v)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("帧率显示位置")
+                            visible: !!framedoubler.preferences.fullscreenFrameStats
+                            VSelect {
+                                objectName: "fullscreen-frame-stats-corner"
+                                options: [{id:"0",label:qsTr("左上")},{id:"1",label:qsTr("右上")},
+                                          {id:"2",label:qsTr("左下")},{id:"3",label:qsTr("右下")}]
+                                value: options[framedoubler.preferences.fullscreenFrameStatsCorner ?? 1].label
+                                onPicked: id => framedoubler.setPreference("fullscreenFrameStatsCorner", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("全屏显存增长保护")
+                            hint: qsTr("检测异常增长时自动退出全屏；默认关闭")
+                            VSwitch {
+                                objectName: "set-fullscreen-memory-protection"
+                                checked: !!framedoubler.preferences.fullscreenMemoryProtection
+                                onToggled: v => framedoubler.setPreference("fullscreenMemoryProtection", v)
+                            }
+                        }
+                    }
+                }
+
+                // --- 兼容 ---
+                ColumnLayout {
+                    id: secCompat
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "compat"
+                    VH1 { text: qsTr("兼容") }
+                    Text {
+                        text: qsTr("界面绘制、OBS、监控软件兼容需重启；HDR 补帧兼容可在播放中切换。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    VGroup {
+                        VRow {
+                            // 界面绘制 (framedoubler/ui/InterfaceRenderer.h, read by main.cpp at start).
+                            // Software by default: no swapchain or D3D12 device of its own for
+                            // overlays to hook, and no video memory. OBS 游戏采集兼容 and
+                            // 监控软件兼容 still draw in software when GPU is chosen.
+                            readonly property bool gpuChosen: framedoubler.preferences.uiRenderer === "gpu"
+                            label: qsTr("界面绘制")
+                            hint: gpuChosen
+                                  ? (!framedoubler.softwareUiActive
+                                     ? qsTr("显卡绘制：动画更顺，带阴影与模糊；占用显存和 GPU，可能与小飞机等监控软件冲突")
+                                     : framedoubler.obsGameCaptureActive
+                                       ? qsTr("OBS 游戏采集兼容开启时，界面始终软件绘制")
+                                       : framedoubler.overlayCompatActive
+                                         ? qsTr("本次检测到监控软件，仍用软件绘制（监控软件兼容：自动）")
+                                         : qsTr("重启后生效"))
+                                  : (framedoubler.softwareUiActive
+                                     ? qsTr("软件绘制：兼容性最好，不占显存，不和视频抢 GPU；部分阴影与模糊简化")
+                                     : qsTr("重启后生效"))
+                            VSeg {
+                                objectName: "set-ui-renderer"
+                                options: [{ id: "software", label: qsTr("软件") }, { id: "gpu", label: "GPU" }]
+                                current: framedoubler.preferences.uiRenderer === "gpu" ? "gpu" : "software"
+                                onPicked: id => {
+                                    // A restart changes the renderer unless a compatibility rule
+                                    // keeps the interface in software anyway.
+                                    const changes = id === "gpu"
+                                        ? framedoubler.softwareUiActive && !framedoubler.obsGameCaptureActive
+                                          && !((framedoubler.preferences.overlayCompat || "auto") === "auto" && framedoubler.presentationOverlayRunning())
+                                        : !framedoubler.softwareUiActive
+                                    if (framedoubler.setPreference("uiRenderer", id) && changes)
+                                        obsRestart.open()
+                                }
+                            }
+                        }
+                        VRow {
+                            label: qsTr("HDR 补帧闪黑兼容")
+                            hint: qsTr("默认关闭。仅 NVIDIA HDR10 补帧时生效；4K 额外约 32 MiB 显存，可能增加 GPU 开销。切换时画面可能短暂停顿。")
+                            VSwitch {
+                                objectName: "set-hdr-fg-compatibility"
+                                checked: !!framedoubler.preferences.hdrFgCompatibility
+                                onToggled: v => framedoubler.setPreference("hdrFgCompatibility", v)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("OBS 游戏采集兼容")
+                            hint: (!!framedoubler.preferences.obsGameCapture !== framedoubler.obsGameCaptureActive)
+                                  ? qsTr("重启后生效")
+                                  : qsTr("仅采集视频；界面软件绘制，部分阴影与模糊简化")
+                            VSwitch {
+                                objectName: "set-obs-game-capture"
+                                checked: !!framedoubler.preferences.obsGameCapture
+                                onToggled: v => {
+                                    if (framedoubler.setPreference("obsGameCapture", v)
+                                            && v !== framedoubler.obsGameCaptureActive)
+                                        obsRestart.open()
+                                }
+                            }
+                        }
+                        VRow {
+                            // RivaTuner (MSI Afterburner's OSD), NVIDIA's in-game overlay and GamePP: see
+                            // main.cpp. Auto draws the interface in software when one runs at start, so
+                            // they only hook the video. With 界面绘制 = 软件 (the default) the interface
+                            // is drawn in software anyway, and this choice changes nothing.
+                            id: overlayCompatRow
+                            readonly property bool automatic: (framedoubler.preferences.overlayCompat || "auto") === "auto"
+                            readonly property bool gpuChosen: framedoubler.preferences.uiRenderer === "gpu"
+                            label: qsTr("监控软件兼容")
+                            hint: framedoubler.obsGameCaptureActive
+                                  ? qsTr("OBS 游戏采集兼容已让界面软件绘制，小飞机 OSD 只显示在视频上")
+                                  : !gpuChosen
+                                  ? qsTr("只在“界面绘制”选 GPU 时起作用；软件绘制时小飞机 OSD 只显示在视频上")
+                                  : (automatic !== framedoubler.overlayCompatActive && (framedoubler.overlayCompatActive || framedoubler.presentationOverlayRunning()))
+                                    ? qsTr("重启后生效")
+                                    : framedoubler.overlayCompatActive
+                                      ? qsTr("监控兼容绘制已启用：OSD 只显示在视频上；部分阴影与模糊简化")
+                                      : automatic
+                                        ? qsTr("启动时检测到小飞机（RTSS）、NVIDIA 信息浮窗或游戏加加就改用软件绘制界面，它们只显示在视频上")
+                                        : qsTr("界面始终用显卡绘制；小飞机 OSD 不在 FrameDoubler 里显示；开着 NVIDIA 信息浮窗或游戏加加时可能卡死")
+                            VSeg {
+                                objectName: "set-overlay-compat"
+                                options: [{ id: "auto", label: qsTr("自动") }, { id: "off", label: qsTr("关闭") }]
+                                current: framedoubler.preferences.overlayCompat || "auto"
+                                onPicked: id => {
+                                    if (framedoubler.setPreference("overlayCompat", id) && !framedoubler.obsGameCaptureActive
+                                            && overlayCompatRow.gpuChosen
+                                            && (id === "auto") !== framedoubler.overlayCompatActive
+                                            && (framedoubler.overlayCompatActive || framedoubler.presentationOverlayRunning()))
+                                        obsRestart.open()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // --- 快捷键 ----------------------------------------------
+                ColumnLayout {
+                    id: secKeys
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "keys"
+                    VH1 { text: qsTr("快捷键") }
+                    Text {
+                        text: qsTr("点击右侧按键，再按下新的组合键即可重新绑定；Esc 取消。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                    }
+                    VGroup {
+                        Repeater {
+                            model: [
+                                { id: "playPause", a: qsTr("播放 / 暂停") },
+                                { id: "fullscreen", a: qsTr("全屏"), note: qsTr("F11 / Alt+Enter 也可以") },
+                                { id: "lock", a: qsTr("锁定全屏控制条") },
+                                { id: "hold", a: qsTr("按住查看原画") },
+                                // FrameDoubler (user request 2026-11-27): F4 / F5 / F6, in key order before F7~F10.
+                                { id: "fgToggle", a: qsTr("프레임 생성 켜기 / 끄기") },
+                                { id: "dedupToggle", a: qsTr("중복 프레임 제거 켜기 / 끄기") },
+                                { id: "enhanceToggle", a: qsTr("NR 화질 개선 켜기 / 끄기"), note: qsTr("NR 레이어가 없으면 하나를 추가합니다") },
+                                { id: "screenshot", a: qsTr("截图") },
+                                { id: "record", a: qsTr("开始 / 停止录制") },
+                                { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 播放」开启即时回放") },
+                                { id: "fullscreenStats", a: qsTr("显示 / 隐藏全屏帧率") },
+                                { id: "toggleMode", a: qsTr("切换极简 / 专业") }
+                            ]
+                            delegate: VRow {
+                                id: keyRow
+                                required property var modelData
+                                label: modelData.a
+                                hint: modelData.note || ""
+                                Rectangle {
+                                    objectName: "key-" + keyRow.modelData.id
+                                    readonly property bool capturing: root.capturingKey === keyRow.modelData.id
+                                    implicitWidth: Math.max(64, keyText.implicitWidth + 20)
+                                    implicitHeight: 26
+                                    radius: 7
+                                    color: capturing ? Theme.accentSoft : Qt.rgba(1, 1, 1, 0.06)
+                                    border.width: 1
+                                    border.color: capturing ? Theme.accent : Theme.stroke
+                                    Text {
+                                        id: keyText
+                                        anchors.centerIn: parent
+                                        text: parent.capturing ? qsTr("按下新按键…") : (framedoubler.shortcuts[keyRow.modelData.id] || qsTr("未设置"))
+                                        color: Theme.t1
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: Theme.fsSmall
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { root.capturingKey = keyRow.modelData.id; keyCatcher.forceActiveFocus() } }
+                                }
+                            }
+                        }
+                        VRow {
+                            label: qsTr("恢复默认")
+                            VButton { text: qsTr("全部还原"); ghost: true; onClicked: framedoubler.resetShortcuts() }
+                        }
+                    }
+                    VGroup {
+                        Repeater {
+                            model: [
+                                // FrameDoubler: file playback, subtitle and open-file keys went with those features (P1).
+                                { a: qsTr("음량"), k: "↑ / ↓" },
+                                { a: qsTr("파일 변환 페이지"), k: "Ctrl+E" },
+                                { a: qsTr("전체 화면 빠른 설정 패널"), k: "Home" },
+                            ]
+                            delegate: VRow {
+                                required property var modelData
+                                label: modelData.a
+                                hint: qsTr("固定")
+                                VTag { text: modelData.k }
+                            }
+                        }
+                    }
+                    // Captures the next key combination for the row being rebound.
+                    Item {
+                        id: keyCatcher
+                        focus: false
+                        // FrameDoubler: a key already bound (F4~F10) went to its action instead of this row.
+                        Keys.onShortcutOverride: event => { if (root.capturingKey !== "") event.accepted = true }
+                        Keys.onPressed: event => {
+                            if (root.capturingKey === "") return
+                            event.accepted = true
+                            if (event.key === Qt.Key_Escape) { root.capturingKey = ""; return }
+                            const modifierOnly = [Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta].indexOf(event.key) >= 0
+                            if (modifierOnly) return
+                            const parts = []
+                            if (event.modifiers & Qt.MetaModifier) parts.push("Meta")
+                            if (event.modifiers & Qt.ControlModifier) parts.push("Ctrl")
+                            if (event.modifiers & Qt.AltModifier) parts.push("Alt")
+                            if (event.modifiers & Qt.ShiftModifier) parts.push("Shift")
+                            const names = { [Qt.Key_Space]: "Space", [Qt.Key_Tab]: "Tab", [Qt.Key_Return]: "Return", [Qt.Key_Enter]: "Enter",
+                                            [Qt.Key_Backspace]: "Backspace", [Qt.Key_Delete]: "Del", [Qt.Key_Home]: "Home", [Qt.Key_End]: "End",
+                                            [Qt.Key_PageUp]: "PgUp", [Qt.Key_PageDown]: "PgDown", [Qt.Key_Insert]: "Ins" }
+                            let name = names[event.key]
+                            if (!name && event.key >= Qt.Key_F1 && event.key <= Qt.Key_F24) name = "F" + (event.key - Qt.Key_F1 + 1)
+                            if (!name && event.text && event.text.trim().length === 1) name = event.text.toUpperCase()
+                            if (!name && event.key >= 0x20 && event.key < 0x7F) name = String.fromCharCode(event.key)
+                            if (!name) return
+                            parts.push(name)
+                            if (framedoubler.setShortcut(root.capturingKey, parts.join("+"))) root.capturingKey = ""
+                        }
+                    }
+                }
+
+                // --- 组件与许可 ------------------------------------------
+                ColumnLayout {
+                    id: secComp
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "comp"
+                    onVisibleChanged: if (visible) framedoubler.refreshComponentList()
+                    VH1 { text: qsTr("组件与许可") }
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("运行组件均为实验运行时，非 NVIDIA 官方合作或认证。详细哈希见 release-runtime-manifest.json。")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        wrapMode: Text.WordWrap
+                    }
+                    VGroup {
+                        // Reported by the engine's component state rather than a
+                        // hand-written list that could drift from the package.
+                        Repeater {
+                            model: framedoubler.componentList
+                            delegate: VRow {
+                                id: componentRow
+                                required property var modelData
+                                label: modelData.name
+                                hint: modelData.detail
+                                VTag {
+                                    text: modelData.experimental ? qsTr("实验") : (modelData.loaded ? qsTr("已加载") : qsTr("未加载"))
+                                    kind: modelData.experimental ? "exp" : (modelData.loaded ? "ok" : "")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // --- 关于 ------------------------------------------------
+                ColumnLayout {
+                    id: secAbout
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "about"
+                    RowLayout {
+                        spacing: 18
+                        Image {
+                            source: Theme.logoImage
+                            sourceSize.width: 88
+                            fillMode: Image.PreserveAspectFit
+                        }
+                        ColumnLayout {
+                            spacing: 4
+                            VH1 { text: framedoubler.appName }
+                            Text {
+                                text: qsTr("版本 ") + framedoubler.version
+                                color: Theme.t2
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fsBody
+                            }
+                            Text {
+                                objectName: "about-upstream"
+                                text: qsTr("Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성")
+                                color: Theme.t3
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fsSmall
+                            }
+                        }
+                    }
+                    VGroup {
+                        // FrameDoubler (user request 2026-11-27): updates come from the GitHub repository only, so
+                        // FrameDoubler's download route choice (GitHub and two mirrors) is gone. A new version opens the
+                        // update popup (FdUpdateDialog.qml); this row checks again or opens it.
+                        VRow {
+                            label: qsTr("检查更新")
+                            hint: framedoubler.updates.latestVersion.length > 0
+                                  ? qsTr("发现新版本 %1").arg(framedoubler.updates.latestVersion)
+                                  : qsTr("启动时自动检查，有更新时提示")
+                            Row {
+                                spacing: 6
+                                VButton {
+                                    text: framedoubler.updates.checking ? qsTr("检查中…") : qsTr("检查")
+                                    enabled: !framedoubler.updates.checking
+                                    onClicked: framedoubler.updates.check(true)
+                                }
+                                VButton {
+                                    visible: framedoubler.updates.latestVersion.length > 0
+                                    text: qsTr("查看更新")
+                                    onClicked: framedoubler.navigate("update")
+                                }
+                            }
+                        }
+                        VRow {
+                            label: qsTr("反馈问题")
+                            hint: qsTr("打开 GitHub Issues，诊断信息已自动复制")
+                            VButton { text: qsTr("打开"); onClicked: framedoubler.openFeedbackPage() }
+                        }
+                    }
+                }
+
+                Item { Layout.preferredHeight: 12 }
+            }
+        }
+    }
+
+    VConfirm {
+        id: obsRestart
+        objectName: "obs-restart-confirm"
+        title: qsTr("需要重启软件")
+        text: qsTr("设置已保存，重启后生效。现在重启吗？当前播放或串流将停止。")
+        acceptText: qsTr("是")
+        rejectText: qsTr("否")
+        onAccepted: framedoubler.restartApplication()
+    }
+
+    // [data-in] entrance order from pages-b.js PAGES.set.
+    VRise { target: navCard; d: 0 }
+    VRise { target: bodyCard; d: 1 }
+}

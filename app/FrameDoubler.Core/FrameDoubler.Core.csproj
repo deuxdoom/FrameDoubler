@@ -1,3 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup><InternalsVisibleTo Include="FrameDoubler.Tests" /></ItemGroup>
-</Project>

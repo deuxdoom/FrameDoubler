@@ -1,0 +1,600 @@
+"""FrameDoubler wording on top of FrameDoubler's interface catalog (i18n/catalog.json).
+
+- Keeps the lookup key, context, source file and supported language columns.
+- Applies FrameDoubler wording from OVERRIDES and fd_translations.json.
+
+Run after merging FrameDoubler's catalog: python -I -X utf8 scripts/i18n/fd_overrides.py
+"""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = ROOT / "i18n" / "catalog.json"
+TRANSLATIONS = Path(__file__).with_name("fd_translations.json")
+# Every FrameDoubler / PushFPS interface language (user decision 2026-11-27); zh-CN only for FrameDoubler's own
+# (Korean-source) strings, whose Chinese is not the source text.
+LANGS = ("zh-CN", "zh-TW", "en", "ja", "ko", "nl", "de", "es", "fr", "it", "pt-BR", "tr", "ar", "pl", "ru")
+KEEP = ("zh", "ctx", "src") + LANGS
+
+REMOVED_QML = {
+    "LiveTranslationDialog.qml", "NodePage.qml", "PcSourceDialog.qml", "PlaylistWindow.qml",
+    "Ps5SourceDialog.qml", "ScreenSourceDialog.qml", "StreamHud.qml", "SubtitleSettingsDialog.qml",
+}
+SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
+
+# key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
+OVERRIDES = {
+    "日落": ("선셋", "Sunset", {
+        "zh-CN": "日落", "zh-TW": "日落", "ja": "夕焼け", "nl": "Zonsondergang",
+        "de": "Sonnenuntergang", "es": "Atardecer", "fr": "Coucher de soleil",
+        "it": "Tramonto", "pt-BR": "Pôr do sol", "tr": "Gün batımı",
+        "ar": "غروب الشمس", "pl": "Zachód słońca", "ru": "Закат",
+    }),
+    "1% low": ("하위 1%", "1% low"),
+    "Profile %1（%2）%3": ("프로필 %1(%2)%3", "Profile %1 (%2)%3"),
+    "캡처 진단": ("캡처 진단", "Capture diagnostics"),
+    "녹화 내용": ("녹화 내용", "Recording contents"),
+    "캡처 카드 소리에 사용할 DirectShow 입력을 선택하세요.":
+        ("캡처 카드 소리에 사용할 DirectShow 입력을 선택하세요.", "Select the DirectShow input for capture card audio."),
+    "2. FrameDoubler의 오디오 입력에서 [DirectShow] CABLE Output을 고른 뒤 캡처를 연결하세요. 재생 장치는 실제 헤드폰이나 스피커를 선택하세요.":
+        ("2. FrameDoubler의 오디오 입력에서 [DirectShow] CABLE Output을 고른 뒤 캡처를 연결하세요. 재생 장치는 실제 헤드폰이나 스피커를 선택하세요.",
+         "2. Select [DirectShow] CABLE Output in FrameDoubler and connect the capture card. Select your physical headphones or speakers for playback."),
+    "输出尺寸": ("출력 크기", "Output size", {
+        "zh-TW": "輸出尺寸", "ja": "出力サイズ", "nl": "Uitvoergrootte", "de": "Ausgabegröße",
+        "es": "Tamaño de salida", "fr": "Taille de sortie", "it": "Dimensioni di uscita",
+        "pt-BR": "Tamanho da saída", "tr": "Çıkış boyutu", "ar": "حجم الإخراج",
+        "pl": "Rozmiar wyjściowy", "ru": "Размер вывода",
+    }),
+    "게임 화면": ("게임 화면", "Game picture"),
+    "전후 비교 · 분할": ("전후 비교 · 분할", "Before/after · split"),
+    "전후 비교 · 나란히": ("전후 비교 · 나란히", "Before/after · side by side"),
+    "전후 비교 · 세로": ("전후 비교 · 세로", "Before/after · vertical"),
+    "전후 비교 · 전환선": ("전후 비교 · 전환선", "Before/after · reveal"),
+    "원본 비율": ("원본 비율", "Source aspect ratio"),
+    "세로 화면 맞춤": ("세로 화면 맞춤", "Vertical framing"),
+    "세로 사본 저장": ("세로 사본 저장", "Save a vertical copy"),
+    "가로 녹화와 함께 1080 × 1920 파일을 저장합니다.":
+        ("가로 녹화와 함께 1080 × 1920 파일을 저장합니다.", "Save a 1080 × 1920 file alongside the landscape recording."),
+    "녹화할 때마다 옵션 표시": ("녹화할 때마다 옵션 표시", "Show options before recording"),
+    "보관함": ("보관함", "Archive"),
+    "새로 고침": ("새로 고침", "Refresh"),
+    "녹화 옵션": ("녹화 옵션", "Recording options"),
+    "녹화를 시작했습니다.": ("녹화를 시작했습니다.", "Recording started.", {
+        "zh-CN": "录制已开始。", "zh-TW": "錄製已開始。", "ja": "録画を開始しました。",
+        "nl": "Opname gestart.", "de": "Aufnahme gestartet.", "es": "Grabación iniciada.",
+        "fr": "Enregistrement démarré.", "it": "Registrazione avviata.",
+        "pt-BR": "Gravação iniciada.", "tr": "Kayıt başladı.", "ar": "بدأ التسجيل.",
+        "pl": "Nagrywanie rozpoczęte.", "ru": "Запись началась.",
+    }),
+    "저장한 녹화나 스크린샷이 없습니다.": ("저장한 녹화나 스크린샷이 없습니다.", "There are no saved recordings or screenshots."),
+    "녹화 저장됨": ("녹화 저장됨", "Recording saved"),
+    "클립 마커 추가": ("클립 마커 추가", "Add clip marker"),
+    "저장한 파일을 열 수 없습니다.": ("저장한 파일을 열 수 없습니다.", "Could not open the saved file."),
+    "주변 배경 채우기": ("주변 배경 채우기", "Ambient fill"),
+    "영상 바깥 여백을 흐린 배경으로 채웁니다.": ("영상 바깥 여백을 흐린 배경으로 채웁니다.", "Fill the space around the picture with a blurred backdrop."),
+    "캡처 화면 자르기": ("캡처 화면 자르기", "Crop capture preview"),
+    "왼쪽": ("왼쪽", "Left"),
+    "위쪽": ("위쪽", "Top"),
+    "오른쪽": ("오른쪽", "Right"),
+    "아래쪽": ("아래쪽", "Bottom"),
+    "竖屏副本录制失败，主录制继续": ("세로 사본 녹화에 실패했습니다. 본 녹화는 계속됩니다.", "The vertical copy failed. The main recording is still running."),
+    "화면에 지연 표시": ("화면에 지연 표시", "Show latency on screen"),
+    "최저 지연": ("최저 지연", "Lowest latency"),
+    "표시 대기열을 줄이고 캡처 연결 시 전체 화면을 엽니다.":
+        ("표시 대기열을 줄이고 캡처 연결 시 전체 화면을 엽니다.", "Shortens the presentation queue and opens full screen when capture connects."),
+    "녹화를 마친 뒤 최적화를 시작하세요.":
+        ("녹화를 마친 뒤 최적화를 시작하세요.", "Stop recording before starting optimization."),
+    "캡처 상태가 바뀌어 최적화를 취소하고 이전 설정을 복원했습니다.":
+        ("캡처 상태가 바뀌어 최적화를 취소하고 이전 설정을 복원했습니다.", "The capture session changed. Optimization was canceled and the previous settings were restored."),
+    "캡처 카드를 연결하고 프레임 생성을 켜면 화질을 시험할 수 있습니다.":
+        ("캡처 카드를 연결하고 프레임 생성을 켜면 화질을 시험할 수 있습니다.", "Connect a capture card and turn on frame generation to test quality."),
+    "녹화를 마친 뒤 화질 시험을 시작하세요.":
+        ("녹화를 마친 뒤 화질 시험을 시작하세요.", "Stop recording before starting the quality test."),
+    "当前采集格式不支持画质测试，请选择 NV12 或 P010":
+        ("현재 캡처 형식으로 화질을 시험할 수 없습니다. NV12 또는 P010을 선택하세요.", "This capture format does not support the quality test. Select NV12 or P010."),
+    "显卡设备中断，无法完成画质测试":
+        ("그래픽 장치 연결이 끊겨 화질 시험을 마치지 못했습니다.", "The graphics device was lost during the quality test."),
+    # FrameDoubler strings shown in FrameDoubler with new wording
+    "打开视频或图片": ("캡처 카드를 연결하세요", "Connect a capture card"),
+    "请打开视频或图片": ("캡처 카드를 연결하세요", "Connect a capture card"),
+    "片源": ("입력", "Input"),
+    "采集卡…": ("캡처 카드…", "Capture card…"),
+    "专业模式": ("프로 모드", "Pro mode"),  # 간단 모드 / 프로 모드 (user decision 2026-11-27)
+    "导出": ("파일 변환", "File conversion"),
+    # FrameDoubler's own strings (Korean source)
+    "캡처": ("캡처", "Capture"),
+    "파일 변환": ("파일 변환", "File conversion"),
+    "설정": ("설정", "Settings"),
+    "도움말": ("도움말", "Help"),
+    "입력 없음": ("입력 없음", "No input"),
+    "캡처 중": ("캡처 중", "Capturing"),
+    "캡처 카드": ("캡처 카드", "Capture card"),
+    "캡처 카드 연결": ("캡처 카드 연결", "Connect capture card"),
+    "캡처 카드를 찾지 못했습니다. 캡처 카드를 연결한 뒤 '캡처 카드'를 누르세요.": ("캡처 카드를 찾지 못했습니다. 캡처 카드를 연결한 뒤 '캡처 카드 연결'을 누르세요.", "No capture card was found. Connect one, then choose Connect capture card."),
+    "캡처 카드의 형식을 자동으로 고르지 못했습니다. 연결 창에서 형식을 고르세요.": ("캡처 카드의 형식을 자동으로 고르지 못했습니다. 연결 창에서 형식을 고르세요.", "Could not choose a capture format automatically. Pick one in the connection window."),
+    "Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성":
+        ("Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성",
+         "Built on Veyra by Likely7 · real-time frame generation for console capture"),
+    # The VFG choice keeps only its name and crown (user request 2026-11-27).
+    "NVIDIA VFG 👑": ("NVIDIA VFG 👑", "NVIDIA VFG 👑"),
+    "30fps → 60fps": ("30fps → 60fps", "30 fps → 60 fps"),
+    "프레임 생성": ("프레임 생성", "Frame generation"),
+    "프로그램 띄우기": ("프로그램 띄우기", "Show FrameDoubler", {
+        "zh-CN": "显示 FrameDoubler", "zh-TW": "顯示 FrameDoubler", "ja": "FrameDoubler を表示",
+        "nl": "FrameDoubler tonen", "de": "FrameDoubler anzeigen", "es": "Mostrar FrameDoubler",
+        "fr": "Afficher FrameDoubler", "it": "Mostra FrameDoubler", "pt-BR": "Mostrar FrameDoubler",
+        "tr": "FrameDoubler'ı göster", "ar": "إظهار FrameDoubler", "pl": "Pokaż FrameDoubler", "ru": "Показать FrameDoubler",
+    }),
+    "최소화할 때 트레이로 보내기": ("최소화할 때 트레이로 보내기", "Minimize to the notification area", {
+        "zh-CN": "最小化到系统托盘", "zh-TW": "最小化至系統匣", "ja": "最小化時に通知領域に移動",
+        "nl": "Minimaliseren naar het systeemvak", "de": "In den Infobereich minimieren",
+        "es": "Minimizar al área de notificación", "fr": "Réduire dans la zone de notification",
+        "it": "Riduci a icona nell’area di notifica", "pt-BR": "Minimizar para a área de notificação",
+        "tr": "Bildirim alanına küçült", "ar": "التصغير إلى منطقة الإعلام", "pl": "Minimalizuj do obszaru powiadomień",
+        "ru": "Сворачивать в область уведомлений",
+    }),
+    "홈페이지": ("홈페이지", "Website", {
+        "zh-CN": "官方网站", "zh-TW": "官方網站", "ja": "公式サイト", "nl": "Website", "de": "Website",
+        "es": "Sitio web", "fr": "Site web", "it": "Sito web", "pt-BR": "Site", "tr": "Web sitesi",
+        "ar": "الموقع الإلكتروني", "pl": "Witryna", "ru": "Сайт",
+    }),
+    "종료": ("종료", "Exit", {
+        "zh-CN": "退出", "zh-TW": "結束", "ja": "終了", "nl": "Afsluiten", "de": "Beenden",
+        "es": "Salir", "fr": "Quitter", "it": "Esci", "pt-BR": "Sair", "tr": "Çıkış",
+        "ar": "خروج", "pl": "Zakończ", "ru": "Выход",
+    }),
+    "DLSS 프레임 생성": ("DLSS 프레임 생성", "DLSS Frame Generation"),
+    "출력 프리셋": ("출력 프리셋", "Output preset"),
+    "원본 (비트레이트 유지)": ("원본 (비트레이트 유지)", "Source (keep bitrate)"),
+    "원본 (fps 비례 비트레이트)": ("원본 (fps 비례 비트레이트)", "Source (bitrate scales with fps)"),
+    "사용자 지정": ("사용자 지정", "Custom"),
+    "30fps 영상은 60fps로 변환합니다. 30fps 움직임을 담은 60fps 녹화는 중복 프레임을 보간 프레임으로 채웁니다.":
+        ("30fps 영상은 60fps로 변환합니다. 30fps 움직임을 담은 60fps 녹화는 중복 프레임을 보간 프레임으로 채웁니다.",
+         "Convert 30 fps video to 60 fps. In 60 fps recordings of 30 fps content, generated frames replace repeats."),
+    "원본 해상도, 목표 비트레이트와 지원되는 원본 코덱을 유지합니다.":
+        ("원본 해상도, 목표 비트레이트와 지원되는 원본 코덱을 유지합니다.",
+         "Keep the source resolution, target bitrate, and source codec when supported."),
+    "원본 해상도와 지원되는 원본 코덱을 유지합니다. 비트레이트는 출력 fps ÷ 입력 파일 fps에 비례합니다.":
+        ("원본 해상도와 지원되는 원본 코덱을 유지합니다. 비트레이트는 출력 fps ÷ 입력 파일 fps에 비례합니다.",
+         "Keep the source resolution and codec when supported. Scale the bitrate by output fps ÷ input file fps."),
+    "%1개 파일 변환 시작": ("%1개 파일 변환 시작", "Start conversion (%1 files)"),
+    "동영상 파일을 선택하세요.": ("동영상 파일을 선택하세요.", "Choose a video file."),
+    "미리 볼 동영상을 추가하세요.": ("미리 볼 동영상을 추가하세요.", "Add a video to preview it."),
+    "녹화를 마치면 파일을 미리 볼 수 있습니다.": ("녹화를 마치면 파일을 미리 볼 수 있습니다.", "You can preview files after recording ends."),
+    "출력 영상의 회전 정보를 기록할 수 없습니다.":
+        ("출력 영상의 회전 정보를 기록할 수 없습니다.", "Could not write the output video's rotation metadata."),
+    "원본 코덱을 사용할 수 없어 호환 코덱으로 저장했습니다.":
+        ("원본 코덱을 사용할 수 없어 호환 코덱으로 저장했습니다.", "Saved with a compatible codec because the source codec was unavailable."),
+    # Duplicate-frame removal now sits under the multiplier, outside the optical-flow group.
+    "在「光流 · 运动估算」打开「去除重复帧」，下拉选「自动去除」。软件比较画面内容，跳过重复帧，让补帧用不同画面生成中间帧。游戏帧率波动时也按画面内容判断。":
+        ("배율 바로 아래의 ‘중복 프레임 제거’를 켜고 ‘자동 제거’를 선택하세요. FrameDoubler는 영상을 비교해 중복 프레임을 건너뛰므로 서로 다른 원본 프레임으로 중간 영상을 생성할 수 있습니다. 게임 프레임률이 달라져도 영상 내용을 기준으로 판단합니다.",
+         "Right under the multiplier, turn on Remove duplicate frames and select Automatic removal. FrameDoubler compares images and skips repeats so frame generation uses different source frames. It checks the picture even when the game's frame rate varies."),
+    # Removed backends (ANR, FSR, XeSS) are no longer named in hints.
+    "减轻人物边缘的果冻抖动；用于 DLSS 补帧。":
+        ("인물 가장자리의 젤리 현상(울렁임)을 줄여 주변 배경이 함께 흔들리지 않고 자연스럽게 보이도록 합니다. DLSS 프레임 생성에 적용됩니다.",
+         "Reduces the wobble around people's edges so the background no longer sways with them. Applies to DLSS frame generation."),
+    "출력": ("출력", "Output"),
+    "녹화": ("녹화", "Recording"),
+    "최소화": ("최소화", "Minimize"),
+    "최대화": ("최대화", "Maximize"),
+    "이전 크기로": ("이전 크기로", "Restore"),
+    "닫기": ("닫기", "Close"),
+    # 홈 and 간단 모드 in the navigation rail; 간단 모드's dock rises from the bottom edge (user request 2026-11-27).
+    "极简模式": ("간단 모드", "Simple mode"),
+    "切换极简 / 专业": ("간단 모드 / 프로 모드 전환", "Switch Simple mode / Pro mode"),
+    "播放条已隐藏 · 鼠标移到顶部，点胶囊里的眼睛可重新打开":
+        ("재생 막대를 숨겼습니다 · 포인터를 화면 아래쪽 끝으로 옮긴 뒤 독의 눈 아이콘을 누르면 다시 표시됩니다.",
+         "Playback bar hidden · move the pointer to the bottom edge and click the eye in the dock to bring it back"),
+    "隐藏播放条（顶部胶囊里可重新打开）":
+        ("재생 막대 숨기기 (화면 아래쪽 끝의 독에서 다시 표시)", "Hide the playback bar (show it again from the dock at the bottom edge)"),
+    "홈": ("홈", "Home"),
+    "간단 모드": ("간단 모드", "Simple mode"),
+    "캡처 카드를 연결하세요": ("캡처 카드를 연결하세요", "Connect a capture card"),
+    "화면을 누르면 캡처 카드 연결 창이 열립니다":
+        ("화면을 누르면 캡처 카드 연결 창이 열립니다", "Click the picture to open the capture card window"),
+    "캡처 카드 콘솔 게임을 위한 실시간 프레임 생성":
+        ("캡처 카드 콘솔 게임을 위한 실시간 프레임 생성", "Real-time frame generation for console games on a capture card"),
+    "연결 안 됨 · 마지막 장치: %1": ("연결 안 됨 · 마지막 장치: %1", "Not connected · last device: %1"),
+    "연결된 캡처 카드가 없습니다": ("연결된 캡처 카드가 없습니다", "No capture card connected"),
+    "연결 중": ("연결 중", "Connecting"),
+    "간단 모드로 보기": ("간단 모드로 보기", "Watch in Simple mode"),
+    "프로 모드": ("프로 모드", "Pro mode"),
+    "자동 연결": ("자동 연결", "Connect automatically"),
+    "이 PC에 연결된 캡처 카드를 찾아 형식과 오디오를 자동으로 고릅니다":
+        ("이 PC에 연결된 캡처 카드를 찾아 형식과 오디오를 자동으로 고릅니다",
+         "Find the capture card on this PC and pick its format and audio automatically"),
+    "캡처 카드 설정": ("캡처 카드 설정", "Capture card settings"),
+    "장치·해상도·프레임률·픽셀 형식, 드라이버 설정(장치 속성·입력 선택)과 오디오를 고른 뒤 연결합니다":
+        ("장치·해상도·프레임률·픽셀 형식, 드라이버 설정(장치 속성·입력 선택)과 오디오를 고른 뒤 연결합니다",
+         "Choose the device, resolution, frame rate, pixel format, driver settings (device properties, input) and audio, then connect"),
+    "중복 프레임 제거": ("중복 프레임 제거", "Duplicate frame removal"),
+    "콘솔 화면만 크게 봅니다. 아래쪽 끝에 마우스를 가져가면 메뉴가 나옵니다.":
+        ("콘솔 화면만 크게 봅니다. 아래쪽 끝에 마우스를 가져가면 메뉴가 나옵니다.",
+         "Only the console picture, large. Move the pointer to the bottom edge for the menu."),
+    "프레임 생성·화질·색상·녹화를 세밀하게 조정합니다.":
+        ("프레임 생성·화질·색상·녹화를 세밀하게 조정합니다.", "Fine-tune frame generation, picture, colour and recording."),
+    "30fps 영상 파일을 60fps로 변환합니다.": ("30fps 영상 파일을 60fps로 변환합니다.", "Convert 30 fps video files to 60 fps."),
+    "처음 사용하시나요?": ("처음 사용하시나요?", "First time here?"),
+    "시작 가이드 보기": ("시작 가이드 보기", "Open the quick tour"),
+    # Korean review (todo P2-4b): visible FrameDoubler wording that named removed inputs (PS5, streams), XeSS/AMD paths
+    # that FrameDoubler does not build, or FrameDoubler's author as FrameDoubler's.
+    "%1 正在运行。它会同时挂接界面和视频两个画面，可能让 FrameDoubler 卡死；开启兼容绘制需重启 FrameDoubler，重启后界面改用软件绘制，它只作用在视频上。现在重启吗？当前播放或串流将停止。":
+        ("%1이(가) 실행 중입니다. 화면과 영상에 동시에 개입해 FrameDoubler가 멈출 수 있습니다. 호환 모드로 다시 시작하면 화면은 소프트웨어로 그려지고 %1은(는) 영상에만 작동합니다. 지금 다시 시작할까요? 진행 중인 캡처는 중단됩니다.",
+         "%1 is running. It hooks both the interface and the video and can freeze FrameDoubler. Restarting in compatibility mode draws the interface in software, so %1 only affects the video. Restart now? The current capture stops."),
+    "检测到 RTSS 屏显服务正在运行。开启兼容绘制需重启 FrameDoubler，重启后 OSD 仅显示在视频上。现在重启吗？当前播放或串流将停止。":
+        ("RTSS OSD 서비스가 실행 중입니다. 호환 모드로 다시 시작하면 OSD가 영상 위에만 표시됩니다. 지금 다시 시작할까요? 진행 중인 캡처는 중단됩니다.",
+         "The RTSS OSD service is running. Restarting in compatibility mode shows the OSD over the video only. Restart now? The current capture stops."),
+    "设置已保存，重启后生效。现在重启吗？当前播放或串流将停止。":
+        ("설정을 저장했습니다. 다시 시작하면 적용됩니다. 지금 다시 시작할까요? 진행 중인 캡처는 중단됩니다.",
+         "Settings saved. They take effect after a restart. Restart now? The current capture stops."),
+    "片源没有携带亮度信息（抓屏 / 串流），无法自动选档":
+        ("밝기 메타데이터가 없는 캡처 입력은 자동으로 선택할 수 없습니다.", "Capture input carries no luminance metadata, so it cannot be chosen automatically."),
+    "自动估算 · 采集卡 / PS5 实时输入时生效": ("자동 추정 · 실시간 캡처 카드 입력", "Auto estimate · applies to live capture card input"),
+    "自动估算：采集卡 / PS5 实时输入时生效": ("실시간 캡처 카드 입력의 지연을 자동으로 추정합니다.", "Auto estimate: applies to live capture card input"),
+    "软件内测得的音画偏差，不是扬声器实测；只在采集卡 / PS5 实时输入时有":
+        ("앱 내부에서 측정한 영상·음성의 시간차이며 실제 스피커 출력 지연은 포함하지 않습니다. 실시간 캡처 카드 입력에서만 사용할 수 있습니다.",
+         "Audio/video offset measured inside the app, not at the speakers; available only for live capture card input."),
+    "只用 DLSS / VFG 补帧时：到 NVIDIA App 关闭 Smooth Motion。":
+        ("앱 안의 DLSS·VFG 프레임 생성만 쓰려면 NVIDIA 앱에서 Smooth Motion을 끄세요.",
+         "Using only the app's DLSS / VFG frame generation: turn Smooth Motion off in the NVIDIA app."),
+    "软件不检测、不拦截两者叠加，也不修改驱动配置。":
+        ("앱은 드라이버 보간과 앱 안 프레임 생성이 함께 켜졌는지 감지하거나 막지 않으며 드라이버 설정도 바꾸지 않습니다.",
+         "The app neither detects nor blocks running both together, and does not change driver settings."),
+    "文件播放、字幕与截图的默认行为。": ("영상 디코딩·HDR 출력·스크린샷의 기본 설정입니다.", "Defaults for video decoding, HDR output and screenshots."),
+    "我是 FrameDoubler 的开发者。玩 GTA 6 这类 30 帧主机游戏，我会用下面这套设置。感谢大家一直在用，也把各种设备的实际效果告诉我。如果你之前用 OBS 或 PotPlayer 预览觉得有延迟，可以拿同一张卡、同一个档位在 FrameDoubler 里试一下。":
+        ("아래는 FrameDoubler의 기반인 Veyra의 개발자 Likely7가 정리한 30fps 콘솔 게임 캡처 안내입니다.",
+         "Capture tips for 30 fps console games from Likely7, the developer of Veyra, which FrameDoubler is built on."),
+    "30 帧源我更喜欢 **VFG**。在我试过的场景里，低帧率用 DLSS 更容易看到拖影和果冻感。我会先开 **VFG 中档 2X**，跑稳了再试高档。如果本机没有 VFG，就从 DLSS 补帧 2X 试起。":
+        ("30 fps 소스에는 **VFG**를 선호합니다. 제가 테스트한 장면에선 입력 속도가 낮을 때 DLSS에서 잔상과 일렁임이 더 잘 보였습니다. **VFG 보통 2X**로 시작하고 안정적이면 높음도 시험해 보세요. VFG를 쓸 수 없다면 DLSS 프레임 생성 2X로 시작하세요.",
+         "For a 30 fps source, I prefer **VFG**. In the scenes I tried, DLSS showed more ghosting and wobble at low input rates. Start at **VFG Medium 2X**. If that runs smoothly, try High. If VFG is unavailable, start with DLSS frame generation at 2X."),
+    # First-run runtime download (FdRuntimeDialog.qml, P5-2).
+    "NVIDIA 런타임 설치": ("NVIDIA 런타임 설치", "Installing the NVIDIA runtime"),
+    "NVIDIA 런타임 설치 완료": ("NVIDIA 런타임 설치 완료", "NVIDIA runtime installed"),
+    "구성 요소를 적용하기 위해 %1초 뒤 다시 시작합니다.": ("구성 요소를 적용하기 위해 %1초 뒤 다시 시작합니다.", "Restarting in %1 s to load the components."),
+    "구성 요소를 적용하려면 다시 시작하세요.": ("구성 요소를 적용하려면 다시 시작하세요.", "Restart to load the components."),
+    "나중에": ("나중에", "Later"),
+    "내려받는 중…": ("내려받는 중…", "Downloading…"),
+    "다시 시도": ("다시 시도", "Try again"),
+    "백그라운드에서 계속": ("백그라운드에서 계속", "Continue in the background"),
+    "준비 중…": ("준비 중…", "Preparing…"),
+    "지금 다시 시작": ("지금 다시 시작", "Restart now"),
+    "출처: ": ("출처: ", "Source: "),
+    "프레임 생성(DLSS FG·NVIDIA VFG), NR, 초해상도, RTX Video HDR에 필요한 NVIDIA 구성 요소를 FrameDoubler 공식 릴리스에서 자동으로 내려받습니다. 파일은 원본 그대로 쓰고, 내려받은 파일의 SHA-256을 확인한 뒤 FrameDoubler 폴더에 설치합니다.":
+        ("프레임 생성(DLSS FG·NVIDIA VFG), NR, 초해상도, RTX Video HDR에 필요한 NVIDIA 구성 요소를 FrameDoubler 공식 릴리스에서 자동으로 내려받습니다. 파일은 원본 그대로 쓰고, 내려받은 파일의 SHA-256을 확인한 뒤 FrameDoubler 폴더에 설치합니다.",
+         "FrameDoubler downloads the NVIDIA components for frame generation (DLSS FG, NVIDIA VFG), NR, super resolution and RTX Video HDR from the FrameDoubler GitHub release. The files are used unchanged and installed in the FrameDoubler folder after their SHA-256 is checked."),
+    # Ported PushFPS dialogs draw HUD areas in FrameDoubler's orange, not PushFPS green (todo P3-2).
+    "找到 %1 个 HUD 区域。请检查绿色方框，必要时拖动修正，然后点「应用」":
+        ("HUD 영역을 %1개 찾았습니다. 주황색 상자를 확인하고 필요하면 드래그해 바로잡은 다음 적용을 누르세요",
+         "Found %1 HUD areas. Check the orange boxes, drag them to correct them if needed, then click Apply"),
+    "绿色区域保持主机原画，不补帧，文字和小地图不会糊":
+        ("주황색 영역은 프레임 생성 없이 콘솔 영상을 그대로 유지하므로 글자와 미니맵이 선명하게 남습니다",
+         "Orange areas keep the console picture as it is, with no frame generation, so text and the minimap stay sharp"),
+    "粘贴 FD1: 代码": ("FD1: 코드를 붙여 넣으세요", "Paste an FD1: code"),
+    # Game preset files (src/ui/bridge/FdPorts.cpp, todo P3-2).
+    "FrameDoubler 게임 프리셋 (*.fdpreset *.pushfps);;모든 파일 (*)":
+        ("FrameDoubler 게임 프리셋 (*.fdpreset *.pushfps);;모든 파일 (*)", "FrameDoubler game presets (*.fdpreset *.pushfps);;All files (*)"),
+    "FrameDoubler 게임 프리셋 (*.fdpreset)": ("FrameDoubler 게임 프리셋 (*.fdpreset)", "FrameDoubler game presets (*.fdpreset)"),
+    # Capture card held elsewhere: FrameDoubler shares the device reservation with FrameDoubler-based programs, so the
+    # holder may be FrameDoubler, FrameDoubler or PushFPS; the wording names none of them as fact (2026-11-27).
+    "另一个 FrameDoubler 采集会话正在使用此设备。请停止原会话中的采集后重试。":
+        ("다른 프로그램(FrameDoubler·FrameDoubler 등)이 이 캡처 카드로 캡처하고 있습니다. 그 프로그램에서 캡처를 멈춘 뒤 다시 시도하세요.",
+         "Another program (FrameDoubler, FrameDoubler or similar) is capturing from this card. Stop the capture there and try again."),
+    "设备当前忙。另一个 FrameDoubler（PID {}）可能正在使用采集卡，请关闭后重试。":
+        ("장치가 사용 중입니다. 다른 캡처 프로그램(PID {})이 캡처 카드를 쓰고 있을 수 있습니다. 그 프로그램을 닫은 뒤 다시 시도하세요.",
+         "The device is busy. Another capture program (PID {}) may be using the card. Close it and try again."),
+    "驱动报告系统资源不足。另一个 FrameDoubler（PID {}）可能正在使用采集卡，请关闭后重试。":
+        ("드라이버가 시스템 리소스 부족을 알렸습니다. 다른 캡처 프로그램(PID {})이 캡처 카드를 쓰고 있을 수 있습니다. 그 프로그램을 닫은 뒤 다시 시도하세요.",
+         "The driver reports insufficient system resources. Another capture program (PID {}) may be using the card. Close it and try again."),
+    # Instant replay moved to 설정 > 녹화 (2026-11-27).
+    "即时回放未开启：设置 → 播放 → 即时回放": ("즉시 리플레이 꺼짐 · 설정 → 녹화 → 즉시 리플레이에서 켜세요.", "Instant replay is off: Settings → Recording → Instant replay"),
+    "需先在「设置 → 播放」开启即时回放": ("먼저 설정 → 녹화에서 즉시 리플레이를 켜세요", "Turn on Instant replay in Settings → Recording first"),
+    "음량": ("음량", "Volume"),
+    "파일 변환 페이지": ("파일 변환 페이지", "File conversion page"),
+    "전체 화면 빠른 설정 패널": ("전체 화면 빠른 설정 패널", "Fullscreen quick settings panel"),
+    # "프레임 사이" strip from the engine's frame counts (todo P2-1b).
+    "최근 프레임: 흰 테두리 = 실제 프레임, 주황 = 생성 프레임, 빨강 = 늦어서 버린 생성 프레임":
+        ("최근 프레임: 흰 테두리 = 실제 프레임, 주황 = 생성 프레임, 빨강 = 늦어서 버린 생성 프레임",
+         "Recent frames: white outline = real, orange = generated, red = generated but dropped as late"),
+    # 설정 > 녹화: its own tab, as in PushFPS (user request 2026-11-27).
+    "녹화 파일, 화질, 소리와 즉시 리플레이 설정입니다. 녹화는 처리된 화면을 저장합니다.":
+        ("녹화 파일, 화질, 소리와 즉시 리플레이 설정입니다. 녹화는 처리된 화면을 저장합니다.",
+         "Recording files, quality, sound and instant replay. Recordings keep the processed picture."),
+    "파일": ("파일", "Files"),
+    "화질": ("화질", "Quality"),
+    "소리": ("소리", "Sound"),
+    "즉시 리플레이": ("즉시 리플레이", "Instant replay"),
+    "간단 모드 = 콘솔 화면만, 프로 모드 = 게임 화면과 효과 패널, 파일 변환 = 30→60fps 영상 변환":
+        ("간단 모드 = 콘솔 화면만, 프로 모드 = 게임 화면과 효과 패널, 파일 변환 = 30→60fps 영상 변환",
+         "Simple mode = the console picture only, Pro mode = the game with the effects panel, File conversion = 30→60 fps video conversion"),
+    # 설정 > 화면 > 시작 시 창 크기: the long label pushed the choice list (user request 2026-11-27).
+    "记住上次大小": ("마지막 크기", "Last size", {
+        "zh-TW": "上次大小", "ja": "前回のサイズ", "nl": "Laatste grootte", "de": "Letzte Größe",
+        "es": "Último tamaño", "fr": "Dernière taille", "it": "Ultima dimensione", "pt-BR": "Último tamanho",
+        "tr": "Son boyut", "ar": "آخر حجم", "pl": "Ostatni rozmiar", "ru": "Последний размер",
+    }),
+    # 설정 > 단축키: F4 / F5 / F6 (user request 2026-11-27).
+    "프레임 생성 켜기 / 끄기": ("프레임 생성 켜기 / 끄기", "Frame generation on / off"),
+    "중복 프레임 제거 켜기 / 끄기": ("중복 프레임 제거 켜기 / 끄기", "Duplicate frame removal on / off"),
+    "NR 화질 개선 켜기 / 끄기": ("NR 화질 개선 켜기 / 끄기", "NR enhancement on / off"),
+    "NR 레이어가 없으면 하나를 추가합니다": ("NR 레이어가 없으면 하나를 추가합니다", "Adds a layer when there is none"),
+    # 마이크 필터 (from PushFPS, todo P3-5): FrameDoubler has no live streaming.
+    "녹화와 즉시 리플레이에 들어가는 마이크 소리에만 적용되며, 내가 듣는 소리는 바뀌지 않습니다":
+        ("녹화와 즉시 리플레이에 들어가는 마이크 소리에만 적용되며, 내가 듣는 소리는 바뀌지 않습니다",
+         "Applies only to the microphone in recordings and the instant replay; what you hear yourself does not change"),
+    "마지막에는 항상 -1 dB 리미터가 있어 소리가 찢어지지 않습니다. 필터는 녹화에 마이크를 넣을 때 적용됩니다":
+        ("마지막에는 항상 -1 dB 리미터가 있어 소리가 찢어지지 않습니다. 필터는 녹화에 마이크를 넣을 때 적용됩니다",
+         "A -1 dB limiter always comes last so the sound never clips. The filters apply when the microphone is recorded"),
+    # 빠른 설정 (from PushFPS, todo P3-6): FrameDoubler wording.
+    "실기 시험을 거친 캡처 카드입니다":
+        ("실기 시험을 거친 캡처 카드입니다",
+         "This capture card has been tested with a real console"),
+    "사용자가 동작한다고 보고한 캡처 카드입니다":
+        ("사용자가 동작한다고 보고한 캡처 카드입니다",
+         "A user has reported that this capture card works"),
+    "지연은 가장 낮지만 프레임 생성 화면이 가끔 한 프레임씩 건너뛸 수 있습니다":
+        ("지연은 가장 낮지만 프레임 생성 화면이 가끔 한 프레임씩 건너뛸 수 있습니다",
+         "Lowest latency, but the generated picture may occasionally skip a frame"),
+    "화면을 반으로 나눠 한쪽은 AI 화질 개선 전 원본, 다른 쪽은 개선된 화면을 보여 줍니다. 프로 모드 화면이나 전체 화면에서 마우스 왼쪽 버튼을 누른 채 끌면 분할선을 옮길 수 있습니다":
+        ("화면을 반으로 나눠 한쪽은 AI 화질 개선 전 원본, 다른 쪽은 개선된 화면을 보여 줍니다. 프로 모드 화면이나 전체 화면에서 마우스 왼쪽 버튼을 누른 채 끌면 분할선을 옮길 수 있습니다",
+         "Splits the picture in two: one side without AI picture enhancement, the other with it. In Professional mode or full screen, drag with the left mouse button to move the split line"),
+    "콘솔은 16:9 화면만 내보내므로 울트라와이드 화면에서는 양옆이 남습니다. 검은 여백, 화면을 부드럽게 늘린 배경(앰비언트 채우기), 위아래를 잘라 채우기, 늘려서 채우기 중에서 고릅니다. 게임 시야가 넓어지지는 않으며 녹화에는 영향을 주지 않습니다":
+        ("콘솔은 16:9 화면만 내보내므로 울트라와이드 화면에서는 양옆이 남습니다. 검은 여백, 화면을 부드럽게 늘린 배경(앰비언트 채우기), 위아래를 잘라 채우기, 늘려서 채우기 중에서 고릅니다. 게임 시야가 넓어지지는 않으며 녹화에는 영향을 주지 않습니다",
+         "Consoles send a 16:9 picture only, so an ultrawide screen has room left at the sides. Choose black bars, a soft extension of the picture (ambient fill), cropping the top and bottom, or stretching. The game does not show a wider view, and recordings are not affected"),
+    "캡처 카드 화면이 나오면 전체 화면으로 들어갑니다. F11이나 Esc로 나옵니다":
+        ("캡처 카드 화면이 나오면 전체 화면으로 들어갑니다. F11이나 Esc로 나옵니다",
+         "Goes full screen when the capture card picture appears; F11 or Esc leaves it"),
+    # 업데이트 팝업 (user request 2026-11-27).
+    "새 버전이 있습니다":
+        ("새 버전이 있습니다",
+         "A new version is available"),
+    "내려받는 중… %1%":
+        ("내려받는 중… %1%",
+         "Downloading… %1%"),
+    "파일을 검증하는 중…":
+        ("파일을 검증하는 중…",
+         "Verifying the file…"),
+    "압축을 푸는 중…":
+        ("압축을 푸는 중…",
+         "Unpacking…"),
+    "FrameDoubler를 닫고 새 버전으로 바꾼 뒤 다시 실행합니다":
+        ("FrameDoubler를 닫고 새 버전으로 바꾼 뒤 다시 실행합니다",
+         "FrameDoubler closes, is replaced with the new version and starts again"),
+    "이 사본은 직접 업데이트할 수 없습니다. 업데이트를 누르면 릴리스 페이지가 열립니다.":
+        ("이 사본은 직접 업데이트할 수 없습니다. 업데이트를 누르면 릴리스 페이지가 열립니다.",
+         "This copy cannot update itself. Update opens the release page."),
+    "건너뛰기":
+        ("건너뛰기",
+         "Skip"),
+    "업데이트":
+        ("업데이트",
+         "Update"),
+    "업데이트 파일의 압축을 풀지 못했습니다":
+        ("업데이트 파일의 압축을 풀지 못했습니다",
+         "Could not unpack the update"),
+    "업데이트를 내려받을 폴더를 만들지 못했습니다":
+        ("업데이트를 내려받을 폴더를 만들지 못했습니다",
+         "Could not create the folder for the update"),
+    "업데이트 파일을 검증하지 못했습니다":
+        ("업데이트 파일을 검증하지 못했습니다",
+         "The update file did not pass verification"),
+    "업데이트 파일을 저장하지 못했습니다":
+        ("업데이트 파일을 저장하지 못했습니다",
+         "Could not save the update file"),
+    "업데이트를 취소했습니다":
+        ("업데이트를 취소했습니다",
+         "The update was cancelled"),
+    "업데이트를 내려받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요":
+        ("업데이트를 내려받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요",
+         "Could not download the update. Check the network and try again"),
+    "업데이트 파일에 FrameDoubler가 들어 있지 않습니다":
+        ("업데이트 파일에 FrameDoubler가 들어 있지 않습니다",
+         "The update file does not contain FrameDoubler"),
+    "업데이트를 설치하지 못했습니다":
+        ("업데이트를 설치하지 못했습니다",
+         "Could not install the update"),
+    # 업데이트 팝업과 도우미 창 (user request 2026-11-27).
+    "내려받기":
+        ("내려받기",
+         "Download"),
+    "압축 해제":
+        ("압축 해제",
+         "Unpack"),
+    "파일 교체":
+        ("파일 교체",
+         "Replace"),
+    "업데이트 크기 %1 MB":
+        ("업데이트 크기 %1 MB",
+         "Update size %1 MB"),
+    "설정과 NVIDIA 런타임은 그대로 유지됩니다":
+        ("설정과 NVIDIA 런타임은 그대로 유지됩니다",
+         "Your settings and the NVIDIA runtime are kept"),
+    "변경 내용 보기":
+        ("변경 내용 보기",
+         "What's new"),
+    "FrameDoubler를 %1 버전으로 업데이트했습니다":
+        ("FrameDoubler를 %1 버전으로 업데이트했습니다",
+         "FrameDoubler was updated to version %1"),
+    "업데이트를 마치지 못해 이전 버전으로 되돌렸습니다":
+        ("업데이트를 마치지 못해 이전 버전으로 되돌렸습니다",
+         "The update did not finish, so the previous version was restored"),
+    "다른 FrameDoubler 창에서 업데이트가 진행 중입니다":
+        ("다른 FrameDoubler 창에서 업데이트가 진행 중입니다",
+         "Another FrameDoubler window is already updating"),
+    "FrameDoubler 업데이트":
+        ("FrameDoubler 업데이트",
+         "FrameDoubler update"),
+    "FrameDoubler가 닫히기를 기다리는 중…":
+        ("FrameDoubler가 닫히기를 기다리는 중…",
+         "Waiting for FrameDoubler to close…"),
+    "이전 파일을 백업하는 중…":
+        ("이전 파일을 백업하는 중…",
+         "Backing up the previous files…"),
+    "새 파일로 바꾸는 중…":
+        ("새 파일로 바꾸는 중…",
+         "Replacing the files…"),
+    "새 버전을 시작하는 중…":
+        ("새 버전을 시작하는 중…",
+         "Starting the new version…"),
+    "업데이트를 마쳤습니다":
+        ("업데이트를 마쳤습니다",
+         "The update is complete"),
+    "FrameDoubler가 닫히지 않아 업데이트하지 않았습니다":
+        ("FrameDoubler가 닫히지 않아 업데이트하지 않았습니다",
+         "FrameDoubler did not close, so nothing was updated"),
+    # 자동 재개는 항상 프로 모드에서 시작 (user request 2026-11-28).
+    "视频恢复上次进度；采集卡沿用上次设备与设置":
+        ("마지막 캡처 카드를 마지막 설정으로 다시 연결하고 프로 모드에서 시작합니다",
+         "Reconnects the last capture card with its last settings and opens in Pro mode", {
+            "zh-CN": "以上次的设置重新连接上次的采集卡，并在专业模式中启动",
+            "zh-TW": "以上次的設定重新連接上次的擷取卡，並在專業模式中啟動",
+            "ja": "前回のキャプチャカードに前回の設定で再接続し、プロモードで起動します",
+            "nl": "Verbindt opnieuw met de laatste capturekaart en de laatste instellingen en opent in Pro-modus",
+            "de": "Verbindet erneut mit der letzten Capture-Karte und deren letzten Einstellungen und startet im Profi-Modus",
+            "es": "Vuelve a conectar la última capturadora con su última configuración y abre en Modo profesional",
+            "fr": "Reconnecte la dernière carte d’acquisition avec ses derniers réglages et ouvre en Mode Pro",
+            "it": "Ricollega l’ultima scheda di acquisizione con le ultime impostazioni e apre in Modalità Pro",
+            "pt-BR": "Reconecta a última placa de captura com as últimas configurações e abre no Modo Pro",
+            "tr": "Son yakalama kartına son ayarlarla yeniden bağlanır ve Pro modunda açılır",
+            "ar": "يعيد الاتصال بآخر بطاقة التقاط بآخر إعداداتها ويفتح في الوضع الاحترافي",
+            "pl": "Ponownie łączy z ostatnią kartą przechwytującą z ostatnimi ustawieniami i otwiera w Trybie Pro",
+            "ru": "Снова подключается к последней карте захвата с последними настройками и открывается в режиме Pro",
+        }),
+    "FrameDoubler를 열면 마지막 캡처 카드에 마지막 설정으로 바로 연결하고 프로 모드에서 시작합니다":
+        ("FrameDoubler를 열면 마지막 캡처 카드에 마지막 설정으로 바로 연결하고 프로 모드에서 시작합니다",
+         "Connects to the last capture card with its last settings when FrameDoubler opens, and starts in Pro mode", {
+            "zh-CN": "打开 FrameDoubler 时直接以上次的设置连接上次的采集卡，并在专业模式中启动",
+            "zh-TW": "開啟 FrameDoubler 時直接以上次的設定連接上次的擷取卡，並在專業模式中啟動",
+            "ja": "FrameDoubler を開くと、前回のキャプチャカードに前回の設定ですぐ接続し、プロモードで起動します",
+            "nl": "Verbindt bij het openen van FrameDoubler meteen met de laatste capturekaart en de laatste instellingen en start in Pro-modus",
+            "de": "Verbindet beim Öffnen von FrameDoubler sofort mit der letzten Capture-Karte und deren letzten Einstellungen und startet im Profi-Modus",
+            "es": "Al abrir FrameDoubler se conecta a la última capturadora con su última configuración y empieza en Modo profesional",
+            "fr": "À l’ouverture de FrameDoubler, se connecte à la dernière carte d’acquisition avec ses derniers réglages et démarre en Mode Pro",
+            "it": "All’apertura di FrameDoubler si collega all’ultima scheda di acquisizione con le ultime impostazioni e si avvia in Modalità Pro",
+            "pt-BR": "Ao abrir o FrameDoubler, conecta à última placa de captura com as últimas configurações e inicia no Modo Pro",
+            "tr": "FrameDoubler açıldığında son yakalama kartına son ayarlarla hemen bağlanır ve Pro modunda başlar",
+            "ar": "عند فتح FrameDoubler يتصل مباشرة بآخر بطاقة التقاط بآخر إعداداتها ويبدأ في الوضع الاحترافي",
+            "pl": "Po otwarciu FrameDoubler od razu łączy z ostatnią kartą przechwytującą z ostatnimi ustawieniami i uruchamia się w Trybie Pro",
+            "ru": "При запуске FrameDoubler сразу подключается к последней карте захвата с последними настройками и открывается в режиме Pro",
+        }),
+    # 프리셋 저장 대화상자: 중국어 어순으로 이어 붙인 조각을 한 문장으로 (user report 2026-11-28).
+    "프리셋으로 저장":
+        ("프리셋으로 저장", "Save as preset", {
+            "zh-CN": "另存为预设", "zh-TW": "另存為預設", "ja": "プリセットとして保存",
+            "nl": "Opslaan als voorinstelling", "de": "Als Voreinstellung speichern", "es": "Guardar como preajuste",
+            "fr": "Enregistrer comme préréglage", "it": "Salva come preset", "pt-BR": "Salvar como predefinição",
+            "tr": "Ön ayar olarak kaydet", "ar": "حفظ كإعداد مسبق", "pl": "Zapisz jako ustawienie wstępne",
+            "ru": "Сохранить как пресет",
+        }),
+    "프리셋을 적용하면 아래에서 고른 항목만 바뀝니다":
+        ("프리셋을 적용하면 아래에서 고른 항목만 바뀝니다", "Applying the preset changes only the items chosen below", {
+            "zh-CN": "应用预设时只覆盖下面勾选的部分", "zh-TW": "套用預設時只覆蓋下面勾選的部分",
+            "ja": "プリセットを適用すると、下で選んだ項目だけが変わります",
+            "nl": "Bij het toepassen verandert alleen wat hieronder is gekozen",
+            "de": "Beim Anwenden ändern sich nur die unten gewählten Teile",
+            "es": "Al aplicar el preajuste solo cambian los elementos elegidos abajo",
+            "fr": "Appliquer le préréglage ne modifie que les éléments choisis ci-dessous",
+            "it": "Applicando il preset cambiano solo le voci scelte qui sotto",
+            "pt-BR": "Ao aplicar a predefinição, só mudam os itens escolhidos abaixo",
+            "tr": "Ön ayar uygulandığında yalnızca aşağıda seçilen öğeler değişir",
+            "ar": "عند تطبيق الإعداد المسبق تتغير العناصر المحددة أدناه فقط",
+            "pl": "Zastosowanie ustawienia zmienia tylko elementy wybrane poniżej",
+            "ru": "При применении пресета меняются только выбранные ниже пункты",
+        }),
+    "저장할 내용 · 지금 사용 중인 설정":
+        ("저장할 내용 · 지금 사용 중인 설정", "What will be saved · the settings in use now", {
+            "zh-CN": "将保存的内容 · 当前正在使用的设置", "zh-TW": "將儲存的內容 · 目前正在使用的設定",
+            "ja": "保存する内容 · 現在使用中の設定", "nl": "Wat wordt opgeslagen · de huidige instellingen",
+            "de": "Was gespeichert wird · die aktuellen Einstellungen", "es": "Qué se guardará · los ajustes en uso",
+            "fr": "Contenu enregistré · les réglages actuels", "it": "Cosa verrà salvato · le impostazioni in uso",
+            "pt-BR": "O que será salvo · as configurações em uso", "tr": "Kaydedilecekler · şu anki ayarlar",
+            "ar": "ما سيُحفظ · الإعدادات المستخدمة الآن", "pl": "Co zostanie zapisane · bieżące ustawienia",
+            "ru": "Что будет сохранено · текущие настройки",
+        }),
+    "%1 포함":
+        ("%1 포함", "Include %1", {
+            "zh-CN": "包含%1", "zh-TW": "包含%1", "ja": "%1 を含める", "nl": "%1 opnemen", "de": "%1 einschließen",
+            "es": "Incluir %1", "fr": "Inclure %1", "it": "Includi %1", "pt-BR": "Incluir %1", "tr": "%1 dahil et",
+            "ar": "تضمين %1", "pl": "Uwzględnij %1", "ru": "Включить %1",
+        }),
+    "시작 시 자동으로 재개가 켜져 있어 항상 프로 모드로 시작합니다":
+        ("시작 시 자동으로 재개가 켜져 있어 항상 프로 모드로 시작합니다",
+         "Automatically resume on startup is on, so FrameDoubler always opens in Pro mode", {
+            "zh-CN": "已开启“启动后自动继续上次内容”，因此始终以专业模式启动",
+            "zh-TW": "已開啟「啟動後自動繼續上次內容」，因此一律以專業模式啟動",
+            "ja": "「起動時に前回の再生を再開」がオンのため、常にプロモードで起動します",
+            "nl": "Automatisch hervatten bij opstarten staat aan, dus FrameDoubler opent altijd in Pro-modus",
+            "de": "„Beim Start automatisch fortsetzen“ ist aktiv, daher startet FrameDoubler immer im Profi-Modus",
+            "es": "Reanudar automáticamente al iniciar está activado, así que FrameDoubler siempre abre en Modo profesional",
+            "fr": "Reprendre automatiquement au démarrage est activé : FrameDoubler s’ouvre toujours en Mode Pro",
+            "it": "Riprendi automaticamente all'avvio è attivo, quindi FrameDoubler si apre sempre in Modalità Pro",
+            "pt-BR": "Retomar automaticamente ao iniciar está ativado, então o FrameDoubler sempre abre no Modo Pro",
+            "tr": "Açılışta otomatik devam et açık olduğundan FrameDoubler her zaman Pro modunda açılır",
+            "ar": "خيار الاستئناف تلقائيًا عند بدء التشغيل مفعّل، لذا يفتح FrameDoubler دائمًا في الوضع الاحترافي",
+            "pl": "Wznawianie automatyczne po uruchomieniu jest włączone, więc FrameDoubler zawsze otwiera się w Trybie Pro",
+            "ru": "Включено «Продолжать автоматически при запуске», поэтому FrameDoubler всегда открывается в режиме Pro",
+        }),
+}
+
+
+# Overrides that only rename (the meaning stays FrameDoubler's): the other languages keep FrameDoubler's translation.
+KEEP_OTHER_LANGUAGES = {"专业模式", "极简模式", "切换极简 / 专业"}
+
+# Short right-panel descriptions in every language (2026-11-28).
+for _key, _texts in json.loads(Path(__file__).with_name("fd_short_hints.json").read_text(encoding="utf-8")).items():
+    OVERRIDES[_key] = (_texts["ko"], _texts["en"], {k: v for k, v in _texts.items() if k not in ("ko", "en")})
+
+
+def main():
+    doc = json.loads(CATALOG.read_text(encoding="utf-8"))
+    translated = json.loads(TRANSLATIONS.read_text(encoding="utf-8"))
+    # Preserve strings shared with surviving code even when the catalog credits a removed dialog.
+    source = "\n".join(
+        path.read_text(encoding="utf-8-sig")
+        for directory in ("apps", "include", "qml", "src", "tests")
+        for path in (ROOT / directory).rglob("*")
+        if path.suffix in SOURCE_SUFFIXES and path.is_file()
+    )
+    entries = doc["entries"]
+    out = []
+    for e in entries:
+        if e["zh"] == "방송할 때는 OBS에서 「게임 캡처」나 「창 캡처」로 FrameDoubler 창을 추가하세요. 게임 캡처에서 화면이 검게 나오면 위의 OBS 게임 캡처 호환을 켜세요.":
+            continue
+        if Path(e.get("src", "")).name in REMOVED_QML:
+            key = e["zh"]
+            escaped = json.dumps(key, ensure_ascii=False)[1:-1]
+            if key not in OVERRIDES and key not in translated and key not in source and escaped not in source:
+                continue
+        row = {k: e[k] for k in KEEP if k in e}
+        for lang in LANGS:
+            if lang in row:
+                # The packaged program is FrameDoubler.exe (RTSS and NVIDIA control panel advice names it).
+                row[lang] = row[lang].replace("FrameDoubler", "FrameDoubler").replace("PushFPS", "FrameDoubler").replace("framedoubler_qml_ui.exe", "FrameDoubler.exe")
+        out.append(row)
+    index = {(r["zh"], r.get("ctx", "")): r for r in out}
+    added = changed = 0
+    # A value is (ko, en) or (ko, en, {language: text}). Languages it does not give are dropped from the row, so a
+    # reworded entry shows English there instead of the old wording (UiLanguage.cpp falls back to English).
+    for key, value in OVERRIDES.items():
+        ko, en, others = value[0], value[1], (value[2] if len(value) > 2 else {})
+        row = index.get((key, ""))
+        if row is None:
+            row = {"zh": key, "src": "FrameDoubler"}
+            out.append(row)
+            index[(key, "")] = row
+            added += 1
+        else:
+            changed += 1
+        if key not in KEEP_OTHER_LANGUAGES:
+            for lang in LANGS:
+                row.pop(lang, None)
+        row["ko"], row["en"] = ko, en
+        row.update(others)
+    for key, translations in translated.items():
+        index[(key, "")].update(translations)
+    doc["entries"] = [{k: row[k] for k in KEEP if k in row} for row in out]
+    CATALOG.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"{len(out)} entries, {changed} overridden, {added} added, {len(entries) + added - len(out)} removed")
+
+
+if __name__ == "__main__":
+    main()

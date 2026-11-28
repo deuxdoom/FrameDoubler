@@ -1,0 +1,636 @@
+// QML bridge: Capture responsibilities.
+#include "framedoubler/source/FdCaptureDevicePick.h"
+#include "framedoubler/source/FdCaptureSharper.h"
+#include "../QmlPlayerBridge_p.h"
+#include "framedoubler/source/WasapiAudioInput.h"
+#include "VirtualCaptureAudioSetup.h"
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+#include <map>
+
+namespace framedoubler::ui {
+// --- capture dialog ----------------------------------------------------------
+static std::vector<source::CaptureDevice> captureAudioDeviceDetails() {
+    auto devices = source::CaptureCardSource::deviceDetails(true);
+    std::erase_if(devices, [](const auto& device){return device.wasapi||device.virtualSpeaker;});
+    return devices;
+}
+static QString captureDeviceUiLabel(const source::CaptureDevice& device) {
+    return source::decklink::isPath(device.path)
+        ? uiText(device.name).replace(QStringLiteral("跟随驱动输入"), uiText(L"跟随驱动输入")) : utf8Of(device.name);
+}
+QVariantList QmlPlayerBridge::captureDevices() const {
+    // The source's own enumeration (asynchronous, see refreshCaptureDevices). An
+    // empty list means the machine reports no capture devices.
+    QVariantList out;
+    for (const auto& d : impl_->captureVideo) {
+        const bool native=source::decklink::isPath(d.path);
+        const bool enabled=impl_->prefBool("blackmagicNativeCapture",false);
+        if(native&&!enabled)continue;
+        if(!native&&enabled&&source::isBlackmagicCaptureDevice(d.name,d.path))continue;
+        out << QVariantMap{{"id", utf8Of(d.path)}, {"label", captureDeviceUiLabel(d)}, {"embeddedAudio", d.hasEmbeddedAudio}};
+    }
+    return out;
+}
+QString QmlPlayerBridge::captureDeviceId() const { return utf8Of(impl_->captureDevice); }
+void QmlPlayerBridge::setCaptureDeviceId(const QString& value) {
+    if (impl_->captureDriverSettingsOpen) return;
+    if (impl_->captureDevice == wideOf(value)) return;
+    impl_->captureDevice = wideOf(value);
+    impl_->captureFormatList.clear();++impl_->captureFormatGeneration;
+    impl_->captureResolutionChoice.clear();impl_->captureRateChoice.clear();
+    impl_->captureRequestedResolution.clear();
+    impl_->captureFormatKey=impl_->captureDevice==impl_->capturePrefs.videoPath?impl_->capturePrefs.formatKey:std::wstring{};
+    impl_->captureDriverFormatKey.clear();
+    // A new card gets its embedded audio or its uniquely matched DirectShow input.
+    impl_->captureColor = impl_->capturePrefs.colorForDevice(impl_->captureDevice);
+    if(impl_->captureDevice==impl_->capturePrefs.videoPath)impl_->restoreCaptureForm();
+    else {impl_->captureAudioChoice=impl_->suggestedCaptureAudio();impl_->captureAudioMissing=false;}
+    if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    if (!impl_->captureDevice.empty()) queryCapture(1, impl_->captureDevice);
+    emit captureChanged();
+}
+QString QmlPlayerBridge::captureDeviceLabel() const {
+    for (const auto& d : impl_->captureVideo) if (d.path == impl_->captureDevice) return captureDeviceUiLabel(d);
+    return impl_->captureDevice.empty() ? tr("未选择设备") : tr("设备未连接");
+}
+static QString captureFormatUiLabel(const source::CaptureFormat& f, const std::wstring& device) {
+    auto label=uiText(f.label);
+    if(source::decklink::isPath(device))label=label.replace(QStringLiteral("逐行"),QmlPlayerBridge::tr("逐行")).replace(QStringLiteral("隔行"),QmlPlayerBridge::tr("隔行"));
+    if(source::captureMjpegFormat(f))label+=uiText(L"（不建议使用）");
+    return label;
+}
+QVariantList QmlPlayerBridge::captureFormats() const {
+    return impl_->captureList(impl_->captureFormatsCache, impl_->captureDevice, {}, [this] {
+        QVariantList out;
+        out.reserve(qsizetype(impl_->captureFormatList.size()));
+        for (const auto& f : impl_->captureFormatList) {
+            out << QVariantMap{{"id", utf8Of(f.key)}, {"label", captureFormatUiLabel(f, impl_->captureDevice)}, {"tier", f.tier},
+                               {"costHint", source::captureFormatNeedsCostHint(static_cast<source::CaptureFormatTier>(f.tier))}, {"driverCurrent", f.driverCurrent},
+                               {"width", int(f.width)}, {"height", int(f.height)}, {"fps", f.fps}, {"pixel", uiText(f.pixel)},
+                               {"scan", uiText(f.scan)}, {"interlaced", f.interlaced}, {"disabled", !f.supported}, {"rangeCandidate", f.rangeCandidate}, {"danger",source::captureMjpegFormat(f)}};
+        }
+        return out;
+    });
+}
+QString QmlPlayerBridge::captureFormatKey() const { return utf8Of(impl_->captureFormatKey); }
+QString QmlPlayerBridge::captureFormatLabel() const {
+    if (impl_->captureFormatKey.empty()) return {};
+    for (const auto& f : impl_->captureFormatList)
+        if (f.key == impl_->captureFormatKey) return captureFormatUiLabel(f, impl_->captureDevice);
+    return {};
+}
+bool QmlPlayerBridge::captureFormatCostHint() const {
+    if (impl_->captureFormatKey.empty()) return false;
+    for (const auto& f : impl_->captureFormatList)
+        if (f.key == impl_->captureFormatKey) return source::captureFormatNeedsCostHint(static_cast<source::CaptureFormatTier>(f.tier));
+    return false;
+}
+bool QmlPlayerBridge::captureMjpegSelected() const {
+    const auto* format=source::selectCaptureFormat(impl_->captureFormatList,-1,impl_->captureFormatKey);
+    return format&&source::captureMjpegFormat(*format);
+}
+void QmlPlayerBridge::setCaptureFormatKey(const QString& key) {
+    const auto* format=source::selectCaptureFormat(impl_->captureFormatList,-1,wideOf(key));
+    if(!format){
+        // Retain the attempted identity as invalid, so a subsequent Connect
+        // cannot silently open the previous selection instead.
+        impl_->captureFormatKey=wideOf(key);
+        impl_->captureStatus=tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。");
+        emit notice(impl_->captureStatus,true);emit captureChanged();return;
+    }
+    if (impl_->captureFormatKey == format->key && impl_->captureResolutionChoice == source::captureResolutionId(*format) && impl_->captureRateChoice == source::captureFrameRateGroupId(*format)) return;
+    impl_->captureResolutionChoice=source::captureResolutionId(*format);
+    impl_->captureRateChoice=source::captureFrameRateGroupId(*format);
+    impl_->captureFormatKey = format->key;
+    impl_->captureStatus.clear();
+    if(!impl_->persistCaptureSelection(true))emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    emit captureChanged();
+}
+namespace {
+QVariantList captureChoiceList(const std::vector<source::CaptureFormatOption>& options) {
+    QVariantList out;
+    for (const auto& option : options)
+        out << QVariantMap{{"id", utf8Of(option.id)}, {"label", uiText(option.label)+(option.discouraged?uiText(L"（不建议使用）"):QString{})}, {"disabled",option.disabled},{"danger",option.discouraged}};
+    return out;
+}
+const source::CaptureFormat* selectedCaptureFormat(const std::vector<source::CaptureFormat>& formats, const std::wstring& key) {
+    return source::selectCaptureFormat(formats, -1, key);
+}
+}
+QVariantList QmlPlayerBridge::captureResolutionOptions() const {
+    return impl_->captureList(impl_->captureResolutionCache, {}, {}, [this] { return captureChoiceList(source::captureResolutionOptions(impl_->captureFormatList)); });
+}
+QString QmlPlayerBridge::captureResolutionId() const {
+    return utf8Of(impl_->captureResolutionChoice);
+}
+void QmlPlayerBridge::setCaptureResolutionId(const QString& id) {
+    QString normalized=id.trimmed().toLower();normalized.remove(QLatin1Char(' '));
+    normalized.replace(QChar(0x00D7),QLatin1Char('x'));
+    const auto wide = wideOf(normalized);
+    if(impl_->captureResolutionChoice==wide)return;
+    const auto* sample=source::captureResolutionSample(impl_->captureFormatList,wide);
+    if(!sample){
+        const auto hint=source::captureResolutionHint(wide);
+        if(hint.width&&hint.height&&!impl_->captureDevice.empty()&&!source::decklink::isPath(impl_->captureDevice)){
+            impl_->captureRequestedResolution=wide;queryCapture(4,impl_->captureDevice);return;
+        }
+        emit notice(tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"),true);return;
+    }
+    impl_->captureResolutionChoice=wide;
+    if(!source::captureRateSample(impl_->captureFormatList,wide,impl_->captureRateChoice))
+        if(const auto* rate=source::captureDefaultFrameRate(impl_->captureFormatList,wide))impl_->captureRateChoice=source::captureFrameRateGroupId(*rate);
+    impl_->captureFormatKey.clear();
+    if(!impl_->persistCaptureSelection(true))emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    emit captureChanged();
+}
+QVariantList QmlPlayerBridge::captureFrameRateOptions() const {
+    // Common rates only unless 显示全部可用帧率 is on (captureVisibleFrameRates).
+    const bool all = impl_->prefBool("captureShowAllFrameRates", false);
+    return impl_->captureList(impl_->captureRateCache, impl_->captureResolutionChoice, impl_->captureRateChoice + (all ? L"|all" : L""), [this, all] {
+        size_t hidden = 0;
+        const auto rates = source::captureVisibleFrameRates(source::captureFrameRateOptions(impl_->captureFormatList,
+            source::captureResolutionSample(impl_->captureFormatList, impl_->captureResolutionChoice)), impl_->captureRateChoice, all, &hidden);
+        impl_->captureHiddenRates = int(hidden);
+        return captureChoiceList(rates);
+    });
+}
+int QmlPlayerBridge::captureHiddenFrameRates() const {
+    (void)captureFrameRateOptions();   // the count is built with the list
+    return impl_->captureHiddenRates;
+}
+QString QmlPlayerBridge::captureFrameRateId() const {
+    return utf8Of(impl_->captureRateChoice);
+}
+void QmlPlayerBridge::setCaptureFrameRateId(const QString& id) {
+    const auto wide = wideOf(id);
+    if(impl_->captureResolutionChoice.empty()){emit notice(tr("请先选择分辨率"),true);return;}
+    if(impl_->captureRateChoice==wide)return;
+    if(!source::captureRateSample(impl_->captureFormatList,impl_->captureResolutionChoice,wide)){
+        emit notice(tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"),true);return;
+    }
+    const auto* sample=source::captureRateSample(impl_->captureFormatList,impl_->captureResolutionChoice,wide);
+    impl_->captureRateChoice=source::captureFrameRateGroupId(*sample);impl_->captureFormatKey.clear();
+    if(!impl_->persistCaptureSelection(true))emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    emit captureChanged();
+}
+QVariantList QmlPlayerBridge::capturePixelOptions() const {
+    return impl_->captureList(impl_->capturePixelCache, impl_->captureResolutionChoice, impl_->captureRateChoice, [this] {
+        return captureChoiceList(source::capturePixelOptions(impl_->captureFormatList, source::captureRateSample(impl_->captureFormatList,impl_->captureResolutionChoice,impl_->captureRateChoice)));
+    });
+}
+QString QmlPlayerBridge::capturePixelId() const {
+    const auto* format = source::selectCapturePixelFormat(impl_->captureFormatList,impl_->captureResolutionChoice,impl_->captureRateChoice,impl_->captureFormatKey);
+    return format ? utf8Of(format->key) : QString();
+}
+void QmlPlayerBridge::setCapturePixelId(const QString& id) {
+    const auto key = wideOf(id);
+    if(impl_->captureResolutionChoice.empty()){emit notice(tr("请先选择分辨率"),true);return;}
+    if(!source::selectCapturePixelFormat(impl_->captureFormatList,impl_->captureResolutionChoice,impl_->captureRateChoice,key)){
+        impl_->captureFormatKey=key;
+        impl_->captureStatus=tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。");
+        emit notice(impl_->captureStatus,true);emit captureChanged();return;
+    }
+    setCaptureFormatKey(id);
+}
+// Keep native uncompressed formats available at other rates for this resolution.
+static_assert(int(source::CaptureFormatTier::Decoded) == source::kPushCompressedTier, "FdCaptureSharper.h names the tier of a format that needs a decoder");
+QVariantList QmlPlayerBridge::captureSharperFormat() const {
+    return impl_->captureList(impl_->captureSharperCache, impl_->captureResolutionChoice, impl_->captureRateChoice, [this] {
+        QVariantList out;
+        if (const auto* f = source::fdSharperCaptureFormat(impl_->captureFormatList, impl_->captureResolutionChoice, impl_->captureRateChoice))
+            out << QVariantMap{{"fps", int(std::lround(f->fps))}, {"pixel", uiText(f->pixel)}};
+        return out;
+    });
+}
+bool QmlPlayerBridge::fdUseSharperCaptureFormat() {
+    const auto* f = source::fdSharperCaptureFormat(impl_->captureFormatList, impl_->captureResolutionChoice, impl_->captureRateChoice);
+    if (!f) return false;
+    const QString key = utf8Of(f->key);   // a copy: choosing it replaces the choices the format was found by
+    framedoubler::log::info("capture-ui", std::format("sharper format taken: {:.2f} fps, tier {}", f->fps, f->tier));
+    setCaptureFormatKey(key);
+    return true;
+}
+QVariantList QmlPlayerBridge::captureAudioInputs() const {
+    QVariantList out{QVariantMap{{"id", source::kCaptureAudioDisabled}, {"label", tr("不采集音频")}}};
+    if(impl_->captureAudioMissing)out<<QVariantMap{{"id",-4},{"label",tr("上次的音频输入未连接")},{"disabled",true}};
+    for (const auto& d : impl_->captureVideo)
+        if (d.path == impl_->captureDevice)
+            out << QVariantMap{{"id", source::kCaptureAudioFromVideoDevice},
+                               {"label", d.hasEmbeddedAudio ? tr("视频设备内置音频（已检测）") : tr("尝试视频设备内置音频")}};
+    for (size_t i = 0; i < impl_->captureAudio.size(); ++i) {
+        const auto& device = impl_->captureAudio[i];
+        const auto label = QStringLiteral("[DirectShow] %1").arg(utf8Of(device.name));
+        out << QVariantMap{{"id", int(i)}, {"label", label}};
+    }
+    return out;
+}
+int QmlPlayerBridge::captureAudioChoice() const { return impl_->captureAudioMissing?-4:impl_->captureAudioChoice; }
+void QmlPlayerBridge::setCaptureAudioChoice(int choice) {
+    if (choice < source::kCaptureAudioFromVideoDevice || choice >= int(impl_->captureAudio.size())) return;
+    impl_->captureAudioChoice = choice;
+    impl_->captureAudioMissing=false;
+    // Remember the audio choice for this device as soon as it is picked, not only on
+    // 连接并开始 (field report 2026-10-01: picked, closed, and it was gone next time).
+    if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    emit captureChanged();
+}
+int QmlPlayerBridge::captureColorSpace() const { return int(source::captureColorSpace(impl_->captureColor)); }
+void QmlPlayerBridge::setCaptureColorSpace(int value) {
+    if (value < 0 || value > 3) return;
+    impl_->captureColor = source::captureColorOverride(unsigned(value), source::captureColorRange(impl_->captureColor));
+    if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    emit captureChanged();
+}
+int QmlPlayerBridge::captureColorRange() const { return int(source::captureColorRange(impl_->captureColor)); }
+void QmlPlayerBridge::setCaptureColorRange(int value) {
+    if (value < 0 || value > 2) return;
+    impl_->captureColor = source::captureColorOverride(source::captureColorSpace(impl_->captureColor), unsigned(value));
+    if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    emit captureChanged();
+}
+double QmlPlayerBridge::captureRequestedFps() const { return impl_->captureFps; }
+void QmlPlayerBridge::setCaptureRequestedFps(double value) {
+    if (!source::validCaptureFrameRate(value)) { emit notice(tr("采集帧率请输入 1–1000 的数字（可带小数），或 0 沿用设备默认"), true); return; }
+    if (impl_->captureFps == value) return;
+    impl_->captureFps = value;
+    // Saved as soon as it is typed, as the audio choice is (field report 2026-10-01: the
+    // new rate was lost unless another option was changed before closing).
+    if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    framedoubler::log::info("capture-ui", std::format("requested fps={}", value));
+    emit captureChanged();
+}
+int QmlPlayerBridge::captureAudioIngress() const { return int(settings().captureAudio); }
+void QmlPlayerBridge::setCaptureAudioIngress(int value) {
+    if (value < 0 || value > 2) return;
+    auto s = settings(); s.captureAudio = static_cast<engine::CaptureAudioIngress>(value);
+    if(impl_->commit(std::move(s))){impl_->prefs["captureAudioIngress"]=value;if(!impl_->savePrefs())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);}
+    emit settingsChanged();
+}
+int QmlPlayerBridge::captureBufferMode() const { return int(settings().captureBuffer); }
+void QmlPlayerBridge::setCaptureBufferMode(int value) {
+    if (value < 0 || value > 2) return;
+    auto s = settings(); s.captureBuffer = static_cast<source::CaptureBufferMode>(value);
+    if(impl_->commit(std::move(s))){impl_->prefs["captureBufferMode"]=value;if(!impl_->savePrefs())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);}
+    emit settingsChanged();
+}
+bool QmlPlayerBridge::captureQueryBusy() const { return impl_->captureBusy || impl_->captureDriverSettingsOpen; }
+QString QmlPlayerBridge::captureStatus() const { return impl_->captureStatus; }
+bool QmlPlayerBridge::captureBlackmagicDevice() const {
+    for (const auto& d : impl_->captureVideo) if (d.path == impl_->captureDevice) return source::decklink::isPath(d.path)||source::isBlackmagicCaptureDevice(d.name, d.path);
+    return false;
+}
+bool QmlPlayerBridge::openCaptureDriverSettings(bool inputSelector) {
+    auto& i = *impl_;
+    if (captureQueryBusy() || i.captureDevice.empty()) { emit notice(tr("请先选择设备并等待查询完成"), true); return false; }
+    if (i.openingSource || (i.snapshot.capture && !i.engine.idle())) { emit notice(tr("请等待连接结束并断开采集，再打开驱动设置"), true); return false; }
+    HWND owner = i.videoWindow ? GetAncestor(i.videoWindow, GA_ROOT) : nullptr;
+    if (!owner) if (auto* window = QGuiApplication::focusWindow()) owner = reinterpret_cast<HWND>(window->winId());
+    i.captureDriverSettingsOpen = true; emit captureChanged();
+    std::wstring error;
+    const bool ok = source::CaptureCardSource::showDeviceProperties(i.captureDevice, reinterpret_cast<uintptr_t>(owner), inputSelector, error, &i.captureDriverFormatKey);
+    i.captureDriverSettingsOpen = false;
+    if (!ok) { i.captureStatus = uiText(error); emit notice(i.captureStatus, true); emit captureChanged(); return false; }
+    // Some property pages change only this filter instance's IAMStreamConfig.
+    // Carry its exact identity to the new graph instead of discarding it.
+    queryCapture(3, i.captureDevice);
+    return true;
+}
+bool QmlPlayerBridge::captureMagewellDevice() const { return source::magewell::isProCaptureDevicePath(impl_->captureDevice); }
+QString QmlPlayerBridge::captureMagewellStatus() const {
+    std::wstring runtime;
+    if (!source::magewell::runtimeAvailable(&runtime))
+        return tr("找不到美乐威运行库 LibMWCapture.dll（应在软件的 runtime\\magewell 文件夹里，或装美乐威驱动/SDK）");
+    return framedoubler::ui::i18n::text(source::magewell::statusText());
+}
+bool QmlPlayerBridge::captureVirtualAudioInstalled() const { return impl_->captureVirtualAudioInstalled; }
+static bool captureVirtualAudioRemovalBlockedBy(const engine::PlayerSnapshot& snapshot) {
+    return snapshot.transport == engine::TransportState::Opening ||
+           snapshot.transport == engine::TransportState::Stopping ||
+           (snapshot.capture && snapshot.running);
+}
+bool QmlPlayerBridge::captureVirtualAudioRemovalBlocked() const {
+    return impl_->openingSource || captureVirtualAudioRemovalBlockedBy(impl_->snapshot);
+}
+bool QmlPlayerBridge::captureVirtualAudioBusy() const {
+    return impl_->captureVirtualAudioSetup && impl_->captureVirtualAudioSetup->busy();
+}
+void QmlPlayerBridge::setupCaptureVirtualAudio(bool uninstall) {
+    if (captureVirtualAudioBusy()) return;
+    if (uninstall && (impl_->openingSource || captureVirtualAudioRemovalBlockedBy(impl_->engine.snapshot()))) {
+        emit notice(tr("请先断开采集并等待连接结束"), true);
+        return;
+    }
+    auto& i = *impl_;
+    i.captureVirtualAudioInstalled = !source::WasapiAudioInput::devices(true,true).empty();
+    emit captureChanged();
+    if (i.captureVirtualAudioInstalled != uninstall) {
+        emit notice(uninstall ? tr("未检测到已安装的 VB-CABLE") : tr("已检测到 VB-CABLE，无需重复安装"), false);
+        refreshCaptureDevices();
+        return;
+    }
+    if (!i.captureVirtualAudioSetup) {
+        i.captureVirtualAudioSetup = new VirtualCaptureAudioSetup(this);
+        connect(i.captureVirtualAudioSetup, &VirtualCaptureAudioSetup::busyChanged, this, &QmlPlayerBridge::captureChanged);
+        connect(i.captureVirtualAudioSetup, &VirtualCaptureAudioSetup::completed, this,
+            [this](const QString& message, bool warning) {
+                emit notice(message, warning);
+                refreshCaptureDevices();
+            });
+    }
+    i.captureVirtualAudioSetup->start(dataDirectory());
+}
+void QmlPlayerBridge::openCaptureWindowsListen() {
+    if (!VirtualCaptureAudioSetup::openRecordingSettings())
+        emit notice(tr("无法打开 Windows 录制设备，请在声音控制面板打开“录制”"), true);
+}
+void QmlPlayerBridge::openCaptureVirtualAudioVendor() {
+    if (!QDesktopServices::openUrl(QUrl(QStringLiteral("https://vb-audio.com/Cable/"))))
+        emit notice(tr("无法打开 VB-Audio 官网"), true);
+}
+
+void QmlPlayerBridge::refreshCaptureDevices() {
+    if (impl_->captureDriverSettingsOpen) return;
+    impl_->captureVirtualAudioInstalled = !source::WasapiAudioInput::devices(true,true).empty();
+    impl_->capturePrefs = ui::CapturePreferenceStore(impl_->dataDir).load();
+    queryCapture(0, {});
+}
+void QmlPlayerBridge::queryCapture(int kind, std::wstring device) {
+    auto& i = *impl_;
+    if (captureQueryBusy()) { i.captureNextQuery=std::pair{kind,std::move(device)};return; }
+    i.captureBusy = true; i.captureQueryKind = kind;
+    i.captureStatus = kind == 0 ? tr("正在查询采集设备…当前播放继续") : tr("正在读取设备支持的格式…");
+    const auto preferred=kind==2?i.capturePrefs.formatKey:
+        kind==3&&!i.captureDriverFormatKey.empty()?i.captureDriverFormatKey:i.captureFormatKey;
+    const auto requested=kind==4?i.captureRequestedResolution:
+        preferred.empty()&&wideOf(i.prefs.value("captureDraftDevice").toString())==device?
+            wideOf(i.prefs.value("captureDraftResolution").toString()):std::wstring{};
+    i.captureQuery = std::async(std::launch::async, [kind, device, preferred, requested] {
+        Impl::CaptureQuery q; q.kind = kind; q.device = device;q.requestedResolution=requested;
+        const auto initialized=CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if(FAILED(initialized)){q.info.code=initialized;q.info.stage=L"COM initialization";return q;}
+        try {
+            if (kind == 0) { q.video = source::CaptureCardSource::deviceDetails(); q.audio = captureAudioDeviceDetails(); }
+            else {
+                if (kind == 2) { q.video = source::CaptureCardSource::deviceDetails(); q.audio = captureAudioDeviceDetails(); }
+                q.formats = source::CaptureCardSource::formatsByPath(device,&q.info,preferred,requested);
+            }
+        } catch (...) {q.info.code=E_FAIL;q.info.stage=L"Capture capability exception";}
+        CoUninitialize();
+        return q;
+    });
+    emit captureChanged();
+}
+void QmlPlayerBridge::tickCapture() {
+    auto& i = *impl_;
+    if (!i.captureBusy || i.captureQuery.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    auto q = i.captureQuery.get();
+    i.captureBusy = false;
+    if(i.captureNextQuery){auto next=std::move(*i.captureNextQuery);i.captureNextQuery.reset();queryCapture(next.first,std::move(next.second));return;}
+    if(FAILED(q.info.code)&&q.formats.empty()){
+        if(q.kind!=0&&q.device!=i.captureDevice){emit captureChanged();return;}
+        if(q.kind!=0&&q.kind!=4){i.captureFormatList.clear();++i.captureFormatGeneration;i.captureResolutionChoice.clear();i.captureRateChoice.clear();}
+        i.captureStatus=tr("读取采集格式失败（%1，0x%2）。%3")
+            .arg(utf8Of(q.info.stage), QString::number(quint32(q.info.code),16).toUpper().rightJustified(8,QLatin1Char('0')),
+                 uiText(source::captureFailureAdvice(q.info.code)));
+        emit notice(i.captureStatus,true);emit captureChanged();return;
+    }
+    if (q.kind == 0 || q.kind == 2) { i.captureVideo = std::move(q.video); i.captureAudio = std::move(q.audio); i.captureListed = true; }
+    // The remembered rate and audio input, matched against the inputs listed now. Both the
+    // panel (kind 0) and 继续上次 (kind 2) need it: the resume path skipped it and connected
+    // without sound until the panel was opened once (field report 2026-10-02).
+    const auto restoreRememberedAudio = [&i] {
+        i.restoreCaptureForm();
+    };
+    if (q.kind == 2 && q.device == i.capturePrefs.videoPath) restoreRememberedAudio();
+    if (q.kind == 0) {
+        framedoubler::log::info("capture-ui", std::format("devices video={} audio={}", i.captureVideo.size(), i.captureAudio.size()));
+        // Restore the remembered card or select a matching capture device.
+        std::wstring pick;
+        const auto choices=captureDevices();
+        auto allowed=[&](std::wstring_view path){for(const auto& value:choices)if(wideOf(value.toMap().value("id").toString())==path)return true;return false;};
+        if(allowed(i.capturePrefs.videoPath))pick=i.capturePrefs.videoPath;
+        // The two APIs are separate identities. Restore an explicitly used
+        // endpoint, or select a unique native endpoint; never map by ordinal.
+        const bool native=i.prefBool("blackmagicNativeCapture",false);
+        const auto remembered=wideOf(i.prefs.value(native?"blackmagicNativeLastDevice":"blackmagicDirectShowLastDevice").toString());
+        if(pick.empty()&&allowed(remembered))pick=remembered;
+        if(pick.empty()&&native){std::vector<std::wstring> candidates;for(const auto& d:i.captureVideo)if(source::decklink::isPath(d.path))candidates.push_back(d.path);if(candidates.size()==1)pick=candidates.front();}
+        // FrameDoubler: the capture card by its name (PushFPS rule: card > unknown > camera, never a program's
+        // camera), not simply the first camera Windows lists. Also when the remembered card is unplugged.
+        if (pick.empty() && !choices.empty() && !native && (i.capturePrefs.videoPath.empty() || i.captureAutoConnect)) {
+            std::vector<std::wstring> names, ids;
+            for (const auto& value : choices) {
+                const auto id = wideOf(value.toMap().value("id").toString());
+                for (const auto& d : i.captureVideo) if (d.path == id) { names.push_back(d.name); ids.push_back(id); break; }
+            }
+            const int best = source::fdPickCaptureDevice(names);
+            if (best >= 0) pick = ids[size_t(best)];
+            framedoubler::log::info("capture-auto", std::format("device pick={} candidates={}", best, names.size()));
+        }
+        i.captureStatus = i.captureVideo.empty() ? tr("未找到采集设备。连接后点击刷新。")
+                        : pick.empty() ? tr("上次采集设备未连接。插回后刷新，或手动选择其他设备。") : QString();
+        if (!pick.empty()) {
+            i.captureDevice.clear();
+            setCaptureDeviceId(utf8Of(pick));
+            if (pick == i.capturePrefs.videoPath) restoreRememberedAudio();
+        }else{if(i.captureAutoConnect){i.captureAutoConnect=false;emit notice(tr("캡처 카드를 찾지 못했습니다. 캡처 카드를 연결한 뒤 '캡처 카드'를 누르세요."),true);}
+        setCaptureDeviceId({});if(native)i.captureStatus=tr("请选择 BMD 原生设备；若列表中没有，请安装 Desktop Video 驱动。多个设备不会自动猜选。");}
+        emit captureChanged();
+        return;
+    }
+    if (q.device != i.captureDevice) { emit captureChanged(); return; }   // stale answer
+    if(q.kind==4&&!source::captureResolutionSample(q.formats,q.requestedResolution)){
+        i.captureStatus=tr("驱动未提供该分辨率，或尺寸不符合步进要求；原选择已保留。");
+        emit notice(i.captureStatus,true);emit captureChanged();return;
+    }
+    i.captureFormatList = std::move(q.formats);
+    ++i.captureFormatGeneration;
+    const bool remembered = i.captureDevice == i.capturePrefs.videoPath;
+    const std::wstring driverSelection = i.captureDriverFormatKey.empty() ? i.captureFormatKey : i.captureDriverFormatKey;
+    if (q.kind == 3) i.captureDriverFormatKey.clear();
+    i.captureFormatKey.clear();
+    if (q.kind == 3 && !driverSelection.empty()) {
+        if (const auto* f = source::selectCaptureFormat(i.captureFormatList, -1, driverSelection)) i.captureFormatKey = f->key;
+    } else if (remembered && !i.capturePrefs.formatKey.empty()) {
+        if (const auto* f = source::selectCaptureFormat(i.captureFormatList, -1, i.capturePrefs.formatKey)) i.captureFormatKey = f->key;
+    }
+    i.captureResolutionChoice.clear();i.captureRateChoice.clear();
+    if(const auto* f=selectedCaptureFormat(i.captureFormatList,i.captureFormatKey)){
+        i.captureResolutionChoice=source::captureResolutionId(*f);i.captureRateChoice=source::captureFrameRateGroupId(*f);
+    }else if(remembered&&i.capturePrefs.formatKey.empty()&&wideOf(i.prefs.value("captureDraftDevice").toString())==i.captureDevice){
+        const auto resolution=wideOf(i.prefs.value("captureDraftResolution").toString());
+        const auto rate=wideOf(i.prefs.value("captureDraftRate").toString());
+        if(source::captureResolutionSample(i.captureFormatList,resolution)){
+            i.captureResolutionChoice=resolution;
+            if(const auto* sample=source::captureRateSample(i.captureFormatList,resolution,rate))i.captureRateChoice=source::captureFrameRateGroupId(*sample);
+        }
+    }
+    if(q.kind==4){
+        i.captureResolutionChoice=q.requestedResolution;i.captureFormatKey.clear();
+        if(const auto* rate=source::captureDefaultFrameRate(i.captureFormatList,i.captureResolutionChoice))i.captureRateChoice=source::captureFrameRateGroupId(*rate);
+        if(!i.persistCaptureSelection(true))emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    }
+    if(!i.captureFormatKey.empty()&&!i.persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    i.captureStatus = i.captureFormatList.empty() ? tr("驱动未提供可解析的视频格式，请检查设备与驱动后刷新。")
+                    : i.captureFormatKey.empty() ? (!i.capturePrefs.formatKey.empty()?tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"):tr("先选择分辨率，再选择该分辨率支持的帧率和像素格式"))
+                    : q.kind == 3 ? tr("驱动设置已关闭。请核对所选格式与设备帧率，再连接。")
+                    : source::decklink::isPath(i.captureDevice) ? tr("原生采集先确认有效信号；请在设备列表选择对应的 HDMI/SDI 输入，支持自动检测的卡建议选择自动。Driver 保留驱动当前输入。")
+                    : captureBlackmagicDevice() ? tr("请选择与输入信号一致的格式。驱动默认格式不代表检测到的信号。")
+                    : tr("连接后使用当前增强设置。格式与音频变更需要重新连接。");
+    if(q.info.partial)i.captureStatus=tr("部分采集能力读取失败（%1，0x%2）；当前列表可能不完整，请刷新重试。")
+        .arg(utf8Of(q.info.stage),QString::number(quint32(q.info.code),16).rightJustified(8,QLatin1Char('0')));
+    framedoubler::log::info("capture-ui", std::format("formats={} selected={} raw={} rejected={} partial={} fallback={}", i.captureFormatList.size(), !i.captureFormatKey.empty(),q.info.advertised,q.info.rejected,q.info.partial,q.info.fallback));
+    emit captureChanged();
+    if (q.kind == 1 && i.captureAutoConnect) {
+        i.captureAutoConnect = false;
+        if (i.captureFormatKey.empty()) {
+            // Progressive, not MJPEG, 60 fps first (a 30 fps console game arrives as a 60 Hz signal), then the
+            // largest picture up to 4K, then NV12 before other packings (lower rank).
+            const source::CaptureFormat* best = nullptr;
+            double bestScore = -1;
+            // FrameDoubler test (todo P4): FRAMEDOUBLER_TEST_CAPTURE_MAX_HEIGHT=1080 checks a 1080p60 input on a 4K card.
+            wchar_t capText[16]{};
+            const unsigned maxHeight = GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_MAX_HEIGHT", capText, 16) ? unsigned(_wtoi(capText)) : 0u;
+            for (const auto& f : i.captureFormatList) {
+                if (!f.supported || f.interlaced || f.automatic || source::captureMjpegFormat(f) || !f.width || f.fps <= 0) continue;
+                if (maxHeight > 0 && f.height > maxHeight) continue;
+                const double area = std::min(double(f.width) * double(f.height), 3840.0 * 2160.0);
+                const double rate = f.fps >= 59.0 && f.fps <= 61.0 ? 2.0 : f.fps > 61.0 ? 1.0 : 0.0;
+                // Prefer the native console aspect ratio over scaled ultrawide formats.
+                const double aspect = f.height ? double(f.width) / double(f.height) : 0.0;
+                const double sixteenNine = std::abs(aspect - 16.0 / 9.0) < 0.02 ? 1.0 : 0.0;
+                const double score = rate * 1e8 + sixteenNine * 5e7 + area - double(f.rank) * 10.0;
+                if (score > bestScore) { bestScore = score; best = &f; }
+            }
+            if (best) setCaptureFormatKey(utf8Of(best->key));
+            framedoubler::log::info("capture-auto", std::format("format pick={}", best ? QString::fromStdWString(best->label).toStdString() : std::string("none")));
+        }
+        if (i.captureFormatKey.empty()) {
+            emit notice(tr("캡처 카드의 형식을 자동으로 고르지 못했습니다. 연결 창에서 형식을 고르세요."), true);
+            openCaptureDialog();
+        } else {
+            startCaptureSession();
+        }
+        return;
+    }
+    if (q.kind == 2) {
+        if (i.captureFormatKey.empty()) emit notice(tr("上次的采集格式不可用，请在采集卡面板重新选择"), true);
+        else startCaptureSession();
+    }
+}
+void QmlPlayerBridge::autoConnectCapture() {
+    auto& i = *impl_;
+    if (i.snapshot.running || i.openingSource || i.captureDriverSettingsOpen) return;
+    i.captureAutoConnect = true;
+    framedoubler::log::info("capture-auto", "searching for an installed capture card");
+    refreshCaptureDevices();
+}
+bool QmlPlayerBridge::startCaptureSession() {
+    auto& i = *impl_;
+    if (captureQueryBusy()) { emit notice(tr("设备查询或驱动设置尚未完成"), true); return false; }
+    int device = -1;
+    for (size_t k = 0; k < i.captureVideo.size(); ++k) if (i.captureVideo[k].path == i.captureDevice) device = int(k);
+    const auto* format = source::selectCapturePixelFormat(i.captureFormatList,i.captureResolutionChoice,i.captureRateChoice,i.captureFormatKey);
+    if(source::decklink::isPath(i.captureDevice)!=i.prefBool("blackmagicNativeCapture",false)&&captureBlackmagicDevice()){
+        emit notice(tr("采集接口已切换，请刷新并重新选择设备和格式"),true);return false;
+    }
+    if(device<0){emit notice(tr("请先选择采集设备和格式"),true);return false;}
+    if(!format){emit notice(i.captureFormatKey.empty()&&i.capturePrefs.formatKey.empty()?tr("请先选择分辨率和像素格式"):tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"),true);return false;}
+    if(!format->supported){emit notice(tr("设备提供此格式，但当前播放器不支持其尺寸或像素布局，请选择其他格式"),true);return false;}
+    if(i.captureAudioMissing){emit notice(tr("上次的音频输入未连接，请插回设备或重新选择音频输入"),true);return false;}
+    const int audio = i.captureAudioChoice;
+    const source::CaptureDevice* audioDevice = audio >= 0 && size_t(audio) < i.captureAudio.size() ? &i.captureAudio[size_t(audio)] : nullptr;
+    const auto path = source::CaptureCardSource::makeCapturePath(unsigned(device), i.captureVideo[size_t(device)], format->index, audio,
+                                                                 audioDevice, i.captureColor, i.captureFps, format->key);
+    if (path.empty()) { emit notice(tr("无法生成采集连接参数"), true); return false; }
+    if(!i.persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    i.facade.noteCaptureSession({i.captureDevice, format->key, i.facade.presets().entries().empty() ? std::wstring{} : wideOf(currentPresetName()),
+                                 i.captureFps > 0 ? i.captureFps : format->fps, true});
+    framedoubler::log::info("capture-ui", std::format("connect format={} audio={} color={} fps={}", QString::fromStdWString(format->label).toStdString(), audio, i.captureColor, i.captureFps));
+    i.prefs["captureDeviceName"] = utf8Of(i.captureVideo[size_t(device)].name);
+    if(captureBlackmagicDevice())i.prefs[source::decklink::isPath(i.captureDevice)?"blackmagicNativeLastDevice":"blackmagicDirectShowLastDevice"]=utf8Of(i.captureDevice);
+    rememberSource(QStringLiteral("capture"), utf8Of(i.captureVideo[size_t(device)].name));
+    i.prefs["captureFormatLabel"] = utf8Of(format->label);
+    i.savePrefs();
+    openSourceUri(path, i.captureVideo[size_t(device)].name);
+    emit snapshotChanged();
+    return true;
+}
+void QmlPlayerBridge::openSourceUri(const std::wstring& uri, const std::wstring& label) {
+    rememberPosition(true);
+    emit mediaOpenRequested();
+    impl_->openingSource = true;
+    impl_->openingSessionId = 0;
+    impl_->sourceLabel = label;
+    impl_->resumeSession = 0;
+    framedoubler::log::info("capture-ui", "open uri " + QString::fromStdWString(uri).toStdString());
+    openAfterLivePage(tr("正在打开采集设备 · %1").arg(utf8Of(label)), [this, uri] {
+        if (impl_->preOpen) impl_->preOpen();
+        impl_->engine.previewView({});
+        impl_->engine.open(impl_->videoWindow, uri, impl_->options);
+        impl_->openingSessionId = impl_->engine.snapshot().sessionId;
+    }, QStringLiteral("pro"));
+}
+
+void QmlPlayerBridge::openAfterLivePage(const QString& pending, std::function<void()> open, const QString& homeTarget) {
+    const int gen = ++impl_->liveOpenGen;
+    const bool fromHome = impl_->currentPage.isEmpty() || impl_->currentPage == QLatin1String("home");
+    if (fromHome) emit navigate(homeTarget);
+    if (!fromHome) {
+        impl_->pendingLiveText.clear(); open(); return;
+    }
+    // Open after the destination has laid out its video viewport. Cinema also
+    // needs this delay for its window-height animation.
+    impl_->pendingLiveText = pending;
+    emit snapshotChanged();
+    const int delay = reducedMotion() ? 0 : 820;
+    framedoubler::log::info("ui-live-open", std::format("deferred ms={} gen={}", delay, gen));
+    QTimer::singleShot(delay, this, [this, gen, open = std::move(open)] {
+        if (gen != impl_->liveOpenGen) { framedoubler::log::info("ui-live-open", std::format("superseded gen={}", gen)); return; }
+        impl_->pendingLiveText.clear();
+        framedoubler::log::info("ui-live-open", std::format("open gen={}", gen));
+        open();
+        emit snapshotChanged();
+    });
+}
+
+// Force-SDR and vertical flip are real settings the engine already carries, so
+// these are genuine controls rather than placeholders.
+bool QmlPlayerBridge::captureForceSdr() const { return settings().forceSdrPreview; }
+void QmlPlayerBridge::setCaptureForceSdr(bool value) {
+    auto s = settings();
+    if (s.forceSdrPreview == value) return;
+    s.forceSdrPreview = value;
+    if(impl_->commit(std::move(s))){impl_->prefs["captureForceSdr"]=value;if(!impl_->savePrefs())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);}
+    emit settingsChanged();
+}
+bool QmlPlayerBridge::captureFlipVertical() const { return settings().captureFlipVertical; }
+void QmlPlayerBridge::setCaptureFlipVertical(bool value) {
+    auto s = settings();
+    if (s.captureFlipVertical == value) return;
+    s.captureFlipVertical = value;
+    if(impl_->commit(std::move(s))){impl_->prefs["captureFlipVertical"]=value;if(!impl_->savePrefs())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);}
+    emit settingsChanged();
+}
+
+int QmlPlayerBridge::audioSyncMode() const { return int(settings().audioSync); }
+void QmlPlayerBridge::setAudioSyncMode(int value) {
+    if (value < 0 || value > 2) return;
+    auto s = settings();
+    if (int(s.audioSync) == value) return;
+    s.audioSync = static_cast<engine::AudioSyncMode>(value);
+    if (!impl_->commit(std::move(s))) return;
+    impl_->prefs[QStringLiteral("audioSync")] = value;
+    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "sound sync mode not saved");
+    emit settingsChanged();
+}
+bool QmlPlayerBridge::audioSyncLive() const {
+    const auto& s = impl_->snapshot;
+    return s.running && s.capture;
+}
+double QmlPlayerBridge::audioCompensationMs() const {
+    return audioSyncLive() ? impl_->snapshot.captureAudio.compensationMs : 0.0;
+}
+
+} // namespace framedoubler::ui

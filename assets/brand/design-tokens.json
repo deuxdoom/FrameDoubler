@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "brand": {
+    "name": "FrameDoubler",
+    "version": "3",
+    "concept": "Live in-between",
+    "taglineKo": "프레임 사이를, 움직임으로.",
+    "taglineEn": "Make room for motion.",
+    "descriptionKo": "캡처 카드 콘솔 게임을 위한 실시간 프레임 생성",
+    "descriptionEn": "Real-time frame generation for console capture"
+  },
+  "color": {
+    "bgOuter": "#0B0E10",
+    "background": "#0F1316",
+    "card": "#161B1F",
+    "card2": "#1C2227",
+    "card3": "#242B31",
+    "line": "rgba(255,255,255,0.07)",
+    "lineStrong": "#2E373E",
+    "control": "#46535B",
+    "textPrimary": "#F3F1EB",
+    "textSecondary": "#A6B1B8",
+    "textMuted": "#74818A",
+    "accent": "#FF6B3D",
+    "accentHover": "#FF8C60",
+    "accentInk": "#14181B",
+    "accentSoft": "rgba(255,107,61,0.14)",
+    "focus": "#F4BD83",
+    "success": "#8DD9AB",
+    "warning": "#F4BD83",
+    "error": "#FF8E89",
+    "recording": "#FF8E89",
+    "frameReal": "#F3F1EB",
+    "frameGenerated": "#FF6B3D",
+    "frameLate": "#FF8E89"
+  },
+  "type": {
+    "uiFamily": ["Segoe UI Variable Text", "Segoe UI", "Malgun Gothic"],
+    "koreanFamily": "Malgun Gothic",
+    "monoFamily": "Consolas",
+    "sizePx": { "caption": 11, "small": 12, "body": 13, "control": 13.5, "section": 16, "title": 20, "metric": 30 },
+    "weight": { "regular": 400, "semibold": 600, "bold": 700 },
+    "lineHeight": 1.45
+  },
+  "spacePx": [4, 8, 10, 12, 14, 16, 24, 32],
+  "radiusPx": { "chip": 6, "control": 8, "cardInner": 10, "card": 12, "dialog": 14, "pill": 999 },
+  "sizePx": { "titleBar": 40, "rail": 68, "toolbar": 52, "sidePanel": 392, "statusBar": 28, "control": 32, "switchW": 34, "switchH": 20 },
+  "logo": { "skewDeg": -10, "minimumSymbolPx": 16, "minimumLockupWidthPx": 140, "clearSpaceSymbolFraction": 0.25 },
+  "motion": { "functionalDurationMs": 160, "respectReducedMotion": true },
+  "ui": { "referenceWidthDip": 1440, "referenceHeightDip": 900, "mode": "pro-only" }
+}

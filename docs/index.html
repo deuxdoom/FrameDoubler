@@ -3,699 +3,237 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FrameDoubler · 실시간 캡처와 프레임 생성 녹화</title>
-<meta name="description" content="캡처 카드 실시간 미리보기, DLSS·VFX 프레임 생성, 중복 제거와 MP4 녹화를 지원하는 Windows 프로그램입니다. RIFE 기반 녹화 파일 변환도 제공합니다.">
-<meta property="og:title" content="FrameDoubler · 실시간 캡처와 프레임 생성 녹화">
-<meta property="og:description" content="실시간 DLSS·VFX 프레임 생성과 캡처 녹화, RIFE 녹화 파일 변환.">
-<meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
-<meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="FrameDoubler 실시간 캡처 미리보기 화면과 30fps 게임을 60fps로 보여 주는 프레임 생성 기능 소개">
-<meta property="og:type" content="website">
-<meta name="theme-color" content="#14181B">
-<link rel="icon" href="img/icon.png">
-<link rel="preload" href="media/compare-poster.jpg" as="image">
+<title>FrameDoubler · 콘솔 게임을 위한 실시간 프레임 생성</title>
+<meta name="description" content="캡처 카드의 콘솔 게임을 NVIDIA VFG와 DLSS로 더 부드럽게 즐기고, 고정 프레임률로 녹화하세요. Windows 11용 무료 오픈소스 앱입니다.">
+<meta name="theme-color" content="#0f1316">
+<link rel="canonical" href="https://deuxdoom.github.io/FrameDoubler/">
+<link rel="icon" href="img/symbol.svg" type="image/svg+xml">
+<link rel="preload" href="media/capture-preview.webp" as="image">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<style>
-:root {
-  --bg: #111518; --surface: #1A2024; --raised: #232B30; --input: #0F1316;
-  --text: #F3F1EB; --muted: #A6B1B8; --dim: #7C8991; --accent: #FF6B3D; --accent-2: #FFB08C; --on-accent: #14181B;
-  --border: #39444B; --line: color-mix(in srgb, #39444B 60%, transparent); --ok: #8DD9AB; --warn: #F4BD83;
-  --radius: 14px; --wide: 1140px;
-  color-scheme: dark;
-}
-@property --angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
-  margin: 0; background: var(--bg); color: var(--text); position: relative;
-  font: 16px/1.65 "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif;
-  letter-spacing: -0.005em; -webkit-font-smoothing: antialiased; overflow-x: hidden;
-  /* Korean breaks only between words, never inside one; long tokens may still wrap. */
-  word-break: keep-all; overflow-wrap: break-word;
-}
-/* Slow aurora glow and a faint grid behind everything. Animations always run, even when the OS
-   reduces motion: the page owner asked for the animated page on every machine. */
-body::before { content: ""; position: fixed; inset: -20%; z-index: -2; pointer-events: none;
-  background:
-    radial-gradient(32% 28% at 18% 12%, rgba(255,107,61,.13), transparent 70%),
-    radial-gradient(28% 26% at 84% 26%, rgba(255,176,140,.08), transparent 70%),
-    radial-gradient(36% 30% at 55% 92%, rgba(255,107,61,.07), transparent 72%);
-  animation: aurora 26s ease-in-out infinite alternate; }
-@keyframes aurora { 50% { transform: translate3d(3%, -2%, 0) scale(1.05); } to { transform: translate3d(-3%, 3%, 0) scale(1.08) rotate(2deg); } }
-body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image: linear-gradient(rgba(255,255,255,.028) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.028) 1px, transparent 1px);
-  background-size: 64px 64px; -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 80%); mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 80%); }
-a { color: inherit; }
-img, video { max-width: 100%; height: auto; display: block; }
-.wrap { width: min(var(--wide), 100% - 32px); margin-inline: auto; }
-section { padding: clamp(56px, 8vw, 96px) 0; scroll-margin-top: 64px; }
-h1, h2, h3 { line-height: 1.22; margin: 0; letter-spacing: -0.025em; text-wrap: balance; }
-h1 { font-size: clamp(2.2rem, 5vw, 3.7rem); font-weight: 800; }
-h2 { font-size: clamp(1.65rem, 3.6vw, 2.55rem); font-weight: 750; }
-h3 { font-size: 1.08rem; font-weight: 700; }
-p { margin: 0; }
-.eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 700; font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; }
-.eyebrow::before { content: ""; width: 18px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
-.lead { color: var(--muted); font-size: clamp(1rem, 1.6vw, 1.18rem); max-width: 46em; }
-.accent { color: var(--accent); }
-.note { font-size: .8rem; color: var(--dim); margin-top: 10px; }
-/* Section introductions are centred; cards, lists and panels stay left-aligned. */
-section:not(.hero) .wrap > :is(.eyebrow, h2, .lead, .note) { text-align: center; margin-inline: auto; }
-section:not(.hero) .wrap > .eyebrow { display: flex; justify-content: center; }
-section:not(.hero) .wrap > h2 { margin-top: 10px; }
-/* Line-break rules for all prose on this page:
-   1. Every sentence (.s) of centred section text starts on its own line.
-   2. A sentence that fits its column stays on one line; longer ones wrap at word boundaries, balanced.
-   3. Card, tile and panel descriptions are not split by sentence; they flow as continuous text. */
-.s { display: block; }
-:is(.card, .tile, .steps li, .stat, .panel) .s { display: inline; }
-p, li, figcaption, .s { text-wrap: pretty; }
-section:not(.hero) .wrap > :is(.lead, .note), section:not(.hero) .wrap > :is(.lead, .note) .s,
-.slow figcaption, .slow figcaption .s { text-wrap: balance; max-width: 100%; }
-
-/* scroll progress */
-.progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 20; transform-origin: left; transform: scaleX(0);
-  background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
-
-/* header */
-header.top { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(16px) saturate(1.3);
-  background: color-mix(in srgb, var(--bg) 72%, transparent); border-bottom: 1px solid var(--line); }
-header.top .wrap { display: flex; align-items: center; gap: 12px; height: 62px; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; text-decoration: none; margin-right: auto; letter-spacing: -0.01em; }
-.brand img { width: 30px; height: 30px; transition: transform .5s cubic-bezier(.2,.8,.2,1); }
-.brand:hover img { transform: rotate(-12deg) scale(1.08); }
-nav { display: flex; align-items: center; gap: 2px; }
-nav a { position: relative; color: var(--muted); text-decoration: none; font-size: .92rem; padding: 8px 11px; border-radius: 9px; transition: color .2s, background .2s; }
-nav a:hover { color: var(--text); background: var(--raised); }
-nav a.active { color: var(--text); }
-nav a.active::after { content: ""; position: absolute; left: 11px; right: 11px; bottom: 3px; height: 2px; border-radius: 2px; background: var(--accent); }
-.icon-link { display: inline-grid; place-items: center; color: var(--muted); }
-.icon-link:hover { color: var(--text); }
-.octicon { fill: currentColor; display: block; }
-.lang { position: relative; display: grid; grid-template-columns: 1fr 1fr; flex: none; padding: 3px;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--input); }
-.lang::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px);
-  border-radius: 999px; background: var(--accent); transition: transform .32s cubic-bezier(.2,.8,.2,1); }
-html[lang="en"] .lang::before { transform: translateX(100%); }
-.lang button { all: unset; position: relative; z-index: 1; cursor: pointer; min-width: 3.2em; padding: 4px 10px;
-  text-align: center; font-size: .8rem; font-weight: 700; color: var(--muted); border-radius: 999px; transition: color .2s; }
-.lang button[aria-pressed="true"] { color: var(--on-accent); }
-.lang button:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
-@media (max-width: 760px) { nav a.opt { display: none; } }
-@media (max-width: 480px) { nav a.opt-sm { display: none; } }
-
-/* buttons */
-.btn { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 9px; min-height: 50px; padding: 0 24px; border-radius: 12px;
-  font-weight: 700; text-decoration: none; border: 1px solid var(--border); background: var(--raised); isolation: isolate;
-  transition: transform .2s cubic-bezier(.2,.8,.2,1), background .2s, border-color .2s, box-shadow .2s; }
-.btn svg { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.btn:hover { transform: translateY(-2px); border-color: var(--muted); }
-.btn.primary { background: linear-gradient(135deg, #FF7A4C, var(--accent)); color: var(--on-accent); border-color: transparent;
-  box-shadow: 0 10px 30px -12px rgba(255,107,61,.75); }
-.btn.primary:hover { box-shadow: 0 16px 40px -12px rgba(255,107,61,.9); }
-.btn.primary::after { content: ""; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.45) 50%, transparent 70%); transform: translateX(-120%); }
-.btn.primary:hover::after { transform: translateX(120%); transition: transform .9s cubic-bezier(.2,.8,.2,1); }
-.btn.primary svg { animation: nudge 2.4s ease-in-out infinite; }
-@keyframes nudge { 0%, 60%, 100% { transform: none; } 75% { transform: translateY(3px); } }
-:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
-/* Small oval version label next to the download buttons. */
-.ver { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px 0 9px; border-radius: 999px; align-self: center;
-  font-size: .74rem; font-weight: 650; color: var(--muted); text-decoration: none; white-space: nowrap; letter-spacing: .01em;
-  border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 70%, transparent); transition: color .2s, border-color .2s, background .2s; }
-.ver:hover, .ver:focus-visible { color: var(--text); border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.ver .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: pulse 2.4s ease-out infinite; }
-.ver [data-latest-version] { color: var(--text); }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(141,217,171,.55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(141,217,171,0); } }
-
-/* hero */
-.hero { padding-top: clamp(40px, 7vw, 92px); padding-bottom: clamp(32px, 5vw, 64px); position: relative; }
-.hero-grid { display: grid; gap: clamp(30px, 5vw, 60px); grid-template-columns: minmax(0, 1fr); align-items: center; }
-.hero-grid > * { min-width: 0; }
-@media (min-width: 980px) { .hero-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); } }
-.news { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 4px 12px 4px 4px; margin-bottom: 22px; border-radius: 999px;
-  border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--muted); font-size: .84rem; text-decoration: none;
-  transition: border-color .2s, color .2s; }
-.news:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--text); }
-.news b { flex: none; padding: 2px 10px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: .74rem; }
-.news span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.news i { font-style: normal; transition: transform .2s; }
-.news:hover i { transform: translateX(3px); }
-.hero h1 span { display: block; }
-.shine { background: linear-gradient(90deg, var(--accent) 0%, var(--accent-2) 25%, var(--accent) 50%, var(--accent-2) 75%, var(--accent) 100%);
-  background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 7s linear infinite; }
-@keyframes shine { to { background-position: -200% 0; } }
-.hero .lead { margin-top: 20px; }
-.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 30px; }
-.badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
-.badges span { font-size: .78rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
-.hero .rise { animation: up .9s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 90ms); }
-@keyframes up { from { opacity: 0; transform: translateY(22px); } }
-
-/* real-footage comparison with a slowly orbiting light on its border */
-.demo { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px;
-  box-shadow: 0 40px 100px -50px rgba(255,107,61,.55); animation: up 1s .25s cubic-bezier(.2,.8,.2,1) both; }
-.demo::before { content: ""; position: absolute; inset: -1px; border-radius: 19px; padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--angle), transparent 0 62%, var(--accent) 76%, var(--accent-2) 80%, transparent 92%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-  animation: orbit 7s linear infinite; }
-@keyframes orbit { to { --angle: 360deg; } }
-.demo-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin: 2px 2px 12px; }
-.demo-head strong { font-size: .95rem; }
-.compare { position: relative; border-radius: 11px; overflow: hidden; background: #000; aspect-ratio: 768 / 864; }
-.compare video { width: 100%; height: 100%; object-fit: cover; }
-.compare::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: var(--surface); }
-.tag { position: absolute; left: 10px; z-index: 1; padding: 4px 11px; border-radius: 999px; font-size: .8rem; font-weight: 700;
-  background: rgba(15, 19, 22, .74); backdrop-filter: blur(6px); }
-.tag.top { top: 10px; }
-.tag.bottom { top: calc(50% + 10px); color: var(--accent); }
-.tag small { font-weight: 500; color: var(--muted); margin-left: 4px; }
-.toggle { display: inline-flex; background: var(--input); border: 1px solid var(--border); border-radius: 999px; padding: 3px; }
-.toggle button { all: unset; cursor: pointer; padding: 5px 12px; border-radius: 999px; font-size: .8rem; color: var(--muted); transition: background .2s, color .2s; }
-.toggle button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
-.toggle button:focus-visible { outline: 2px solid var(--warn); }
-
-/* scroll reveal */
-.reveal { opacity: 0; transform: translateY(28px); transition: opacity .8s cubic-bezier(.2,.8,.2,1), transform .8s cubic-bezier(.2,.8,.2,1); transition-delay: calc(var(--i, 0) * 70ms); }
-.reveal.in { opacity: 1; transform: none; }
-
-/* release highlights */
-.tiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin-top: 38px; }
-.tile { position: relative; overflow: hidden; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface) 55%);
-  border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
-.tile .ico { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.tile svg { width: 22px; height: 22px; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tile h3 { margin: 14px 0 6px; }
-.tile p { color: var(--muted); font-size: .92rem; }
-
-/* frame strip */
-.strip-box { margin-top: 36px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: clamp(18px, 3vw, 32px); }
-.strip-row { display: grid; grid-template-columns: 9.5em 1fr; gap: 16px; align-items: center; padding: 14px 0; }
-.strip-row + .strip-row { border-top: 1px solid var(--line); }
-.strip-row > span { color: var(--muted); font-size: .9rem; }
-.strip-row > span b { display: block; color: var(--text); font-size: 1rem; }
-.frames { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: clamp(4px, 1vw, 10px); }
-.f { aspect-ratio: 1.25; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: clamp(.75rem, 1.6vw, 1rem);
-  background: var(--raised); border: 1px solid var(--border); }
-.f.dup { background: transparent; border-style: dashed; color: var(--dim); }
-.f.gen { background: linear-gradient(135deg, #FF7A4C, var(--accent)); color: var(--on-accent); border-color: transparent; }
-/* Repeats while visible: duplicates fade, generated frames pop in and stay for most of the cycle. */
-.in .f.dup { animation: fade 5s ease-in-out infinite; animation-delay: calc(var(--n, 0) * 60ms); }
-.in .f.gen { animation: pop 5s ease-in-out infinite; animation-delay: calc(var(--n, 0) * 60ms); }
-@keyframes fade { 0%, 6% { opacity: 1; } 16%, 90% { opacity: .25; } 100% { opacity: 1; } }
-@keyframes pop { 0%, 6% { opacity: 0; transform: scale(.6); } 14% { opacity: 1; transform: scale(1.1); } 20%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(.6); } }
-@media (max-width: 640px) { .strip-row { grid-template-columns: 1fr; } }
-.slow { margin-top: 30px; }
-.slow figure { margin: 14px 0 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 12px; }
-.slow img { width: 100%; border-radius: 9px; }
-.slow figcaption { color: var(--dim); font-size: .8rem; margin-top: 10px; text-align: center; }
-.slow h3 { text-align: center; }
-.gif { position: relative; }
-.gif .tag { top: 8px; left: 8px; font-size: .75rem; }
-.gif .tag.right { left: calc(50% + 8px); color: var(--accent); }
-
-/* steps */
-.steps { counter-reset: step; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin-top: 38px; padding: 0; list-style: none; }
-.steps li { counter-increment: step; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; position: relative; overflow: hidden; }
-.steps li::before { content: counter(step, decimal-leading-zero); font: 700 .8rem ui-monospace, Consolas, monospace; color: var(--accent); letter-spacing: .12em; }
-.steps li::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: linear-gradient(90deg, var(--accent), transparent); transform: scaleX(0); transform-origin: left; transition: transform 1s .3s cubic-bezier(.2,.8,.2,1); }
-.steps li.in::after { transform: scaleX(1); }
-.steps h3 { margin: 8px 0 6px; }
-.steps p { color: var(--muted); font-size: .93rem; }
-
-/* features: a soft light follows the pointer */
-.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin-top: 38px; }
-.card { position: relative; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px;
-  transition: border-color .25s, transform .25s cubic-bezier(.2,.8,.2,1), background .25s; }
-.card::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s;
-  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(255,107,61,.16), transparent 62%); }
-.card:hover { border-color: color-mix(in srgb, var(--accent) 65%, transparent); transform: translateY(-3px); background: var(--raised); }
-.card:hover::before { opacity: 1; }
-.card svg { position: relative; width: 26px; height: 26px; stroke: var(--accent); fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform .3s; }
-.card:hover svg { transform: scale(1.12) rotate(-4deg); }
-.card h3 { position: relative; margin: 12px 0 6px; }
-.card p { position: relative; color: var(--muted); font-size: .93rem; }
-
-@media (min-width: 900px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-
-/* numbers */
-.stats { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); margin-top: 38px; }
-.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
-.stat .num { font-size: clamp(2rem, 4.4vw, 3rem); font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.stat .num small { font-size: .45em; font-weight: 600; color: var(--muted); margin-left: 4px; }
-.stat p { color: var(--muted); font-size: .9rem; margin-top: 8px; }
-
-/* screenshots */
-.shot-wrap { position: relative; margin-top: 38px; perspective: 1400px; }
-.shot { border-radius: 16px; overflow: hidden; border: 1px solid var(--line); transform: rotateX(4deg) scale(.98); transform-origin: 50% 100%;
-  transition: transform 1.1s cubic-bezier(.2,.8,.2,1); box-shadow: 0 50px 120px -50px rgba(255,107,61,.6), 0 30px 60px -40px rgba(0,0,0,.8); }
-.shot-wrap.in .shot { transform: none; }
-.gallery { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-top: 16px; }
-.gallery figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; transition: transform .25s, border-color .25s; }
-.gallery figure:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
-.gallery img { border-radius: 9px; aspect-ratio: 1475 / 925; object-fit: contain; object-position: top; width: 100%; }
-.gallery figcaption { color: var(--muted); font-size: .85rem; margin: 8px 4px 2px; }
-
-/* download */
-.dl { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); margin-top: 38px; }
-@media (min-width: 900px) { .dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: clamp(20px, 3vw, 30px); }
-.panel.main { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 9%, var(--surface)), var(--surface) 60%); }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.panel .cta { margin-top: 20px; }
-.panel ol, .panel ul { margin: 18px 0 0; padding-left: 1.2em; color: var(--muted); }
-.panel li { margin: 6px 0; }
-.panel li b, .panel li code { color: var(--text); }
-code { font-family: Consolas, monospace; font-size: .9em; background: var(--input); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
-pre { margin: 14px 0 0; max-width: 100%; background: var(--input); border: 1px solid var(--border); border-radius: 10px; padding: 14px; overflow-x: auto; font: .85rem/1.6 Consolas, monospace; color: var(--muted); }
-pre b { color: var(--text); font-weight: 400; }
-
-footer { border-top: 1px solid var(--line); padding: 36px 0 56px; color: var(--dim); font-size: .88rem; }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
-footer a { color: var(--muted); }
-.footer-links { display: inline-flex; align-items: center; gap: 8px; }
-</style>
+<link rel="stylesheet" href="site.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FrameDoubler">
+<meta property="og:title" content="FrameDoubler 3.0 · Smoother console play">
+<meta property="og:description" content="Real-time NVIDIA VFG and DLSS frame generation for capture-card console games, with CFR recording and file conversion.">
+<meta property="og:url" content="https://deuxdoom.github.io/FrameDoubler/">
+<meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="FrameDoubler pro mode with a game preview and frame generation controls">
+<meta name="twitter:card" content="summary_large_image">
+<script src="site.js" defer></script>
 </head>
-<body>
-<div class="progress" aria-hidden="true"></div>
-
-<header class="top">
-  <div class="wrap">
-    <a class="brand" href="#top"><img src="img/symbol.svg" alt="">FrameDoubler</a>
-    <nav>
-      <a class="opt" href="#new" data-i18n="nav.new">2.0.3</a>
-      <a class="opt" href="#why" data-i18n="nav.why">왜 필요한가</a>
-      <a class="opt" href="#how" data-i18n="nav.how">작동 방식</a>
-      <a class="opt" href="#features" data-i18n="nav.features">기능</a>
-      <a class="opt-sm" href="#download" data-i18n="nav.download">다운로드</a>
-      <a class="icon-link" href="https://github.com/deuxdoom/FrameDoubler" aria-label="GitHub" title="GitHub"><svg class="octicon" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>
+<body id="top">
+<a class="skip" href="#main" data-copy="skip">본문으로 건너뛰기</a>
+<header class="masthead">
+  <div class="wrap top-bar">
+    <nav class="primary-nav" aria-label="제품 메뉴" data-label="nav">
+      <a href="#top" data-copy="overview" aria-current="location">개요</a>
+      <details class="nav-group">
+        <summary data-copy="features">기능</summary>
+        <div class="submenu">
+          <a href="#how"><strong data-copy="pipeline">작동 방식</strong><span data-copy="pipelineMenu">중복 제거와 프레임 생성</span></a>
+          <a href="#features"><strong data-copy="featureMenu">프레임 생성과 화질</strong><span data-copy="featureMenuNote">NVIDIA VFG, DLSS, HUD 보호</span></a>
+          <a href="#recording"><strong data-copy="recTitle">녹화와 파일 변환</strong><span data-copy="recMenu">CFR 녹화, 리플레이, 일괄 변환</span></a>
+        </div>
+      </details>
+      <a href="#screens" data-copy="screens">앱 화면</a>
+      <details class="nav-group">
+        <summary data-copy="guide">시작하기</summary>
+        <div class="submenu">
+          <a href="#start"><strong data-copy="setup">설치와 연결</strong><span data-copy="setupMenu">ZIP 실행부터 콘솔 연결까지</span></a>
+          <a href="#requirements"><strong data-copy="requirements">시스템 요구 사항</strong><span data-copy="requirementsMenu">Windows, GPU, 캡처 카드</span></a>
+          <a href="#faq"><strong data-copy="faq">자주 묻는 질문</strong><span data-copy="faqMenu">런타임, 지연, 이전 버전</span></a>
+        </div>
+      </details>
     </nav>
-    <div class="lang" role="group" aria-label="언어 · Language">
-      <button type="button" data-lang="ko" lang="ko" aria-pressed="true">한국어</button>
-      <button type="button" data-lang="en" lang="en" aria-pressed="false">EN</button>
+    <div class="top-actions">
+      <div class="lang" role="group" aria-label="언어" data-label="lang">
+        <button type="button" data-lang="ko" aria-label="한국어" aria-pressed="true">KO</button>
+        <button type="button" data-lang="en" aria-label="English" aria-pressed="false">EN</button>
+      </div>
+      <a class="button compact" href="#download" data-copy="download">다운로드</a>
     </div>
   </div>
 </header>
 
-<main id="top">
-
-<section class="hero">
-  <div class="wrap hero-grid">
-    <div>
-      <a class="news rise" href="#new"><b data-i18n="news.badge">새 버전 2.0.3</b><span data-i18n="news.text">화소 비율 보존 · 원본 프리셋 정리</span><i aria-hidden="true">→</i></a>
-      <p class="eyebrow rise" style="--i:1" data-i18n="hero.eyebrow">캡처 미리보기와 영상 파일 변환</p>
-      <h1 class="rise" style="--i:2;margin-top:12px"><span data-i18n="hero.title1">게임 화면을</span><span class="shine" data-i18n="hero.title2">더 부드럽게</span></h1>
-      <p class="lead rise" style="--i:3" data-i18n="hero.lead"><span class="s">캡처 카드를 연결해 게임 화면을 실시간으로 보세요.</span> <span class="s"><b>DLSS·VFX 프레임 생성</b>과 중복 제거를 적용합니다.</span> <span class="s">처리된 화면과 소리를 그대로 녹화할 수 있습니다.</span> <span class="s">녹화 파일은 RIFE로 부드럽게 변환합니다.</span></p>
-      <div class="cta rise" style="--i:4">
-        <a class="btn primary" data-download-zip href="https://github.com/deuxdoom/FrameDoubler/releases/download/v2.0.3/FrameDoubler_v203.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span data-i18n="hero.download">다운로드</span></a>
-        <a class="btn" href="#why" data-i18n="hero.why">무엇이 다른가요</a>
-        <a class="ver" data-release-notes href="https://github.com/deuxdoom/FrameDoubler/releases/latest" title="릴리스 정보" data-i18n-attr="title:download.notes"><span class="dot" aria-hidden="true"></span><span data-i18n="ver.latest">최신</span><span data-latest-version>v2.0.3</span></a>
-      </div>
-      <div class="badges rise" style="--i:5"><span data-i18n="badge.gpu">실시간 DLSS · VFX</span><span>RIFE 4.25 · 4.26</span><span>NVENC · AMF · QSV</span><span data-i18n="badge.hdr">PNG · MP4 녹화</span><span data-i18n="badge.portable">설치 없이 압축만 풀기</span><span data-i18n="badge.license">MIT 라이선스</span></div>
-    </div>
-
-    <div class="demo">
-      <div class="demo-head">
-        <strong data-i18n="demo.title">녹화 파일 변환 비교 · RIFE</strong>
-        <div class="toggle" role="group" aria-label="재생 속도" data-i18n-attr="aria-label:demo.speed">
-          <button type="button" data-rate="1" aria-pressed="true" data-i18n="demo.real">실제 속도</button>
-          <button type="button" data-rate="0.5" aria-pressed="false">1/2</button>
-          <button type="button" data-rate="0.25" aria-pressed="false">1/4</button>
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero-layout">
+      <div class="hero-copy">
+        <p class="product">FrameDoubler <span>3.0</span></p>
+        <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
+        <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/latest" data-copy="getWindows">Windows용 다운로드</a>
+          <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
+        <p class="hero-meta"><span data-copy="platform">Windows 11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
       </div>
-      <div class="compare">
-        <video id="compare" src="media/compare.mp4" poster="media/compare-poster.jpg" width="768" height="864"
-               muted loop playsinline autoplay preload="auto" aria-label="같은 구간의 원본 녹화와 FrameDoubler 결과를 위아래로 비교한 영상" data-i18n-attr="aria-label:demo.video"></video>
-        <span class="tag top" data-i18n="tag.original">원본 녹화<small>파일 60fps · 움직임 30fps</small></span>
-        <span class="tag bottom" data-i18n="tag.output">FrameDoubler<small>파일 60fps · 움직임 60fps</small></span>
-      </div>
-      <p class="note" data-i18n="demo.note"><span class="s">파이어엠블렘 만자천홍 4K 녹화의 같은 구간입니다.</span> <span class="s">차이가 잘 보이지 않으면 느리게 재생해 보세요.</span> <span class="s">실제 속도의 차이는 60Hz 이상의 화면에서 보입니다.</span></p>
-    </div>
-  </div>
-</section>
-
-<section id="new">
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="new.eyebrow">2.0.3 새 기능</p>
-    <h2 class="reveal" data-i18n="new.title">어떤 영상이든 보이는 모양 그대로</h2>
-    <p class="lead reveal" style="margin-top:16px" data-i18n="new.lead"><span class="s">화소가 정사각형이 아닌 세로 영상도 원본과 같은 모양으로 변환합니다.</span> <span class="s">출력 프리셋은 원본 프리셋 두 가지로 정리했습니다.</span> <span class="s">세로·가로·HDR 영상 모두 목표 fps로 바꿉니다.</span></p>
-    <div class="tiles">
-      <article class="tile reveal" style="--i:0"><span class="ico"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg></span><h3 data-i18n="new1.title">화소 비율 보존</h3><p data-i18n="new1.text">1920×1080으로 저장하고 9:16 세로로 보이는 영상처럼 화소가 정사각형이 아닌 영상이 가로로 늘어나던 문제를 고쳤습니다. 원본의 화소 비율을 결과 파일에 그대로 넣고, 목록 썸네일도 보이는 비율로 표시합니다.</p></article>
-      <article class="tile reveal" style="--i:1"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h10M7 17h6"/></svg></span><h3 data-i18n="new2.title">원본 프리셋 두 가지</h3><p data-i18n="new2.text">YouTube 4K·1080p 프리셋을 없앴습니다. 원본 비트레이트를 유지하거나 fps에 비례해 늘리는 두 프리셋만 남았고, 저장돼 있던 YouTube 프리셋은 원본(비트레이트 유지)으로 바뀝니다.</p></article>
-      <article class="tile reveal" style="--i:2"><span class="ico"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></span><h3 data-i18n="new3.title">오디오는 그대로</h3><p data-i18n="new3.text">모든 프리셋이 오디오를 다시 인코딩하지 않고 그대로 복사합니다. YouTube 프리셋에만 있던 60fps 상한도 없어져 어느 프리셋에서든 120fps 출력을 고를 수 있습니다.</p></article>
-    </div>
-  </div>
-</section>
-
-<section id="why">
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="why.eyebrow">파일 변환 · 중복 프레임</p>
-    <h2 class="reveal" data-i18n="why.title">60fps 파일 안에는 같은 그림이 두 번씩 들어 있습니다</h2>
-    <p class="lead reveal" style="margin-top:16px" data-i18n="why.lead1"><span class="s">콘솔 게임이 30fps로 동작하면, 캡처 카드는 같은 화면을 두 번씩 받아 60fps 파일로 저장합니다.</span> <span class="s">파일 정보에는 60fps라고 표시되지만 실제 움직임은 30fps입니다.</span> <span class="s">그대로 두면 60fps의 부드러움은 나오지 않습니다.</span></p>
-    <div class="strip-box reveal" id="strip">
-      <div class="strip-row">
-        <span data-i18n="strip.original"><b>녹화 원본</b>움직임 30fps</span>
-        <div class="frames"><div class="f">A</div><div class="f dup" style="--n:1">A</div><div class="f">B</div><div class="f dup" style="--n:3">B</div><div class="f">C</div><div class="f dup" style="--n:5">C</div><div class="f">D</div><div class="f dup" style="--n:7">D</div></div>
-      </div>
-      <div class="strip-row">
-        <span data-i18n="strip.output"><b>FrameDoubler</b>움직임 60fps</span>
-        <div class="frames"><div class="f">A</div><div class="f gen" style="--n:1">A½</div><div class="f">B</div><div class="f gen" style="--n:3">B½</div><div class="f">C</div><div class="f gen" style="--n:5">C½</div><div class="f">D</div><div class="f gen" style="--n:7">D½</div></div>
-      </div>
-    </div>
-    <p class="lead reveal" style="margin-top:22px" data-i18n="why.lead2"><span class="s">일반적인 보간 프로그램은 이 파일을 그대로 2배로 늘립니다.</span> <span class="s">그러면 <b>똑같은 두 프레임 사이</b>를 보간하게 되어 결과는 달라지지 않습니다.</span> <span class="s">FrameDoubler는 먼저 중복을 걷어 내고 진짜 움직임만 남긴 뒤에 보간합니다.</span></p>
-    <div class="slow reveal">
-      <h3 data-i18n="slow.title">느린 재생으로 프레임 하나하나 보기</h3>
-      <figure>
-        <div class="gif">
-          <img src="media/compare.gif" width="800" height="225" loading="lazy" decoding="async"
-               alt="왼쪽 원본은 같은 자세가 두 프레임씩 반복되고, 오른쪽 FrameDoubler 결과는 매 프레임 자세가 바뀝니다." data-i18n-attr="alt:slow.alt">
-          <span class="tag" data-i18n="slow.left">원본 · 움직임 30fps</span>
-          <span class="tag right" data-i18n="slow.right">FrameDoubler · 움직임 60fps</span>
+      <figure class="demo">
+        <div class="player" role="group" aria-label="도심 주행 프레임률 비교" data-label="preview">
+          <video id="preview" width="1920" height="540" muted loop playsinline controls preload="none" poster="media/capture-preview.webp" src="media/capture-preview.mp4"></video>
+          <canvas id="compare-frame" width="960" height="540" aria-hidden="true" hidden></canvas>
+          <div class="compare-labels" aria-hidden="true">
+            <span><b>30 fps</b><small data-copy="original">원본</small></span>
+            <span><b>60 fps</b><small data-copy="withFg">FG 적용</small></span>
+          </div>
+          <input id="compare-position" type="range" min="0" max="100" value="50" aria-label="30fps와 60fps 비교 경계" data-label="compare" hidden>
+          <div class="compare-divider" aria-hidden="true" hidden><span>‹ ›</span></div>
         </div>
-        <figcaption data-i18n="slow.caption"><span class="s">파이어엠블렘 만자천홍 4K 녹화를 0.42배 속도(초당 25프레임)로 재생하여 60fps의 모든 프레임을 보여 줍니다.</span> <span class="s">왼쪽 원본은 같은 그림이 두 번씩 나오고, 오른쪽 결과는 프레임마다 움직입니다.</span></figcaption>
+        <figcaption>
+          <span data-copy="drive">30fps 쪽은 녹화본의 프레임을 줄여 재현했습니다.</span>
+          <button type="button" id="playback" aria-controls="preview" hidden data-copy="play">영상 재생</button>
+        </figcaption>
       </figure>
     </div>
-  </div>
-</section>
-
-<section id="how">
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="how.eyebrow">파일 변환 · 작동 방식</p>
-    <h2 class="reveal" data-i18n="how.title">분석부터 검증까지, 한 번에</h2>
-    <ol class="steps">
-      <li class="reveal" style="--i:0"><h3 data-i18n="step1.title">입력과 장치 분석</h3><p data-i18n="step1.text"><span class="s">영상의 해상도, 코덱, 프레임레이트, 비트 심도, 색상 정보를 읽습니다.</span> <span class="s">이 PC에서 실제로 동작하는 GPU와 인코더를 시험하여 고릅니다.</span></p></li>
-      <li class="reveal" style="--i:1"><h3 data-i18n="step2.title">실제 움직임 fps 추정</h3><p data-i18n="step2.text"><span class="s">프레임을 서로 비교하여 파일의 fps와 실제 움직임의 fps를 구별합니다.</span> <span class="s">60fps 파일 속의 30fps 움직임을 찾아냅니다.</span></p></li>
-      <li class="reveal" style="--i:2"><h3 data-i18n="step3.title">중복 프레임 처리</h3><p data-i18n="step3.text"><span class="s">압축 때문에 조금씩 달라진 중복 프레임도 판정합니다.</span> <span class="s">프레임 드롭으로 3번, 4번 반복된 구간과 정지 화면도 구분합니다.</span></p></li>
-      <li class="reveal" style="--i:3"><h3 data-i18n="step4.title">RIFE AI 보간</h3><p data-i18n="step4.text"><span class="s">남은 프레임 사이의 정확한 시각에 새 프레임을 만듭니다.</span> <span class="s">ncnn과 Vulkan으로 제조사와 관계없이 GPU에서 실행합니다.</span> <span class="s">장면이 바뀌는 순간에는 두 화면을 섞지 않습니다.</span></p></li>
-      <li class="reveal" style="--i:4"><h3 data-i18n="step5.title">인코딩</h3><p data-i18n="step5.text"><span class="s">NVENC, AMF, QSV, 소프트웨어 인코더 가운데 동작하는 것을 고릅니다.</span> <span class="s">원본의 해상도와 화면 모양을 유지하고, 길이와 오디오 싱크를 지킵니다.</span></p></li>
-      <li class="reveal" style="--i:5"><h3 data-i18n="step6.title">출력 검증 (선택)</h3><p data-i18n="step6.text"><span class="s">처음·중간·끝 각 1분만 검사합니다(최대 3분, 겹침 병합).</span> <span class="s">전체 메타데이터도 확인하지만 검사 밖의 오류는 놓칠 수 있습니다.</span></p></li>
-    </ol>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="results.eyebrow">RIFE 파일 변환 측정 결과</p>
-    <h2 class="reveal" data-i18n="results.title">실제 4K 게임 녹화로 확인했습니다</h2>
-    <div class="stats">
-      <div class="stat reveal" style="--i:0"><div class="num"><span data-count="29.81" data-digits="2">29.81</span><small>fps</small></div><p data-i18n="stat1.text"><span class="s">추정한 실제 움직임입니다.</span> <span class="s">파일은 60fps지만 움직임은 30fps였습니다.</span></p></div>
-      <div class="stat reveal" style="--i:1"><div class="num accent"><span data-count="610">610</span><small data-i18n="stat2.unit">장</small></div><p data-i18n="stat2.text"><span class="s">새로 만든 사이의 프레임입니다.</span> <span class="s">전체 1,283프레임 가운데 중복 자리를 채웠습니다.</span></p></div>
-      <div class="stat reveal" style="--i:2"><div class="num"><span data-count="0.48" data-digits="2">0.48</span><small>%</small></div><p data-i18n="stat3.text"><span class="s">변환 뒤에 남은 움직임 중복의 비율입니다.</span> <span class="s">검증 기준(1%)을 통과했습니다.</span></p></div>
-      <div class="stat reveal" style="--i:3"><div class="num"><span>0</span><small>ms</small></div><p data-i18n="stat4.text"><span class="s">원본과의 영상 길이 차이입니다.</span> <span class="s">오디오 동기의 변화도 최대 6.83ms였습니다.</span></p></div>
+    <div class="wrap hero-facts">
+      <div><b>30 → 60 fps</b><span data-copy="factFps">30fps 콘솔 게임에서 2배 생성 시</span></div>
+      <div><b>NVIDIA VFG · DLSS FG</b><span data-copy="factFg">두 가지 실시간 프레임 생성 방식</span></div>
+      <div><b data-copy="factRecTitle">고정 프레임률 녹화</b><span data-copy="factRec">H.264 · HEVC · 즉시 리플레이</span></div>
     </div>
-    <p class="note reveal" style="margin-top:16px" data-i18n="results.note"><span class="s">파이어엠블렘 만자천홍을 3840×2160, 60fps로 약 21초 녹화한 샘플의 결과입니다.</span> <span class="s">개발 기준 PC에서 변환하고 검증했습니다.</span> <span class="s">영상의 내용과 장치에 따라 결과와 처리 속도는 달라집니다.</span></p>
-  </div>
-</section>
+  </section>
 
-<section id="features">
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="features.eyebrow">녹화 파일 변환 기능</p>
-    <h2 class="reveal" data-i18n="features.title">영상을 끌어다 놓으면 끝납니다</h2>
-    <div class="grid">
-      <article class="card reveal" style="--i:0"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><h3 data-i18n="card1.title">자동 분석</h3><p data-i18n="card1.text"><span class="s">코덱, 비트레이트, 길이와 함께 파일의 fps와 추정한 움직임 fps를 나란히 보여 줍니다.</span> <span class="s">1~2시간 녹화도 여러 구간만 읽어 바로 분석합니다.</span></p></article>
-      <article class="card reveal" style="--i:1"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="12" rx="2"/><rect x="9" y="8" width="12" height="12" rx="2"/></svg><h3 data-i18n="card2.title">중복·정지 화면 구분</h3><p data-i18n="card2.text">프레임 드롭으로 생긴 반복과 일시 정지 메뉴 같은 정지 화면을 구별합니다.</p></article>
-      <article class="card reveal" style="--i:2"><svg viewBox="0 0 24 24"><path d="M4 4v16M20 4v16M9 8l6 4-6 4z"/></svg><h3 data-i18n="card3.title">장면 전환 보호</h3><p data-i18n="card3.text"><span class="s">컷이 바뀌는 순간에는 보간하지 않습니다.</span> <span class="s">두 장면이 겹쳐 보이는 프레임이 생기지 않습니다.</span></p></article>
-      <article class="card reveal" style="--i:3"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg><h3 data-i18n="card4.title">제조사와 관계없는 GPU 가속</h3><p data-i18n="card4.text"><span class="s">NVIDIA, AMD, Intel의 Vulkan GPU를 지원 대상으로 합니다.</span> <span class="s">GPU를 쓸 수 없으면 CPU로 처리하고 느려진다고 알려 줍니다.</span></p></article>
-      <article class="card reveal" style="--i:4"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><circle cx="18" cy="16" r="3"/></svg><h3 data-i18n="card5.title">동작하는 인코더만 선택</h3><p data-i18n="card5.text"><span class="s">NVENC, AMF, QSV와 소프트웨어 인코더로 짧게 인코딩해 봅니다.</span> <span class="s">성공한 인코더만 고르며, 설정에는 NVENC (GPU)·CPU처럼 쉽게 표시합니다.</span></p></article>
-      <article class="card reveal" style="--i:5"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9l5 3-5 3z"/></svg><h3 data-i18n="card6.title">출력 프리셋</h3><p data-i18n="card6.text">원본 비트레이트를 유지하거나 fps에 비례해 늘리는 두 프리셋 중에서 고릅니다. 세로·가로·HDR 영상 모두 원본 해상도와 화면 모양을 유지하고 오디오는 그대로 넘깁니다.</p></article>
-      <article class="card reveal" style="--i:6"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg><h3 data-i18n="card7.title">오디오 싱크와 색상 보존</h3><p data-i18n="card7.text"><span class="s">영상 길이를 프레임 단위로 맞춥니다.</span> <span class="s">오디오의 시작 시각과 색상 정보도 원본 그대로 유지합니다.</span> <span class="s">HDR 영상은 SDR로 변환합니다.</span></p></article>
-      <article class="card reveal" style="--i:7"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="5" y="14" width="6" height="4"/></svg><h3 data-i18n="card8.title">고정 HUD 보호</h3><p data-i18n="card8.text"><span class="s">미니맵이나 자막처럼 움직이지 않는 영역을 지정할 수 있습니다.</span> <span class="s">그 영역의 화소는 원본 그대로 유지합니다.</span></p></article>
-      <article class="card reveal" style="--i:8"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/></svg><h3 data-i18n="card9.title">예상 소요 시간</h3><p data-i18n="card9.text">장치 실측과 완료 작업을 반영해 하나의 예상 소요 시간과 완료 예정 시각을 알려 줍니다. 추정 범위는 도움말에서 확인합니다.</p></article>
-      <article class="card reveal" style="--i:9"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg><h3 data-i18n="card10.title">대기열과 명령줄</h3><p data-i18n="card10.text"><span class="s">여러 영상을 썸네일과 함께 보여 주고, 끌어서 순서를 바꾸며, 전체나 고른 영상만 번호순으로 변환합니다.</span> <span class="s">함께 들어 있는 명령줄 도구로 폴더 전체를 처리할 수도 있습니다.</span></p></article>
-      <article class="card reveal" style="--i:10"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg><h3 data-i18n="card11.title">포터블 실행과 검증된 업데이트</h3><p data-i18n="card11.text">설정(settings.ini)과 기록은 실행 파일이 있는 폴더에 저장합니다. 업데이트는 모든 파일의 해시를 확인하고, 프로그램이 종료된 뒤 설치 창에서 교체하며, 실패하면 이전 버전으로 되돌립니다.</p></article>
-      <article class="card reveal" style="--i:11"><svg viewBox="0 0 24 24"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg><h3 data-i18n="card12.title">트레이와 한국어·영어</h3><p data-i18n="card12.text">최소화는 기본으로 작업 표시줄에 남고, 설정에서 트레이로 바꿀 수 있습니다. 중복 실행은 기존 창을 엽니다. 화면과 트레이 메뉴는 한국어·영어를 지원합니다.</p></article>
-    </div>
-  </div>
-</section>
-
-<section id="screens">
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="screens.eyebrow">실제 화면</p>
-    <h2 class="reveal" data-i18n="screens.title">실시간 상태를 한눈에</h2>
-    <p class="lead reveal" style="margin-top:16px" data-i18n="screens.lead"><span class="s">실제 캡처 카드 입력을 띄운 FrameDoubler 화면입니다.</span> <span class="s">미리보기 옆에서 프레임 생성·화질·색·오디오·표시를 조절합니다.</span> <span class="s">하단에서 지연과 GPU 사용률, 표시 속도를 확인합니다.</span></p>
-    <div class="shot-wrap reveal">
-      <img class="shot" src="img/screenshot.png" data-en-src="img/screenshot-en.png" width="1770" height="1110" loading="lazy"
-           alt="실제 캡처 카드의 DLSS 미리보기와 지연·GPU·표시 속도" data-i18n-attr="alt:screens.alt">
-    </div>
-    <div class="gallery">
-      <figure class="reveal" style="--i:0"><img src="img/screen-empty.png" data-en-src="img/screen-en.png" width="1770" height="1110" loading="lazy" alt="영상을 끌어 놓거나 클릭하여 선택하는 첫 화면" data-i18n-attr="alt:gallery1.alt"><figcaption data-i18n="gallery1.caption">제목 표시줄에서 파일 변환으로 전환합니다.</figcaption></figure>
-      <figure class="reveal" style="--i:1"><img src="img/screen-settings.png" data-en-src="img/screen-settings-en.png" width="1110" height="780" loading="lazy" alt="캡처 저장 위치와 녹화 형식을 고르는 설정 창" data-i18n-attr="alt:gallery2.alt"><figcaption data-i18n="gallery2.caption">저장 위치와 녹화 형식은 설정에서 고릅니다.</figcaption></figure>
-      <figure class="reveal" style="--i:2"><img src="img/screen-update.png" data-en-src="img/screen-update-en.png" width="1080" height="930" loading="lazy" alt="새 버전의 변경 사항과 설치 단계가 있는 업데이트 창" data-i18n-attr="alt:gallery3.alt"><figcaption data-i18n="gallery3.caption">업데이트 창 예시 · 변경 사항과 설치 단계를 보여 줍니다.</figcaption></figure>
-    </div>
-  </div>
-</section>
-
-<section id="download">
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="download.eyebrow">다운로드</p>
-    <h2 class="reveal" data-i18n="download.title">설치 없이, 압축만 풀면 됩니다</h2>
-    <div class="dl">
-      <div class="panel main reveal">
-        <div class="panel-head">
-          <h3 data-i18n="start.title">시작하기</h3>
-          <a class="ver" data-release-notes href="https://github.com/deuxdoom/FrameDoubler/releases/latest" title="릴리스 정보" data-i18n-attr="title:download.notes"><span class="dot" aria-hidden="true"></span><span data-i18n="ver.latest">최신</span><span data-latest-version>v2.0.3</span></a>
+  <section class="section signal" id="how">
+    <div class="wrap">
+      <div class="section-head split">
+        <div><p class="section-label" data-copy="pipeline">작동 방식</p><h2 data-copy="howTitle">반복된 화면 사이에 움직임을.</h2></div>
+        <p data-copy="howLead">콘솔이 30fps 게임을 60Hz로 보내면 같은 화면이 두 번씩 들어옵니다. 자동 중복 제거가 반복된 화면을 걸러 내면, 프레임 생성이 실제 프레임 사이의 움직임을 채웁니다.</p>
+      </div>
+      <div class="flow">
+        <div class="flow-panel">
+          <h3 data-copy="input">캡처 카드 입력</h3><p class="rate"><strong>60</strong> Hz</p>
+          <div class="frames" aria-hidden="true"><i>A</i><i class="duplicate">A</i><i>B</i><i class="duplicate">B</i><i>C</i><i class="duplicate">C</i></div>
+          <p data-copy="inputNote">원본과 반복 프레임이 함께 들어옵니다.</p>
         </div>
-        <div class="cta">
-          <a class="btn primary" data-download-zip href="https://github.com/deuxdoom/FrameDoubler/releases/download/v2.0.3/FrameDoubler_v203.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span data-i18n="download.button">다운로드</span></a>
-          <a class="btn" data-release-notes href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span data-i18n="download.release">릴리스 페이지</span></a>
+        <div class="flow-panel">
+          <h3 data-copy="dedup">중복 프레임 제거</h3><p class="rate"><strong>30</strong> fps</p>
+          <div class="frames" aria-hidden="true"><i>A</i><i class="empty"></i><i>B</i><i class="empty"></i><i>C</i><i class="empty"></i></div>
+          <p data-copy="dedupNote">반복된 프레임을 걸러 냅니다.</p>
         </div>
-        <ol>
-          <li data-i18n="start.step1">위 <b>다운로드</b> 버튼으로 프로그램을 받습니다(약 265MB).</li>
-          <li data-i18n="start.step2">원하는 위치에 압축을 풉니다. 풀린 <code>FrameDoubler</code> 폴더는 통째로 유지합니다(약 540MB).</li>
-          <li data-i18n="start.step3"><code>FrameDoubler.exe</code>를 실행하고 캡처 장치와 모드를 확인합니다.</li>
+        <div class="flow-panel output">
+          <h3 data-copy="output">프레임 생성 출력</h3><p class="rate"><strong>60</strong> fps</p>
+          <div class="frames" aria-hidden="true"><i>A</i><i class="generated">+</i><i>B</i><i class="generated">+</i><i>C</i><i class="generated">+</i></div>
+          <p data-copy="outputNote">원본 사이에 새 프레임을 생성합니다.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section workspace" id="screens">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label" data-copy="screens">앱 화면</p>
+        <h2 data-copy="screensTitle">연결부터 녹화까지, 한 앱에서.</h2>
+        <p data-copy="screensLead">홈에서 캡처 카드를 연결하고, 간단 모드에서는 게임에 집중하고, 프로 모드에서는 영상과 오디오를 세밀하게 조정하세요.</p>
+      </div>
+      <div class="gallery">
+        <div class="gallery-side">
+          <div class="tabs" role="tablist" aria-label="앱 화면 선택" data-label="tabs">
+            <button class="tab" id="tab-pro-mode" type="button" role="tab" aria-controls="shot-panel" aria-selected="true" data-shot="pro-mode" data-copy="shotPro">프로 모드</button>
+            <button class="tab" id="tab-home" type="button" role="tab" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-shot="home" data-copy="shotHome">홈</button>
+            <button class="tab" id="tab-file-conversion" type="button" role="tab" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-shot="file-conversion" data-copy="shotConv">파일 변환</button>
+            <button class="tab" id="tab-recording" type="button" role="tab" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-shot="recording" data-copy="shotRec">녹화 설정</button>
+          </div>
+          <p id="shot-caption" data-copy="shotProNote">프레임 생성 방식과 품질을 고르고, 프레임률과 지연을 실시간으로 확인할 수 있습니다.</p>
+        </div>
+        <div class="shot-panel" id="shot-panel" role="tabpanel" aria-labelledby="tab-pro-mode" tabindex="0">
+          <img id="shot" src="img/ko-pro-mode.webp" loading="lazy" alt="FrameDoubler 프로 모드">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section details-section" id="features">
+    <div class="wrap">
+      <div class="section-head split">
+        <div><p class="section-label" data-copy="features">기능</p><h2 data-copy="featureTitle">플레이에 맞춰 조정하세요.</h2></div>
+        <p data-copy="featureLead">모니터에 맞는 프레임률을 고르고, HUD를 보호하면서 게임 화면의 선명도와 밝기를 조정하세요.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature feature-main">
+          <p class="section-label">NVIDIA VFG · DLSS FG</p>
+          <h3 data-copy="fgTitle">실시간 프레임 생성</h3>
+          <p data-copy="fgBody">NVIDIA VFG는 2~8배와 세 가지 품질을 지원합니다. DLSS 프레임 생성도 선택할 수 있습니다. 적응형 배수와 프레임 페이싱 보정으로 모니터에 맞게 출력을 조정하세요.</p>
+          <div class="frame-example" aria-hidden="true"><span>30</span><i></i><span>60</span><i></i><span>120</span><small>fps</small></div>
+          <p class="feature-note" data-copy="fgNote">2배 생성 예시 · 30fps → 60fps, 60fps → 120fps</p>
+        </article>
+        <article class="feature">
+          <h3 data-copy="hudTitle">HUD와 조준점 보호</h3>
+          <p data-copy="hudBody">HUD 잠금과 선명 유지로 정보 표시를 보호합니다. 게임 프리셋, 자동 HUD 감지, 크로스헤어 유지도 지원합니다.</p>
+        </article>
+        <article class="feature">
+          <h3 data-copy="qualityTitle">화질과 색상 조정</h3>
+          <p data-copy="qualityBody">NR 화질 개선, DLSS SR·RTX Video SR·NIS 초해상도, RTX Video HDR과 색 보정을 조합할 수 있습니다.</p>
+        </article>
+      </div>
+      <div class="recording" id="recording">
+        <div><p class="section-label" data-copy="recTitle">녹화와 파일 변환</p><h3 data-copy="recHeadline">플레이한 순간을 파일로.</h3></div>
+        <article><h4 data-copy="recCfr">CFR 녹화와 즉시 리플레이</h4><p data-copy="recBody">생성된 프레임까지 포함해 H.264나 HEVC로 녹화합니다. 마이크를 함께 녹음하거나 즉시 리플레이로 지난 장면을 저장할 수 있습니다.</p></article>
+        <article><h4 data-copy="shotConv">파일 변환</h4><p data-copy="convBody">기존 영상은 변환 대기열에 넣고 NVIDIA VFG 또는 DLSS FG로 30fps에서 60fps로 변환하세요.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section guide-section" id="start">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label" data-copy="guide">시작하기</p>
+        <h2 data-copy="startTitle">콘솔을 연결하고 플레이하세요.</h2>
+      </div>
+      <div class="guide-layout">
+        <ol class="setup">
+          <li><h3 data-copy="step1">ZIP을 풀고 실행</h3><p data-copy="step1Note">새 폴더에 ZIP을 풀고 FrameDoubler.exe를 실행하세요. 첫 실행 시 NVIDIA 런타임 설치를 안내합니다.</p></li>
+          <li><h3 data-copy="step2">캡처 카드 연결</h3><p data-copy="step2Note">홈에서 자동 연결을 누르거나, 캡처 카드 설정에서 장치·영상 형식·오디오 입력을 직접 선택하세요.</p></li>
+          <li><h3 data-copy="step3">프레임 생성 켜기</h3><p data-copy="step3Note">프로 모드에서 프레임 생성을 켜세요. 30fps 게임은 중복 프레임 제거를 자동으로 두면 됩니다.</p></li>
         </ol>
-        <p class="note" data-i18n="start.note">실행에 필요한 .NET·RIFE 모델·FFmpeg·DLSS 라이브러리가 포함됩니다. VFX와 파일 변환용 RTX 가속은 라이선스 동의 후 선택 설치합니다.</p>
+        <aside class="requirements" id="requirements">
+          <h3 data-copy="requirements">시스템 요구 사항</h3>
+          <dl>
+            <dt data-copy="os">운영 체제</dt><dd data-copy="osValue">Windows 11 64비트</dd>
+            <dt>GPU</dt><dd>NVIDIA GeForce RTX</dd>
+            <dt data-copy="capture">캡처</dt><dd data-copy="captureValue">호환 HDMI 캡처 카드</dd>
+            <dt data-copy="storage">저장 공간</dt><dd data-copy="storageValue">앱 약 170MB · 런타임 약 600MB</dd>
+          </dl>
+          <p data-copy="compat">VFG는 RTX 40·50 시리즈를 지원하며, RTX 30 시리즈에서는 실험 기능입니다. 지원 환경에 따라 DLSS FG를 선택할 수 있습니다.</p>
+        </aside>
       </div>
-      <div class="panel reveal" style="--i:1">
-        <h3 data-i18n="req.title">필요한 환경</h3>
-        <ul>
-          <li data-i18n="req.os"><b>Windows 11 x64</b> PC</li>
-          <li data-i18n="req.gpu">실시간 프레임 생성은 지원 GPU·드라이버의 DLSS 또는 VFX를 사용합니다. 파일 변환은 Vulkan GPU를 권장하며, 사용할 수 없으면 CPU로 처리합니다.</li>
-          <li data-i18n="req.sdr">캡처는 SDR·P010 HDR 입력과 하드웨어 H.264·HEVC 녹화를 지원합니다. HDR(HLG·PQ)은 캡처와 파일 변환 모두 SDR로 바꿉니다.</li>
-        </ul>
-        <h3 style="margin-top:22px" data-i18n="verify.title">파일 검증</h3>
-        <pre>Get-FileHash <b data-zip-name>FrameDoubler_v203.zip</b> -Algorithm SHA256</pre>
-        <p class="note" data-i18n="verify.note">SHA-256 값은 릴리스 페이지의 설명에서 확인합니다.</p>
+      <div class="quick">
+        <div><h3 data-copy="quickTitle">키보드와 트레이에서 바로 제어</h3><p data-copy="quickBody">트레이 메뉴에서도 프레임 생성, 중복 제거, NR을 켜고 끌 수 있습니다. 창을 최소화할 때 트레이로 보내려면 설정의 시작 및 창에서 켜세요.</p></div>
+        <dl><div><dt><kbd>F4</kbd></dt><dd data-copy="toggleFg">프레임 생성</dd></div><div><dt><kbd>F5</kbd></dt><dd data-copy="dedup">중복 프레임 제거</dd></div><div><dt><kbd>F6</kbd></dt><dd data-copy="toggleNr">NR 화질 개선</dd></div><div><dt><kbd>F8</kbd></dt><dd data-copy="toggleRec">녹화</dd></div></dl>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
+  <section class="section" id="faq">
+    <div class="wrap faq-layout">
+      <div class="section-head"><p class="section-label" data-copy="guide">시작하기</p><h2 data-copy="faq">자주 묻는 질문</h2></div>
+      <div class="faq">
+        <details><summary data-copy="q1">60fps 게임에도 쓸 수 있나요?</summary><p data-copy="a1">네. 60fps 콘텐츠에 2배 프레임 생성을 적용하면 120fps가 됩니다. 모니터에 맞게 적응형 배수를 켜거나 출력 프레임률을 제한할 수 있습니다.</p></details>
+        <details><summary data-copy="q2">영상 처리 지연은 어디서 확인하나요?</summary><p data-copy="a2">프로 모드에서 확인할 수 있습니다. 지연은 GPU, 입력 해상도, 프레임 생성 품질과 적용한 효과에 따라 달라집니다.</p></details>
+        <details><summary data-copy="q3">NVIDIA 런타임은 어떻게 설치하나요?</summary><p data-copy="a3">첫 실행 안내에서 설치를 진행하세요. 수동으로 설치하려면 NVIDIA-runtime.zip을 FrameDoubler.exe가 있는 폴더에 푸세요.</p><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a></details>
+        <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 화면에 표시되는 결과를 고정 프레임률로 녹화합니다.</p></details>
+        <details><summary data-copy="q5">FrameDoubler 2.x는 어디에서 받을 수 있나요?</summary><p><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v2.0.3" data-copy="a5">이전 버전 v2.0.3 릴리스 보기</a></p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="download-section" id="download">
+    <div class="wrap download-panel">
+      <div><p class="product">FrameDoubler <span>3.0</span></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div class="download-actions">
+        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/latest" data-copy="getWindows">Windows용 다운로드</a>
+        <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>
+      </div>
+    </div>
+  </section>
 </main>
-
 <footer>
-  <div class="wrap">
-    <span data-i18n="footer.credit">FrameDoubler · MIT 라이선스 · 프레임 보간에 <a href="https://github.com/hzwer/Practical-RIFE">Practical-RIFE</a> 모델을, 추론에 <a href="https://github.com/Tencent/ncnn">ncnn</a>을 사용합니다.</span>
-    <span class="footer-links"><a class="icon-link" href="https://github.com/deuxdoom/FrameDoubler" aria-label="GitHub" title="GitHub"><svg class="octicon" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a> · <a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-i18n="footer.changelog">변경 기록</a> · <a href="https://github.com/deuxdoom/FrameDoubler/blob/main/THIRD_PARTY_NOTICES.md" data-i18n="footer.notices">오픈 소스 고지</a></span>
+  <div class="wrap foot">
+    <div class="credit"><span data-copy="basedOn">기반 및 기여</span> <a href="https://github.com/Likely7/Veyra-NRVideo">Veyra</a> · <a href="https://github.com/DosukaSOL/PushFPS">PushFPS</a></div>
+    <div><a href="https://github.com/deuxdoom/FrameDoubler">GitHub</a> <a href="#top" data-copy="top">맨 위로</a></div>
   </div>
 </footer>
-
-<script>
-(() => {
-  /* ---------- Language (Korean in the markup, English below) ---------- */
-  const s = (...sentences) => sentences.map(text => `<span class="s">${text}</span>`).join(" ");
-  const EN = {
-    "meta.title": "FrameDoubler · Live capture, frame generation and recording",
-    "meta.description": "Windows capture card preview with DLSS/VFX frame generation, deduplication and MP4 recording, plus RIFE conversion for recorded files.",
-    "nav.new": "2.0.3", "nav.why": "Why", "nav.how": "How it works", "nav.features": "Features", "nav.download": "Download",
-    "news.badge": "New 2.0.3", "news.text": "Pixel aspect kept · source presets",
-    "hero.eyebrow": "Live capture preview and video file conversion",
-    "hero.title1": "Your game, live", "hero.title2": "with smoother motion",
-    "hero.lead": "<span class=\"s\">Connect a capture card and preview your game live.</span> <span class=\"s\">Apply <b>DLSS/VFX frame generation</b> and deduplication.</span> <span class=\"s\">Record the processed picture together with its sound.</span> <span class=\"s\">Convert recorded files with RIFE interpolation.</span>",
-    "hero.download": "Download", "hero.why": "What makes it different", "ver.latest": "Latest",
-    "badge.gpu": "Live DLSS · VFX", "badge.hdr": "PNG · MP4 recording", "badge.portable": "Unzip and run", "badge.license": "MIT license",
-    "demo.title": "File conversion comparison · RIFE", "demo.speed": "Playback speed", "demo.real": "Real speed",
-    "demo.video": "The original recording and the FrameDoubler output of the same section, stacked top and bottom",
-    "tag.original": "Original recording<small>file 60fps · motion 30fps</small>",
-    "tag.output": "FrameDoubler<small>file 60fps · motion 60fps</small>",
-    "demo.note": s("The same section of a 4K Fire Emblem Fortune’s Weave recording.", "If the difference is hard to see, slow it down.",
-                   "At real speed the difference shows on 60Hz or faster displays."),
-    "new.eyebrow": "New in 2.0.3", "new.title": "Every video keeps its shape",
-    "new.lead": "<span class=\"s\">Portrait videos with non-square pixels now keep their shape.</span> <span class=\"s\">Export presets are now the two source presets.</span> <span class=\"s\">Portrait, landscape and HDR videos all convert to the target fps.</span>",
-    "new1.title": "Pixel aspect kept", "new1.text": "Videos with non-square pixels, such as 1920×1080 shown as 9:16 portrait, no longer come out stretched. The source pixel aspect ratio is written to the result, and list thumbnails use the displayed shape.",
-    "new2.title": "Two source presets", "new2.text": "The YouTube 4K/1080p presets are gone. Keep the source bitrate or scale it with fps; a saved YouTube preset becomes Source (keep bitrate).",
-    "new3.title": "Audio passed through", "new3.text": "Every preset copies the audio without re-encoding. The 60fps limit of the YouTube presets is gone as well, so 120fps output works with any preset.",
-    "why.eyebrow": "File conversion · duplicate frames", "why.title": "A 60fps file can hold every picture twice",
-    "why.lead1": s("When a console game runs at 30fps, the capture card receives each picture twice and saves a 60fps file.",
-                   "The file says 60fps, but the motion is still 30fps.", "As it is, it never looks any smoother."),
-    "strip.original": "<b>Original recording</b>30fps motion", "strip.output": "<b>FrameDoubler</b>60fps motion",
-    "why.lead2": s("Typical interpolation tools simply double this file.",
-                   "They interpolate between <b>two identical frames</b>, so nothing changes.",
-                   "FrameDoubler removes the duplicates first and interpolates only the real motion."),
-    "slow.title": "Frame by frame in slow motion",
-    "slow.alt": "On the left the original repeats each pose for two frames; on the right the FrameDoubler output changes pose every frame.",
-    "slow.left": "Original · 30fps motion", "slow.right": "FrameDoubler · 60fps motion",
-    "slow.caption": s("A 4K Fire Emblem Fortune’s Weave recording at 0.42× speed (25 frames per second) shows every 60fps frame.",
-                      "The original on the left shows each picture twice; the output on the right moves every frame."),
-    "how.eyebrow": "File conversion · how it works", "how.title": "From analysis to verification in one pass",
-    "step1.title": "Input and device analysis",
-    "step1.text": s("Reads the resolution, codec, frame rate, bit depth and colour information.", "Tests and picks the GPU and encoder that actually work on this PC."),
-    "step2.title": "Estimating the real motion rate",
-    "step2.text": s("Compares frames to tell the file fps from the real motion fps.", "Finds 30fps motion inside a 60fps file."),
-    "step3.title": "Handling duplicate frames",
-    "step3.text": s("Detects duplicates even when compression makes them slightly different.", "Also recognises triple and quadruple repeats from dropped frames, and still screens."),
-    "step4.title": "RIFE AI interpolation",
-    "step4.text": s("Creates new frames at the exact times between the remaining frames.", "Runs on any vendor’s GPU through ncnn and Vulkan.", "Never blends two pictures across a scene change."),
-    "step5.title": "Encoding",
-    "step5.text": s("Picks a working encoder among NVENC, AMF, QSV and software encoders.", "It keeps the source resolution and picture shape, and keeps the length and audio sync."),
-    "step6.title": "Output verification (optional)",
-    "step6.text": s("Checks one minute at the start, middle and end (up to three minutes; overlaps merged).", "Global metadata is also checked, but errors outside the samples may be missed."),
-    "results.eyebrow": "RIFE file conversion results", "results.title": "Tested on a real 4K game recording",
-    "stat1.text": s("The estimated real motion.", "The file was 60fps, but the motion was 30fps."),
-    "stat2.unit": "frames", "stat2.text": s("New in-between frames.", "They fill the duplicate slots among 1,283 frames."),
-    "stat3.text": s("Moving duplicates left after conversion.", "Within the verification limit of 1%."),
-    "stat4.text": s("Length difference from the original.", "Audio sync shifted by at most 6.83ms."),
-    "results.note": s("Results from a 21-second 3840×2160, 60fps recording of Fire Emblem Fortune’s Weave.", "Converted and verified on the development PC.",
-                      "Results and processing speed vary with the content and hardware."),
-    "features.eyebrow": "Recording file conversion features", "features.title": "Drop in a video and you are done",
-    "card1.title": "Automatic analysis", "card1.text": s("Shows codec, bitrate and length with the file fps and the estimated motion fps side by side.", "Even one- or two-hour recordings are analysed right away from a few sampled sections."),
-    "card2.title": "Duplicates and still screens", "card2.text": "Tells dropped-frame repeats apart from still screens such as pause menus.",
-    "card3.title": "Scene change protection", "card3.text": s("Does not interpolate at a cut.", "No frame shows two scenes overlapping."),
-    "card4.title": "GPU acceleration from any vendor", "card4.text": s("Runs on compatible NVIDIA, AMD and Intel Vulkan GPUs.", "Without a usable GPU it uses the CPU and tells you it will be slower."),
-    "card5.title": "Only encoders that work", "card5.text": s("Runs a short test encode with NVENC, AMF, QSV and software encoders.", "Only encoders that succeed are offered, labelled simply as NVENC (GPU) or CPU."),
-    "card6.title": "Export presets", "card6.text": "Choose between keeping the source bitrate or scaling it with fps. Portrait, landscape and HDR videos keep their resolution and picture shape, and the audio is passed through.",
-    "card7.title": "Audio sync and colour preserved", "card7.text": s("Matches the video length frame by frame.", "Keeps the audio start time and colour information of the original.", "HDR video is converted to SDR."),
-    "card8.title": "Static HUD protection", "card8.text": s("Mark areas that never move, such as a minimap or subtitles.", "Pixels in those areas stay exactly as in the original."),
-    "card9.title": "Time estimate", "card9.text": "Device measurements and completed jobs give one estimated duration and a completion clock. The uncertainty range remains in the tooltip.",
-    "card10.title": "Queue and command line", "card10.text": s("Lists videos with thumbnails, lets you drag them into order and converts all or only the selected ones in that order.", "The bundled command-line tool can process a whole folder."),
-    "card11.title": "Portable, with verified updates", "card11.text": "Settings (settings.ini) and history stay next to the executable. Updates verify every file hash, are swapped in by a separate installer window after FrameDoubler exits, and roll back if anything fails.",
-    "card12.title": "Tray, Korean and English", "card12.text": "Minimize keeps the window in the taskbar by default; the tray is optional in Settings. A second launch activates the existing window. The interface and tray menu support Korean and English.",
-    "screens.eyebrow": "Screenshots", "screens.title": "See the live status at a glance",
-    "screens.lead": "<span class=\"s\">FrameDoubler showing input from a real capture card.</span> <span class=\"s\">Adjust frame generation, quality, colour, audio and display beside the preview.</span> <span class=\"s\">Check latency, GPU usage and display rate below.</span>",
-    "screens.alt": "Live DLSS preview from a real capture card with latency, GPU usage and display rate",
-    "gallery1.alt": "File conversion page for dropping or choosing videos", "gallery1.caption": "Switch to file conversion from the title bar.",
-    "gallery2.alt": "Capture settings for save locations and recording format", "gallery2.caption": "Choose save locations and recording format in Settings.",
-    "gallery3.alt": "Update window with the release notes and installation steps", "gallery3.caption": "Example update window with changes and installation steps.",
-    "download.eyebrow": "Download", "download.title": "No installer, just unzip",
-    "download.button": "Download", "download.release": "Release page", "download.notes": "Release details",
-    "start.title": "Getting started",
-    "start.step1": "Get the program with the <b>Download</b> button above (about 265MB).",
-    "start.step2": "Unzip it wherever you like. Keep the extracted <code>FrameDoubler</code> folder together (about 540MB).",
-    "start.step3": "Run <code>FrameDoubler.exe</code> and check the capture device and mode.",
-    "start.note": "The .NET runtime, RIFE models, FFmpeg and DLSS library are included. VFX and the optional RTX file-conversion add-on are downloaded after license consent.",
-    "req.title": "Requirements", "req.os": "A <b>Windows 11 x64</b> PC",
-    "req.gpu": "Live frame generation uses DLSS or VFX on a compatible GPU and driver. File conversion recommends a Vulkan GPU and falls back to the CPU when unavailable.",
-    "req.sdr": "Capture supports SDR and P010 HDR input with hardware H.264/HEVC recording. Both capture and file conversion tone-map HDR (HLG/PQ) to SDR.",
-    "verify.title": "File verification", "verify.note": "The SHA-256 value is in the description on the release page.",
-    "footer.credit": 'FrameDoubler · MIT license · Uses <a href="https://github.com/hzwer/Practical-RIFE">Practical-RIFE</a> models for interpolation and <a href="https://github.com/Tencent/ncnn">ncnn</a> for inference.',
-    "footer.changelog": "Changelog", "footer.notices": "Open source notices",
-  };
-
-  const korean = { "meta.title": document.title, "meta.description": document.querySelector('meta[name="description"]').content };
-  const texts = [...document.querySelectorAll("[data-i18n]")].map(el => [el, el.innerHTML]);
-  const attributes = [...document.querySelectorAll("[data-i18n-attr]")].flatMap(el =>
-    el.dataset.i18nAttr.split(";").map(pair => { const [name, key] = pair.split(":"); return [el, name, key, el.getAttribute(name)]; }));
-  const images = [...document.querySelectorAll("[data-en-src]")].map(el => [el, el.getAttribute("src")]);
-  const switches = document.querySelectorAll(".lang button");
-  let language = "ko";
-
-  function setLanguage(next, remember) {
-    language = next === "en" ? "en" : "ko";
-    const en = language === "en";
-    document.documentElement.lang = language;
-    for (const [el, ko] of texts) el.innerHTML = en ? (EN[el.dataset.i18n] ?? ko) : ko;
-    for (const [el, name, key, ko] of attributes) el.setAttribute(name, en ? (EN[key] ?? ko) : ko);
-    for (const [el, ko] of images) el.setAttribute("src", en ? el.dataset.enSrc : ko);
-    document.title = en ? EN["meta.title"] : korean["meta.title"];
-    document.querySelector('meta[name="description"]').content = en ? EN["meta.description"] : korean["meta.description"];
-    switches.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.lang === language)));
-    if (remember) try { localStorage.setItem("framedoubler-lang", language); } catch {}
-  }
-  switches.forEach(button => button.addEventListener("click", () => setLanguage(button.dataset.lang, true)));
-  let initial = new URLSearchParams(location.search).get("lang");
-  if (!initial) try { initial = localStorage.getItem("framedoubler-lang"); } catch {}
-  if (!initial) initial = (navigator.languages || [navigator.language]).some(l => /^ko\b/i.test(l)) ? "ko" : "en";
-  setLanguage(initial, false);
-
-  /* Animations run regardless of the OS "reduce motion" setting (owner's request). */
-
-  /* ---------- Scroll reveal ---------- */
-  const observer = new IntersectionObserver(entries => {
-    for (const entry of entries) if (entry.isIntersecting) { entry.target.classList.add("in"); observer.unobserve(entry.target); }
-  }, { threshold: 0.15 });
-  document.querySelectorAll(".reveal").forEach(element => observer.observe(element));
-
-  /* ---------- Scroll progress and current section in the navigation ---------- */
-  const bar = document.querySelector(".progress");
-  const links = [...document.querySelectorAll("nav a[href^='#']")];
-  const sections = links.map(link => document.querySelector(link.getAttribute("href"))).filter(Boolean);
-  let ticking = false;
-  const onScroll = () => {
-    if (ticking) return; ticking = true;
-    requestAnimationFrame(() => {
-      const max = document.documentElement.scrollHeight - innerHeight;
-      bar.style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
-      let current = null;
-      for (const section of sections) if (section.getBoundingClientRect().top < innerHeight * 0.35) current = section;
-      links.forEach(link => link.classList.toggle("active", current !== null && link.getAttribute("href") === `#${current.id}`));
-      ticking = false;
-    });
-  };
-  addEventListener("scroll", onScroll, { passive: true }); onScroll();
-
-  /* ---------- Feature cards: light follows the pointer ---------- */
-  document.querySelectorAll(".card").forEach(card => card.addEventListener("pointermove", event => {
-    const box = card.getBoundingClientRect();
-    card.style.setProperty("--mx", `${event.clientX - box.left}px`);
-    card.style.setProperty("--my", `${event.clientY - box.top}px`);
-  }));
-
-  /* ---------- Comparison video: plays like a GIF while visible ---------- */
-  const video = document.getElementById("compare");
-  let rate = 1;
-  const visibility = new IntersectionObserver(([entry]) => {
-    if (entry.isIntersecting) video.play().catch(() => { video.controls = true; });
-    else video.pause();
-  }, { threshold: 0.25 });
-  visibility.observe(video);
-  video.addEventListener("loadedmetadata", () => { video.playbackRate = rate; });
-  document.querySelectorAll(".toggle button").forEach(button => button.addEventListener("click", () => {
-    rate = Number(button.dataset.rate);
-    video.playbackRate = rate;
-    document.querySelectorAll(".toggle button").forEach(other => other.setAttribute("aria-pressed", String(other === button)));
-  }));
-
-  /* ---------- Numbers count up once ---------- */
-  const counters = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      counters.unobserve(entry.target);
-      const element = entry.target, goal = Number(element.dataset.count), digits = Number(element.dataset.digits || 0);
-      const started = performance.now();
-      const tick = now => {
-        const t = Math.min(1, (now - started) / 1400), eased = 1 - Math.pow(1 - t, 3);
-        element.textContent = (goal * eased).toLocaleString(language === "en" ? "en-US" : "ko-KR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-        if (t < 1) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    }
-  }, { threshold: 0.6 });
-  document.querySelectorAll("[data-count]").forEach(element => counters.observe(element));
-
-  /* ---------- Latest version label, release page and direct download links ---------- */
-  fetch("https://api.github.com/repos/deuxdoom/FrameDoubler/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
-    .then(response => response.ok ? response.json() : null)
-    .then(release => {
-      if (release && /^v\d+\.\d+\.\d+$/.test(release.tag_name)) {
-        document.querySelectorAll("[data-latest-version]").forEach(element => element.textContent = release.tag_name);
-        document.querySelectorAll("[data-release-notes]").forEach(element => element.href = `https://github.com/deuxdoom/FrameDoubler/releases/tag/${release.tag_name}`);
-        // From 1.0.2 the package name carries the version; 1.0.0/1.0.1 used FrameDoubler.zip.
-        const [major, minor, patch] = release.tag_name.slice(1).split(".").map(Number);
-        const versioned = major > 1 || (major === 1 && (minor > 0 || patch >= 2));
-        const name = versioned ? `FrameDoubler_v${major}${minor}${patch}.zip` : "FrameDoubler.zip";
-        const zip = release.assets?.find(asset => asset.name === name);
-        const direct = `https://github.com/deuxdoom/FrameDoubler/releases/download/${release.tag_name}/${name}`;
-        if (zip?.browser_download_url === direct) {
-          document.querySelectorAll("[data-download-zip]").forEach(element => element.href = direct);
-          document.querySelectorAll("[data-zip-name]").forEach(element => element.textContent = name);
-        }
-      }
-    })
-    .catch(() => {});
-})();
-</script>
 </body>
 </html>

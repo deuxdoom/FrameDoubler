@@ -1,0 +1,1177 @@
+// The native D3D12 child window tracks the visible videoHost item.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "ExportLayout.js" as ExportLayout
+import "EffectSupport.js" as Support
+
+Window {
+    id: root
+    width: 1280
+    height: 800
+    // 极简 follows the film, and a portrait film needs a narrow window (the dock is
+    // about 330px wide).
+    minimumWidth: 960
+    // Keep the cinema minimum below the aspect-fitted height to avoid shifting the window.
+    minimumHeight: cinema ? 240 : 600
+    visible: true
+    // The software scene graph cannot draw the Shape background. Keep the native
+    // window opaque as well, including while its first frame is being produced.
+    color: typeof vySoftwareUi !== "undefined" && vySoftwareUi ? (cinema ? Theme.videoBlack : Theme.bgOuter) : "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: framedoubler.appName + " " + framedoubler.version
+
+    // Page ids match the prototype's PAGES keys so a design screenshot and an
+    // app screenshot can be compared under the same name.
+    property string page: "pro"
+    readonly property bool onboardingActive: onboarding.visible
+    // Every navigation goes through here: "专业" means the node page while the
+    // node configuration is active, so the dock never drops into the list UI.
+    function goPageTarget(p) { return p }
+    function goPage(p) { page = goPageTarget(p) }
+    // Test switches from the command line (main.cpp, G0.3); empty in normal use.
+    readonly property var test: typeof vyTest !== "undefined" ? vyTest : ({})
+    readonly property real testAspect: test.aspect !== undefined ? test.aspect : 0
+    readonly property bool cinema: page === "min"
+    // Maximized behaves like fullscreen for geometry: the screen owns the size,
+    // so the cinema aspect rule must not fight the window manager.
+    readonly property bool maximized: visibility === Window.Maximized
+    // Use visibility directly: leaving fullscreen clears fullTarget before the
+    // Maximized binding settles. The cinema animation must not resize a screen
+    // sized window during that transition.
+    readonly property bool screenSized: fullTarget || fullRestorePending || visibility === Window.FullScreen || visibility === Window.Maximized
+    function toggleMaximized() {
+        // The dock's restore button must also leave fullscreen, using the same
+        // saved window state and cleanup as F11 / the transport button.
+        if (fullscreen) { toggleFullscreen(); return }
+        visibility = maximized ? Window.Windowed : Window.Maximized
+        framedoubler.logUi("ui-window", "maximized=" + (visibility === Window.Maximized))
+    }
+    Binding { target: Theme; property: "reduced"; value: framedoubler.reducedMotion || root.test.reducedMotion === true }
+    Binding { target: Theme; property: "accentName"; value: framedoubler.preferences.accent || "orange" }
+    Binding { target: Theme; property: "paletteName"; value: framedoubler.preferences.palette || "sunset" }
+    Binding { target: Theme; property: "backdropLevel"; value: framedoubler.preferences.backdrop !== undefined ? framedoubler.preferences.backdrop : 1 }
+
+    // Cinema geometry: the main window ends at the picture. The independent pill
+    // can extend below it without leaving an opaque strip in this window.
+    // 16:9 until a source reports its own shape: a PS5 / capture session has no
+    // aspect while it connects, and 2.39 then left a thin black strip.
+    property real filmAspect: 16 / 9
+    readonly property real reportedAspect: framedoubler.previewAspect
+    onReportedAspectChanged: if (reportedAspect < 0.2) fitToFilm(16 / 9)
+    property string lastPage: "pro"
+    property real heightBeforeCinema: 0
+    // The tallest picture that still fits on the screen with the pill (46px) under
+    // it. A portrait video or a captured portrait window used to make the window
+    // taller than the screen (field report 2026-10-01).
+    // The screen under the window's top centre (Screen.desktopAvailable* is the whole
+    // virtual desktop, wrong on multi-monitor setups).
+    readonly property rect screenArea: framedoubler.screenAvailableAt(root.x + root.width / 2, root.y + 20)
+    readonly property real maxPictureHeight: Math.max(200, root.screenArea.height - 46 - 16)
+    readonly property real pictureHeight: Math.min(Math.round(width / filmAspect), maxPictureHeight)
+    // The width a tall film took away, given back when a wider film fits again.
+    property real widthBeforeNarrow: 0
+
+    function fitToFilm(aspect) {
+        if (aspect > 0.2 && aspect < 5.0) filmAspect = aspect
+        // The page, not `cinema`: onPageChanged calls this before that binding updates.
+        if (page !== "min" || screenSized) return
+        // Narrow the window for a film too tall for the screen, keeping its centre.
+        let w = widthBeforeNarrow > 0 ? widthBeforeNarrow : width
+        if (Math.round(w / filmAspect) > maxPictureHeight)
+            w = Math.max(minimumWidth, Math.round(maxPictureHeight * filmAspect))
+        if (Math.abs(w - width) >= 1) {
+            if (widthBeforeNarrow <= 0) widthBeforeNarrow = width
+            x += Math.round((width - w) / 2)
+            width = w
+        }
+        if (widthBeforeNarrow > 0 && w >= widthBeforeNarrow) widthBeforeNarrow = 0
+        height = Math.round(pictureHeight)
+        keepPillOnScreen()
+    }
+    // The pill hangs 46px below the picture: lift the window if that leaves the screen.
+    function keepPillOnScreen() {
+        const a = root.screenArea
+        const bottom = a.y + a.height
+        if (y + pictureHeight + 46 + 8 > bottom) y = Math.max(a.y, bottom - pictureHeight - 46 - 8)
+    }
+    // .vy.cine transition: height .7s var(--spring-soft)
+    Behavior on height {
+        enabled: root.cinema && !root.screenSized
+        NumberAnimation { duration: Theme.d(700); easing.bezierCurve: Theme.springSoft }
+    }
+    onWidthChanged: {
+        if (cinema && !screenSized) height = Math.round(pictureHeight)
+        videoHost.syncRect()
+    }
+    // The window height animates towards the film's aspect, so the picture area has
+    // to follow every step of that animation. Without this the host kept its
+    // previous height and the picture sat inside black bars - exactly what cinema
+    // mode exists to avoid.
+    onHeightChanged: videoHost.syncRect()
+    onMaximizedChanged: {
+        if (visibility === Window.Windowed && cinema && !fullTarget && !fullRestorePending) height = Math.round(pictureHeight)
+        videoHost.syncRect()
+    }
+    onPageChanged: {
+        framedoubler.logUi("ui-page", "page=" + page)
+        if (onboarding.visible) onboarding.close()
+        // Tell the bridge where the user is, so a command like "open a file" can
+        // behave differently from home than from the professional page.
+        if (framedoubler.currentPage !== page) framedoubler.currentPage = page
+        // A page the user picks while the Home panel is up ends it there: closing
+        // the panel later does not snap back to the page it was opened from.
+        if (quickPanel && !instantPage) {
+            quickReturnPage = ""
+            if (page !== "pro") quickPanel = false
+        }
+        // Test the page itself: the cinema binding may not have caught up with
+        // this change yet, and a stale value shrank the page after min instead.
+        // Leaving 极简 gives the window back the height it had before (core.js
+        // clears the cinema height on any other page).
+        const wasCinema = lastPage === "min"
+        lastPage = page
+        if (!screenSized && wasCinema && page !== "min" && widthBeforeNarrow > 0) {
+            // A tall film narrowed the window; the other pages get their width back.
+            x -= Math.round((widthBeforeNarrow - width) / 2)
+            width = widthBeforeNarrow
+            widthBeforeNarrow = 0
+        }
+        if (!screenSized && page !== "min" && width < 720) { x -= Math.round((720 - width) / 2); width = 720 }
+        if (screenSized) { /* the screen is the window */ }
+        else if (page === "min") { if (!wasCinema) heightBeforeCinema = height; fitToFilm(filmAspect) }
+        else if (wasCinema && heightBeforeCinema >= 400) height = heightBeforeCinema
+        else if (height < 600) height = 800
+        // core.js app.go: the old page sinks (.22s) and the new one shows 150 ms
+        // later with its [data-in] items rising. Reduced motion shows it at once.
+        const prev = shownPage
+        if (prev === page) return
+        leavingPage = Theme.reduced || prev === "" || instantPage ? "" : prev
+        if (prev === "home" || prev === "set") videoHost.syncRect()
+        if (leavingPage !== "") { leaveAnim.restart(); showTimer.restart() }
+        else showPage(false)
+    }
+    // The page on screen (entering or settled) and the one sinking out.
+    property string shownPage: "pro"
+    readonly property var pageItems: [homePage, minPage, proPage, exportPage, settingsPage]
+    property string leavingPage: ""
+    function showPage(animated) {
+        shownPage = page
+        if (animated)
+            // By list, not pages.children: hidden pages are out of the scene (VPage.home).
+            for (const p of root.pageItems) if (p.pageId === page) p.enter()
+        // The video rect follows the page, and it must be settled before the
+        // engine opens anything: it samples the window's client size once. It moves
+        // here, once, not at the click: the native window cannot fade with the pages.
+        videoHost.syncRect()
+        autoConnectWhenShown()
+    }
+    // FrameDoubler: the --auto-capture start-up connection, held while the page shows no picture (홈, 설정).
+    // Opening from 홈 would otherwise jump to 프로 모드 at once, and the engine sizes its swapchain from the
+    // video rect when it opens. A connection the user started meanwhile cancels it.
+    property bool captureAutoConnectPending: false
+    function autoConnectWhenShown() {
+        if (!captureAutoConnectPending) return
+        if (framedoubler.hasSource || framedoubler.openingSource || framedoubler.liveOpeningText.length > 0) { captureAutoConnectPending = false; return }
+        if (page !== "min" && page !== "pro" && page !== "exp") return
+        captureAutoConnectPending = false
+        framedoubler.autoConnectCapture()
+    }
+    Timer { id: showTimer; interval: 150; onTriggered: root.showPage(true) }
+    // @keyframes sink { to { opacity: 0; transform: scale(.985) } }, .22s --out.
+    property real leaveT: 0
+    NumberAnimation {
+        id: leaveAnim
+        target: root; property: "leaveT"; from: 0; to: 1
+        duration: 220; easing.bezierCurve: Theme.easeOut
+        onFinished: root.leavingPage = ""
+    }
+
+    // Background: pure black in cinema mode (the picture is the window), the
+    // three-stop gradient otherwise - the prototype's .vy / .vy.cine split.
+    VBackdrop {
+        id: backdrop
+        anchors.fill: parent
+        visible: !root.cinema
+        strokeColor: root.cinema ? "transparent" : Theme.stroke
+    }
+
+    // Below the fullscreen quick-adjust panels. In normal windows the same
+    // backdrop belongs to the page's video area, above the opaque card itself.
+    Item {
+        id: fullscreenBackgroundHost
+        anchors.fill: parent
+    }
+    FullscreenBackground {
+        id: ultrawideBackground
+        readonly property Item previewHost: root.fullscreen ? null
+            : root.shownPage === "pro" ? proPage.videoBackgroundHost
+            : root.shownPage === "min" ? minPage.videoBackgroundHost : null
+        parent: previewHost || fullscreenBackgroundHost
+        width: videoHost.width
+        height: videoHost.height
+        active: root.shownPage === root.page && framedoubler.hasSource
+            && (previewHost !== null || (root.fullscreen && root.page !== "home" && root.page !== "set"))
+            && (framedoubler.aspectMode === 0 || framedoubler.aspectMode >= 4)
+        pictureAspect: root.reportedAspect
+        pixelRatio: root.Screen.devicePixelRatio
+        settingsOpen: root.page === "set" && settingsPage.section === "look"
+    }
+
+    // The one host item for the native video window; main.cpp finds it by name.
+    // Exactly one must exist in the tree: an earlier version had a copy in each
+    // page and the engine bound its swapchain to a hidden, zero-sized one.
+    Item {
+        id: videoHost
+        objectName: "videoHost"
+        visible: false          // geometry proxy; the native window draws pixels
+        function syncRect() {
+            const r = root.videoRect()
+            x = r.x; y = r.y; width = r.width; height = r.height
+        }
+    }
+
+    // Where the picture sits, per page, computed from the design's own layout
+    // numbers rather than read from a laid-out child. A child reports 0x0 on the
+    // frame the user opens a file, and that once produced a 1x1 swapchain.
+    function videoRect() {
+        // Fullscreen is a video-only viewport (AppShell): the picture is the screen
+        // and the controls float above it in their own window (FullscreenBar).
+        if ((fullscreen || (maximized && page === "min")) && page !== "home" && page !== "set")
+            return { x: 0, y: 0, width: width, height: height }
+        // Page geometry is page-local; the pages sit inside the FrameDoubler chrome.
+        const inset = r => ({ x: r.x + pages.x, y: r.y + pages.y, width: r.width, height: r.height })
+        switch (page) {
+        case "min":
+            // 간단 모드: no chrome; full width, height = the picture height.
+            return { x: 0, y: 0, width: width, height: Math.round(pictureHeight) }
+        case "pro":
+            // Share the page's responsive header, transport and status dimensions.
+            // A second fixed-height formula let the HWND cover the playback bar.
+            return inset(proPage.videoViewport)
+        case "exp":
+            return inset(ExportLayout.calculate(pages.width, pages.height, exportPage.compactTab).video)
+        default:
+            return { x: 0, y: 0, width: 0, height: 0 }
+        }
+    }
+
+    // Pages live for the whole session so switching never loses a half-edited
+    // chain; only the visible page owns the video window.
+    readonly property bool chromeShown: !fullscreen && page !== "min"
+    readonly property var pageTitles: ({ "home": qsTr("홈"), "min": qsTr("간단 모드"), "pro": qsTr("프로 모드"),
+                                         "exp": qsTr("파일 변환"), "set": qsTr("설정") })
+    function startOnboarding() { if (root.page !== "pro") root.goPage("pro"); onboarding.start() }
+    FdTitleBar {
+        id: titleBar
+        visible: root.chromeShown
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        pageTitle: root.pageTitles[root.page] || ""
+        maximized: root.maximized
+        statusText: !framedoubler.hasSource ? qsTr("입력 없음")
+                    : qsTr("캡처 중")
+                      + (framedoubler.sourceFormatText.length > 0 ? " · " + framedoubler.sourceFormatText : "")
+        statusColor: !framedoubler.hasSource ? Theme.t3 : framedoubler.captureRecovering ? Theme.warn : Theme.ok
+        onRequestMinimize: root.showMinimized()
+        onRequestMaximize: root.toggleMaximized()
+        onRequestClose: root.close()
+        onRequestMove: if (!root.fullscreen) root.startSystemMove()
+    }
+    FdNavRail {
+        id: navRail
+        visible: root.chromeShown
+        anchors.left: parent.left
+        anchors.top: titleBar.bottom
+        anchors.bottom: statusStrip.top
+        current: root.page
+        onRequestPage: p => root.goPage(p)
+        onRequestHelp: root.startOnboarding()
+    }
+    FdStatusStrip {
+        id: statusStrip
+        visible: root.chromeShown
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+    }
+
+    Item {
+        id: pages
+        x: root.chromeShown ? navRail.width : 0
+        y: root.chromeShown ? titleBar.height : 0
+        width: root.width - x
+        height: root.height - y - (root.chromeShown ? statusStrip.height : 0)
+        onXChanged: videoHost.syncRect()
+        onYChanged: videoHost.syncRect()
+        onWidthChanged: videoHost.syncRect()
+        onHeightChanged: videoHost.syncRect()
+        // In fullscreen the picture covers the page, and the native video window
+        // passes the pointer through: a hidden page control must not take a click
+        // meant for the picture.
+        visible: !root.fullscreen || root.page === "home" || root.page === "set" || root.quickPanelShown
+        // Each page is shown while current or while sinking out; the sinking one
+        // takes no input (.page.leave { pointer-events: none }).
+        FdHomePage {
+            id: homePage
+            pageId: "home"
+            home: pages
+            onRequestPage: p => root.goPage(p)
+            onRequestOnboarding: if (dialogs.dialog === "") root.startOnboarding()
+        }
+        MinimalPage {
+            id: minPage
+            pageId: "min"
+            // Dragging the top strip moves the window. Double-click toggles fullscreen.
+            dragStripHeight: 56
+            dragStripMaximizes: false
+            dragStripEnabled: framedoubler.protectionDrawShape.length === 0 && !framedoubler.exclusionOverlayVisible && framedoubler.compareMode !== 2
+            home: pages
+            onRequestPage: p => root.goPage(p)
+            onRequestAspect: aspect => { if (root.testAspect <= 0) root.fitToFilm(aspect) }
+            onRequestFullscreen: root.toggleFullscreen()
+        }
+        ProPage {
+            id: proPage
+            pageId: "pro"
+            // Also follows wrapping status text and the compact header/transport.
+            onVideoViewportChanged: if (root.page === "pro" && !root.fullscreen) videoHost.syncRect()
+            home: pages
+            onboardingActive: root.onboardingActive
+            overlay: root.quickPanelShown && root.page === "pro"
+            onRequestFullscreen: root.toggleFullscreen()
+            onRequestPage: p => root.goPage(p)
+            onRequestDialog: key => dialogs.open(key)
+        }
+        ExportPage { id: exportPage; pageId: "exp"; home: pages; onRequestPage: p => root.goPage(p) }
+        SettingsPage {
+            id: settingsPage
+            pageId: "set"
+            home: pages
+            fullscreenBackground: ultrawideBackground
+            onRequestPage: p => root.goPage(p)
+        }
+    }
+
+    // The five dialogs sit above the pages and below the dock's own tooltips.
+    DialogHost {
+        id: dialogs
+        anchors.fill: parent
+        onboardingActive: root.onboardingActive
+    }
+
+    FdRuntimeDialog { id: runtimeDialog }
+
+    OnboardingGuide {
+        id: onboarding
+        parent: root.contentItem
+        z: 1100
+        property var savedProView
+        property real savedCaptureScroll
+        targetFor: key => {
+            if (key === "capture") return proPage.onboardingTarget("capture")
+            if (dialogs.dialog === "capture") return dialogs.captureSettings.onboardingTarget(key)
+            return proPage.onboardingTarget(key)
+        }
+        onAboutToShow: {
+            savedProView = proPage.saveOnboardingView()
+            savedCaptureScroll = dialogs.captureSettings.bodyViewport.contentY
+        }
+        onStepRequested: step => {
+            // Only the displayed page changes. The player, remembered page and
+            // native video window stay in the same state as on the home page.
+            if (step.tab) {
+                dialogs.close()
+                proPage.showOnboardingStep(step)
+                root.shownPage = "pro"
+            } else {
+                root.shownPage = "pro"
+                dialogs.dialog = step.target === "capture" ? "" : "capture"
+            }
+        }
+        onAboutToHide: {
+            dialogs.close()
+            dialogs.captureSettings.bodyViewport.contentY = savedCaptureScroll
+            root.shownPage = root.page
+            proPage.restoreOnboardingView(savedProView)
+        }
+    }
+
+    // The fullscreen dock can restore the control pill.
+    FdDock {
+        id: dock
+        objectName: "fd-dock"
+        visible: (root.page === "min" && !root.fullscreen) || (root.fullscreen && root.pillHidden)
+        currentPage: root.page
+        maximized: root.maximized || root.fullscreen
+        pinned: root.test.dockPinned === true
+        locked: root.fullLocked
+        forcedTip: root.test.tip !== undefined ? root.test.tip : ""
+        opened: pinned
+        // In fullscreen only the picture is on screen: leave fullscreen first for another page.
+        onRequestPage: p => {
+            if (root.fullscreen && root.goPageTarget(p) !== root.page) root.toggleFullscreen()
+            root.goPage(p)
+        }
+        onRequestMinimize: root.showMinimized()
+        onRequestMaximize: root.toggleMaximized()
+        onRequestClose: root.close()
+        onRequestMove: if (!root.fullscreen) root.startSystemMove()
+        pillToggleVisible: framedoubler.hasSource && root.fullscreen
+        pillHidden: root.pillHidden
+        onRequestTogglePill: root.setPillHidden(!root.pillHidden)
+    }
+
+
+    // Frameless window: the system resizes from 6px borders and 12px corners.
+    Repeater {
+        model: [
+            { e: Qt.LeftEdge, c: Qt.SizeHorCursor }, { e: Qt.RightEdge, c: Qt.SizeHorCursor },
+            { e: Qt.TopEdge, c: Qt.SizeVerCursor }, { e: Qt.BottomEdge, c: Qt.SizeVerCursor },
+            { e: Qt.LeftEdge | Qt.TopEdge, c: Qt.SizeFDiagCursor }, { e: Qt.RightEdge | Qt.BottomEdge, c: Qt.SizeFDiagCursor },
+            { e: Qt.RightEdge | Qt.TopEdge, c: Qt.SizeBDiagCursor }, { e: Qt.LeftEdge | Qt.BottomEdge, c: Qt.SizeBDiagCursor }
+        ]
+        delegate: MouseArea {
+            required property var modelData
+            readonly property bool l: (modelData.e & Qt.LeftEdge) !== 0
+            readonly property bool r: (modelData.e & Qt.RightEdge) !== 0
+            readonly property bool t: (modelData.e & Qt.TopEdge) !== 0
+            readonly property bool b: (modelData.e & Qt.BottomEdge) !== 0
+            readonly property bool corner: (l || r) && (t || b)
+            objectName: "window-resize-" + modelData.e
+            // Above the dialog layer (z 100): an open dialog must not stop the
+            // window from being resized.
+            z: 130
+            // FrameDoubler: in 간단 모드 the height follows the picture's aspect, so a top-edge resize only
+            // moved the picture (the height snapped back, the top stayed where the drag left it). The top
+            // edge and corners are left to the page's drag strip there, which moves the window (user
+            // request 2026-11-27).
+            enabled: !root.fullscreen && !root.maximized && !(t && root.cinema)
+            visible: enabled
+            width: corner ? 12 : (l || r) ? 6 : root.width - 24
+            height: corner ? 12 : (t || b) ? 6 : root.height - 24
+            x: l ? 0 : r ? root.width - width : 12
+            y: t ? 0 : b ? root.height - height : 12
+            cursorShape: modelData.c
+            onPressed: root.startSystemResize(modelData.e)
+        }
+    }
+
+    // Drag and drop: a video dropped anywhere goes to 파일 변환 (FrameDoubler's file path is conversion only).
+    DropArea {
+        anchors.fill: parent
+        onDropped: drop => {
+            if (!drop.hasUrls || drop.urls.length === 0) return
+            drop.accept(Qt.CopyAction)
+            if (root.fullscreen) root.toggleFullscreen()
+            root.goPage("exp")
+            framedoubler.addExportFiles(drop.urls)
+        }
+    }
+
+    // Keyboard, aligned with AppShell's message loop. Text fields keep their own
+    // keys (Qt's shortcut override), so typing in a field never seeks. V (hold for
+    // the original picture) needs its release as well; main.cpp handles it.
+    readonly property bool fullscreen: visibility === Window.FullScreen
+    // Set before the visibility changes: Windows resizes the window first, and the
+    // cinema rule would otherwise snap that fullscreen size back to the film.
+    property bool fullTarget: false
+    property int fullRestoreVisibility: Window.Windowed
+    // Windows may briefly report Windowed while restoring a maximized window.
+    // Keep cinema sizing out of that native transition, without a polling timer.
+    property bool fullRestorePending: false
+    property bool fullLocked: false
+    // Fullscreen quick-adjust panel (Home): the professional mode's own controls
+    // over the picture - the list inspector (with the performance orbs) in list
+    // mode, the node canvas along the bottom in node mode (framedoubler.nodeMode). From
+    // 极简 the professional page becomes current underneath the fullscreen picture
+    // while the panel is open, and 极简 returns when it closes.
+    property bool quickPanel: false
+    property string quickReturnPage: ""
+    // A page change the user cannot see (under the fullscreen picture) skips the
+    // sink animation, so the old page never flashes over the picture.
+    property bool instantPage: false
+    readonly property bool quickPanelShown: fullscreen && quickPanel && page === "pro" && !fullLocked
+    function switchPageInstantly(p) { instantPage = true; page = p; instantPage = false }
+    function toggleQuickPanel() {
+        if (quickPanel) { closeQuickPanel(); return }
+        const target = "pro"
+        if (page !== target) {
+            quickReturnPage = page
+            switchPageInstantly(target)
+        }
+        quickPanel = true
+    }
+    function closeQuickPanel() {
+        quickPanel = false
+        if (quickReturnPage !== "") { const p = quickReturnPage; quickReturnPage = ""; switchPageInstantly(p) }
+    }
+    onQuickPanelShownChanged: framedoubler.logUi("ui-fullscreen", "quick panel shown=" + quickPanelShown)
+    FullscreenTimingPanel {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 16
+        width: Math.min(330, Math.max(180, parent.width - 424))
+        maximumHeight: Math.max(120, root.height - 90)
+        visible: root.quickPanelShown && framedoubler.hasSource
+        onCloseRequested: root.closeQuickPanel()
+        z: 75
+    }
+    onFullscreenChanged: {
+        framedoubler.setPresentationFullscreen(fullscreen)
+        fullTarget = fullscreen
+        if (!fullscreen) {
+            fullLocked = false
+            closeQuickPanel()
+            if (cinema && visibility === Window.Windowed && !fullRestorePending) height = Math.round(pictureHeight)
+        }
+        fullControls = true
+        fullHide.restart()
+        videoHost.syncRect()
+    }
+    function toggleFullscreen() {
+        if (!fullscreen && framedoubler.fullscreenMemorySafe === false) {
+            toast.show(qsTr("本次播放检测到全屏显存持续增长，请使用窗口播放；重新打开片源后可再次测试全屏。"), true)
+            framedoubler.logUi("ui-fullscreen", "blocked after sustained video-memory growth")
+            return
+        }
+        fullLocked = false
+        if (!fullscreen) {
+            fullRestoreVisibility = maximized ? Window.Maximized : Window.Windowed
+            fullTarget = true
+            visibility = Window.FullScreen
+        } else {
+            fullRestorePending = fullRestoreVisibility === Window.Maximized
+            fullTarget = false
+            visibility = fullRestoreVisibility
+            Qt.callLater(function() { root.fullRestorePending = false })
+        }
+        framedoubler.logUi("ui-fullscreen", "enabled=" + fullscreen)
+    }
+
+    // G2.5 fullscreen controls. AppShell: any pointer movement shows the transport,
+    // and 1.6 s without movement hides it (and the cursor) unless the pointer rests
+    // on the bar or a menu is open; Ctrl+L locks it away. The bar is its own
+    // top-level window (FullscreenBar.qml), because the native video window draws
+    // above everything in this one.
+    property bool fullControls: true
+    // Also consumed by the native video HWND: a QML cursor alone cannot hide
+    // the class cursor of the foreign child window under a stationary pointer.
+    readonly property bool fullscreenCursorHidden: fullscreen && (!fullControls || fullLocked)
+        && !quickPanelShown && dialogs.dialog === ""
+    function pointerActivity() {
+        if (!fullscreen || fullLocked || root.test.fullBar === "hidden") return
+        if (root.test.fullDebug === true) framedoubler.logUi("ui-fullscreen-debug", "pointer activity")
+        if (!fullControls) { fullControls = true; framedoubler.logUi("ui-fullscreen", "controls shown by pointer") }
+        fullHide.restart()
+    }
+    Timer {
+        id: fullHide
+        interval: 1600
+        onTriggered: {
+            if (!root.fullscreen || !root.fullControls) return
+            if (fullBar.hovered || fullBar.menuOpen || fullBar.interacting || root.test.fullBar === "shown") { restart(); return }
+            root.fullControls = false
+            framedoubler.logUi("ui-fullscreen", "controls hidden")
+        }
+    }
+    // Every pointer move over this window (a HoverHandler sees them all, whatever
+    // item is under the pointer; the video window passes them through). The cursor
+    // hides with the controls, as in AppShell.
+    HoverHandler {
+        id: pointerWatch
+        cursorShape: root.fullscreenCursorHidden ? Qt.BlankCursor : Qt.ArrowCursor
+        // Qt re-sends hover while anything animates under a still pointer; only a
+        // real change of position counts as movement.
+        property point last: Qt.point(-1, -1)
+        onPointChanged: {
+            const p = point.scenePosition
+            if (Math.abs(p.x - last.x) < 1 && Math.abs(p.y - last.y) < 1) return
+            last = p
+            root.pointerActivity()
+            // 간단 모드: the bottom edge brings the dock up. Its own 12px hot zone sits under
+            // the native picture, where hover is not always delivered, so the window-wide
+            // handler helps it.
+            if (dock.visible && !root.fullLocked) {
+                if (p.y >= root.height - 14) dock.open()
+                else if (p.y < root.height - 90 && dock.opened && !dock.pinned) dock.close()
+            }
+        }
+    }
+    MouseArea {
+        id: maskInput
+        objectName: "mask-edit-input"
+        x: videoHost.x; y: videoHost.y; width: videoHost.width; height: videoHost.height
+        z: 80
+        visible: framedoubler.hasSource && videoHost.width > 0 && videoHost.height > 0
+                 && (framedoubler.protectionDrawShape.length > 0 || framedoubler.exclusionOverlayVisible)
+        enabled: visible && dialogs.dialog === ""
+        preventStealing: true
+        cursorShape: framedoubler.protectionDrawShape.length > 0 ? Qt.CrossCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property point start
+        property bool drawing: false
+        property bool moving: false
+        onPressed: mouse => {
+            const p = mapToItem(null, mouse.x, mouse.y)
+            if (root.overVideoCover(p) || (root.quickPanelShown && proPage.overlayContains(p.x,p.y))) { mouse.accepted = false; return }
+            start = Qt.point(mouse.x / width, mouse.y / height)
+            drawing = framedoubler.protectionDrawShape.length > 0
+            moving = !drawing && framedoubler.beginExclusionMove(start.x,start.y)
+            if (!drawing && !moving) mouse.accepted = false
+        }
+        onPositionChanged: mouse => {
+            if (!pressed) return
+            if (drawing) framedoubler.updateProtectionDraw(start.x,start.y,mouse.x/width,mouse.y/height)
+            else if (moving) framedoubler.updateExclusionMove(mouse.x/width,mouse.y/height)
+        }
+        onReleased: mouse => {
+            if (drawing) framedoubler.commitProtectionDraw(start.x,start.y,mouse.x/width,mouse.y/height)
+            else if (moving) { framedoubler.updateExclusionMove(mouse.x/width,mouse.y/height); framedoubler.endExclusionMove(true) }
+            drawing = false; moving = false
+        }
+        onCanceled: { framedoubler.endExclusionMove(false); if (drawing) framedoubler.beginProtectionDraw(""); drawing=false; moving=false }
+        Shortcut {
+            sequence: "Escape"
+            enabled: maskInput.moving
+            onActivated: { framedoubler.endExclusionMove(false); maskInput.moving=false }
+        }
+    }
+    // AppShell VideoSurface: a double click on the picture toggles fullscreen
+    // (1.4.4 did both directions), unless locked. Windowed, only a double click
+    // inside the picture counts; with the quick panel up, not one on the panel.
+    // A click on the picture of a playing file pauses or resumes it (field request
+    // 2026-10-02), and takes the keyboard back from a slider so the arrows seek again.
+    // Live sources ignore it: a click to focus the window mid-game must not stop the
+    // capture. The second click of a double click undoes the first; the double click
+    // itself toggles fullscreen below.
+    function pictureContains(p) {
+        return p.x >= videoHost.x && p.y >= videoHost.y && p.x <= videoHost.x + videoHost.width
+            && p.y <= videoHost.y + videoHost.height
+    }
+    // Anything floating over the picture is cut out of the video window (videoCover:
+    // the dock, popovers, tips). A click on it belongs to it, never to the picture:
+    // the window-wide handlers below used to see the dock's 专业模式 click too, so
+    // leaving 极简 also paused or resumed the film (field report 2026-10-05).
+    function overVideoCover(scenePoint) {
+        const visit = item => {
+            if (!item || !item.visible || item.opacity <= 0) return false
+            if (!item.passiveVideoCover && (item.objectName === "videoCover" || item.videoCover === true)) {
+                const q = item.mapFromItem(null, scenePoint.x, scenePoint.y)
+                if (q.x >= 0 && q.y >= 0 && q.x <= item.width && q.y <= item.height) return true
+            }
+            for (let i = 0; i < item.children.length; ++i) if (visit(item.children[i])) return true
+            return false
+        }
+        return visit(root.contentItem.parent ? root.contentItem.parent : root.contentItem)
+    }
+    TapHandler {
+        id: pictureTap
+        // Scaled game input deliberately catches mouse events instead of
+        // forwarding wrong coordinates; they must not control the player either.
+        enabled: !root.fullLocked
+        // Judged where the press landed: by the release the page may already have changed.
+        property bool pressOnCover: false
+        property bool pressOnPicture: false
+        onPressedChanged: if (pressed) {
+            pressOnCover = root.overVideoCover(point.scenePosition)
+            pressOnPicture = root.pictureContains(point.scenePosition)
+        }
+        onTapped: (eventPoint, button) => {
+            const p = eventPoint.position
+            // A transport button can enter fullscreen before this handler sees
+            // release. Its press still belongs to the transport, not the newly
+            // enlarged picture underneath it.
+            if (pressOnCover || !pressOnPicture) return
+            if (root.page !== "min" && root.page !== "pro" && !root.fullscreen) return
+            if (dialogs.dialog !== "" || !framedoubler.hasSource) return
+            if (root.fullscreen && root.quickPanelShown && proPage.overlayContains(p.x, p.y)) return
+            // Do not re-test geometry on release: a picture double click may
+            // already have left fullscreen before this second tap restores play.
+            root.contentItem.forceActiveFocus()
+            if (framedoubler.isCapture || framedoubler.duration <= 0) return
+            if (framedoubler.protectionDrawShape.length > 0 || framedoubler.exclusionOverlayVisible || framedoubler.compareMode === 2) return
+            if (pictureTap.tapCount <= 2) framedoubler.togglePlayPause()
+        }
+    }
+    TapHandler {
+        enabled: !root.fullLocked
+        property bool pressOnCover: false
+        property bool pressOnPicture: false
+        onPressedChanged: if (pressed) {
+            pressOnCover = root.overVideoCover(point.scenePosition)
+            pressOnPicture = root.pictureContains(point.scenePosition)
+        }
+        onDoubleTapped: (eventPoint, button) => {
+            const p = eventPoint.position
+            if (pressOnCover || !pressOnPicture) return
+            if (root.fullscreen) {
+                if (root.quickPanelShown && proPage.overlayContains(p.x, p.y)) return
+                root.toggleFullscreen()
+                return
+            }
+            if (root.page !== "min" && root.page !== "pro") return
+            if (dialogs.dialog !== "" || !framedoubler.hasSource) return
+            if (framedoubler.protectionDrawShape.length > 0 || framedoubler.exclusionOverlayVisible || framedoubler.compareMode === 2) return
+            if (p.x < videoHost.x || p.y < videoHost.y || p.x > videoHost.x + videoHost.width
+                || p.y > videoHost.y + videoHost.height) return
+            root.toggleFullscreen()
+        }
+    }
+    FullscreenBar {
+        id: fullBar
+        owner: root
+        // Windowed cinema: the pill straddles the picture edge (D1). It hides under
+        // an open dialog, which lives in the main window below it.
+        cinema: root.cinema && !root.fullscreen
+        pillTop: (root.maximized ? root.height : root.pictureHeight) - 46
+        shown: !root.onboardingActive && framedoubler.hasSource && !root.pillHidden
+               && root.fullscreen && root.fullControls && !root.fullLocked
+        onRequestPage: p => { if (root.fullscreen) root.toggleFullscreen(); root.goPage(p) }
+        onRequestDialog: k => dialogs.open(k)
+        onRequestFullscreen: root.toggleFullscreen()
+        onRequestLock: root.toggleLock()
+        onRequestHide: root.setPillHidden(true)
+        onRequestMove: if (!root.fullscreen && !root.maximized) root.startSystemMove()
+        onActivity: root.pointerActivity()
+    }
+    // The cinema / fullscreen pill can be hidden for games (capture card, streams); the
+    // dock's eye brings it back. Remembered across sessions.
+    readonly property bool pillHidden: framedoubler.preferences.cinePillHidden === true
+    function setPillHidden(hidden) {
+        framedoubler.setPreference("cinePillHidden", hidden)
+        toast.show(hidden ? qsTr("播放条已隐藏 · 鼠标移到顶部，点胶囊里的眼睛可重新打开") : qsTr("播放条已显示"), false)
+    }
+    function toggleLock() {
+        fullLocked = !fullLocked
+        if (!fullLocked) { fullControls = true; fullHide.restart() }
+        toast.show(fullLocked ? qsTr("已锁定全屏 · Ctrl+L 解锁，Esc 退出全屏") : qsTr("已解锁全屏"), false)
+        framedoubler.logUi("ui-fullscreen", "locked=" + fullLocked + " shortcut=Ctrl+L")
+    }
+    // windowed cinema pill straddling the picture's bottom edge.
+    // Rebindable (设置 → 快捷键); the hold-to-compare key is handled by the bridge's
+    // application event filter because it needs the key release too.
+    Shortcut { sequence: framedoubler.shortcuts.playPause; onActivated: framedoubler.togglePlayPause() }
+    Shortcut { sequence: framedoubler.shortcuts.fullscreen; onActivated: root.toggleFullscreen() }
+    Shortcut {
+        sequence: framedoubler.shortcuts.fullscreenStats
+        enabled: root.fullscreen && dialogs.dialog === ""
+        onActivated: framedoubler.setPreference("fullscreenFrameStats", !framedoubler.preferences.fullscreenFrameStats)
+    }
+    Shortcut { sequence: framedoubler.shortcuts.screenshot; onActivated: framedoubler.takeScreenshot() }
+    Shortcut { sequence: framedoubler.shortcuts.record; autoRepeat: false; onActivated: framedoubler.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
+    Shortcut { sequence: framedoubler.shortcuts.replay; autoRepeat: false; onActivated: framedoubler.saveReplay("shortcut") }
+    Shortcut { sequences: ["F11", "Alt+Return", "Alt+Enter"]; onActivated: root.toggleFullscreen() }
+    Shortcut {
+        sequence: "Esc"
+        enabled: root.fullscreen && !maskInput.moving && !dialogs.captureGuideOpen
+        onActivated: {
+            // Visible editing operations own the first Escape. Hidden pages and
+            // the hidden playlist must never compete with fullscreen's shortcut.
+            if (root.quickPanelShown && framedoubler.protectionDrawShape.length > 0)
+                framedoubler.beginProtectionDraw("")
+            else root.toggleFullscreen()
+        }
+    }
+    // Home: the fullscreen quick-adjust panel over the capture picture (from 간단 모드 too).
+    Shortcut {
+        sequence: "Home"
+        enabled: root.fullscreen && !root.fullLocked && dialogs.dialog === "" &&
+                 (root.page === "min" || root.page === "pro")
+        onActivated: root.toggleQuickPanel()
+    }
+    // 설정 → 단축키 "간단 모드 / 프로 모드 전환" (Tab by default), only between those two pages: elsewhere
+    // Tab keeps moving the focus.
+    Shortcut {
+        sequence: framedoubler.shortcuts.toggleMode
+        enabled: dialogs.dialog === "" && (root.page === "min" || root.page === "pro")
+        onActivated: root.goPage(root.page === "min" ? "pro" : "min")
+    }
+    // Show the toggle state even when the effect controls are hidden.
+    function shortcutToast(name, on) { toast.show(name + " · " + (on ? qsTr("已开启") : qsTr("已关闭")), false) }
+    // The last removal mode in use, so F5 brings back the same one (DedupModeRow's lastMode).
+    property int lastDedupMode: 1
+    Connections {
+        target: framedoubler
+        function onSettingsChanged() { if (framedoubler.contentRate !== 0) root.lastDedupMode = framedoubler.contentRate }
+    }
+    function toggleFrameGeneration() {
+        const on = !framedoubler.fgEnabled
+        if (on && !Support.available(framedoubler, "frame-generation")) {
+            toast.show(Support.reason(framedoubler, "frame-generation") || qsTr("프레임 생성"), true)
+            return
+        }
+        framedoubler.fgEnabled = on
+        framedoubler.logUi("ui-shortcuts", "fg enabled=" + framedoubler.fgEnabled)
+        root.shortcutToast(qsTr("프레임 생성"), framedoubler.fgEnabled)
+    }
+    function toggleDeduplication() {
+        framedoubler.contentRate = framedoubler.contentRate !== 0 ? 0 : root.lastDedupMode
+        framedoubler.logUi("ui-shortcuts", "dedup contentRate=" + framedoubler.contentRate)
+        root.shortcutToast(qsTr("去除重复帧"), framedoubler.contentRate !== 0)
+    }
+    function toggleNoiseReduction() {
+        if (!framedoubler.nrAnyEnabled && !Support.available(framedoubler, "nr")) {
+            toast.show(Support.reason(framedoubler, "nr") || qsTr("NR 画面增强"), true)
+            return
+        }
+        if (framedoubler.nrLayers.length === 0) {
+            if (framedoubler.addEffect("nr") < 0) return
+        } else {
+            framedoubler.setAllNrEnabled(!framedoubler.nrAnyEnabled)
+        }
+        framedoubler.logUi("ui-shortcuts", "nr enabled=" + framedoubler.nrAnyEnabled + " layers=" + framedoubler.nrLayers.length)
+        root.shortcutToast(qsTr("NR 画面增强"), framedoubler.nrAnyEnabled)
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.fgToggle
+        autoRepeat: false
+        enabled: settingsPage.capturingKey === ""
+        onActivated: root.toggleFrameGeneration()
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.dedupToggle
+        autoRepeat: false
+        enabled: settingsPage.capturingKey === ""
+        onActivated: root.toggleDeduplication()
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.enhanceToggle
+        autoRepeat: false
+        enabled: settingsPage.capturingKey === ""
+        onActivated: root.toggleNoiseReduction()
+    }
+    // 5 s steps (field request 2026-10-02).
+    Shortcut { sequence: "Left"; onActivated: framedoubler.seekBy(-5) }
+    Shortcut { sequence: "Right"; onActivated: framedoubler.seekBy(5) }
+    Shortcut { sequence: "Up"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.min(framedoubler.maximumVolume, framedoubler.volume + 0.05) }
+    Shortcut { sequence: "Down"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.max(0, framedoubler.volume - 0.05) }
+    Shortcut { sequence: "Ctrl+E"; onActivated: root.page = "exp" }
+    Shortcut {
+        sequence: framedoubler.shortcuts.lock
+        enabled: root.fullscreen
+        onActivated: root.toggleLock()
+    }
+
+    // Defer the update popup while another dialog is open.
+    property bool updatePopupPending: false
+    function showUpdatePopup() {
+        if (dialogs.dialog !== "") { updatePopupPending = true; return }
+        updatePopupPending = false
+        dialogs.open("update")
+    }
+    Connections {
+        target: framedoubler.updates
+        function onUpdateAvailable(version) {
+            const skipped = String(framedoubler.preferences.updateSkippedVersion || "") === version
+            framedoubler.logUi("app-update", "available " + version + " skipped=" + skipped + " manual=" + framedoubler.updates.lastCheckManual())
+            if (!skipped || framedoubler.updates.lastCheckManual()) root.showUpdatePopup()
+        }
+    }
+    Connections {
+        target: dialogs
+        function onDialogChanged() { if (dialogs.dialog === "" && root.updatePopupPending) root.showUpdatePopup() }
+    }
+    Connections {
+        target: framedoubler.updates.app
+        // The helper replaces the files once this process has exited.
+        function onRestartRequested() { framedoubler.logUi("app-update", "closing for the update"); root.close() }
+    }
+    // Toasts: a refused edit, a finished export, a failed open.
+    // pages.css .canvas-toast: top 12px, padding 7px 12px, from translate -8px and
+    // opacity 0; .on: opacity .2s, translate .45s --spring; hidden after 2600 ms.
+    Rectangle {
+        id: toast
+        // Under the dock (z 40): an opened dock stays usable over a toast.
+        z: 30
+        property string message: ""
+        property bool isError: false
+        property bool isWarning: false
+        property bool on: false
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 12
+        // Over the picture: cut out of the video window.
+        objectName: "videoCover"
+        property real coverRadius: 9
+        width: Math.min(toastText.implicitWidth + 24 + 2, root.width - 48)
+        height: toastText.implicitHeight + 14 + 2
+        radius: 9
+        color: toast.isError ? "#2A1414" : toast.isWarning ? "#302315" : "#132218"
+        border.width: 1
+        border.color: toast.isError ? Qt.rgba(1, 0.365, 0.365, 0.4)
+                     : toast.isWarning ? Theme.warn : Qt.rgba(0.239, 0.863, 0.518, 0.35)
+        opacity: on ? 1 : 0
+        visible: opacity > 0.01
+        transform: Translate { id: toastShift; y: toast.on ? 0 : -8
+            Behavior on y { NumberAnimation { duration: Theme.d(450); easing.bezierCurve: Theme.spring } } }
+        Behavior on opacity { NumberAnimation { duration: Theme.d(200) } }
+        function show(message, error, warning = false) {
+            toast.message = message
+            toast.isError = error
+            toast.isWarning = warning
+            toast.on = true
+            toastTimer.restart()
+        }
+        Timer { id: toastTimer; interval: toast.isWarning ? 6500 : 2600; onTriggered: toast.on = false }
+        Text {
+            id: toastText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, root.width - 72)
+            text: toast.message
+            color: toast.isError ? "#FFC9C9" : toast.isWarning ? "#FFE3B6" : "#BDF3D2"
+            font.family: Theme.fontUi
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    // RivaTuner, NVIDIA's overlay or GamePP started after FrameDoubler (QmlPlayerBridge): RTSS's
+    // OSD is kept out until a restart; the other two cannot be, and froze 2.0 in the field.
+    VConfirm {
+        id: overlayRestart
+        objectName: "overlay-restart-confirm"
+        property string kind: "rtss"
+        readonly property string product: kind === "nvidia" ? qsTr("NVIDIA 信息浮窗") : qsTr("游戏加加（GamePP）")
+        title: kind === "rtss" ? qsTr("检测到 RTSS 屏显服务") : qsTr("检测到 %1").arg(product)
+        text: kind === "rtss"
+              ? qsTr("检测到 RTSS 屏显服务正在运行。开启兼容绘制需重启 FrameDoubler，重启后 OSD 仅显示在视频上。现在重启吗？当前播放或串流将停止。")
+              : qsTr("%1 正在运行。它会同时挂接界面和视频两个画面，可能让 FrameDoubler 卡死；开启兼容绘制需重启 FrameDoubler，重启后界面改用软件绘制，它只作用在视频上。现在重启吗？当前播放或串流将停止。").arg(product)
+        acceptText: qsTr("重启")
+        rejectText: qsTr("稍后")
+        onAccepted: framedoubler.restartForOverlayCompatibility()
+    }
+
+    Connections {
+        target: framedoubler
+        function onNotice(text, isError) { toast.show(text, isError) }
+        function onWarningNotice(text) { toast.show(text, false, true) }
+        function onOverlayRestartSuggested(kind) { onboarding.close(); overlayRestart.kind = kind; overlayRestart.open() }
+        function onNavigate(p) {
+            onboarding.close()
+            framedoubler.logUi("ui-navigate", "target=" + p)
+            if (p === "fullscreen") {
+                dialogs.close()
+                if (framedoubler.hasSource && !root.fullscreen) root.toggleFullscreen()
+                return
+            }
+            // A dialog key opens the dialog; anything else is a page.
+            if (["capture", "audio", "save", "manage", "games", "hud", "capturetools", "optimize", "diagnose",
+                 "qualitytest", "latencyguide", "record", "archive", "micfilters", "quick", "update"].indexOf(p) >= 0) {
+                dialogs.open(p)
+                return
+            }
+            root.goPage(p === "export" ? "exp" : p)
+        }
+    }
+
+    // The film's aspect drives the window in cinema mode. Reported only: the
+    // engine's own values, never an invented ratio.
+    Connections {
+        target: framedoubler
+        function onSnapshotChanged() {
+            const captureRunning = framedoubler.running && framedoubler.sourceKind === "capture"
+            if (captureRunning && !latencyBadge.captureWasRunning && framedoubler.preferences.fdAutoFullscreen === true
+                    && !root.fullscreen && (root.shownPage === "pro" || root.shownPage === "min"))
+                root.toggleFullscreen()
+            latencyBadge.captureWasRunning = captureRunning
+            if (root.fullscreen && framedoubler.fullscreenMemorySafe === false) root.toggleFullscreen()
+            if (root.testAspect > 0) return
+            if (framedoubler.previewAspect > 0.2 && Math.abs(framedoubler.previewAspect - root.filmAspect) > 0.02)
+                root.fitToFilm(framedoubler.previewAspect)
+        }
+        function onCompareChanged() { if(root.testAspect <= 0) root.fitToFilm(framedoubler.previewAspect) }
+    }
+
+    FdLatencyBadge {
+        id: latencyBadge
+        z: 60
+        property bool captureWasRunning: false
+        videoVisible: root.shownPage === "pro" || root.shownPage === "min" || root.fullscreen
+        areaX: videoHost.x
+        areaY: videoHost.y
+        areaWidth: videoHost.width
+        areaHeight: videoHost.height
+    }
+
+    FdRecordingSaved {
+        z: 80
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 18
+        anchors.bottomMargin: 44
+    }
+
+    // Motion probe (G0.5, --motion-probe): starts one motion 800 ms after load and logs
+    // "motion-probe,<name>,<ms>,<value>" every frame for a second, to line up against the
+    // design's curve from shotpage.js ?probe=. Sampled per rendered frame, so the spacing
+    // follows the display rate rather than a fixed 10 ms step.
+    Loader {
+        id: probeSwitch
+        active: root.test.motionProbe === "switch"
+        x: 40; y: 120; z: 100
+        sourceComponent: VSwitch {}
+    }
+    Loader {
+        id: probeSeg
+        active: root.test.motionProbe === "seg"
+        x: 40; y: 160; z: 100
+        sourceComponent: VSeg {
+            options: [{ id: "a", label: qsTr("自动") }, { id: "b", label: qsTr("有限 / Limited") }, { id: "c", label: qsTr("完整 / Full") }]
+            current: "a"
+        }
+    }
+    Timer {
+        running: root.test.motionProbe !== undefined
+        interval: 800
+        onTriggered: {
+            const name = root.test.motionProbe
+            if (name === "page") { root.page = "pro"; probe.t0 = Date.now() + 150; probe.running = true; return }
+            else if (name === "switch") probeSwitch.item.checked = true
+            else if (name === "menu") proPage.openTestMenu("source")
+            else if (name === "dialog") dialogs.open("capture")
+            else if (name === "seg") { probe.x0 = probeSeg.item.indicatorX; probeSeg.item.current = "c"; probe.x1 = probeSeg.item.targetX }
+            probe.t0 = Date.now()
+            probe.running = true
+        }
+    }
+    FrameAnimation {
+        id: probe
+        property real t0: 0
+        property real x0: 0
+        property real x1: 1
+        running: false
+        onTriggered: {
+            const ms = Date.now() - t0
+            const name = root.test.motionProbe
+            let v
+            if (name === "page") { if (ms < 0) return; v = proPage.probeRise.target.opacity.toFixed(4) + "," + proPage.probeRise.ty.toFixed(3) }
+            else if (name === "menu") v = proPage.testMenuScale.toFixed(4)
+            else if (name === "dialog") v = dialogs.motionScale.toFixed(4)
+            else if (name === "seg") v = ((probeSeg.item.indicatorX - x0) / (x1 - x0)).toFixed(4)
+            else if (probeSwitch.item) v = probeSwitch.item.children[0].x - 3
+            else return
+            console.log("motion-probe," + name + "," + ms + "," + v)
+            if (ms > 1000) running = false
+        }
+    }
+
+    // 设置 → 启动窗口大小: a fixed size or the last one, clamped to the screen
+    // and centred. A --size test switch resizes after this, so tests keep theirs.
+    function applyStartupSize() {
+        const choice = framedoubler.preferences.windowSize || "1440x900"
+        const text = choice === "last" ? (framedoubler.preferences.lastWindow || "1440x900") : choice
+        const wh = text.split("x").map(Number)
+        if (wh.length !== 2 || !(wh[0] > 0) || !(wh[1] > 0)) return
+        // Centred on the monitor the pointer is on when FrameDoubler starts (the one it was
+        // launched from), not across the whole desktop.
+        const a = framedoubler.launchScreenAvailable()
+        root.width = Math.max(root.minimumWidth, Math.min(wh[0], a.width - 40))
+        root.height = Math.max(root.minimumHeight, Math.min(wh[1], a.height - 40))
+        root.x = a.x + Math.round((a.width - root.width) / 2)
+        root.y = a.y + Math.round((a.height - root.height) / 2)
+    }
+    onClosing: if (!root.fullscreen && !root.maximized && !root.cinema) framedoubler.rememberWindowSize(root.width, root.height)
+    Component.onCompleted: {
+        if (framedoubler.contentRate !== 0) root.lastDedupMode = framedoubler.contentRate
+        // Acknowledge the helper restart before checking for another update.
+        framedoubler.updates.app.confirmStarted()
+        if (framedoubler.updates.app.updateResult === "rolled-back")
+            toast.show(qsTr("업데이트를 마치지 못해 이전 버전으로 되돌렸습니다"), true)
+        const lastRun = String(framedoubler.preferences.lastRunVersion || "")
+        if (lastRun !== framedoubler.version) {
+            if (lastRun.length > 0) {
+                toast.show(qsTr("FrameDoubler를 %1 버전으로 업데이트했습니다").arg(framedoubler.version), false)
+                framedoubler.logUi("app-update", "updated " + lastRun + " -> " + framedoubler.version)
+            }
+            framedoubler.setPreference("lastRunVersion", framedoubler.version)
+        }
+        framedoubler.updates.startAutomaticCheck()
+        // FrameDoubler: the NVIDIA runtime is required; download it on first run (FdRuntimeDialog).
+        runtimeDialog.begin()
+        // In tests, defer capture auto-connect until the video page is visible.
+        captureAutoConnectPending = root.test.autoCapture === true && framedoubler.runtimeInstall.installed === true
+                                    && !framedoubler.hasSource
+        // FrameDoubler has no node view: a node configuration saved by an older build falls back to the list chain.
+        if (framedoubler.nodeMode !== 0) framedoubler.nodeMode = 0
+        applyStartupSize()
+        // Open on the configured page: the user's saved preference, or the
+        // override a test passes on the command line.
+        if (framedoubler.initialPage.length > 0)
+            root.page = ["home", "min", "pro", "exp", "set"].indexOf(framedoubler.initialPage) >= 0 ? framedoubler.initialPage : "home"
+        if (root.test.tab !== undefined) proPage.tab = root.test.tab
+        if (root.test.section !== undefined) settingsPage.section = root.test.section
+        // Test switch --fg <backend>[:<multiplier>][:q<vfgQuality>][:dedup], e.g. vfg:2:q2:dedup (VFG High, auto dedup).
+        if (root.test.fg !== undefined) {
+            const fg = String(root.test.fg).split(":")
+            framedoubler.fgBackendName = fg[0]
+            for (const token of fg.slice(1)) {
+                if (/^[0-9]+$/.test(token)) framedoubler.fgMultiplier = Number(token)
+                else if (token.startsWith("q")) framedoubler.vfgQuality = Number(token.slice(1))
+                else if (token === "dedup") framedoubler.contentRate = 1
+            }
+            framedoubler.fgEnabled = true
+        }
+        // Test switch --fx nr,sr,hdr (todo P4): the effects a real-capture check needs, without clicking.
+        if (root.test.fx !== undefined) {
+            for (const token of String(root.test.fx).split(",")) {
+                if (token === "nr") { if (framedoubler.nrLayers.length === 0) framedoubler.addEffect("nr"); else framedoubler.setAllNrEnabled(true) }
+                else if (token === "sr") framedoubler.srEnabled = true
+                else if (token === "hdr") framedoubler.videoHdr = true
+            }
+            framedoubler.logUi("qml-test", "fx " + root.test.fx + " nr=" + framedoubler.nrAnyEnabled + " sr=" + framedoubler.srEnabled + " hdr=" + framedoubler.videoHdr)
+        }
+        if (root.testAspect > 0) root.fitToFilm(root.testAspect)
+        if (root.test.dialog !== undefined) dialogs.open(root.test.dialog)
+        videoHost.syncRect()
+        autoConnectWhenShown()
+        if (root.test.menu !== undefined) testMenuTimer.start()
+        if (root.test.fullBar !== undefined) testFullTimer.start()
+    }
+
+    // Test switch --stats-log (todo P4): what the frame rate card and the latency badge show, every 5 s, for
+    // measuring latency and 1% low per input / effect combination.
+    Timer {
+        interval: 5000; repeat: true
+        running: root.test.statsLog === true && framedoubler.hasSource
+        onTriggered: {
+            const st = framedoubler.fdLiveStats() || ({})
+            framedoubler.logUi("qml-test", "stats submitFps=" + Number(framedoubler.submitFps).toFixed(1)
+                        + " low1=" + (framedoubler.submitLowFpsKnown ? Number(framedoubler.submitLowFps).toFixed(1) : "-")
+                        + " latencyMs=" + (st.latencyMs !== undefined && st.latencyMs !== null ? Number(st.latencyMs).toFixed(1) : "-")
+                        + " captureFps=" + Number(st.captureFps || 0).toFixed(1) + " contentFps=" + Number(st.contentFps || 0).toFixed(1)
+                        + " fgNow=" + (st.fgMultiplierNow || 0) + " chainMs=" + (framedoubler.chainTotalMsKnown ? Number(framedoubler.chainTotalMs).toFixed(2) : "-")
+                        + " gpu=" + (framedoubler.gpuUtilizationKnown ? Math.round(framedoubler.gpuUtilization) : "-"))
+        }
+    }
+    // The HUD detection test waits for live video.
+    Timer {
+        id: testHudTimer
+        property bool started: false
+        interval: 500; repeat: true
+        running: root.test.hudDetect === true
+        onTriggered: {
+            if (!started) {
+                if (!framedoubler.hasSource || !framedoubler.running) return
+                started = framedoubler.fdStartHudDetection(12)
+                framedoubler.logUi("test-hud", "start=" + started)
+                return
+            }
+            const s = framedoubler.fdHudDetection()
+            if (s.running) return
+            framedoubler.logUi("test-hud", "done=" + s.done + " failed=" + s.failed + " tooStill=" + s.tooStill + " motion=" + s.motion
+                        + " taken=" + s.taken + " regions=" + JSON.stringify(s.regions) + " preview=" + (s.preview.length > 0) + " error=" + s.error)
+            stop()
+        }
+    }
+    // The menu anchors on laid-out buttons, so it opens once the page has settled.
+    // --full-bar shown|hidden: enter fullscreen with the control window held shown
+    // or held hidden, for the present-timing comparison (G2.5).
+    Timer { id: testFullTimer; interval: 1500; onTriggered: { root.toggleFullscreen(); if (root.test.fullBar === "hidden") root.fullControls = false } }
+    Timer {
+        id: testMenuTimer
+        interval: 600
+        onTriggered: proPage.openTestMenu(root.test.menu)
+    }
+}
