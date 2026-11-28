@@ -21,7 +21,7 @@ inline constexpr const char* kReleaseTagPathPrefix = "/deuxdoom/FrameDoubler/rel
 inline constexpr const char* kReleaseDownloadPathPrefix = "/deuxdoom/FrameDoubler/releases/download/v";
 
 inline constexpr const char* kRuntimeReleaseUrl = "https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime";
-inline constexpr const char* kRuntimeDownloadUrl = "https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime.zip";
+inline constexpr const char* kRuntimeDownloadUrl = "https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip";
 
 // The project FrameDoubler is built on; credited in About and the README.
 inline constexpr const char* kUpstreamName = "Veyra";

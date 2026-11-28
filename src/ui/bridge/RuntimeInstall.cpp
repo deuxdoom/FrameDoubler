@@ -6,11 +6,12 @@
 #include "framedoubler/Log.h"
 #include "framedoubler/RuntimePaths.h"
 #include <QCoreApplication>
+#include <array>
 #include <format>
+#include <string_view>
 
 namespace framedoubler::ui {
 namespace {
-// The required upstream 2.2.1 runtime files and their hashes.
 constexpr ModelFile runtimeFiles[]{
     {"config/ngx-local.json", "a768d74b16aedf98da1c85ba2696c5085aefa1499566ad6641028cc91091d54d", 151},
     {"experimental/dlssg-kernels/k4000.ptx", "a58ad1c5f8ab5e82efd2e15aaeb178113c1720c3ebd8164ca10474b50e1d342a", 71483},
@@ -46,11 +47,11 @@ constexpr ModelFile runtimeFiles[]{
     {"experimental/fallback-dlssg-310.7/nvngx_dlssg.dll", "135eaf0733c1e37381a8c28abcf7a862404a54132b81787c04e35d09efc5e36f", 7519856},
     {"experimental/nr-ampere/nvngx_dlssnr.dll", "cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed", 276162560},
     {"experimental/nr-original/nvngx_dlssnr.dll", "e16bcf15e16e13f527491cdf7845b2fe6521a738d8f7c9c721866a8496e1fc8e", 165840496},
-    {"experimental/nvngx_dlss.dll", "be6e434a94ca32499515eb62ca0e6c274526055d568d0426e4c652dcdfb6ee6e", 58977904},
+    {"experimental/nvngx_dlss.dll", "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e", 58956912},
     {"experimental/nvngx_dlssg.dll", "ff6e90eb78b827927dff5b4ecc6b1c870c2e9bca29ed9f48c7d348cc9e170b82", 7460976},
     {"experimental/nvngx_truehdr.dll", "9a80575f247190c05fe80eac0c4baa1d0d4d932348f26808310b5ec4bf9eeb4b", 3955752},
     {"experimental/nvngx_vsr.dll", "c3d88eea5ff7a548edefa66414cf6e77464d0947277c904f324dd23abf58a1ed", 19140144},
-    {"experimental/release-runtime-manifest.json", "ae386ff414c331695a2235bfdae8402c08a34e90be6c551b36b390270c6680ac", 30964},
+    {"experimental/release-runtime-manifest.json", "4c3f9b9d3e8a6e31eb7508b48314aa2a392a82ef99a9218ca1eac36d4652fe5b", 30967},
     {"magewell/LibMWCapture.dll", "360259c46a0f62713ef9fcad2b403596ef007ac04d9b37a1e9c949c8459b92f9", 241664},
     {"models/face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", 232589},
     {"models/face_landmark.tflite", "c603fa6149219a3e9487dc9abd7a0c24474c77263273d24868378cdf40aa26d1", 1241896},
@@ -65,13 +66,37 @@ constexpr ModelFile runtimeFiles[]{
 constexpr ModelAsset runtimeAsset{
     .destination = "runtime",
     .url = brand::kRuntimeDownloadUrl,
-    .bytes = 602740680,
-    .sha256 = "3180e306f5e5ae8973e9b6920f4123c484248db5537400a89384b30c7c32419b",
+    .bytes = 600860113,
+    .sha256 = "53f2d8346cb5d7ffd10595e9c5d7a15f0461bb267f47cc21b9001e5f9665eec1",
     .members = runtimeFiles,
     .archivePrefix = "runtime/",
     .stripComponents = 1,
     .verifyExisting = true,
     // ANR and later FrameDoubler components may add files beside these.
+    .allowAdditionalFiles = true,
+};
+
+// Keep already installed 3.0.0 runtimes usable after an app update.
+constexpr auto legacyRuntimeFiles = [] {
+    auto files = std::to_array(runtimeFiles);
+    for (auto& file : files) {
+        const std::string_view name = file.name;
+        if (name == "experimental/nvngx_dlss.dll") {
+            file.sha256 = "be6e434a94ca32499515eb62ca0e6c274526055d568d0426e4c652dcdfb6ee6e";
+            file.bytes = 58977904;
+        } else if (name == "experimental/release-runtime-manifest.json") {
+            file.sha256 = "ae386ff414c331695a2235bfdae8402c08a34e90be6c551b36b390270c6680ac";
+            file.bytes = 30964;
+        }
+    }
+    return files;
+}();
+constexpr ModelAsset legacyInstalledRuntime{
+    .destination = runtimeAsset.destination,
+    .url = "",
+    .bytes = 0,
+    .sha256 = "",
+    .members = legacyRuntimeFiles,
     .allowAdditionalFiles = true,
 };
 QString runtimeRoot() { return QString::fromStdWString(runtime::applicationRoot().wstring()); }
@@ -81,9 +106,11 @@ bool downloadsDisabled() { return qEnvironmentVariableIsSet("FRAMEDOUBLER_NO_RUN
 QVariantMap QmlPlayerBridge::runtimeInstall() const {
     if (!impl_->runtimeChecked) {
         impl_->runtimeChecked = true;
-        impl_->runtimeInstalled = ModelAssets::verify(runtimeRoot(), runtimeAsset, false);
+        const auto root = runtimeRoot();
+        impl_->runtimeInstalled = ModelAssets::verify(root, runtimeAsset, false)
+                               || ModelAssets::verify(root, legacyInstalledRuntime, false);
         framedoubler::log::info("runtime-install", std::format("installed={} root={}", impl_->runtimeInstalled,
-                                                         runtimeRoot().toStdString()));
+                                                         root.toStdString()));
     }
     const auto* job = impl_->runtimeInstaller;
     const bool active = job && job->downloading();
