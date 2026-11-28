@@ -10,6 +10,7 @@ Item {
     property bool started: false
     readonly property bool done: started && r.installed === true
     readonly property bool shown: started && !hiddenByUser && (r.installed !== true || done)
+    readonly property bool blocksUpdates: shown || r.active === true || countdown > 0
     visible: shown
 
     function begin() {

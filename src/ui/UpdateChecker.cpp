@@ -1,6 +1,7 @@
 #include "framedoubler/Brand.h"
 #include "framedoubler/ui/UpdateChecker.h"
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QFile>
 #include <QJsonDocument>
@@ -10,6 +11,8 @@
 #include <QRegularExpression>
 #include <QVersionNumber>
 #include <QDebug>
+#include <algorithm>
+#include <limits>
 
 namespace framedoubler::ui {
 namespace {
@@ -26,6 +29,11 @@ UpdateChecker::UpdateChecker(QString currentVersion, QObject* parent, QUrl endpo
     deadline_.setSingleShot(true);
     connect(&deadline_, &QTimer::timeout, this, [this] {
         if (reply_) { failure_ = QStringLiteral("timeout"); reply_->abort(); }
+    });
+    rateLimitRetry_.setSingleShot(true);
+    rateLimitRetry_.setTimerType(Qt::PreciseTimer);
+    connect(&rateLimitRetry_, &QTimer::timeout, this, [this] {
+        if (!checking()) check(false);
     });
 }
 UpdateChecker::~UpdateChecker() {
@@ -93,6 +101,19 @@ void UpdateChecker::finish() {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (failure_.isEmpty() && (reply->error() != QNetworkReply::NoError || status != 200))
         failure_ = QStringLiteral("http-%1-network-%2").arg(status).arg(int(reply->error()));
+    if (!manual_ && !rateLimitRetryScheduled_ && (status == 403 || status == 429)) {
+        qint64 delaySeconds = reply->rawHeader("Retry-After").toInt();
+        if (reply->rawHeader("X-RateLimit-Remaining") == "0") {
+            const auto reset = reply->rawHeader("X-RateLimit-Reset").toLongLong();
+            if (reset > 0)
+                delaySeconds = std::max(delaySeconds, reset - QDateTime::currentSecsSinceEpoch() + 1);
+        }
+        if (delaySeconds > 0 && delaySeconds <= std::numeric_limits<int>::max() / 1000) {
+            rateLimitRetryScheduled_ = true;
+            rateLimitRetry_.start(int(delaySeconds * 1000));
+            qInfo().noquote() << "[update-check] retry after rate limit in" << delaySeconds << "seconds";
+        }
+    }
     reply_ = nullptr;
     reply->deleteLater();
     QString result;
@@ -145,6 +166,8 @@ void UpdateChecker::finish() {
     if (!failure_.isEmpty()) {
         if (manual_) emit notice(tr("检查更新失败，请检查网络后重试"), true);
         result = failure_;
+    } else {
+        rateLimitRetry_.stop();
     }
     body_.clear();
     qInfo().noquote() << "[update-check]" << result;

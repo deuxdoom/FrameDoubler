@@ -361,7 +361,13 @@ Window {
         onboardingActive: root.onboardingActive
     }
 
-    FdRuntimeDialog { id: runtimeDialog }
+    FdRuntimeDialog {
+        id: runtimeDialog
+        onBlocksUpdatesChanged: if (!blocksUpdates) {
+            framedoubler.updates.startAutomaticCheck()
+            if (root.updatePopupPending) root.showUpdatePopup()
+        }
+    }
 
     OnboardingGuide {
         id: onboarding
@@ -866,7 +872,8 @@ Window {
     // Defer the update popup while another dialog is open.
     property bool updatePopupPending: false
     function showUpdatePopup() {
-        if (dialogs.dialog !== "") { updatePopupPending = true; return }
+        if (dialogs.dialog === "update") return
+        if (runtimeDialog.blocksUpdates || dialogs.dialog !== "") { updatePopupPending = true; return }
         updatePopupPending = false
         dialogs.open("update")
     }
@@ -1097,9 +1104,9 @@ Window {
             }
             framedoubler.setPreference("lastRunVersion", framedoubler.version)
         }
-        framedoubler.updates.startAutomaticCheck()
         // FrameDoubler: the NVIDIA runtime is required; download it on first run (FdRuntimeDialog).
         runtimeDialog.begin()
+        if (!runtimeDialog.blocksUpdates) framedoubler.updates.startAutomaticCheck()
         // In tests, defer capture auto-connect until the video page is visible.
         captureAutoConnectPending = root.test.autoCapture === true && framedoubler.runtimeInstall.installed === true
                                     && !framedoubler.hasSource

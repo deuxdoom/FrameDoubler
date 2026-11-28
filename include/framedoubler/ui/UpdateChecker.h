@@ -45,6 +45,7 @@ private:
     void finish();
     QNetworkAccessManager network_;
     QTimer deadline_;
+    QTimer rateLimitRetry_;
     QNetworkReply* reply_ = nullptr;
     QString currentVersion_, latestVersion_;
     QUrl endpoint_, releaseUrl_;
@@ -52,6 +53,7 @@ private:
     QString failure_;
     int timeoutMs_;
     bool automaticScheduled_ = false, manual_ = false;
+    bool rateLimitRetryScheduled_ = false;
     QString releaseNotes_;
     FdAppUpdate app_;
 };
