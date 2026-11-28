@@ -98,8 +98,12 @@ DialogLayer {
             spacing: 8
             VTag {
                 objectName: "capture-signal"
-                text: framedoubler.captureSignalText
-                kind: framedoubler.captureSignalLevel === "ok" ? "ok" : framedoubler.captureSignalLevel === "warn" ? "warn" : ""
+                text: captureDialog.live ? framedoubler.captureSignalText
+                      : framedoubler.captureQueryTimedOut ? qsTr("장치 조회 시간 초과")
+                      : framedoubler.captureDeviceId.length > 0 ? qsTr("연결 대기")
+                      : framedoubler.captureSignalText
+                kind: framedoubler.captureSignalLevel === "ok" ? "ok"
+                      : framedoubler.captureSignalLevel === "warn" || framedoubler.captureQueryTimedOut ? "warn" : ""
             }
             Text {
                 Layout.fillWidth: true
@@ -120,7 +124,9 @@ DialogLayer {
         VRow {
             id: videoDeviceRow
             label: qsTr("视频输入设备")
-            hint: framedoubler.captureQueryBusy ? qsTr("正在查询…当前播放继续") : (framedoubler.captureDevices.length === 0 ? qsTr("未检测到采集设备") : "")
+            hint: framedoubler.captureQueryTimedOut ? framedoubler.captureStatus
+                  : framedoubler.captureQueryBusy ? qsTr("正在查询…当前播放继续")
+                  : (framedoubler.captureDevices.length === 0 ? qsTr("未检测到采集设备") : "")
             RowLayout {
                 spacing: 6
                 VSelect {
@@ -136,11 +142,12 @@ DialogLayer {
                     VButton {
                         objectName: "capture-refresh"
                         anchors.fill: parent
-                        visible: !framedoubler.captureQueryBusy
+                        visible: !framedoubler.captureQueryBusy || framedoubler.captureQueryTimedOut
+                        enabled: !framedoubler.captureQueryBusy
                         icon: true; ghost: true; iconName: "refresh"; tip: qsTr("刷新设备")
                         onClicked: framedoubler.refreshCaptureDevices()
                     }
-                    VSpinner { anchors.centerIn: parent; visible: framedoubler.captureQueryBusy }
+                    VSpinner { anchors.centerIn: parent; visible: framedoubler.captureQueryBusy && !framedoubler.captureQueryTimedOut }
                 }
             }
         }
@@ -504,5 +511,5 @@ DialogLayer {
             }
         }
     }
-    DialogNote { visible: framedoubler.captureStatus.length > 0; text: framedoubler.captureStatus }
+    DialogNote { visible: framedoubler.captureStatus.length > 0 && !framedoubler.captureQueryTimedOut; text: framedoubler.captureStatus }
 }
