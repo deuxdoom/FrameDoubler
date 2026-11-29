@@ -596,7 +596,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         stored = id;
     } else if (key == QLatin1String("windowSize")) {
         const QString v = value.toString();
-        static const QStringList sizes{"1280x800", "1600x1000", "1920x1200", "last"};
+        static const QStringList sizes{"1280x800", "1440x933", "1600x1000", "1920x1200", "last"};
         if (!sizes.contains(v)) return false;
         stored = v;
     } else {

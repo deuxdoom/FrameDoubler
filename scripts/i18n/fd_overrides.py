@@ -317,7 +317,29 @@ OVERRIDES = {
     "간단 모드 = 콘솔 화면만, 프로 모드 = 게임 화면과 효과 패널, 파일 변환 = 30→60fps 영상 변환":
         ("간단 모드 = 콘솔 화면만, 프로 모드 = 게임 화면과 효과 패널, 파일 변환 = 30→60fps 영상 변환",
          "Simple mode = the console picture only, Pro mode = the game with the effects panel, File conversion = 30→60 fps video conversion"),
-    # 설정 > 화면 > 시작 시 창 크기: the long label pushed the choice list (user request 2026-11-27).
+    "창 크기": ("창 크기", "Window size", {
+        "zh-CN": "窗口大小", "zh-TW": "視窗大小", "ja": "ウィンドウサイズ",
+        "nl": "Venstergrootte", "de": "Fenstergröße", "es": "Tamaño de la ventana", "fr": "Taille de la fenêtre",
+        "it": "Dimensioni della finestra", "pt-BR": "Tamanho da janela", "tr": "Pencere boyutu",
+        "ar": "حجم النافذة", "pl": "Rozmiar okna", "ru": "Размер окна",
+    }),
+    "캡처 화면에 맞춘 크기입니다. 선택하면 바로 적용됩니다.": (
+        "캡처 화면에 맞춘 크기입니다. 선택하면 바로 적용됩니다.",
+        "Sized to fit the capture preview. Changes apply immediately.", {
+            "zh-CN": "尺寸已按采集预览调整。选择后立即生效。",
+            "zh-TW": "尺寸已按擷取預覽調整。選取後立即生效。",
+            "ja": "キャプチャプレビューに合わせたサイズです。選択するとすぐに適用されます。",
+            "nl": "Afgestemd op het opnamevoorbeeld. Wijzigingen worden direct toegepast.",
+            "de": "Auf die Aufnahmevorschau abgestimmt. Änderungen gelten sofort.",
+            "es": "Tamaños ajustados a la vista previa de captura. Los cambios se aplican al instante.",
+            "fr": "Dimensions adaptées à l’aperçu de capture. Les changements s’appliquent immédiatement.",
+            "it": "Dimensioni adattate all’anteprima di acquisizione. Le modifiche si applicano subito.",
+            "pt-BR": "Tamanho ajustado à prévia da captura. As alterações são aplicadas imediatamente.",
+            "tr": "Boyutlar yakalama önizlemesine göre ayarlanmıştır. Değişiklikler hemen uygulanır.",
+            "ar": "أحجام ملائمة لمعاينة الالتقاط. تُطبّق التغييرات فورًا.",
+            "pl": "Rozmiary dopasowane do podglądu przechwytywania. Zmiany są stosowane od razu.",
+            "ru": "Размер подогнан под предпросмотр захвата. Изменения применяются сразу.",
+        }),
     "记住上次大小": ("마지막 크기", "Last size", {
         "zh-TW": "上次大小", "ja": "前回のサイズ", "nl": "Laatste grootte", "de": "Letzte Größe",
         "es": "Último tamaño", "fr": "Dernière taille", "it": "Ultima dimensione", "pt-BR": "Último tamanho",

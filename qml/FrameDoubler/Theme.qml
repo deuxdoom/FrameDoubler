@@ -110,6 +110,13 @@ QtObject {
     readonly property color expSoft: Qt.rgba(0.718, 0.608, 1.0, 0.14)
 
     // --- geometry (--r-win / --r-card / --r-ctl) --------------------------
+    // Keep the saved preset IDs when their dimensions change.
+    readonly property var windowSizePresets: [
+        { id: "1280x800", width: 1280, height: 843 },
+        { id: "1440x933", width: 1440, height: 933 },
+        { id: "1600x1000", width: 1600, height: 1023 },
+        { id: "1920x1200", width: 1920, height: 1203 }
+    ]
     // The window radius is 8px, small, because Windows' own default is small.
     // The video surface is NEVER rounded: .video in the prototype carries
     // border-radius:0!important because rounding crops the picture.

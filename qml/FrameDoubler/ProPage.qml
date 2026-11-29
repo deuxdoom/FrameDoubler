@@ -629,8 +629,15 @@ VPage {
     readonly property real metersHeight: Math.max(172, meter3Content.implicitHeight + 28, stageGrid.implicitHeight + 66)
     readonly property real pictureSpace: root.height - 14 * 2 - head.height - 10 - transport.height
     readonly property bool showMeters: root.onboardingActive || pictureSpace >= metersHeight + 10 + 80
-    readonly property real videoCardHeight: Math.max(transport.height + 1,
-        pictureSpace + transport.height - (showMeters ? metersHeight + 10 : 0))
+    readonly property real videoCardHeight: {
+        const available = pictureSpace - (showMeters ? metersHeight + 10 : 0)
+        const aspect = framedoubler.previewAspect
+        const fitted = Math.round(videoColumnWidth * 9 / 16)
+        // Round the preview height without leaving a thin strip along the sides.
+        const fit = showMeters && fitted <= available + 1 && (aspect < 0.2 || Math.abs(aspect - 16 / 9) < 0.001)
+            ? fitted : available
+        return transport.height + Math.max(1, fit)
+    }
     readonly property rect videoViewport: Qt.rect(14, 14 + head.height + 10,
         root.videoColumnWidth, root.videoCardHeight - transport.height)
 
@@ -922,8 +929,7 @@ VPage {
 
         // Card 1: signal chain. Reported values only.
         // A narrow picture column (wide inspector, small window) drops this card
-        // first, so the stage timings beside it keep room to read. 1280x800, the
-        // first-run size, still shows all three (about 730px).
+        // first, so the stage timings beside it keep room to read.
         Rectangle {
             id: meter1
             visible: meters.width >= 700

@@ -14,6 +14,7 @@ import QtQuick.Layouts
 VPage {
     id: root
     signal requestPage(string page)
+    signal windowSizePicked()
     property var fullscreenDisplays: []
 
     property string section: "look"
@@ -446,19 +447,17 @@ VPage {
                             }
                         }
                         VRow {
-                            label: qsTr("启动窗口大小")
-                            hint: qsTr("下次启动生效；超过屏幕时按屏幕缩小并居中")
+                            label: qsTr("창 크기")
+                            hint: qsTr("캡처 화면에 맞춘 크기입니다. 선택하면 바로 적용됩니다.")
                             VSelect {
                                 objectName: "set-window-size"
-                                readonly property var sizes: [
-                                    { id: "1280x800", label: "1280 × 800" },
-                                    { id: "1600x1000", label: "1600 × 1000" },
-                                    { id: "1920x1200", label: "1920 × 1200" },
-                                    { id: "last", label: qsTr("记住上次大小") }
-                                ]
-                                options: sizes
-                                value: (sizes.find(o => o.id === (framedoubler.preferences.windowSize || "1280x800")) || sizes[0]).label
-                                onPicked: id => framedoubler.setPreference("windowSize", id)
+                                options: Theme.windowSizePresets.map(preset => ({
+                                    id: preset.id, label: String(preset.width)
+                                })).concat([{ id: "last", label: qsTr("记住上次大小") }])
+                                value: (options.find(o => o.id === framedoubler.preferences.windowSize) || options[0]).label
+                                onPicked: id => {
+                                    if (framedoubler.setPreference("windowSize", id)) root.windowSizePicked()
+                                }
                             }
                         }
                         VRow {

@@ -6,8 +6,8 @@ import "EffectSupport.js" as Support
 
 Window {
     id: root
-    width: 1280
-    height: 800
+    width: Theme.windowSizePresets[0].width
+    height: Theme.windowSizePresets[0].height
     // 极简 follows the film, and a portrait film needs a narrow window (the dock is
     // about 330px wide).
     minimumWidth: 960
@@ -330,6 +330,7 @@ Window {
             id: settingsPage
             pageId: "set"
             home: pages
+            onWindowSizePicked: root.applyWindowSize(false)
             fullscreenDisplays: root.fullscreenDisplays
             onRequestPage: p => root.goPage(p)
         }
@@ -1100,20 +1101,30 @@ Window {
         }
     }
 
-    // 设置 → 启动窗口大小: a fixed size or the last one, clamped to the screen
-    // and centred. A --size test switch resizes after this, so tests keep theirs.
-    function applyStartupSize() {
-        const choice = framedoubler.preferences.windowSize || "1440x900"
-        const text = choice === "last" ? (framedoubler.preferences.lastWindow || "1440x900") : choice
-        const wh = text.split("x").map(Number)
-        if (wh.length !== 2 || !(wh[0] > 0) || !(wh[1] > 0)) return
-        // Centred on the monitor the pointer is on when FrameDoubler starts (the one it was
-        // launched from), not across the whole desktop.
-        const a = framedoubler.launchScreenAvailable()
-        root.width = Math.max(root.minimumWidth, Math.min(wh[0], a.width - 40))
-        root.height = Math.max(root.minimumHeight, Math.min(wh[1], a.height - 40))
-        root.x = a.x + Math.round((a.width - root.width) / 2)
-        root.y = a.y + Math.round((a.height - root.height) / 2)
+    function applyWindowSize(startup) {
+        if (!startup && (fullscreen || maximized)) {
+            if (fullscreen) {
+                fullRestoreVisibility = Window.Windowed
+                restoreFullscreenWindow(false)
+            } else visibility = Window.Windowed
+            Qt.callLater(() => root.applyWindowSize(false))
+            return
+        }
+        const choice = framedoubler.preferences.windowSize
+        const presets = Theme.windowSizePresets
+        let size = presets.find(preset => preset.id === choice) || presets[0]
+        if (choice === "last") {
+            const saved = String(framedoubler.preferences.lastWindow || "").split("x").map(Number)
+            if (saved.length === 2 && saved[0] > 0 && saved[1] > 0) size = Qt.size(saved[0], saved[1])
+            else if (!startup) return
+        }
+        const a = startup ? framedoubler.launchScreenAvailable() : root.screenArea
+        root.width = Math.max(root.minimumWidth, Math.min(size.width, a.width - 40))
+        root.height = Math.max(root.minimumHeight, Math.min(size.height, a.height - 40))
+        root.x = startup ? a.x + Math.round((a.width - root.width) / 2)
+                         : Math.max(a.x, Math.min(root.x, a.x + a.width - root.width))
+        root.y = startup ? a.y + Math.round((a.height - root.height) / 2)
+                         : Math.max(a.y, Math.min(root.y, a.y + a.height - root.height))
     }
     onClosing: if (!root.fullscreen && !root.maximized && !root.cinema) framedoubler.rememberWindowSize(root.width, root.height)
     Component.onCompleted: {
@@ -1141,7 +1152,7 @@ Window {
                                     && !framedoubler.hasSource
         // FrameDoubler has no node view: a node configuration saved by an older build falls back to the list chain.
         if (framedoubler.nodeMode !== 0) framedoubler.nodeMode = 0
-        applyStartupSize()
+        applyWindowSize(true)
         // Open on the configured page: the user's saved preference, or the
         // override a test passes on the command line.
         if (framedoubler.initialPage.length > 0)
