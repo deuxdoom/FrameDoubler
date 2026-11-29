@@ -30,6 +30,12 @@ Rectangle {
     // The pointer is over the pill.
     readonly property bool hovered: barHover.hovered
     readonly property bool compact: width < 820
+    readonly property string savedPreset: {
+        const name = framedoubler.currentPresetName
+        return framedoubler.presets.some(p => !p.builtin && p.name === name) ? name : ""
+    }
+    readonly property string coverPreset: framedoubler.hasSource && framedoubler.isCapture ? savedPreset : ""
+    onCoverPresetChanged: framedoubler.gameCover.select(coverPreset)
     readonly property bool seekPreviewOpen: seekMouse.enabled && (seekMouse.containsMouse || seekArea.scrubbing)
     readonly property bool editing: volumeSlider.editing
     // Keep the control window active until a seek releases its mouse grab, too.
@@ -66,8 +72,6 @@ Rectangle {
             Layout.preferredWidth: 230; Layout.minimumWidth: 112; Layout.maximumWidth: 230
             Layout.fillHeight: true
             spacing: 10
-            // The file's own cover art when it carries one (MP4 covr, MKV image
-            // attachment); otherwise the plate stays black - never a stand-in.
             Rectangle {
                 id: coverPlate
                 implicitWidth: 46; implicitHeight: 46; radius: 12
@@ -80,12 +84,18 @@ Rectangle {
                     objectName: "cine-cover"
                     anchors.fill: parent
                     anchors.margins: 1
-                    // Drawn through the masking effect below, never directly.
-                    visible: false
+                    visible: framedoubler.isCapture
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: false
-                    source: framedoubler.hasSource && !framedoubler.isCapture ? "image://framedoubler-thumb/cover/" + framedoubler.thumbnailGeneration : ""
+                    source: !framedoubler.hasSource ? ""
+                          : framedoubler.isCapture ? framedoubler.gameCover.source
+                          : "image://framedoubler-thumb/cover/" + framedoubler.thumbnailGeneration
+                }
+                VIcon {
+                    anchors.centerIn: parent
+                    name: "video"
+                    visible: framedoubler.isCapture && coverArt.status !== Image.Ready
                 }
                 // A sibling MultiEffect, not layer.effect: Qt recreates a layer's effect item on
                 // a screen DPI change while it walks the parent's children, and the walk then touched
@@ -93,7 +103,7 @@ Rectangle {
                 MultiEffect {
                     source: coverArt
                     anchors.fill: coverArt
-                    visible: coverArt.status === Image.Ready
+                    visible: !framedoubler.isCapture && coverArt.status === Image.Ready
                     maskEnabled: true
                     maskSource: coverMask
                 }

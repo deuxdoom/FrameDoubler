@@ -1,5 +1,6 @@
 // QML bridge: Core responsibilities.
 #include "QmlPlayerBridge_p.h"
+#include "GameCover.h"
 #include "framedoubler/sink/AudioGain.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/ui/NvidiaVrrProfileController.h"
@@ -68,6 +69,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     });
     auto* vrrProfile = new NvidiaVrrProfileController(impl_->dataDir, this);
     nvidiaVrrProfile_ = vrrProfile;
+    gameCover_ = new GameCover(QString::fromStdWString((impl_->dataDir / L"game-covers").wstring()), version(), this);
     connect(vrrProfile, &NvidiaVrrProfileController::notice, this, &QmlPlayerBridge::notice);
     connect(this, &QmlPlayerBridge::preferencesChanged, vrrProfile, &NvidiaVrrProfileController::changed);
     // FrameDoubler test (update popup): FRAMEDOUBLER_TEST_VERSION checks as if this were an older version.

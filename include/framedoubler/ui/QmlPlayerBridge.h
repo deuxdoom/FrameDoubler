@@ -553,6 +553,7 @@ class QmlPlayerBridge : public QObject {
     // The name of the preset currently in effect, or "自定义" when the
     // settings no longer match any stored preset. Derived, never guessed.
     Q_PROPERTY(QString currentPresetName READ currentPresetName NOTIFY currentPresetNameChanged)
+    Q_PROPERTY(QObject* gameCover READ gameCover CONSTANT)
     Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY snapshotChanged)
     Q_PROPERTY(int selectedAudioTrack READ selectedAudioTrack WRITE setSelectedAudioTrack NOTIFY snapshotChanged)
     // The last capture session the user actually ran, for the home page's
@@ -1212,6 +1213,7 @@ public:
     QVariantList recentFiles() const;
     QVariantList presets() const;
     QString currentPresetName() const;
+    QObject* gameCover() const { return gameCover_; }
     QVariantList audioTracks() const;
     int selectedAudioTrack() const;
     void setSelectedAudioTrack(int index);
@@ -1552,6 +1554,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     QObject* nvidiaVrrProfile_ = nullptr;
+    QObject* gameCover_ = nullptr;
     QObject* updates_ = nullptr;
 };
 

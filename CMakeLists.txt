@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(framedoubler VERSION 3.1.2 LANGUAGES C CXX)
+project(framedoubler VERSION 3.1.3 LANGUAGES C CXX)
 
 # The Windows runtime needs the resource compiler; Linux does not have one.
 if(WIN32)
@@ -1115,6 +1115,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   add_library(framedoubler_qml_bridge STATIC src/ui/QmlExportQueueModel.cpp include/framedoubler/ui/QmlExportQueueModel.h src/ui/QmlPlayerBridge.cpp src/ui/ThumbnailProvider.cpp
     src/ui/FilePreview.cpp include/framedoubler/ui/FilePreview.h
     src/ui/PlaylistModel.cpp include/framedoubler/ui/PlaylistModel.h
+    src/ui/GameCover.cpp src/ui/GameCover.h
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
     include/framedoubler/ui/QmlPlayerBridge.h include/framedoubler/ui/ThumbnailProvider.h
     # Custom: the start-up format badge, same layered-window construction.
