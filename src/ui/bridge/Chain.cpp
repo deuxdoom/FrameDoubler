@@ -1043,8 +1043,10 @@ bool QmlPlayerBridge::deletePreset(int index) {
     const auto& entry = impl_->facade.presets().entries()[size_t(index)];
     if (entry.builtin) { emit notice(tr("内置预设不能删除，可以另存一份"), true); return false; }
     const bool selected = impl_->exportPresetName == entry.name;
+    const bool applied = impl_->lastAppliedPresetName == entry.name;
     const bool ok = impl_->facade.presets().erase(size_t(index));
     if (ok) {
+        if (applied) impl_->lastAppliedPresetName.clear();
         if (selected) { impl_->exportPresetName.clear(); emit exportChanged(); }
         emit presetsChanged();
     }
@@ -1053,9 +1055,11 @@ bool QmlPlayerBridge::deletePreset(int index) {
 
 bool QmlPlayerBridge::renamePreset(int index, const QString& name) {
     if (index < 0 || size_t(index) >= impl_->facade.presets().entries().size()) return false;
-    const bool selected = impl_->exportPresetName == impl_->facade.presets().entries()[size_t(index)].name;
+    const auto previous = impl_->facade.presets().entries()[size_t(index)].name;
+    const bool selected = impl_->exportPresetName == previous;
     const bool ok = impl_->facade.presets().rename(size_t(index), wideOf(name));
     if (ok) {
+        if (impl_->lastAppliedPresetName == previous) impl_->lastAppliedPresetName = impl_->facade.presets().entries()[size_t(index)].name;
         if (selected) { impl_->exportPresetName = wideOf(name); emit exportChanged(); }
         emit presetsChanged();
     }

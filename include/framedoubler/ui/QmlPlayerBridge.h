@@ -552,7 +552,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
     // The name of the preset currently in effect, or "自定义" when the
     // settings no longer match any stored preset. Derived, never guessed.
-    Q_PROPERTY(QString currentPresetName READ currentPresetName NOTIFY settingsChanged)
+    Q_PROPERTY(QString currentPresetName READ currentPresetName NOTIFY currentPresetNameChanged)
     Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY snapshotChanged)
     Q_PROPERTY(int selectedAudioTrack READ selectedAudioTrack WRITE setSelectedAudioTrack NOTIFY snapshotChanged)
     // The last capture session the user actually ran, for the home page's
@@ -1474,6 +1474,7 @@ signals:
     void nrStabilizerChanged();
     void recentFilesChanged();
     void presetsChanged();
+    void currentPresetNameChanged();
     void exportChanged();
     // Emitted when the capture device or screen-target lists are re-enumerated.
     void captureChanged();

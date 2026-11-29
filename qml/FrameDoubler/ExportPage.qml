@@ -186,7 +186,7 @@ VPage {
         id: head
         x: 12; y: 12; width: parent.width - 24; height: 32
         spacing: 12
-        VH2 { text: qsTr("导出") }
+        VH2 { text: qsTr("파일 변환") }
         Text { visible: !root.compact; text: qsTr("30fps → 60fps"); color: Theme.t3; font.family: Theme.fontMono; font.pixelSize: 12 }
         Item { Layout.fillWidth: true }
         VSeg {

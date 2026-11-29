@@ -107,7 +107,7 @@ OVERRIDES = {
     "片源": ("입력", "Input"),
     "采集卡…": ("캡처 카드…", "Capture card…"),
     "专业模式": ("프로 모드", "Pro mode"),  # 간단 모드 / 프로 모드 (user decision 2026-11-27)
-    "导出": ("파일 변환", "File conversion"),
+    "导出": ("내보내기", "Export"),
     # FrameDoubler's own strings (Korean source)
     "캡처": ("캡처", "Capture"),
     "파일 변환": ("파일 변환", "File conversion"),

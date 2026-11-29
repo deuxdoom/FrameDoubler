@@ -618,19 +618,19 @@
     "ru": "Режим Pro"
   },
   "导出": {
-    "zh-CN": "文件转换",
-    "zh-TW": "檔案轉換",
-    "ja": "ファイル変換",
-    "nl": "Bestandsconversie",
-    "de": "Dateikonvertierung",
-    "es": "Conversión de archivos",
-    "fr": "Conversion de fichiers",
-    "it": "Conversione file",
-    "pt-BR": "Conversão de arquivos",
-    "tr": "Dosya dönüştürme",
-    "ar": "تحويل الملفات",
-    "pl": "Konwersja plików",
-    "ru": "Конвертация файлов"
+    "zh-CN": "导出",
+    "zh-TW": "匯出",
+    "ja": "エクスポート",
+    "nl": "Exporteren",
+    "de": "Exportieren",
+    "es": "Exportar",
+    "fr": "Exporter",
+    "it": "Esporta",
+    "pt-BR": "Exportar",
+    "tr": "Dışa aktar",
+    "ar": "تصدير",
+    "pl": "Eksportuj",
+    "ru": "Экспорт"
   },
   "캡처": {
     "zh-CN": "采集",
