@@ -872,6 +872,41 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 if(desired_.revision==raw.revision)desired_.revision=++nextRevision_;
                 snapshot_.applying=true;
             }else previewInitialized=initializePreview(gd,options);
+            const auto beginCapturePreparation=[&](const EnhancementSettings& target,const std::optional<ChainRuntimeOrder>& order){
+                auto settings=startupFallback.value_or(target);
+                if(settings.revision!=target.revision){startupFallback.reset();settings=target;startupWarning.clear();startupFailures=0;}
+                if(disableUnsupportedNvidiaEffects(settings,nvidiaAdapter))
+                    startupWarning=L"当前 GPU 不支持部分所选增强，已关闭不兼容的效果";
+                if(avoidVfgMedium&&usesVfgMedium(settings)){
+                    lowerVfg(settings);
+                    startupWarning=vfgLowWarning;
+                }
+                // Same fast-fallback and input contract as the interactive settings transaction.
+                auto next=PlayerOptions::from(settings,order,&options);
+                auto desc=gd;
+                describeStages(stageRequest(next),settings,desc);
+                desc.hdrOutput=settings.useHdrPreview(desc.hdrInput,displayHdrActive());
+                desc.compatibilityPreflight=capturePreflight;
+                desc.nrReusePreview=true;
+                desc.vfgAsyncSubmission=settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
+                    GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_VFG_SYNC_SUBMIT",nullptr,0)==0;
+                desc.vfgFastFallback=desc.vfgAsyncSubmission&&settings.vfgAutoRegulate&&settings.multiplier==2&&
+                    GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_LIVE_PACING",nullptr,0)==0;
+                startupRequest=StartupRequest{target,order,std::move(next),desc};
+                if(!capturePreparation.start(ctx,ring,coreCache,std::move(desc),stop_,
+                                             provisionalCaptureSurface?window:nullptr,settings.captureCompatible)){
+                    captureStarting=false;startupWarning=startupFailedText;
+                }
+            };
+            // Prepare the effects while the card delivers its first frame. A failed
+            // early start is retried after the first raw frame, as before.
+            if(captureStarting&&previewInitialized&&!stop_){
+                EnhancementSettings target;
+                std::optional<ChainRuntimeOrder> order;
+                {std::lock_guard lock(mutex_);target=desired_;order=desiredNodeOrder_;}
+                beginCapturePreparation(target,order);
+                if(!captureStarting){captureStarting=true;startupRequest.reset();startupWarning.clear();}
+            }
             if(stop_)break;
             publishFrameGenerationCapabilities();
             if(!previewInitialized){status(L"视频初始化失败，请查看对应组件的诊断日志",true);break;}
@@ -2509,33 +2544,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         }
                         startupRequest.reset();
                     }
-                    if(captureStarting&&!capturePreparation.pending()){
-                        auto settings=startupFallback.value_or(target);
-                        if(settings.revision!=target.revision){startupFallback.reset();settings=target;startupWarning.clear();startupFailures=0;}
-                        if(disableUnsupportedNvidiaEffects(settings,nvidiaAdapter))
-                            startupWarning=L"当前 GPU 不支持部分所选增强，已关闭不兼容的效果";
-                        if(avoidVfgMedium&&usesVfgMedium(settings)){
-                            lowerVfg(settings);
-                            startupWarning=vfgLowWarning;
-                        }
-                        // Reuse the same AMD/NVIDIA, fast-fallback and input
-                        // contract as the interactive settings transaction.
-                        auto next=PlayerOptions::from(settings,order,&options);
-                        auto desc=gd;
-                        describeStages(stageRequest(next),settings,desc);
-                        desc.hdrOutput=settings.useHdrPreview(desc.hdrInput,displayHdrActive());
-                        desc.compatibilityPreflight=capturePreflight;
-                        desc.nrReusePreview=true;
-                        desc.vfgAsyncSubmission=settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
-                            GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_VFG_SYNC_SUBMIT",nullptr,0)==0;
-                        desc.vfgFastFallback=desc.vfgAsyncSubmission&&settings.vfgAutoRegulate&&settings.multiplier==2&&
-                            GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_LIVE_PACING",nullptr,0)==0;
-                        startupRequest=StartupRequest{target,order,std::move(next),desc};
-                        if(!capturePreparation.start(ctx,ring,coreCache,std::move(desc),stop_,
-                                                     provisionalCaptureSurface?window:nullptr,settings.captureCompatible)){
-                            captureStarting=false;startupWarning=startupFailedText;
-                        }
-                    }
+                    if(captureStarting&&!capturePreparation.pending())beginCapturePreparation(target,order);
                     if(!captureStarting&&!firstEnhancedRevision){
                         std::lock_guard lock(mutex_);
                         desired_.rejectVideoRequest(target,options.snapshot());
