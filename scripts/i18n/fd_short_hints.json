@@ -2310,5 +2310,22 @@
   "ar": "انقر النجمة الفارغة بجوار اسم الإعداد لتجمعه هنا.",
   "pl": "Kliknij pustą gwiazdkę obok nazwy ustawienia, aby zebrać je tutaj.",
   "ru": "Нажмите пустую звёздочку рядом с названием настройки, чтобы собрать её здесь."
+ },
+ "暂无颜色预设": {
+  "ko": "프리셋 없음",
+  "en": "No presets",
+  "zh-CN": "暂无预设",
+  "zh-TW": "暫無預設",
+  "ja": "プリセットなし",
+  "nl": "Geen presets",
+  "de": "Keine Presets",
+  "es": "Sin preajustes",
+  "fr": "Aucun préréglage",
+  "it": "Nessun preset",
+  "pt-BR": "Sem predefinições",
+  "tr": "Ön ayar yok",
+  "ar": "لا إعدادات مسبقة",
+  "pl": "Brak presetów",
+  "ru": "Нет пресетов"
  }
 }
