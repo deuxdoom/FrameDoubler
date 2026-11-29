@@ -40,6 +40,7 @@ Window {
     // sized window during that transition.
     readonly property bool screenSized: fullTarget || fullRestorePending || visibility === Window.FullScreen || visibility === Window.Maximized
     function toggleMaximized() {
+        if (fullRestorePending) return
         // The dock's restore button must also leave fullscreen, using the same
         // saved window state and cleanup as F11 / the transport button.
         if (fullscreen) { toggleFullscreen(); return }
@@ -352,6 +353,7 @@ Window {
             pageId: "set"
             home: pages
             fullscreenBackground: ultrawideBackground
+            fullscreenDisplays: root.fullscreenDisplays
             onRequestPage: p => root.goPage(p)
         }
     }
@@ -488,9 +490,19 @@ Window {
     // cinema rule would otherwise snap that fullscreen size back to the film.
     property bool fullTarget: false
     property int fullRestoreVisibility: Window.Windowed
-    // Windows may briefly report Windowed while restoring a maximized window.
-    // Keep cinema sizing out of that native transition, without a polling timer.
+    // Keep cinema sizing suspended while Windows restores or moves a window.
     property bool fullRestorePending: false
+    property var fullscreenPlacement: null
+    readonly property var fullscreenDisplays: Qt.application.screens.length > 0 ? framedoubler.fullscreenDisplays() : []
+
+    onFullscreenDisplaysChanged: Qt.callLater(checkFullscreenDisplay)
+    function checkFullscreenDisplay() {
+        const placement = fullscreenPlacement
+        if (placement && !fullscreenDisplays.some(display => display.id === placement.target)) {
+            restoreFullscreenWindow(true)
+            toast.show(qsTr("全屏显示器已断开，已恢复窗口。"), true)
+        }
+    }
     property bool fullLocked: false
     // Fullscreen quick-adjust panel (Home): the professional mode's own controls
     // over the picture - the inspector with the performance orbs. From
@@ -539,24 +551,62 @@ Window {
         fullHide.restart()
         videoHost.syncRect()
     }
+    function restoreFullscreenWindow(disconnected) {
+        const previous = fullscreenPlacement
+        const reposition = previous !== null && (previous.moved || disconnected)
+        fullscreenPlacement = null
+        fullRestorePending = reposition || fullRestoreVisibility === Window.Maximized
+        fullTarget = false
+        visibility = reposition ? Window.Windowed : fullRestoreVisibility
+        Qt.callLater(function() {
+            if (reposition) {
+                framedoubler.placeFullscreenWindow(root, previous.origin, previous.rect)
+                root.visibility = root.fullRestoreVisibility
+                videoHost.syncRect()
+            }
+            root.fullRestorePending = false
+        })
+        framedoubler.logUi("ui-fullscreen", "enabled=" + fullscreen)
+    }
+    function enterFullscreenOnDisplay(origin, target) {
+        fullscreenPlacement = null
+        let moved = false
+        if (target) {
+            const rect = Qt.rect(x, y, width, height)
+            moved = origin !== target && framedoubler.placeFullscreenWindow(root, target, Qt.rect(0, 0, 0, 0))
+            if (origin === target || moved)
+                fullscreenPlacement = {origin: origin, target: target, rect: rect, moved: moved}
+        }
+        visibility = Window.FullScreen
+        fullRestorePending = false
+        if (moved) Qt.callLater(videoHost.syncRect)
+        framedoubler.logUi("ui-fullscreen", "enabled=" + fullscreen)
+    }
     function toggleFullscreen() {
+        if (fullRestorePending) return
         if (!fullscreen && framedoubler.fullscreenMemorySafe === false) {
             toast.show(qsTr("本次播放检测到全屏显存持续增长，请使用窗口播放；重新打开片源后可再次测试全屏。"), true)
             framedoubler.logUi("ui-fullscreen", "blocked after sustained video-memory growth")
             return
         }
         fullLocked = false
-        if (!fullscreen) {
-            fullRestoreVisibility = maximized ? Window.Maximized : Window.Windowed
-            fullTarget = true
-            visibility = Window.FullScreen
-        } else {
-            fullRestorePending = fullRestoreVisibility === Window.Maximized
-            fullTarget = false
-            visibility = fullRestoreVisibility
-            Qt.callLater(function() { root.fullRestorePending = false })
+        if (fullscreen) {
+            restoreFullscreenWindow(false)
+            return
         }
-        framedoubler.logUi("ui-fullscreen", "enabled=" + fullscreen)
+        fullRestoreVisibility = maximized ? Window.Maximized : Window.Windowed
+        fullTarget = true
+        const preference = framedoubler.preferences.fullscreenDisplay || ""
+        const target = fullscreenDisplays.some(display => display.id === preference) ? preference : ""
+        const origin = target ? framedoubler.fullscreenDisplayId(root) : ""
+        if (target && origin !== target && maximized) {
+            // Restore the normal rectangle first; the target may use another scale.
+            fullRestorePending = true
+            visibility = Window.Windowed
+            Qt.callLater(function() { root.enterFullscreenOnDisplay(origin, target) })
+        } else {
+            enterFullscreenOnDisplay(origin, target)
+        }
     }
 
     // G2.5 fullscreen controls. AppShell: any pointer movement shows the transport,

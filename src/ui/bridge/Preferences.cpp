@@ -279,6 +279,40 @@ void QmlPlayerBridge::rememberWindowSize(int width, int height) {
     impl_->prefs[QStringLiteral("lastWindow")] = v;
     if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "last window size not saved");
 }
+namespace {
+QString displayInterfaceId(const QScreen* screen, QString* description = nullptr) {
+    if (!screen || QGuiApplication::platformName() != QLatin1String("windows")) return {};
+    // Qt keeps screen origins in native pixels on Windows.
+    const auto origin = screen->geometry().topLeft();
+    const auto monitor = MonitorFromPoint(POINT{origin.x(), origin.y()}, MONITOR_DEFAULTTONULL);
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, reinterpret_cast<MONITORINFO*>(&info)) ||
+        info.rcMonitor.left != origin.x() || info.rcMonitor.top != origin.y()) return {};
+    QString id;
+    for (DWORD index = 0; ; ++index) {
+        DISPLAY_DEVICEW device{};
+        device.cb = sizeof(device);
+        if (!EnumDisplayDevicesW(info.szDevice, index, &device, EDD_GET_DEVICE_INTERFACE_NAME)) break;
+        if (!(device.StateFlags & DISPLAY_DEVICE_ACTIVE) || !device.DeviceID[0]) continue;
+        const auto candidate = QString::fromWCharArray(device.DeviceID).toCaseFolded();
+        // Mirrored outputs share one rectangle, so there is no single target to save.
+        if (!id.isEmpty() && id != candidate) return {};
+        id = candidate;
+        if (description) *description = QString::fromWCharArray(device.DeviceString).trimmed();
+    }
+    return id;
+}
+
+QScreen* findFullscreenDisplay(const QString& id) {
+    if (id.isEmpty()) return nullptr;
+    for (auto* screen : QGuiApplication::screens()) {
+        if (displayInterfaceId(screen) == id) return screen;
+    }
+    return nullptr;
+}
+}
+
 QRect QmlPlayerBridge::screenAvailableAt(int x, int y) const {
     QScreen* screen = QGuiApplication::screenAt(QPoint(x, y));
     if (!screen) screen = QGuiApplication::primaryScreen();
@@ -287,6 +321,65 @@ QRect QmlPlayerBridge::screenAvailableAt(int x, int y) const {
 QRect QmlPlayerBridge::launchScreenAvailable() const {
     const QPoint at = QCursor::pos();
     return screenAvailableAt(at.x(), at.y());
+}
+
+QVariantList QmlPlayerBridge::fullscreenDisplays() const {
+    struct Entry { QString id, name; const QScreen* screen; };
+    std::vector<Entry> entries;
+    for (const auto* screen : QGuiApplication::screens()) {
+        QString description;
+        const auto id = displayInterfaceId(screen, &description);
+        if (id.isEmpty()) continue;
+        auto name = screen->name();
+        if ((name.isEmpty() || name.startsWith(QStringLiteral("\\\\.\\"))) && !description.isEmpty()) name = description;
+        entries.push_back({id, name, screen});
+    }
+    QVariantList displays;
+    for (const auto& entry : entries) {
+        const auto bounds = entry.screen->geometry();
+        const auto size = bounds.size() * entry.screen->devicePixelRatio();
+        auto label = QStringLiteral("%1 · %2×%3 · %4 Hz").arg(entry.name).arg(size.width()).arg(size.height())
+                         .arg(qRound(entry.screen->refreshRate()));
+        // Two monitors of one model: the position tells them apart.
+        if (std::count_if(entries.begin(), entries.end(), [&](const Entry& other) { return other.name == entry.name; }) > 1)
+            label += QStringLiteral(" · (%1, %2)").arg(bounds.x()).arg(bounds.y());
+        displays.append(QVariantMap{{"id", entry.id}, {"label", std::move(label)}});
+    }
+    return displays;
+}
+
+QString QmlPlayerBridge::fullscreenDisplayId(QObject* object) const {
+    const auto* window = qobject_cast<QWindow*>(object);
+    return window ? displayInterfaceId(window->screen()) : QString{};
+}
+
+bool QmlPlayerBridge::placeFullscreenWindow(QObject* object, const QString& display, const QRect& restoreGeometry) const {
+    auto* window = qobject_cast<QWindow*>(object);
+    if (!window || window->visibility() == QWindow::FullScreen) return false;
+    const bool restoring = restoreGeometry.isValid();
+    auto* target = findFullscreenDisplay(display);
+    auto* current = window->screen();
+    if (!QGuiApplication::screens().contains(current)) current = nullptr;
+    if (!target && restoring) target = QGuiApplication::screenAt(restoreGeometry.center());
+    if (!target && restoring) target = current ? current : QGuiApplication::primaryScreen();
+    if (!target) return false;
+
+    if (current != target) {
+        // Another virtual desktop would recreate the native window and drop the video child.
+        if (current && !current->virtualSiblings().contains(target)) return false;
+        window->setScreen(target);
+    }
+    if (restoring) {
+        const auto area = target->availableGeometry();
+        const int width = std::min(restoreGeometry.width(), area.width());
+        const int height = std::min(restoreGeometry.height(), area.height());
+        const int x = std::clamp(restoreGeometry.x(), area.x(), area.x() + area.width() - width);
+        const int y = std::clamp(restoreGeometry.y(), area.y(), area.y() + area.height() - height);
+        window->setGeometry(x, y, width, height);
+    } else {
+        window->setPosition(target->geometry().topLeft());
+    }
+    return true;
 }
 
 bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
@@ -489,6 +582,10 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const QJsonDocument doc = QJsonDocument::fromJson(v.toUtf8(), &error);
         if (error.error != QJsonParseError::NoError || !(doc.isObject() || doc.isArray())) return false;
         stored = v;
+    } else if (key == QLatin1String("fullscreenDisplay")) {
+        const auto id = value.toString().trimmed().toCaseFolded();
+        if (!id.isEmpty() && !findFullscreenDisplay(id)) return false;
+        stored = id;
     } else if (key == QLatin1String("windowSize")) {
         const QString v = value.toString();
         static const QStringList sizes{"1280x800", "1600x1000", "1920x1200", "last"};

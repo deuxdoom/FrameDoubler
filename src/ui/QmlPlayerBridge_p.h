@@ -574,6 +574,9 @@ struct QmlPlayerBridge::Impl {
             if (!prefs.contains(renamed)) prefs.insert(renamed, prefs.value(key));
             prefs.remove(key);
         }
+        // Interface paths are case-insensitive; a disconnected target stays saved.
+        const auto target = prefs.find(QStringLiteral("fullscreenDisplay"));
+        if (target != prefs.end()) target.value() = target->toString().trimmed().toCaseFolded();
     }
     bool savePrefs() {
         if (prefsUnreadable) return false;
