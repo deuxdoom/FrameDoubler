@@ -292,6 +292,7 @@ endif()
 
 # YUV→RGB shader is shared between the media pipeline and the harness.
 framedoubler_add_compute_shader(framedoubler_shader_yuv_to_rgb YuvToLinearRgb)
+framedoubler_add_compute_shader_variant(framedoubler_shader_p210_input YuvToLinearRgb P210ToLinearRgb FRAMEDOUBLER_P210)
 framedoubler_add_compute_shader(framedoubler_shader_rgb_to_linear RgbToLinear)
 framedoubler_add_compute_shader(framedoubler_shader_color_grade ColorGradePass)
 # 纹理 / 清晰度 / 去朦胧: block statistics, blur, apply (ColorDetailPass).
@@ -300,6 +301,7 @@ framedoubler_add_compute_shader(framedoubler_shader_color_detail_blur ColorDetai
 framedoubler_add_compute_shader(framedoubler_shader_color_detail_apply ColorDetailApply)
 framedoubler_add_compute_shader(framedoubler_shader_yuy2_to_linear Yuy2ToLinear)
 framedoubler_add_compute_shader(framedoubler_shader_packed_capture PackedCaptureToLinear)
+framedoubler_add_compute_shader_variant(framedoubler_shader_y210_input PackedCaptureToLinear Y210ToLinearRgb FRAMEDOUBLER_Y210)
 add_dependencies(framedoubler_shader_rgb_to_linear framedoubler_shader_yuy2_to_linear)
 # ScaleBlit: working frame -> swapchain backbuffer (Phase 6 present path).
 framedoubler_add_compute_shader(framedoubler_shader_scale_blit ScaleBlit)
@@ -566,7 +568,7 @@ if(TARGET framedoubler_ngx AND TARGET framedoubler_nvof AND FRAMEDOUBLER_FFMPEG_
   add_dependencies(framedoubler_pipeline
     framedoubler_shader_yuv_to_rgb framedoubler_shader_rgb_to_linear framedoubler_shader_parity_encode
     framedoubler_shader_parity_decode framedoubler_shader_scale_blit framedoubler_shader_nis
-    framedoubler_shader_nv12_upload framedoubler_shader_nvof_densify framedoubler_shader_packed_capture)
+    framedoubler_shader_nv12_upload framedoubler_shader_nvof_densify framedoubler_shader_packed_capture framedoubler_shader_p210_input framedoubler_shader_y210_input)
 endif()
 
 # ---------------------------------------------------------------------------
