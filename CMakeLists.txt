@@ -1111,6 +1111,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   target_include_directories(framedoubler_update_checker PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(framedoubler_update_checker PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
   add_library(framedoubler_qml_bridge STATIC src/ui/QmlExportQueueModel.cpp include/framedoubler/ui/QmlExportQueueModel.h src/ui/QmlPlayerBridge.cpp src/ui/ThumbnailProvider.cpp
+    src/ui/FilePreview.cpp include/framedoubler/ui/FilePreview.h
     src/ui/PlaylistModel.cpp include/framedoubler/ui/PlaylistModel.h
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
     include/framedoubler/ui/QmlPlayerBridge.h include/framedoubler/ui/ThumbnailProvider.h

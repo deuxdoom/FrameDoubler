@@ -5,7 +5,23 @@
 namespace framedoubler::ui {
 QmlExportQueueModel::QmlExportQueueModel(engine::ExportJobManager& worker,QObject* parent):QAbstractListModel(parent),queue_(worker){}
 int QmlExportQueueModel::rowCount(const QModelIndex& parent)const{return parent.isValid()?0:int(queue_.items().size());}
-QHash<int,QByteArray> QmlExportQueueModel::roleNames()const{return {{ItemId,"itemId"},{Name,"name"},{Input,"input"},{Output,"output"},{State,"state"},{Progress,"progress"},{Note,"note"},{Duration,"duration"},{Current,"current"},{Locked,"locked"},{Inspecting,"inspecting"}};}
+QHash<int,QByteArray> QmlExportQueueModel::roleNames()const{return {{ItemId,"itemId"},{Name,"name"},{Input,"input"},{Output,"output"},{State,"state"},{Progress,"progress"},{Note,"note"},{Duration,"duration"},{Current,"current"},{Locked,"locked"},{Inspecting,"inspecting"},{Info,"info"}};}
+QVariantMap QmlExportQueueModel::sourceInfo(const engine::ExportMediaInfo& info){
+    const auto& s=info.source;if(s.codec.empty())return {};
+    const auto text=[](const std::string& value){return QString::fromStdString(value);};
+    QVariantList audio,subtitles;
+    for(const auto& t:info.tracks){
+        QVariantMap track{{"index",t.index},{"codec",text(t.codec)},{"language",text(t.language)},{"title",text(t.title)},
+            {"channels",t.channels},{"sampleRate",t.sampleRate},{"bitrate",double(t.bitrate)},{"default",t.defaultTrack},{"forced",t.forced}};
+        (t.audio?audio:subtitles)<<track;
+    }
+    const QString hdr=s.transfer=="smpte2084"?QStringLiteral("HDR10"):s.transfer=="arib-std-b67"?QStringLiteral("HLG"):QString();
+    return {{"container",text(s.container)},{"codec",text(s.codec)},{"profile",text(s.profile)},{"width",s.width},{"height",s.height},
+        {"aspect",s.aspect},{"fps",s.frameRate},{"bitDepth",s.bitDepth},{"pixelFormat",text(s.pixelFormat)},
+        {"colorSpace",text(s.colorSpace)},{"transfer",text(s.transfer)},{"primaries",text(s.primaries)},{"hdr",hdr},
+        {"videoBitrate",double(s.videoBitrate)},{"totalBitrate",double(s.totalBitrate)},{"size",double(s.fileSize)},
+        {"duration",info.duration},{"audio",audio},{"subtitles",subtitles}};
+}
 QVariant QmlExportQueueModel::data(const QModelIndex& index,int role)const{
     if(!index.isValid()||index.row()<0||index.row()>=rowCount())return {};
     const auto& item=queue_.items()[index.row()];
@@ -22,6 +38,7 @@ QVariant QmlExportQueueModel::data(const QModelIndex& index,int role)const{
     case Current:return item.id==selected_;
     case Locked:return item.state==S::Running;
     case Inspecting:return item.inspected!=item.revision;
+    case Info:return sourceInfo(item.info);
     }
     return {};
 }

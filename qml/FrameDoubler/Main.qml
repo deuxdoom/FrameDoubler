@@ -2,7 +2,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "ExportLayout.js" as ExportLayout
 import "EffectSupport.js" as Support
 
 Window {
@@ -178,7 +177,7 @@ Window {
     function autoConnectWhenShown() {
         if (!captureAutoConnectPending) return
         if (framedoubler.hasSource || framedoubler.openingSource || framedoubler.liveOpeningText.length > 0) { captureAutoConnectPending = false; return }
-        if (page !== "min" && page !== "pro" && page !== "exp") return
+        if (page !== "min" && page !== "pro") return
         captureAutoConnectPending = false
         framedoubler.autoConnectCapture()
     }
@@ -242,7 +241,7 @@ Window {
     function videoRect() {
         // Fullscreen is a video-only viewport (AppShell): the picture is the screen
         // and the controls float above it in their own window (FullscreenBar).
-        if ((fullscreen || (maximized && page === "min")) && page !== "home" && page !== "set")
+        if ((fullscreen || (maximized && page === "min")) && page !== "home" && page !== "set" && page !== "exp")
             return { x: 0, y: 0, width: width, height: height }
         // Page geometry is page-local; the pages sit inside the FrameDoubler chrome.
         const inset = r => ({ x: r.x + pages.x, y: r.y + pages.y, width: r.width, height: r.height })
@@ -254,8 +253,6 @@ Window {
             // Share the page's responsive header, transport and status dimensions.
             // A second fixed-height formula let the HWND cover the playback bar.
             return inset(proPage.videoViewport)
-        case "exp":
-            return inset(ExportLayout.calculate(pages.width, pages.height, exportPage.compactTab).video)
         default:
             return { x: 0, y: 0, width: 0, height: 0 }
         }
@@ -762,7 +759,8 @@ Window {
     // windowed cinema pill straddling the picture's bottom edge.
     // Rebindable (设置 → 快捷键); the hold-to-compare key is handled by the bridge's
     // application event filter because it needs the key release too.
-    Shortcut { sequence: framedoubler.shortcuts.playPause; onActivated: framedoubler.togglePlayPause() }
+    // 파일 변환 plays its own file preview; the capture stays as it is.
+    Shortcut { sequence: framedoubler.shortcuts.playPause; onActivated: root.page === "exp" ? framedoubler.filePreview.toggle() : framedoubler.togglePlayPause() }
     Shortcut { sequence: framedoubler.shortcuts.fullscreen; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: framedoubler.shortcuts.fullscreenStats
@@ -863,8 +861,8 @@ Window {
         }
     }
     // 5 s steps (field request 2026-10-02).
-    Shortcut { sequence: "Left"; onActivated: framedoubler.seekBy(-5) }
-    Shortcut { sequence: "Right"; onActivated: framedoubler.seekBy(5) }
+    Shortcut { sequence: "Left"; onActivated: root.page === "exp" ? framedoubler.filePreview.seek(framedoubler.filePreview.position - 5) : framedoubler.seekBy(-5) }
+    Shortcut { sequence: "Right"; onActivated: root.page === "exp" ? framedoubler.filePreview.seek(framedoubler.filePreview.position + 5) : framedoubler.seekBy(5) }
     Shortcut { sequence: "Up"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.min(framedoubler.maximumVolume, framedoubler.volume + 0.05) }
     Shortcut { sequence: "Down"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.max(0, framedoubler.volume - 0.05) }
     Shortcut { sequence: "Ctrl+E"; onActivated: root.page = "exp" }

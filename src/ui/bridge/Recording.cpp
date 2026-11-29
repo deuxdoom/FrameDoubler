@@ -276,14 +276,7 @@ void QmlPlayerBridge::setExportPath(const QString& path) {
 void QmlPlayerBridge::startExport() {
     QString error;auto settings=impl_->exportSettings(error);
     if(!settings){emit notice(error,true);return;}
-    if(impl_->exportQueue.count()==0){
-        if(!QFileInfo(utf8Of(impl_->sourceLabel)).isFile()){emit notice(tr("请先添加要导出的文件"),true);return;}
-        const QString target=exportTarget();
-        const bool fileTarget=!target.isEmpty()&&!QFileInfo(target).isDir();
-        const auto id=impl_->exportQueue.addFile(utf8Of(impl_->sourceLabel),fileTarget?target:QString());
-        impl_->exportQueue.queue().setTrim(id,impl_->exportTrimStartSeconds,impl_->exportTrimEndSeconds);
-        impl_->exportQueue.setSelectedId(id);
-    }
+    if(impl_->exportQueue.count()==0){emit notice(tr("请先添加要导出的文件"),true);return;}
     if(impl_->exportOutput.empty())chooseExportPath();
     if(impl_->exportOutput.empty())return;
     const QFileInfo target(exportTarget());
@@ -297,9 +290,9 @@ void QmlPlayerBridge::startExport() {
     framedoubler::log::info("qml-export",std::format("export frozen outputPreset={} backend={} bitrateMbps={} rateControl={}",
         int(impl_->exportOutputPreset),frameGenerationBackendName(settings->frameGenerationBackend),settings->exportBitrateMbps,int(rate)));
     impl_->exportQueue.refresh();pollExport();emit navigate(QStringLiteral("exp"));
-    // Leave the GPU to the export (field request 2026-10-02): whatever plays is closed,
-    // unless 导出页 → 导出时关闭正在播放的内容 is off.
-    if(impl_->prefBool("exportStopsPlayback",true)&&!recording()&&(hasSource()||impl_->openingSource)){
+    impl_->filePreview.pause();
+    // The capture keeps running unless the export is set to close it.
+    if(impl_->prefBool("exportStopsPlayback",false)&&!recording()&&(hasSource()||impl_->openingSource)){
         framedoubler::log::info("qml-export","export started: closing the playing source");
         stopPlayback();emit notice(tr("已关闭正在播放的内容，显卡全部留给导出"),false);
     }

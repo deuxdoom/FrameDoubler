@@ -127,6 +127,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     impl_->engine.setFullscreenMemoryProtection(impl_->prefBool("fullscreenMemoryProtection",false));
     applyPreference(QStringLiteral("fullscreenFrameStats"));
     connect(&impl_->exportQueue,&QmlExportQueueModel::changed,this,&QmlPlayerBridge::exportChanged);
+    connect(&impl_->exportQueue,&QmlExportQueueModel::changed,this,[this]{
+        const QString previewed=impl_->filePreview.path();if(previewed.isEmpty())return;
+        for(const auto& item:impl_->exportQueue.queue().items())if(utf8Of(item.input)==previewed)return;
+        impl_->filePreview.close();
+    });
     if (qApp) qApp->installEventFilter(this);
     impl_->displayEventFilter.changed = &impl_->displayChanged;
     if (qApp) qApp->installNativeEventFilter(&impl_->displayEventFilter);

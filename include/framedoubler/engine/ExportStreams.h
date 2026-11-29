@@ -1,20 +1,30 @@
 #pragma once
 #include "framedoubler/engine/ExportOptions.h"
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <vector>
 struct AVFormatContext;
 
 namespace framedoubler::engine {
 struct ExportTrackInfo {
-    int index=-1,channels=0;
+    int index=-1,channels=0,sampleRate=0;
+    int64_t bitrate=0;
     bool audio=false,subtitle=false,selected=false,compatible=true,converted=false;
     bool defaultTrack=false,forced=false;
     std::string codec,language,title;
     std::wstring action;
 };
+// What the 파일 변환 list and details show about the source.
+struct ExportSourceInfo {
+    std::string container,codec,profile,pixelFormat,colorSpace,transfer,primaries;
+    int width=0,height=0,bitDepth=0;
+    double frameRate=0,aspect=1;
+    int64_t videoBitrate=0,totalBitrate=0,fileSize=0;
+};
 struct ExportMediaInfo {
     double duration=0;
+    ExportSourceInfo source;
     std::vector<ExportTrackInfo> tracks;
     std::wstring error;
     // Tracks an "all tracks" policy could not carry into this container. They

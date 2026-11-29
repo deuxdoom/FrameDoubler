@@ -392,6 +392,10 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         static const QStringList accents{"orange", "white", "pink", "red", "brown", "purple", "blue"};
         if (!accents.contains(v)) return false;
         stored = v;
+    } else if (key == QLatin1String("runtimeSource")) {
+        const QString v = value.toString();
+        if (v != QLatin1String("veyra") && v != QLatin1String("framedoubler")) return false;
+        stored = v;
     } else if (key == QLatin1String("backdrop")) {
         bool ok = false; const int n = value.toInt(&ok);
         if (!ok || n < 0 || n > 2) return false;
@@ -1045,13 +1049,15 @@ bool QmlPlayerBridge::colourPaste() {
 QVariantList QmlPlayerBridge::exportItems() const {
     QVariantList result;for(int i=0;i<impl_->exportQueue.count();++i)result<<impl_->exportQueue.get(i);return result;
 }
-void QmlPlayerBridge::addCurrentExportFile(){
-    if(!QFileInfo(utf8Of(impl_->sourceLabel)).isFile())return;
-    const auto id=impl_->exportQueue.addFile(utf8Of(impl_->sourceLabel));
-    impl_->exportQueue.queue().setTrim(id,impl_->exportTrimStartSeconds,impl_->exportTrimEndSeconds);
-    impl_->exportQueue.setSelectedId(id);emit exportChanged();
-}
 QObject* QmlPlayerBridge::exportQueueModel() const{return &impl_->exportQueue;}
+QObject* QmlPlayerBridge::filePreview() const{return &impl_->filePreview;}
+QVariantMap QmlPlayerBridge::exportSelectedInfo() const{
+    const auto* item=impl_->exportQueue.queue().find(impl_->exportQueue.selectedId());
+    if(!item||item->inspected!=item->revision)return {};
+    QVariantMap result=QmlExportQueueModel::sourceInfo(item->info);
+    if(!result.isEmpty()){result["name"]=QFileInfo(utf8Of(item->input)).fileName();result["path"]=utf8Of(item->input);}
+    return result;
+}
 int QmlPlayerBridge::exportContainer()const{return impl_->exportContainer;}
 void QmlPlayerBridge::setExportContainer(int value){
     if(value<0||value>1||value==impl_->exportContainer)return;
@@ -1106,9 +1112,9 @@ void QmlPlayerBridge::previewExportItem(qulonglong id){
     const auto* item=impl_->exportQueue.queue().find(id);if(!item)return;
     if(item->inspected!=item->revision)return;
     if(!item->info.error.empty()){emit notice(uiText(item->info.error),true);return;}
-    if(recording()){emit notice(tr("녹화를 마치면 파일을 미리 볼 수 있습니다."),true);return;}
     const QString input=utf8Of(item->input);const double start=item->start,end=item->end;
-    if(input!=utf8Of(impl_->sourceLabel))openPath(input);
+    // A separate decoder: the capture keeps running.
+    if(input!=impl_->filePreview.path()||!impl_->filePreview.error().isEmpty())impl_->filePreview.open(input,start);
     impl_->exportQueue.setSelectedId(id);impl_->exportTrimStartSeconds=start;impl_->exportTrimEndSeconds=end;
     emit exportChanged();
 }

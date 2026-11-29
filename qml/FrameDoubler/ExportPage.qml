@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
+import FrameDoubler.Native
 import "ExportLayout.js" as ExportLayout
 
 VPage {
@@ -9,13 +10,17 @@ VPage {
     signal requestPage(string page)
     // FrameDoubler: file conversion uses its own FG and output settings (user request 2026-11-27).
     readonly property bool customOutput: framedoubler.exportOutputPreset === 3
-    readonly property bool hasPreview: framedoubler.hasSource && !framedoubler.isCapture
+    // The file preview has its own decoder; the capture keeps running.
+    readonly property var fp: framedoubler.filePreview
+    readonly property bool hasPreview: fp.loaded
     property int compactTab: 0
     readonly property var geometry: ExportLayout.calculate(width, height, compactTab)
     readonly property bool compact: geometry.compact
     property double draggedId: 0
     property int dropIndex: -1
     property real dragY: 0
+    onVisibleChanged: if (!visible) fp.pause()
+
     function stateText(state, progress, inspecting) {
         if (state === "ready") return inspecting ? qsTr("正在读取轨道…") : qsTr("待导出")
         if (state === "queued") return qsTr("等待导出")
@@ -26,12 +31,100 @@ VPage {
         if (compact) compactTab = 1
         Qt.callLater(() => framedoubler.previewExportItem(id))
     }
+    // --- source facts -----------------------------------------------------
+    function codecText(codec, profile) {
+        const names = { h264: "H.264", hevc: "HEVC", av1: "AV1", vp9: "VP9", vp8: "VP8", mpeg4: "MPEG-4", mpeg2video: "MPEG-2",
+                        prores: "ProRes", aac: "AAC", ac3: "AC-3", eac3: "E-AC-3", opus: "Opus", flac: "FLAC", mp3: "MP3",
+                        truehd: "TrueHD", dts: "DTS", vorbis: "Vorbis", subrip: "SRT", ass: "ASS", mov_text: "MP4 Text",
+                        hdmv_pgs_subtitle: "PGS", dvd_subtitle: "VobSub", webvtt: "WebVTT" }
+        const c = String(codec || "")
+        const name = names[c] || (c.startsWith("pcm_") ? "PCM" : c.toUpperCase())
+        return profile ? name + " " + profile : name
+    }
+    function bitrateText(bps) {
+        return bps >= 1e6 ? (bps / 1e6).toFixed(1) + " Mb/s" : bps > 0 ? Math.round(bps / 1000) + " kb/s" : ""
+    }
+    function sizeText(bytes) {
+        return bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + " GB" : bytes > 0 ? (bytes / 1048576).toFixed(1) + " MB" : ""
+    }
+    function fpsText(fps) {
+        if (!(fps > 0)) return ""
+        return (Math.abs(fps - Math.round(fps)) < 0.01 ? String(Math.round(fps)) : fps.toFixed(2)) + " fps"
+    }
+    function extOf(name) { const m = /\.([^.\\/]+)$/.exec(String(name || "")); return m ? m[1].toUpperCase() : "" }
+    function join(parts) { return parts.filter(p => p !== undefined && p !== null && String(p).length > 0).join(" · ") }
+    function videoLine(i) {
+        if (!i || !i.codec) return ""
+        return join([codecText(i.codec, i.profile), i.width > 0 ? i.width + "×" + i.height : "", fpsText(i.fps), bitrateText(i.videoBitrate), i.hdr])
+    }
+    function audioLine(i, name) {
+        if (!i || !i.codec) return ""
+        const a = i.audio && i.audio.length ? i.audio[0] : null
+        const audio = a ? join([codecText(a.codec), a.channels ? a.channels + "ch" : "", bitrateText(a.bitrate)]) + (i.audio.length > 1 ? " +" + (i.audio.length - 1) : "")
+                        : qsTr("오디오 없음")
+        return join([audio, extOf(name), sizeText(i.size)])
+    }
+    function colorText(i) {
+        const spaces = { bt709: "BT.709", bt470bg: "BT.601", smpte170m: "BT.601", bt2020nc: "BT.2020", bt2020c: "BT.2020" }
+        return join([spaces[i.colorSpace] || String(i.colorSpace || "").toUpperCase(), i.hdr || "SDR"])
+    }
+    function trackText(t, audio) {
+        return "#" + t.index + "  " + join([codecText(t.codec), audio && t.channels ? t.channels + "ch" : "",
+                                            audio && t.sampleRate ? (t.sampleRate / 1000) + " kHz" : "", audio ? bitrateText(t.bitrate) : "",
+                                            t.language, t.title, t.default ? qsTr("默认") : ""])
+    }
+    readonly property var infoRows: {
+        const i = framedoubler.exportSelectedInfo
+        if (!i || !i.codec) return []
+        const rows = [
+            [qsTr("文件"), i.name],
+            [qsTr("封装"), join([extOf(i.name), sizeText(i.size)])],
+            [qsTr("길이"), framedoubler.formatTime(i.duration)],
+            [qsTr("视频编码"), join([codecText(i.codec, i.profile), i.bitDepth ? qsTr("%1비트").arg(i.bitDepth) : "", i.pixelFormat])],
+            [qsTr("分辨率"), i.width + " × " + i.height + (Math.abs(i.aspect - 1) > 0.01 ? "  (SAR " + i.aspect.toFixed(2) + ")" : "")],
+            [qsTr("帧率"), fpsText(i.fps) || "—"],
+            [qsTr("颜色"), colorText(i)],
+            [qsTr("码率"), join([bitrateText(i.videoBitrate), i.totalBitrate > 0 ? qsTr("전체 %1").arg(bitrateText(i.totalBitrate)) : ""]) || "—"],
+            [qsTr("音轨"), i.audio.length ? i.audio.map(t => trackText(t, true)).join("\n") : qsTr("无")]
+        ]
+        if (i.subtitles.length) rows.push([qsTr("内嵌字幕"), i.subtitles.map(t => trackText(t, false)).join("\n")])
+        return rows
+    }
+
     component Note: Text {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         color: Theme.t3
         font.family: Theme.fontUi
         font.pixelSize: 11
+    }
+    // Numbered card title (01 변환할 영상).
+    component SectionTitle: Row {
+        property string number: ""
+        property string text: ""
+        spacing: 7
+        Text { text: parent.number; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 12; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+        Text { text: parent.text; color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 13; font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold; anchors.verticalCenter: parent.verticalCenter }
+    }
+    component StateBadge: Rectangle {
+        property string kind: ""
+        property string label: ""
+        readonly property color tone: kind === "running" || kind === "queued" ? Theme.accent : kind === "done" ? Theme.ok
+                                      : kind === "failed" ? Theme.err : kind === "cancelled" ? Theme.warn : Theme.t2
+        implicitWidth: Math.min(150, badgeText.implicitWidth + 14)
+        implicitHeight: 20
+        radius: 6
+        color: kind === "" || kind === "ready" ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(tone.r, tone.g, tone.b, 0.14)
+        Text {
+            id: badgeText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 14)
+            elide: Text.ElideRight
+            text: parent.label
+            color: parent.tone
+            font.family: Theme.fontUi; font.pixelSize: 11
+            font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
+        }
     }
     component ExportScrollBar: Basic.ScrollBar {
         id: bar
@@ -71,8 +164,6 @@ VPage {
             background: Rectangle { radius: 8; color: Theme.card2; border.color: Theme.stroke2 }
             contentItem: ListView {
                 id: list
-                objectName: "videoCover"
-                property real coverRadius: 8
                 clip: true
                 model: choice.options
                 currentIndex: choice.currentIndex
@@ -90,6 +181,7 @@ VPage {
             }
         }
     }
+
     RowLayout {
         id: head
         x: 12; y: 12; width: parent.width - 24; height: 32
@@ -105,6 +197,8 @@ VPage {
             onPicked: id => root.compactTab = Number(id)
         }
     }
+
+    // --- 01: queue --------------------------------------------------------
     Rectangle {
         id: queueCard
         objectName: "export-queue-card"
@@ -114,8 +208,12 @@ VPage {
         radius: Theme.rCard; color: Theme.card; border.color: Theme.stroke
         RowLayout {
             id: queueHead
-            x: 10; y: 10; width: parent.width - 20; height: 30; spacing: 5
-            Text { text: qsTr("队列 ") + framedoubler.exportQueueModel.count; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 12 }
+            x: 12; y: 8; width: parent.width - 24; height: 32; spacing: 6
+            SectionTitle { number: "01"; text: qsTr("변환할 영상") }
+            Rectangle {
+                implicitWidth: countText.implicitWidth + 14; implicitHeight: 20; radius: 6; color: Theme.accentSoft
+                Text { id: countText; anchors.centerIn: parent; text: framedoubler.exportQueueModel.count; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 11; font.bold: true }
+            }
             Item { Layout.fillWidth: true }
             VButton { objectName: "export-add-files"; text: qsTr("添加"); iconName: "plus"; onClicked: framedoubler.addExportFilesDialog() }
             VButton { objectName: "export-clear-queue"; ghost: true; text: framedoubler.exportRunning ? qsTr("清空等待") : qsTr("清空"); onClicked: framedoubler.exportQueueModel.clearWaiting() }
@@ -123,9 +221,9 @@ VPage {
         ListView {
             id: queueList
             objectName: "export-queue-list"
-            anchors { top: queueHead.bottom; topMargin: 8; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
+            anchors { top: queueHead.bottom; topMargin: 6; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
             clip: true
-            spacing: 5
+            spacing: 4
             model: framedoubler.exportQueueModel
             ScrollBar.vertical: ExportScrollBar {}
             delegate: Rectangle {
@@ -142,18 +240,20 @@ VPage {
                 required property bool current
                 required property bool locked
                 required property bool inspecting
+                required property var info
+                readonly property bool failedRead: !inspecting && (!info || !info.codec) && note.length > 0
                 objectName: "export-queue-row-" + index
-                width: queueList.width; height: 72; radius: 9
+                width: queueList.width; height: 76; radius: 9
                 color: current ? Theme.card3 : rowHover.hovered ? Theme.card2 : "transparent"
                 border.color: current ? Theme.accent : "transparent"
                 HoverHandler { id: rowHover }
                 TapHandler { onTapped: root.preview(row.itemId) }
-                ToolTip.visible: rowHover.hovered && note.length > 0
-                ToolTip.text: note + (output.length ? "\n" + output : "")
+                ToolTip.visible: rowHover.hovered && (note.length > 0 || output.length > 0)
+                ToolTip.text: note + (output.length ? (note.length ? "\n" : "") + output : "")
                 RowLayout {
-                    anchors.fill: parent; anchors.margins: 6; spacing: 5
+                    anchors.fill: parent; anchors.margins: 6; spacing: 7
                     Item {
-                        Layout.preferredWidth: 18; Layout.fillHeight: true
+                        Layout.preferredWidth: 14; Layout.fillHeight: true
                         VIcon { anchors.centerIn: parent; name: "grip"; color: row.locked ? Theme.t3 : Theme.t2 }
                         MouseArea {
                             objectName: "export-drag-" + row.index
@@ -173,24 +273,51 @@ VPage {
                             onCanceled: { root.draggedId = 0; root.dropIndex = -1 }
                         }
                     }
-                    Image { source: framedoubler.fileThumbnailId(row.input, 0); asynchronous: true; fillMode: Image.PreserveAspectFit; Layout.preferredWidth: 44; Layout.preferredHeight: 42 }
+                    Rectangle {
+                        Layout.preferredWidth: 96; Layout.preferredHeight: 54
+                        radius: 6; color: Theme.videoBlack; clip: true
+                        Image { anchors.fill: parent; source: framedoubler.fileThumbnailId(row.input, 1); asynchronous: true; fillMode: Image.PreserveAspectCrop; sourceSize.height: 108 }
+                        Rectangle {
+                            visible: row.duration > 0
+                            anchors { right: parent.right; bottom: parent.bottom; margins: 3 }
+                            width: lengthText.implicitWidth + 8; height: 15; radius: 4; color: Qt.rgba(0, 0, 0, 0.7)
+                            Text { id: lengthText; anchors.centerIn: parent; text: framedoubler.formatTime(row.duration); color: "#FFFFFF"; font.family: Theme.fontMono; font.pixelSize: 10 }
+                        }
+                    }
                     ColumnLayout {
-                        Layout.fillWidth: true; spacing: 3
-                        Text { Layout.fillWidth: true; text: row.name; color: Theme.t1; elide: Text.ElideMiddle; font.family: Theme.fontUi; font.pixelSize: 12 }
-                        Text { Layout.fillWidth: true; text: root.stateText(row.state, row.progress, row.inspecting); color: row.state === "failed" ? Theme.err : Theme.t3; elide: Text.ElideRight; font.family: Theme.fontUi; font.pixelSize: 10 }
-                        Text { Layout.fillWidth: true; text: row.duration > 0 ? framedoubler.formatTime(row.duration) : ""; color: Theme.t3; font.pixelSize: 10 }
+                        Layout.fillWidth: true; spacing: 2
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            Text { Layout.fillWidth: true; text: row.name; color: row.current ? Theme.accent : Theme.t1; elide: Text.ElideMiddle; font.family: Theme.fontUi; font.pixelSize: 13; font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold }
+                            StateBadge { kind: row.state; label: root.stateText(row.state, row.progress, row.inspecting); Layout.maximumWidth: 140 }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: row.inspecting ? qsTr("正在读取轨道…") : row.failedRead ? row.note : root.videoLine(row.info)
+                            color: row.failedRead ? Theme.err : Theme.t2
+                            elide: Text.ElideRight; font.family: Theme.fontUi; font.pixelSize: 11
+                        }
+                        Text { Layout.fillWidth: true; visible: !row.inspecting && !row.failedRead; text: root.audioLine(row.info, row.name); color: Theme.t3; elide: Text.ElideRight; font.family: Theme.fontUi; font.pixelSize: 11 }
                     }
-                    VButton {
-                        visible: row.state === "failed"
-                        ghost: true; icon: true; iconName: "refresh"; tip: qsTr("다시 시도")
-                        onClicked: framedoubler.exportQueueModel.retryItem(row.itemId)
+                    ColumnLayout {
+                        spacing: 0
+                        VButton {
+                            objectName: "export-remove-" + row.index
+                            ghost: true; icon: true; iconName: "x"; tip: qsTr("删除")
+                            enabled: !row.locked
+                            onClicked: framedoubler.exportQueueModel.removeItem(row.itemId)
+                        }
+                        VButton {
+                            visible: row.state === "failed"
+                            ghost: true; icon: true; iconName: "refresh"; tip: qsTr("다시 시도")
+                            onClicked: framedoubler.exportQueueModel.retryItem(row.itemId)
+                        }
                     }
-                    VButton {
-                        objectName: "export-remove-" + row.index
-                        ghost: true; icon: true; iconName: "x"; tip: qsTr("删除")
-                        enabled: !row.locked
-                        onClicked: framedoubler.exportQueueModel.removeItem(row.itemId)
-                    }
+                }
+                Rectangle {
+                    visible: row.state === "running"
+                    anchors { left: parent.left; bottom: parent.bottom; leftMargin: 8; bottomMargin: 3 }
+                    width: (parent.width - 16) * row.progress; height: 2; radius: 1; color: Theme.accent
                 }
                 Rectangle { visible: root.draggedId > 0 && root.dropIndex === row.index; height: 2; width: parent.width; color: Theme.accent }
             }
@@ -199,9 +326,10 @@ VPage {
                 width: Math.max(1, parent.width - 24)
                 visible: framedoubler.exportQueueModel.count === 0
                 spacing: 8
+                VIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "plus"; size: 22; color: Theme.t3 }
                 Text { width: parent.width; text: root.compact ? qsTr("添加或拖入多个视频") : qsTr("添加或拖入多个视频\n添加后不会立即导出"); horizontalAlignment: Text.AlignHCenter; color: Theme.t3; wrapMode: Text.Wrap; font.family: Theme.fontUi; font.pixelSize: 12 }
-                VButton { anchors.horizontalCenter: parent.horizontalCenter; visible: root.hasPreview && queueList.height > 80; text: qsTr("添加当前文件"); onClicked: framedoubler.addCurrentExportFile() }
             }
+            TapHandler { enabled: framedoubler.exportQueueModel.count === 0; onTapped: framedoubler.addExportFilesDialog() }
         }
         Timer {
             interval: 60; repeat: true; running: root.draggedId > 0
@@ -216,6 +344,253 @@ VPage {
             onDropped: drop => { if (drop.hasUrls) { framedoubler.addExportFiles(drop.urls); drop.acceptProposedAction() } }
         }
     }
+
+    // --- 02: preview, range and file facts ---------------------------------
+    Rectangle {
+        id: centerCard
+        objectName: "export-center-card"
+        x: root.geometry.center.x; y: root.geometry.center.y
+        width: root.geometry.center.width; height: root.geometry.center.height
+        visible: !root.compact || root.compactTab === 1
+        radius: Theme.rCard; color: Theme.card; border.color: Theme.stroke
+        RowLayout {
+            x: 12; y: 8; width: parent.width - 24; height: 32; spacing: 8
+            SectionTitle { number: "02"; text: qsTr("预览") }
+            Item { Layout.fillWidth: true }
+            Text {
+                Layout.maximumWidth: root.geometry.center.width * 0.55
+                text: root.fp.path.length ? root.fp.path.replace(/^.*[\\/]/, "") : ""
+                color: Theme.t3; elide: Text.ElideMiddle; font.family: Theme.fontUi; font.pixelSize: 11
+            }
+        }
+        Rectangle {
+            id: vwrap
+            objectName: "export-preview-card"
+            x: root.geometry.preview.x - root.geometry.center.x; y: root.geometry.preview.y - root.geometry.center.y
+            width: root.geometry.preview.width; height: root.geometry.preview.height
+            radius: 8
+            color: Theme.videoBlack
+            border.width: 1
+            border.color: Theme.stroke
+            clip: true
+            FilePreviewView {
+                objectName: "export-preview-view"
+                anchors.fill: parent
+                anchors.margins: 1
+                visible: root.hasPreview
+                player: root.fp
+            }
+            TapHandler { enabled: root.hasPreview; onTapped: root.fp.toggle() }
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 40
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                visible: !root.hasPreview
+                text: framedoubler.exportQueueModel.count === 0 ? qsTr("미리 볼 동영상을 추가하세요.")
+                      : root.fp.error.length > 0 ? qsTr("이 파일은 미리 볼 수 없습니다.")
+                      : root.fp.path.length > 0 ? qsTr("미리보기를 불러오는 중…") : qsTr("点左侧文件预览")
+                color: Theme.t3
+                font.family: Theme.fontUi
+                font.pixelSize: root.compact ? 12 : Theme.fsH3
+            }
+        }
+
+        Rectangle {
+            id: trimCard
+            objectName: "export-trim-card"
+            x: root.geometry.trim.x - root.geometry.center.x; y: root.geometry.trim.y - root.geometry.center.y
+            width: root.geometry.trim.width; height: root.geometry.trim.height
+            radius: 8
+            color: Theme.card2
+            // 入点 / 出点 (user request 2026-09-29): play or scrub to a spot, then
+            // mark it. One timeline shows the playhead, the kept range and both marks.
+            readonly property real length: root.fp.duration
+            readonly property bool editable: root.hasPreview && framedoubler.exportSelectionEditable && length > 0
+            readonly property real inAt: framedoubler.exportTrimStart
+            readonly property real outAt: framedoubler.exportTrimEnd > 0 ? framedoubler.exportTrimEnd : length
+            function frac(t) { return length > 0 ? Math.max(0, Math.min(1, t / length)) : 0 }
+            function markIn() {
+                if (!editable) return
+                const t = root.fp.position
+                if (t >= outAt - 0.05) { framedoubler.exportTrimEnd = 0 }
+                framedoubler.exportTrimStart = t
+            }
+            function markOut() {
+                if (!editable) return
+                const t = root.fp.position
+                if (t <= inAt + 0.05) { framedoubler.exportTrimStart = 0 }
+                framedoubler.exportTrimEnd = t >= length - 0.05 ? 0 : t
+            }
+            Shortcut { sequence: "I"; enabled: trimCard.visible && trimCard.editable && root.visible; onActivated: trimCard.markIn() }
+            Shortcut { sequence: "O"; enabled: trimCard.visible && trimCard.editable && root.visible; onActivated: trimCard.markOut() }
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 4
+                Item {
+                    id: timeline
+                    objectName: "export-timeline"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: root.compact ? 18 : 30
+                    property bool scrubbing: false
+                    property real scrubFrac: 0
+                    readonly property real head: scrubbing ? scrubFrac : trimCard.frac(root.fp.position)
+                    // Film strip: frames along the previewed file.
+                    Row {
+                        objectName: "export-filmstrip"
+                        anchors.fill: parent
+                        visible: root.hasPreview && trimCard.length > 0
+                        opacity: 0.55
+                        clip: true
+                        readonly property int count: Math.max(1, Math.floor(width / 46))
+                        Repeater {
+                            model: parent.visible ? parent.count : 0
+                            delegate: Image {
+                                required property int index
+                                width: timeline.width / parent.count
+                                height: timeline.height
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                sourceSize.height: 48
+                                source: framedoubler.fileThumbnailId(root.fp.path, Math.floor((index + 0.5) / parent.count * trimCard.length / 2) * 2)
+                            }
+                        }
+                    }
+                    Rectangle {
+                        id: rail
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width; height: 6; radius: 3
+                        color: Qt.rgba(1, 1, 1, 0.10)
+                    }
+                    // The kept range.
+                    Rectangle {
+                        objectName: "export-range"
+                        anchors.verticalCenter: rail.verticalCenter
+                        x: trimCard.frac(trimCard.inAt) * timeline.width
+                        width: Math.max(2, (trimCard.frac(trimCard.outAt) - trimCard.frac(trimCard.inAt)) * timeline.width)
+                        height: 6; radius: 3
+                        color: Theme.accent
+                        opacity: 0.55
+                    }
+                    // In and out marks: brackets that stand above the rail.
+                    Repeater {
+                        model: [{ at: trimCard.inAt, isIn: true }, { at: trimCard.outAt, isIn: false }]
+                        delegate: Rectangle {
+                            required property var modelData
+                            x: trimCard.frac(modelData.at) * timeline.width - (modelData.isIn ? 0 : width)
+                            y: 0
+                            width: 3; height: timeline.height
+                            radius: 1
+                            color: Theme.accent
+                            Rectangle {
+                                y: 0; x: modelData.isIn ? 0 : -5
+                                width: 8; height: 3; radius: 1; color: Theme.accent
+                            }
+                            Rectangle {
+                                y: parent.height - 3; x: modelData.isIn ? 0 : -5
+                                width: 8; height: 3; radius: 1; color: Theme.accent
+                            }
+                        }
+                    }
+                    // Playhead.
+                    Rectangle {
+                        objectName: "export-playhead"
+                        width: 12; height: 12; radius: 6
+                        color: "#FFFFFF"
+                        anchors.verticalCenter: rail.verticalCenter
+                        x: timeline.head * timeline.width - width / 2
+                        visible: trimCard.length > 0
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.hasPreview && trimCard.length > 0
+                        cursorShape: Qt.PointingHandCursor
+                        preventStealing: true
+                        function f(x) { return Math.max(0, Math.min(1, x / Math.max(1, timeline.width))) }
+                        // The decoder keeps only the newest seek, so every move can ask for one.
+                        onPressed: mouse => { timeline.scrubFrac = f(mouse.x); timeline.scrubbing = true; root.fp.seek(timeline.scrubFrac * trimCard.length) }
+                        onPositionChanged: mouse => { if (timeline.scrubbing) { timeline.scrubFrac = f(mouse.x); root.fp.seek(timeline.scrubFrac * trimCard.length) } }
+                        onReleased: mouse => { timeline.scrubbing = false; root.fp.seek(f(mouse.x) * trimCard.length) }
+                        onCanceled: timeline.scrubbing = false
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    VButton { objectName: "export-play"; icon: true; ghost: true; enabled: root.hasPreview; iconName: root.fp.playing ? "pause" : "play"; onClicked: root.fp.toggle() }
+                    Text {
+                        text: root.hasPreview ? framedoubler.formatTime(root.fp.position) + " / " + framedoubler.formatTime(trimCard.length) : "0:00"
+                        color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: Theme.fsSmall
+                    }
+                    Item { Layout.fillWidth: true }
+                    VButton { objectName: "export-mark-in"; text: qsTr("入点 I"); enabled: trimCard.editable; onClicked: trimCard.markIn() }
+                    VButton { objectName: "export-mark-out"; text: qsTr("出点 O"); enabled: trimCard.editable; onClicked: trimCard.markOut() }
+                    VButton {
+                        objectName: "export-mark-clear"
+                        text: qsTr("清除"); ghost: true
+                        enabled: trimCard.editable && (framedoubler.exportTrimStart > 0 || framedoubler.exportTrimEnd > 0)
+                        onClicked: { framedoubler.exportTrimStart = 0; framedoubler.exportTrimEnd = 0 }
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: !root.compact
+                    text: qsTr("导出 ") + framedoubler.formatTime(trimCard.inAt) + " — " + framedoubler.formatTime(trimCard.outAt)
+                    color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: 11
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        Rectangle {
+            id: infoCard
+            objectName: "export-info-card"
+            x: root.geometry.info.x - root.geometry.center.x; y: root.geometry.info.y - root.geometry.center.y
+            width: root.geometry.info.width; height: root.geometry.info.height
+            visible: height >= 48
+            radius: 8
+            color: Theme.card2
+            Text {
+                id: infoHead
+                x: 10; y: 8
+                text: qsTr("선택한 파일 정보")
+                color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 12
+                font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
+            }
+            Text {
+                anchors { left: parent.left; right: parent.right; top: infoHead.bottom; margins: 10 }
+                visible: root.infoRows.length === 0
+                text: framedoubler.exportQueueModel.selectedId ? qsTr("正在读取轨道…") : qsTr("왼쪽 목록에서 파일을 고르면 자세한 정보가 보입니다.")
+                wrapMode: Text.Wrap; color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11
+            }
+            Basic.ScrollView {
+                id: infoScroll
+                objectName: "export-info-scroll"
+                anchors { left: parent.left; right: parent.right; top: infoHead.bottom; bottom: parent.bottom; leftMargin: 10; rightMargin: 4; topMargin: 6; bottomMargin: 6 }
+                contentWidth: availableWidth
+                clip: true
+                ScrollBar.vertical: ExportScrollBar { parent: infoScroll; x: infoScroll.width - width; y: 0; height: infoScroll.height }
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                Column {
+                    width: infoScroll.availableWidth - 10
+                    spacing: 4
+                    Repeater {
+                        model: root.infoRows
+                        delegate: RowLayout {
+                            required property var modelData
+                            width: parent.width
+                            spacing: 10
+                            Text { Layout.preferredWidth: 92; Layout.alignment: Qt.AlignTop; text: modelData[0]; color: Theme.t3; elide: Text.ElideRight; font.family: Theme.fontUi; font.pixelSize: 11 }
+                            Text { Layout.fillWidth: true; text: modelData[1]; color: Theme.t1; wrapMode: Text.Wrap; font.family: Theme.fontUi; font.pixelSize: 12 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- 03: output settings -----------------------------------------------
     Rectangle {
         id: rightCol
         objectName: "export-settings-card"
@@ -223,10 +598,11 @@ VPage {
         width: root.geometry.settings.width; height: root.geometry.settings.height
         visible: !root.compact || root.compactTab === 2
         radius: Theme.rCard; color: Theme.card; border.color: Theme.stroke
+        SectionTitle { id: settingsHead; x: 12; y: 8; height: 32; number: "03"; text: qsTr("输出设置") }
         Basic.ScrollView {
             id: settingsScroll
             objectName: "export-settings-scroll"
-            anchors.fill: parent; anchors.margins: 12
+            anchors { left: parent.left; right: parent.right; top: settingsHead.bottom; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; topMargin: 4; bottomMargin: 12 }
             contentWidth: availableWidth
             clip: true
             // A ScrollView's own bar is placed by the style; a replacement must place
@@ -244,7 +620,6 @@ VPage {
                 // changes wrapped height and can toggle the bar in a polish loop.
                 width: Math.max(1, settingsScroll.availableWidth - settingsBar.width - 2)
                 spacing: 10
-                VH2 { text: qsTr("输出设置"); font.pixelSize: 14 }
                 VGroup {
                     VRow {
                         label: qsTr("프레임 생성")
@@ -357,278 +732,99 @@ VPage {
                     }
                     Note { text: qsTr("音轨直接复制，不改变声道数。MKV 可保留 ASS 样式和字体；“保留全部”时当前封装装不下的轨道会跳过并提示，手动选中的轨道装不下会报错。") }
                 }
-                Note { text: qsTr("点击开始时冻结本批设置。") + (framedoubler.preferences.exportStopsPlayback !== false ? qsTr("开始导出时会关闭正在播放的内容，显卡全部留给导出。") : qsTr("导出期间可以继续预览其他文件，会和导出抢显卡。")) }
-                VRow { label: qsTr("导出时关闭正在播放的内容"); VSwitch { objectName: "export-stop-playback"; checked: framedoubler.preferences.exportStopsPlayback !== false; onToggled: v => framedoubler.setPreference("exportStopsPlayback", v) } }
-                VButton { objectName: "export-target"; Layout.fillWidth: true; iconName: "folder"; text: qsTr("选择保存目录…"); onClicked: framedoubler.chooseExportPath() }
-                Note { text: framedoubler.exportTarget; wrapMode: Text.WrapAnywhere }
-                VRow { label: qsTr("完成提示音"); VSwitch { objectName: "export-sound"; checked: framedoubler.exportCompletionSound; onToggled: v => framedoubler.exportCompletionSound = v } }
+                VGroup {
+                    VButton { objectName: "export-target"; Layout.fillWidth: true; iconName: "folder"; text: qsTr("选择保存目录…"); onClicked: framedoubler.chooseExportPath() }
+                    Note { text: framedoubler.exportTarget; wrapMode: Text.WrapAnywhere }
+                    VRow { label: qsTr("完成提示音"); VSwitch { objectName: "export-sound"; checked: framedoubler.exportCompletionSound; onToggled: v => framedoubler.exportCompletionSound = v } }
+                    VRow { label: qsTr("변환할 때 캡처 화면 닫기"); VSwitch { objectName: "export-stop-playback"; checked: framedoubler.preferences.exportStopsPlayback === true; onToggled: v => framedoubler.setPreference("exportStopsPlayback", v) } }
+                    Note { text: qsTr("点击开始时冻结本批设置。") + (framedoubler.preferences.exportStopsPlayback === true ? qsTr("변환을 시작하면 캡처 화면을 닫고 GPU를 변환에만 씁니다.") : qsTr("변환 중에도 캡처 화면은 계속되며 GPU를 함께 씁니다.")) }
+                }
             }
         }
     }
+
+    // Start and cancel: under the settings, or in the compact status strip.
+    RowLayout {
+        objectName: "export-run"
+        x: root.geometry.run.x; y: root.geometry.run.y
+        width: root.geometry.run.width; height: root.geometry.run.height
+        spacing: 8
+        VButton { objectName: "export-cancel"; visible: framedoubler.exportRunning; Layout.fillHeight: true; text: qsTr("取消"); onClicked: framedoubler.cancelExport() }
+        VButton {
+            objectName: "export-start"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            primary: !framedoubler.exportRunning
+            iconName: framedoubler.exportRunning ? (framedoubler.exportPaused ? "play" : "pause") : "play"
+            text: framedoubler.exportRunning ? (framedoubler.exportPaused ? qsTr("继续导出") : qsTr("暂停导出")) : qsTr("%1개 파일 변환 시작").arg(framedoubler.exportReadyCount)
+            enabled: framedoubler.exportRunning || (framedoubler.exportReadyCount > 0 && (!root.customOutput || framedoubler.exportRateControl === 2 || bitrateEditor.acceptableInput))
+            onClicked: framedoubler.exportRunning ? framedoubler.pauseExport(!framedoubler.exportPaused) : framedoubler.startExport()
+        }
+    }
+
+    // Status strip across the page.
     Rectangle {
         objectName: "export-footer"
         x: root.geometry.footer.x; y: root.geometry.footer.y
         width: root.geometry.footer.width; height: root.geometry.footer.height
         radius: Theme.rCard; color: Theme.card; border.color: Theme.stroke
         ColumnLayout {
-            anchors.fill: parent; anchors.margins: root.compact ? 6 : 10; spacing: 5
-            Text { objectName: "export-status"; Layout.fillWidth: true; visible: !root.compact; text: framedoubler.exportStatus; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 11; elide: Text.ElideRight; ToolTip.text: text; ToolTip.visible: statusHover.hovered; HoverHandler { id: statusHover } }
+            anchors { fill: parent; leftMargin: 14; topMargin: root.compact ? 8 : 10; bottomMargin: root.compact ? 8 : 12
+                      rightMargin: root.compact ? root.geometry.run.width + 22 : 14 }
+            spacing: 6
+            RowLayout {
+                Layout.fillWidth: true; spacing: 10
+                Text {
+                    visible: !root.compact
+                    text: framedoubler.exportRunning ? (framedoubler.exportPaused ? qsTr("已暂停") : qsTr("변환 중")) : qsTr("변환 준비")
+                    color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 13
+                    font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
+                }
+                Text {
+                    objectName: "export-status"
+                    Layout.fillWidth: true
+                    text: framedoubler.exportStatus
+                    color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 11; elide: Text.ElideRight
+                    ToolTip.text: text; ToolTip.visible: statusHover.hovered
+                    HoverHandler { id: statusHover }
+                }
+                // The one remaining-time readout; it holds still while paused.
+                Text {
+                    objectName: "export-eta"
+                    visible: !root.compact
+                    Layout.maximumWidth: root.geometry.footer.width * 0.45
+                    text: framedoubler.exportRunning ? qsTr("已编码 ") + framedoubler.exportEncoded + qsTr(" 帧") + (framedoubler.exportPaused ? qsTr(" · 已暂停") : framedoubler.exportEtaSeconds > 0 ? qsTr(" · 当前文件剩余约 ") + framedoubler.formatTime(framedoubler.exportEtaSeconds) : "") + qsTr(" · 等待 ") + framedoubler.exportQueueCount + qsTr(" 项") : qsTr("取消后可重新开始；已完成文件会跳过。")
+                    color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11; elide: Text.ElideRight
+                }
+                Rectangle {
+                    visible: !root.compact
+                    implicitWidth: percentText.implicitWidth + 16; implicitHeight: 22; radius: 7
+                    color: framedoubler.exportRunning ? Theme.accentSoft : Qt.rgba(1, 1, 1, 0.07)
+                    Text { id: percentText; anchors.centerIn: parent; text: Math.round(framedoubler.exportProgress * 100) + "%"; color: framedoubler.exportRunning ? Theme.accent : Theme.t2; font.family: Theme.fontMono; font.pixelSize: 11; font.bold: true }
+                }
+            }
             Basic.ProgressBar {
                 id: exportProgressBar
-                objectName: "export-progress"; Layout.fillWidth: true; Layout.preferredHeight: 5; from: 0; to: 1; value: framedoubler.exportProgress
-                background: Rectangle { implicitHeight: 5; radius: 3; color: Theme.card3 }
+                objectName: "export-progress"; Layout.fillWidth: true; Layout.preferredHeight: 6; from: 0; to: 1; value: framedoubler.exportProgress
+                background: Rectangle { implicitHeight: 6; radius: 3; color: Theme.card3 }
                 contentItem: Item { Rectangle { width: exportProgressBar.visualPosition * parent.width; height: parent.height; radius: 3; color: Theme.accent } }
             }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 6
-                Text { visible: root.compact; Layout.fillWidth: true; text: framedoubler.exportStatus; color: Theme.t2; elide: Text.ElideRight; font.pixelSize: 11 }
-                VButton { objectName: "export-start"; Layout.fillWidth: !root.compact; primary: !framedoubler.exportRunning; text: framedoubler.exportRunning ? (framedoubler.exportPaused ? qsTr("继续导出") : qsTr("暂停导出")) : qsTr("%1개 파일 변환 시작").arg(framedoubler.exportReadyCount); enabled: framedoubler.exportRunning || (framedoubler.exportReadyCount > 0 && (!root.customOutput || framedoubler.exportRateControl === 2 || bitrateEditor.acceptableInput)); onClicked: framedoubler.exportRunning ? framedoubler.pauseExport(!framedoubler.exportPaused) : framedoubler.startExport() }
-                VButton { objectName: "export-cancel"; visible: framedoubler.exportRunning; text: qsTr("取消"); onClicked: framedoubler.cancelExport() }
-            }
-            // The one remaining-time readout (the old page had two); it holds still while paused.
-            Note { objectName: "export-eta"; visible: !root.compact; text: framedoubler.exportRunning ? qsTr("已编码 ") + framedoubler.exportEncoded + qsTr(" 帧") + (framedoubler.exportPaused ? qsTr(" · 已暂停") : framedoubler.exportEtaSeconds > 0 ? qsTr(" · 当前文件剩余约 ") + framedoubler.formatTime(framedoubler.exportEtaSeconds) : "") + qsTr(" · 等待 ") + framedoubler.exportQueueCount + qsTr(" 项") : qsTr("取消后可重新开始；已完成文件会跳过。") }
         }
     }
 
-    // --- middle: picture, then the trim card ------------------------------
-    Rectangle {
-        id: vwrap
-        objectName: "export-preview-card"
-        x: root.geometry.preview.x; y: root.geometry.preview.y
-        width: root.geometry.preview.width; height: root.geometry.preview.height
-        visible: !root.compact || root.compactTab === 1
-        radius: Theme.rCard
-        color: Theme.videoBlack
-        border.width: 1
-        border.color: Theme.stroke
-        clip: true
-
-        Item {
-            id: videoArea
-            objectName: "videoArea"
-            anchors.fill: parent
-            // 分屏对比 on the export preview: drag the divider across the picture.
-            MouseArea {
-                objectName: "export-compare-drag"
-                anchors.fill: parent
-                enabled: root.hasPreview && framedoubler.compareMode === 2
-                visible: enabled
-                cursorShape: Qt.SplitHCursor
-                preventStealing: true
-                function drag(mouse) {
-                    const content = videoArea.Window.contentItem
-                    let host = null
-                    for (let i = 0; content && i < content.children.length; ++i)
-                        if (content.children[i].objectName === "videoHost") host = content.children[i]
-                    const p = videoArea.mapToItem(content, mouse.x, mouse.y)
-                    framedoubler.setCompareSplitAt(host && host.width > 0 ? (p.x - host.x) / host.width : mouse.x / width)
-                }
-                onPressed: mouse => drag(mouse)
-                onPositionChanged: mouse => { if (pressed) drag(mouse) }
-            }
-            // The engine's status line is the player's long diagnostic once a source
-            // closes (the export now closes playback); the preview says what it is for.
-            Text {
-                anchors.centerIn: parent
-                width: parent.width - 40
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                visible: !root.hasPreview
-                text: framedoubler.exportQueueModel.count === 0 ? qsTr("미리 볼 동영상을 추가하세요.")
-                      : framedoubler.exportRunning ? qsTr("导出进行中，预览已关闭，显卡留给导出") + "\n" + qsTr("点左侧文件可重新预览（会和导出抢显卡）") : qsTr("点左侧文件预览")
-                color: Theme.t3
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fsH3
-            }
-            // .exp .compare .lb: which side is which. Each label is cut out of the
-            // native video (videoCover) so it shows above the picture.
-            Repeater {
-                model: framedoubler.compareMode === 2 && root.hasPreview ? [{ t: qsTr("原画"), left: true }, { t: qsTr("增强后（预览）"), left: false }] : []
-                delegate: Rectangle {
-                    required property var modelData
-                    objectName: "export-compare-label-" + (modelData.left ? "left" : "right")
-                    readonly property bool videoCover: true
-                    property real coverRadius: 6
-                    x: modelData.left ? 10 : videoArea.width - width - 10
-                    y: 10
-                    width: lb.implicitWidth + 16
-                    height: lb.implicitHeight + 8
-                    radius: 6
-                    color: Qt.rgba(0, 0, 0, 0.6)
-                    Text { id: lb; anchors.centerIn: parent; text: modelData.t; color: "#FFFFFF"; font.family: Theme.fontUi; font.pixelSize: 11 }
-                }
-            }
-        }
-    }
-
-    Rectangle {
-        id: trimCard
-        objectName: "export-trim-card"
-        x: root.geometry.trim.x; y: root.geometry.trim.y
-        width: root.geometry.trim.width; height: root.geometry.trim.height
-        visible: !root.compact || root.compactTab === 1
-        radius: Theme.rCard
-        color: Theme.card
-        border.width: 1
-        border.color: Theme.stroke
-        // 入点 / 出点 (user request 2026-09-29): play or scrub to a spot, then
-        // mark it. One timeline shows the playhead, the kept range and both marks.
-        readonly property bool editable: root.hasPreview && framedoubler.exportSelectionEditable && framedoubler.duration > 0
-        readonly property real inAt: framedoubler.exportTrimStart
-        readonly property real outAt: framedoubler.exportTrimEnd > 0 ? framedoubler.exportTrimEnd : framedoubler.duration
-        function frac(t) { return framedoubler.duration > 0 ? Math.max(0, Math.min(1, t / framedoubler.duration)) : 0 }
-        function markIn() {
-            if (!editable) return
-            const t = framedoubler.position
-            if (t >= outAt - 0.05) { framedoubler.exportTrimEnd = 0 }
-            framedoubler.exportTrimStart = t
-        }
-        function markOut() {
-            if (!editable) return
-            const t = framedoubler.position
-            if (t <= inAt + 0.05) { framedoubler.exportTrimStart = 0 }
-            framedoubler.exportTrimEnd = t >= framedoubler.duration - 0.05 ? 0 : t
-        }
-        Shortcut { sequence: "I"; enabled: trimCard.visible && trimCard.editable && root.visible; onActivated: trimCard.markIn() }
-        Shortcut { sequence: "O"; enabled: trimCard.visible && trimCard.editable && root.visible; onActivated: trimCard.markOut() }
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 8
-            spacing: 4
-            Item {
-                id: timeline
-                objectName: "export-timeline"
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.compact ? 18 : 30
-                property bool scrubbing: false
-                property real scrubFrac: 0
-                readonly property real head: scrubbing ? scrubFrac : trimCard.frac(framedoubler.position)
-                // Film strip: frames along the source (seek-preview decoder).
-                Row {
-                    objectName: "export-filmstrip"
-                    anchors.fill: parent
-                    visible: framedoubler.hasSource && framedoubler.duration > 0 && !framedoubler.isCapture
-                    opacity: 0.55
-                    clip: true
-                    readonly property int count: Math.max(1, Math.floor(width / 46))
-                    Repeater {
-                        model: parent.visible ? parent.count : 0
-                        delegate: Image {
-                            required property int index
-                            width: timeline.width / parent.count
-                            height: timeline.height
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            sourceSize.height: 48
-                            // 2-second buckets, the same keys the seek preview uses.
-                            source: "image://framedoubler-thumb/" + framedoubler.thumbnailGeneration + "/"
-                                    + Math.floor((index + 0.5) / parent.count * framedoubler.duration / 2) * 2000
-                        }
-                    }
-                }
-                Rectangle {
-                    id: rail
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width; height: 6; radius: 3
-                    color: Qt.rgba(1, 1, 1, 0.10)
-                }
-                // The kept range.
-                Rectangle {
-                    objectName: "export-range"
-                    anchors.verticalCenter: rail.verticalCenter
-                    x: trimCard.frac(trimCard.inAt) * timeline.width
-                    width: Math.max(2, (trimCard.frac(trimCard.outAt) - trimCard.frac(trimCard.inAt)) * timeline.width)
-                    height: 6; radius: 3
-                    color: Theme.accent
-                    opacity: 0.55
-                }
-                // In and out marks: brackets that stand above the rail.
-                Repeater {
-                    model: [{ at: trimCard.inAt, isIn: true }, { at: trimCard.outAt, isIn: false }]
-                    delegate: Rectangle {
-                        required property var modelData
-                        x: trimCard.frac(modelData.at) * timeline.width - (modelData.isIn ? 0 : width)
-                        y: 0
-                        width: 3; height: timeline.height
-                        radius: 1
-                        color: Theme.accent
-                        Rectangle {
-                            y: 0; x: modelData.isIn ? 0 : -5
-                            width: 8; height: 3; radius: 1; color: Theme.accent
-                        }
-                        Rectangle {
-                            y: parent.height - 3; x: modelData.isIn ? 0 : -5
-                            width: 8; height: 3; radius: 1; color: Theme.accent
-                        }
-                    }
-                }
-                // Playhead.
-                Rectangle {
-                    objectName: "export-playhead"
-                    width: 12; height: 12; radius: 6
-                    color: "#FFFFFF"
-                    anchors.verticalCenter: rail.verticalCenter
-                    x: timeline.head * timeline.width - width / 2
-                    visible: framedoubler.duration > 0
-                }
-                Timer {
-                    id: exportScrub
-                    // Restarted on every move (see CineBar.qml).
-                    interval: 250
-                    onTriggered: if (timeline.scrubbing) framedoubler.seekTo(timeline.scrubFrac * framedoubler.duration)
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: framedoubler.duration > 0 && !framedoubler.isCapture
-                    cursorShape: Qt.PointingHandCursor
-                    preventStealing: true
-                    function f(x) { return Math.max(0, Math.min(1, x / Math.max(1, timeline.width))) }
-                    onPressed: mouse => { timeline.scrubFrac = f(mouse.x); timeline.scrubbing = true }
-                    onPositionChanged: mouse => { if (timeline.scrubbing) { timeline.scrubFrac = f(mouse.x); exportScrub.restart() } }
-                    onReleased: mouse => { exportScrub.stop(); timeline.scrubbing = false; framedoubler.seekTo(f(mouse.x) * framedoubler.duration) }
-                    onCanceled: { exportScrub.stop(); timeline.scrubbing = false }
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                VButton { icon: true; ghost: true; enabled: root.hasPreview; iconName: (framedoubler.running && !framedoubler.paused) ? "pause" : "play"; onClicked: framedoubler.togglePlayPause() }
-                Text {
-                    text: root.hasPreview ? framedoubler.positionText : "0:00"
-                    color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: Theme.fsSmall
-                }
-
-                VButton { objectName: "export-mark-in"; text: qsTr("入点 I"); enabled: trimCard.editable; onClicked: trimCard.markIn() }
-                VButton { objectName: "export-mark-out"; text: qsTr("出点 O"); enabled: trimCard.editable; onClicked: trimCard.markOut() }
-                VSeg {
-                    objectName: "export-compare"
-                    enabled: root.hasPreview
-                    options: [{ id: "0", label: qsTr("增强") }, { id: "2", label: qsTr("对比") }]
-                    current: framedoubler.compareMode === 2 ? "2" : "0"
-                    onPicked: id => framedoubler.compareMode = Number(id)
-                }
-                VButton {
-                    objectName: "export-mark-clear"
-                    text: qsTr("清除"); ghost: true
-                    enabled: trimCard.editable && (framedoubler.exportTrimStart > 0 || framedoubler.exportTrimEnd > 0)
-                    onClicked: { framedoubler.exportTrimStart = 0; framedoubler.exportTrimEnd = 0 }
-                }
-                Item { Layout.fillWidth: true }
-            }
-            Text {
-                Layout.fillWidth: true
-                visible: !root.compact
-                text: qsTr("导出 ") + framedoubler.formatTime(trimCard.inAt) + " — " + framedoubler.formatTime(trimCard.outAt)
-                color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: 11
-                elide: Text.ElideRight
-            }
+    // Test switch --export-preview: preview and play the first queued file once it is read.
+    Timer {
+        interval: 500; repeat: true
+        running: typeof vyTest !== "undefined" && vyTest.exportPreview === true && !root.fp.playing
+        onTriggered: {
+            if (root.fp.loaded) { root.fp.play(); return }
+            const first = framedoubler.exportQueueModel.get(0)
+            if (first.itemId && !first.inspecting && !root.fp.path.length) framedoubler.previewExportItem(first.itemId)
         }
     }
 
     // [data-in] entrance order from pages-b.js PAGES.exp.
     VRise { target: head; d: 0 }
     VRise { target: queueCard; d: 1 }
-    VRise { target: vwrap; d: 2 }
-    VRise { target: trimCard; d: 3 }
+    VRise { target: centerCard; d: 2 }
     VRise { target: rightCol; d: 2 }
 }

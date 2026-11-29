@@ -86,6 +86,7 @@ Rectangle {
     readonly property alias headerItem: header
     property bool compactHeader: false
     property bool bypassed: false
+    property bool strikeBypassed: true
 
     readonly property int headerHeight: Math.max(compactHeader ? 42 : 48, headerText.implicitHeight + 10)
     // Space between the header's hairline and the first body row: a body that
@@ -152,7 +153,7 @@ Rectangle {
                         Layout.fillWidth: true
                         text: acc.title
                         color: acc.bypassed ? Theme.t3 : Theme.t1
-                        font.strikeout: acc.bypassed
+                        font.strikeout: acc.bypassed && acc.strikeBypassed
                         font.family: Theme.fontUi
                         font.pixelSize: 13
                         font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold

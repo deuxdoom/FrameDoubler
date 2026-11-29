@@ -199,7 +199,7 @@ VPage {
                                 id: themePicker
                                 spacing: 12
                                 readonly property var themes: [
-                                    { id: "sunset", tip: qsTr("日落") }, { id: "dusk", tip: qsTr("더스크") },
+                                    { id: "sunset", tip: qsTr("日落") }, { id: "dusk", tip: qsTr("황혼") },
                                     { id: "alien", tip: qsTr("에일리언") }, { id: "classic", tip: qsTr("经典") },
                                     { id: "blossom", tip: qsTr("블라썸") }, { id: "ruby", tip: qsTr("루비") },
                                     { id: "mocha", tip: qsTr("모카") }, { id: "nebula", tip: qsTr("네뷸라") },
@@ -1320,11 +1320,23 @@ VPage {
                             }
                         }
                         VRow {
+                            label: qsTr("내려받기 경로")
+                            hint: qsTr("기본은 Veyra GitHub입니다. 그곳에서 받지 못하면 FrameDoubler 백업 릴리스에서 한 번 더 받습니다.")
+                            hintBelow: true
+                            VSeg {
+                                objectName: "set-runtime-source"
+                                enabled: root.runtimeState.active !== true
+                                options: [{ id: "veyra", label: "Veyra GitHub" }, { id: "framedoubler", label: qsTr("FrameDoubler (백업)") }]
+                                current: framedoubler.preferences.runtimeSource === "framedoubler" ? "framedoubler" : "veyra"
+                                onPicked: id => framedoubler.setPreference("runtimeSource", id)
+                            }
+                        }
+                        VRow {
                             label: qsTr("런타임 관리")
                             hint: root.runtimeState.updateAvailable === true
                                   ? qsTr("%1 버전을 쓰고 있습니다. 업데이트하면 DLSS 초해상도가 %2 버전으로 바뀝니다. 캡처 중이면 다시 시작한 뒤 업데이트합니다.")
                                         .arg(root.runtimeState.version).arg(root.runtimeState.latestVersion)
-                                  : qsTr("FrameDoubler 공식 릴리스에서 내려받아 SHA-256을 확인한 NVIDIA 구성 요소입니다.")
+                                  : qsTr("선택한 경로에서 내려받아 SHA-256을 확인한 NVIDIA 구성 요소입니다.")
                             hintBelow: true
                             Row {
                                 spacing: 6

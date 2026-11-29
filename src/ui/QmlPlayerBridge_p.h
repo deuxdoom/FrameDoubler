@@ -20,6 +20,7 @@
 #include "framedoubler/ui/EffectAvailability.h"
 #include "framedoubler/engine/FrameGenerationSelection.h"
 #include "framedoubler/ui/QmlExportQueueModel.h"
+#include "framedoubler/ui/FilePreview.h"
 #include "framedoubler/ui/PlaylistModel.h"
 #include "framedoubler/ui/UpdateChecker.h"
 #include "framedoubler/ui/UiLanguage.h"
@@ -286,6 +287,7 @@ struct QmlPlayerBridge::Impl {
     // counts come from its snapshot.
     engine::ExportJobManager exportJob;
     QmlExportQueueModel exportQueue{exportJob};
+    FilePreviewPlayer filePreview;
     int exportContainer=0;
     uint64_t exportNotifiedBatch=0;
     engine::ExportJobSnapshot exportSnapshot;
@@ -393,7 +395,8 @@ struct QmlPlayerBridge::Impl {
     // notify with every engine snapshot, so each 60 Hz tick re-read the manifest and
     // rebuilt the page's 49 rows (audit 2026-10-15 B5).
     QVariantList componentList; bool componentListRead = false;
-    ModelAssets* runtimeInstaller = nullptr; // FrameDoubler: NVIDIA runtime from FrameDoubler's release (RuntimeInstall.cpp).
+    ModelAssets* runtimeInstaller = nullptr; // FrameDoubler: NVIDIA runtime download (RuntimeInstall.cpp).
+    bool runtimeFromVeyra = true, runtimeBackupTried = false;
     bool runtimeInstalled = false, runtimeChecked = false;
     // Current: the release this build downloads; legacy: the 3.0.0 runtime (DLSS SR 310.7).
     bool runtimeCurrent = false, runtimeLegacy = false, runtimeUpdating = false, runtimeUpdateAtStart = false;

@@ -1,5 +1,5 @@
-// FrameDoubler downloads the separate NVIDIA runtime release on first run, verifies the ZIP and each
-// required member, then installs runtime/ next to the program (user decision 2026-11-27).
+// FrameDoubler downloads the NVIDIA runtime on first run, verifies the ZIP and each required member,
+// then installs runtime/ next to the program. Veyra's release is the default source; FrameDoubler's is the backup.
 #include "../QmlPlayerBridge_p.h"
 #include "../TranslationAssets.h"
 #include "framedoubler/Brand.h"
@@ -79,6 +79,35 @@ constexpr ModelAsset runtimeAsset{
     .allowAdditionalFiles = true,
 };
 
+// Veyra 2.2.2 carries the same 310.9.16 files; only its release manifest differs.
+constexpr auto veyraRuntimeFiles = [] {
+    auto files = std::to_array(runtimeFiles);
+    for (auto& file : files) {
+        if (std::string_view(file.name) == "experimental/release-runtime-manifest.json") {
+            file.sha256 = "f3a85e24cbbe770bd6ba3fdbac26c62c86223baceedf6a0f0520d767ed71a641";
+            file.bytes = 30212;
+        }
+    }
+    return files;
+}();
+constexpr ModelAsset veyraRuntimeAsset{
+    .destination = runtimeAsset.destination,
+    .url = brand::kVeyraRuntimeDownloadUrl,
+    .bytes = 753078836,
+    .sha256 = "f0cc58393401c72718a12c830f6dd60d1d924b937b0463eee1b2a9da3819c037",
+    .members = veyraRuntimeFiles,
+    .archivePrefix = "Veyra-2.2.2-NVIDIA-win64-portable/versions/2.2.2/runtime/",
+    .stripComponents = 4,
+    .verifyExisting = true,
+    .allowAdditionalFiles = true,
+};
+// Test switch FRAMEDOUBLER_TEST_RUNTIME_VEYRA_FAIL: a missing Veyra asset, to exercise the backup.
+constexpr ModelAsset missingVeyraRuntimeAsset = [] {
+    auto asset = veyraRuntimeAsset;
+    asset.url = "https://github.com/Likely7/Veyra-NRVideo/releases/download/v0.0.0/missing-runtime.zip";
+    return asset;
+}();
+
 // Keep already installed 3.0.0 runtimes usable after an app update.
 constexpr auto legacyRuntimeFiles = [] {
     auto files = std::to_array(runtimeFiles);
@@ -106,6 +135,10 @@ constexpr const char* kRuntimeVersion = "310.9.16";
 constexpr const char* kLegacyRuntimeVersion = "310.7.0";
 QString runtimeRoot() { return QString::fromStdWString(runtime::applicationRoot().wstring()); }
 bool downloadsDisabled() { return qEnvironmentVariableIsSet("FRAMEDOUBLER_NO_RUNTIME_DOWNLOAD"); }
+const ModelAsset& sourceAsset(bool veyra) {
+    if (!veyra) return runtimeAsset;
+    return qEnvironmentVariableIsSet("FRAMEDOUBLER_TEST_RUNTIME_VEYRA_FAIL") ? missingVeyraRuntimeAsset : veyraRuntimeAsset;
+}
 // A loaded runtime DLL keeps the folder from being replaced.
 bool runtimeModulesLoaded() {
     const auto folder = runtime::applicationRoot() / runtimeAsset.destination;
@@ -123,7 +156,7 @@ QVariantMap QmlPlayerBridge::runtimeInstall() const {
     if (!impl_->runtimeChecked) {
         impl_->runtimeChecked = true;
         const auto root = runtimeRoot();
-        impl_->runtimeCurrent = ModelAssets::verify(root, runtimeAsset, false);
+        impl_->runtimeCurrent = ModelAssets::verify(root, runtimeAsset, false) || ModelAssets::verify(root, veyraRuntimeAsset, false);
         impl_->runtimeLegacy = !impl_->runtimeCurrent && ModelAssets::verify(root, legacyInstalledRuntime, false);
         impl_->runtimeInstalled = impl_->runtimeCurrent || impl_->runtimeLegacy;
         // Set by updateRuntime() before a restart; read once so a failed update cannot loop.
@@ -138,7 +171,9 @@ QVariantMap QmlPlayerBridge::runtimeInstall() const {
     }
     const auto* job = impl_->runtimeInstaller;
     const bool active = job && job->downloading();
-    const qint64 got = job ? std::min(job->received(), runtimeAsset.bytes) : 0;
+    const bool veyra = job ? impl_->runtimeFromVeyra : impl_->prefs.value(QStringLiteral("runtimeSource")).toString() != QLatin1String("framedoubler");
+    const ModelAsset& asset = sourceAsset(veyra);
+    const qint64 got = job ? std::min(job->received(), asset.bytes) : 0;
     const bool missing = impl_->runtimeUpdating ? !impl_->runtimeCurrent : !impl_->runtimeInstalled;
     return {
         {"installed", impl_->runtimeInstalled},
@@ -152,15 +187,23 @@ QVariantMap QmlPlayerBridge::runtimeInstall() const {
         {"active", active},
         {"failed", job && !active && missing},
         {"disabled", downloadsDisabled()},
-        {"percent", int(got * 100 / runtimeAsset.bytes)},
+        {"percent", int(got * 100 / asset.bytes)},
         {"receivedMB", double(got) / 1048576.0},
-        {"totalMB", double(runtimeAsset.bytes) / 1048576.0},
+        {"totalMB", double(asset.bytes) / 1048576.0},
         {"status", job ? job->status() : QString()},
-        {"source", QString::fromLatin1(brand::kRuntimeReleaseUrl)},
+        {"source", QString::fromLatin1(veyra ? brand::kVeyraRuntimeReleaseUrl : brand::kRuntimeReleaseUrl)},
+        {"sourceId", veyra ? QStringLiteral("veyra") : QStringLiteral("framedoubler")},
+        {"backup", job && !veyra && impl_->runtimeBackupTried},
     };
 }
 
 void QmlPlayerBridge::installRuntime() {
+    if (impl_->runtimeInstaller && impl_->runtimeInstaller->downloading()) return;
+    impl_->runtimeBackupTried = false;
+    startRuntimeDownload(impl_->prefs.value(QStringLiteral("runtimeSource")).toString() != QLatin1String("framedoubler"));
+}
+
+void QmlPlayerBridge::startRuntimeDownload(bool veyra) {
     auto& job = impl_->runtimeInstaller;
     if (job && job->downloading()) return;
     if (downloadsDisabled()) {
@@ -168,7 +211,9 @@ void QmlPlayerBridge::installRuntime() {
         return;
     }
     if (job) job->deleteLater();
-    job = new ModelAssets(runtimeRoot(), std::span(&runtimeAsset, 1));
+    impl_->runtimeFromVeyra = veyra;
+    const ModelAsset& asset = sourceAsset(veyra);
+    job = new ModelAssets(runtimeRoot(), std::span(&asset, 1));
     job->setParent(this);
     job->refreshInstalled();
     if (job->installed()) {
@@ -190,11 +235,18 @@ void QmlPlayerBridge::installRuntime() {
                 refreshComponentList();
             } else {
                 framedoubler::log::warn("runtime-install", "not installed: " + current->status().toStdString());
+                // A failed Veyra download falls back once to FrameDoubler's release.
+                if (impl_->runtimeFromVeyra && !impl_->runtimeBackupTried) {
+                    impl_->runtimeBackupTried = true;
+                    framedoubler::log::info("runtime-install", "trying the FrameDoubler backup release");
+                    QMetaObject::invokeMethod(this, [this] { startRuntimeDownload(false); }, Qt::QueuedConnection);
+                }
             }
         }
         emit runtimeInstallChanged();
     });
-    framedoubler::log::info("runtime-install", std::format("download {} -> {}/runtime", runtimeAsset.url, runtimeRoot().toStdString()));
+    framedoubler::log::info("runtime-install", std::format("download source={} {} -> {}/runtime", veyra ? "veyra" : "framedoubler",
+                                                           asset.url, runtimeRoot().toStdString()));
     job->download();
     emit runtimeInstallChanged();
 }
@@ -227,6 +279,7 @@ void QmlPlayerBridge::openRuntimeFolder() {
 }
 
 void QmlPlayerBridge::cancelRuntimeInstall() {
+    impl_->runtimeBackupTried = true;  // a cancel is not a failure to recover from
     if (impl_->runtimeInstaller && impl_->runtimeInstaller->downloading()) impl_->runtimeInstaller->cancel();
 }
 

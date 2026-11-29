@@ -1677,10 +1677,10 @@ VPage {
                             switchObjectName: "list-nr-master"
                             on: framedoubler.nrAnyEnabled
                             bypassed: framedoubler.nrLayers.length > 0 && !framedoubler.nrAnyEnabled
+                            strikeBypassed: false
                             onToggled: on => framedoubler.setAllNrEnabled(on)
                             open: true
                             headerActions: [
-                                VTag { text: qsTr("实验"); kind: "exp" },
                                 Row {
                                     objectName: "list-nr-count"
                                     spacing: 3

@@ -68,6 +68,7 @@
 #include "framedoubler/ui/QmlDiskCache.h"
 #include "framedoubler/ui/QmlPlayerBridge.h"
 #include "framedoubler/ui/ThumbnailProvider.h"
+#include "framedoubler/ui/FilePreview.h"
 #include "framedoubler/ui/UiLanguage.h"
 #include "ProfileInstance.h"
 #include "TrayMenu.h"
@@ -931,6 +932,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     QObject::connect(&bridge, &ui::QmlPlayerBridge::thumbnailSourceChanged, &app,
                      [thumbnails](const QString& path) { thumbnails->setSource(path); });
     engine.addImportPath(qmlDirectory());
+    ui::registerFilePreviewTypes();
     engine.rootContext()->setContextProperty(QStringLiteral("framedoubler"), &bridge);
     bridge.setQmlEngine(&engine);   // Qt.uiLanguage drives the per-language font (Theme.qml)
 
@@ -989,6 +991,8 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
             testOptions.insert(QStringLiteral("hudDetect"), true);
         } else if (a == QLatin1String("--auto-capture")) {
             testOptions.insert(QStringLiteral("autoCapture"), true);
+        } else if (a == QLatin1String("--export-preview")) {
+            testOptions.insert(QStringLiteral("exportPreview"), true);
         } else if (a == QLatin1String("--tab") && hasValue) {
             testOptions.insert(QStringLiteral("tab"), args.at(++i));
         } else if (a == QLatin1String("--dialog") && hasValue) {
@@ -1082,6 +1086,11 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
                     bridge.setFgAutoMultiplier(true);
                 });
             }
+        } else if (a == QLatin1String("--page-at") && hasValue) {
+            // Test switch: --page-at <ms> <page> switches pages as the navigation rail would.
+            const int atMs = args.at(++i).toInt();
+            const QString page = i + 1 < args.size() ? args.at(++i) : QString();
+            QTimer::singleShot(atMs, &bridge, [&bridge, page] { emit bridge.navigate(page); });
         } else if (a == QLatin1String("--pref-at") && hasValue) {
             // Test switch: set a preference N ms in, exactly as the settings page would,
             // so live-update paths can be checked without clicking.

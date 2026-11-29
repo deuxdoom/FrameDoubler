@@ -108,9 +108,14 @@ void QmlPlayerBridge::setExportSrTargetIndex(int index) {
 }
 
 double QmlPlayerBridge::exportTrimStart() const { return impl_->exportTrimStartSeconds; }
+// The trim belongs to the selected queue file, not to what the engine plays.
+static double selectedExportDuration(const QmlExportQueueModel& queue) {
+    const auto* item = queue.queue().find(queue.selectedId());
+    return item ? item->info.duration : 0.0;
+}
 void QmlPlayerBridge::setExportTrimStart(double seconds) {
     if (!std::isfinite(seconds)) return;
-    const double duration = impl_->snapshot.duration;
+    const double duration = selectedExportDuration(impl_->exportQueue);
     const double end = impl_->exportTrimEndSeconds > 0.0 ? impl_->exportTrimEndSeconds : duration;
     const double maxStart = end > 0.05 ? end - 0.05 : 0.0;
     const double value = std::clamp(seconds, 0.0, std::max(0.0, maxStart));
@@ -124,7 +129,7 @@ void QmlPlayerBridge::setExportTrimStart(double seconds) {
 double QmlPlayerBridge::exportTrimEnd() const { return impl_->exportTrimEndSeconds; }
 void QmlPlayerBridge::setExportTrimEnd(double seconds) {
     if (!std::isfinite(seconds)) return;
-    const double duration = impl_->snapshot.duration;
+    const double duration = selectedExportDuration(impl_->exportQueue);
     const double sourceEnd = duration > 0.0 ? duration : seconds;
     const double value = std::clamp(seconds, 0.0, std::max(0.0, sourceEnd));
     const double start = impl_->exportTrimStartSeconds;

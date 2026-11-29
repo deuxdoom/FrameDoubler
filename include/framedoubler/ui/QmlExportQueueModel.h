@@ -2,6 +2,7 @@
 #include "framedoubler/engine/ExportQueue.h"
 #include <QAbstractListModel>
 #include <QStringList>
+#include <QVariantMap>
 
 namespace framedoubler::ui {
 class QmlExportQueueModel final:public QAbstractListModel {
@@ -9,7 +10,9 @@ class QmlExportQueueModel final:public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(qulonglong selectedId READ selectedId WRITE setSelectedId NOTIFY changed)
 public:
-    enum Role {ItemId=Qt::UserRole+1,Name,Input,Output,State,Progress,Note,Duration,Current,Locked,Inspecting};
+    enum Role {ItemId=Qt::UserRole+1,Name,Input,Output,State,Progress,Note,Duration,Current,Locked,Inspecting,Info};
+    // Source facts for the list rows and the details card; empty until the file is read.
+    static QVariantMap sourceInfo(const engine::ExportMediaInfo& info);
     explicit QmlExportQueueModel(engine::ExportJobManager& worker,QObject* parent=nullptr);
     int rowCount(const QModelIndex& parent={})const override;
     QVariant data(const QModelIndex& index,int role)const override;

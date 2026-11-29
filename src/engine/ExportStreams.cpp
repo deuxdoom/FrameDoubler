@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <deque>
 #include <format>
 #include <limits>
@@ -11,6 +12,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libavcodec/codec_desc.h>
+#include <libavutil/pixdesc.h>
 }
 namespace framedoubler::engine {
 namespace {
@@ -18,6 +20,26 @@ std::string utf8(const std::wstring& s){const int n=WideCharToMultiByte(CP_UTF8,
 std::wstring wide(const char* s){if(!s)return {};const int n=MultiByteToWideChar(CP_UTF8,0,s,-1,nullptr,0);std::wstring r(n,0);MultiByteToWideChar(CP_UTF8,0,s,-1,r.data(),n);if(!r.empty())r.pop_back();return r;}
 std::string metadata(AVDictionary* m,const char* key){const auto e=av_dict_get(m,key,nullptr,0);return e?e->value:"";}
 bool avError(std::wstring& error,const wchar_t* stage,int code){char detail[AV_ERROR_MAX_STRING_SIZE]{};av_strerror(code,detail,sizeof(detail));error=std::format(L"{}：{}（{}）",stage,wide(detail),code);log::error("export-streams",utf8(error));return false;}
+int64_t streamBitrate(const AVStream* s){
+    if(s->codecpar->bit_rate>0)return s->codecpar->bit_rate;
+    for(const char* key:{"BPS","BPS-eng"})if(const auto e=av_dict_get(s->metadata,key,nullptr,0))return std::strtoll(e->value,nullptr,10);
+    return 0;
+}
+void describeSource(AVFormatContext* input,int video,ExportSourceInfo& s){
+    const AVStream* stream=input->streams[video];const auto* cp=stream->codecpar;
+    s.container=input->iformat->name;s.codec=avcodec_get_name(cp->codec_id);
+    if(const char* profile=avcodec_profile_name(cp->codec_id,cp->profile))s.profile=profile;
+    s.width=cp->width;s.height=cp->height;
+    if(cp->sample_aspect_ratio.num>0&&cp->sample_aspect_ratio.den>0)s.aspect=av_q2d(cp->sample_aspect_ratio);
+    const AVRational rate=stream->avg_frame_rate.num>0&&stream->avg_frame_rate.den>0?stream->avg_frame_rate:stream->r_frame_rate;
+    if(rate.num>0&&rate.den>0)s.frameRate=av_q2d(rate);
+    if(const auto* desc=av_pix_fmt_desc_get(AVPixelFormat(cp->format))){s.pixelFormat=desc->name;s.bitDepth=desc->comp[0].depth;}
+    if(cp->color_space!=AVCOL_SPC_UNSPECIFIED)if(const char* n=av_color_space_name(cp->color_space))s.colorSpace=n;
+    if(cp->color_trc!=AVCOL_TRC_UNSPECIFIED)if(const char* n=av_color_transfer_name(cp->color_trc))s.transfer=n;
+    if(cp->color_primaries!=AVCOL_PRI_UNSPECIFIED)if(const char* n=av_color_primaries_name(cp->color_primaries))s.primaries=n;
+    s.videoBitrate=streamBitrate(stream);s.totalBitrate=input->bit_rate>0?input->bit_rate:0;
+    if(input->pb)s.fileSize=std::max<int64_t>(0,avio_size(input->pb));
+}
 bool textSubtitle(AVCodecID id){const auto d=avcodec_descriptor_get(id);return d&&(d->props&AV_CODEC_PROP_TEXT_SUB);}
 bool validPgsPacket(const AVPacket& packet){
     // Some Matroska compression methods are unavailable in the shipped media
@@ -77,6 +99,7 @@ bool ExportStreams::prepare(const std::wstring& path,AVFormatContext* output,con
     p.info.duration=p.input->duration==AV_NOPTS_VALUE?0:p.input->duration/double(AV_TIME_BASE);
     p.video=av_find_best_stream(p.input,AVMEDIA_TYPE_VIDEO,-1,-1,nullptr,0);
     if(p.video<0){error=L"文件中没有可导出的视频轨道";return false;}
+    describeSource(p.input,p.video,p.info.source);
     const std::string_view format=p.input->iformat->name;
     if((p.input->streams[p.video]->disposition & AV_DISPOSITION_ATTACHED_PIC) ||
        format.starts_with("image2") || format.ends_with("_pipe") || format=="gif" || format=="apng"){
@@ -97,6 +120,7 @@ bool ExportStreams::prepare(const std::wstring& path,AVFormatContext* output,con
         const bool audio=cp->codec_type==AVMEDIA_TYPE_AUDIO,subtitle=cp->codec_type==AVMEDIA_TYPE_SUBTITLE;
         if(!audio&&!subtitle)continue;
         ExportTrackInfo t;t.index=int(i);t.audio=audio;t.subtitle=subtitle;t.channels=cp->ch_layout.nb_channels;
+        t.sampleRate=cp->sample_rate;t.bitrate=streamBitrate(source);
         t.codec=avcodec_get_name(cp->codec_id);t.language=metadata(source->metadata,"language");t.title=metadata(source->metadata,"title");
         t.defaultTrack=(source->disposition&AV_DISPOSITION_DEFAULT)!=0;t.forced=(source->disposition&AV_DISPOSITION_FORCED)!=0;
         t.selected=chosen(audio?options.audio:options.subtitles,int(i),audio&&int(i)==defaultAudio);

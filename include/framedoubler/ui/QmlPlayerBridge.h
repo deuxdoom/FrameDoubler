@@ -495,6 +495,8 @@ class QmlPlayerBridge : public QObject {
     // Export queue rows: [{name, input, output, state, progress, note, current}].
     Q_PROPERTY(QVariantList exportItems READ exportItems NOTIFY exportChanged)
     Q_PROPERTY(QObject* exportQueueModel READ exportQueueModel CONSTANT)
+    Q_PROPERTY(QObject* filePreview READ filePreview CONSTANT)
+    Q_PROPERTY(QVariantMap exportSelectedInfo READ exportSelectedInfo NOTIFY exportChanged)
     Q_PROPERTY(int exportContainer READ exportContainer WRITE setExportContainer NOTIFY exportChanged)
     Q_PROPERTY(int exportReadyCount READ exportReadyCount NOTIFY exportChanged)
     Q_PROPERTY(QVariantList exportTracks READ exportTracks NOTIFY exportChanged)
@@ -668,6 +670,7 @@ public:
     void setFgEnabled(bool enabled);
     QVariantMap runtimeInstall() const;
     Q_INVOKABLE void installRuntime();
+    void startRuntimeDownload(bool veyra);
     Q_INVOKABLE void cancelRuntimeInstall();
     Q_INVOKABLE void restartAfterRuntimeInstall();
     // Replaces an older installed runtime; restarts first when its DLLs are in use.
@@ -1144,6 +1147,8 @@ public:
     Q_INVOKABLE bool colourPaste();
     QVariantList exportItems() const;
     QObject* exportQueueModel() const;
+    QObject* filePreview() const;
+    QVariantMap exportSelectedInfo() const;
     int exportContainer() const;void setExportContainer(int value);
     int exportReadyCount() const;
     QVariantList exportTracks() const;
@@ -1151,7 +1156,6 @@ public:
     bool exportSelectionEditable() const;
     bool exportCompletionSound() const;void setExportCompletionSound(bool enabled);
     Q_INVOKABLE void addExportFiles(const QStringList& paths);
-    Q_INVOKABLE void addCurrentExportFile();
     Q_INVOKABLE void previewExportItem(qulonglong id);
     Q_INVOKABLE void setExportTrackPolicy(bool audio,int policy);
     Q_INVOKABLE void toggleExportTrack(bool audio,int index,bool keep);
