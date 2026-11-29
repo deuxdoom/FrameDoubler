@@ -5,14 +5,14 @@ Rectangle {
     id: rail
     property string current: "pro"
     property var topItems: [
-        { id: "home", icon: "home", label: qsTr("홈") },
-        { id: "min", icon: "tv", label: qsTr("간단 모드") },
-        { id: "pro", icon: "sliders", label: qsTr("프로 모드") },
-        { id: "exp", icon: "film", label: qsTr("파일 변환") }
+        { id: "home", icon: "home", tint: "#FF9A70", label: qsTr("홈") },
+        { id: "min", icon: "tv", tint: "#F5C451", label: qsTr("간단 모드") },
+        { id: "pro", icon: "sliders", tint: "#8CDBD9", label: qsTr("프로 모드") },
+        { id: "exp", icon: "film", tint: "#C7AEF8", label: qsTr("파일 변환") }
     ]
     property var bottomItems: [
-        { id: "help", icon: "info", label: qsTr("도움말") },
-        { id: "set", icon: "settings", label: qsTr("설정") }
+        { id: "help", icon: "info", tint: "#7FB8FF", label: qsTr("도움말") },
+        { id: "set", icon: "settings", tint: "#B9C3D1", label: qsTr("설정") }
     ]
     signal requestPage(string id)
     signal requestHelp()
@@ -55,6 +55,8 @@ Rectangle {
             VIcon {
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: button.modelData.icon
+                // A colour of its own per destination; the shared icon tints repeat blue.
+                color: button.modelData.tint
                 size: 18
                 opacity: button.on || hover.hovered ? 1 : 0.78
             }
