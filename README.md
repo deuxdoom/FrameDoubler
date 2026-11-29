@@ -14,7 +14,7 @@
   <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=flat&logo=github&logoColor=white&label=RELEASE&labelColor=2f353a&color=FF6B3D" alt="RELEASE"></a>
   <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/latest/total?style=flat&logo=github&logoColor=white&label=DOWNLOADS@LATEST&labelColor=2f353a" alt="Downloads Latest"></a>
   <a href="https://github.com/deuxdoom/FrameDoubler/releases"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/total?style=flat&logo=github&logoColor=white&label=DOWNLOADS&labelColor=2f353a" alt="Downloads Total"></a>
-  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%2011%20X64-0078d4?style=flat&logo=windows&logoColor=white&labelColor=2f353a" alt="Platform">
+  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%2010%20%7C%2011%20X64-0078d4?style=flat&logo=windows&logoColor=white&labelColor=2f353a" alt="Platform">
   <a href="#license"><img src="https://img.shields.io/badge/LICENSE-GPL--3.0-2563eb?style=flat&labelColor=2f353a" alt="LICENSE"></a>
 </p>
 
@@ -26,7 +26,13 @@
   <a href="https://github.com/Likely7/Veyra-NRVideo"><img src="https://img.shields.io/badge/BASED%20ON-Veyra-f97316?style=flat&labelColor=2f353a" alt="Based on Veyra"></a>
 </p>
 
-![프레임 생성 패널을 연 FrameDoubler 프로 모드](assets/screenshots/pro-mode.webp)
+<p align="center">
+  <a href="assets/screenshots/compare-30-60fps.mp4">
+    <img src="assets/screenshots/compare-30-60fps.webp" alt="한 주행 장면의 왼쪽은 30fps, 오른쪽은 프레임 생성을 적용한 60fps로 재생되는 비교 영상" width="100%">
+  </a>
+  <br>
+  <sub>왼쪽 30fps 원본 · 오른쪽 60fps FG 적용 · 이미지를 누르면 14초 영상이 열립니다. 30fps 쪽은 FG 적용 녹화본에서 프레임을 하나씩 걸러 재현했습니다.</sub>
+</p>
 
 ---
 
@@ -70,7 +76,7 @@ flowchart LR
 ```
 
 - **중복 프레임 제거**는 화면을 비교해 반복된 장면을 건너뜁니다. 자동 모드는 게임이 30fps인지 60fps인지 스스로 판단합니다.
-- **프레임 생성**은 NVIDIA VFG(2~8배)와 DLSS 프레임 생성 중에서 고릅니다. 새 프로필은 VFG를 기본으로 고르며, 프레임 생성 자체는 꺼진 상태로 시작합니다.
+- **프레임 생성**은 NVIDIA VFG와 DLSS 프레임 생성 중에서 고르고, 배율은 1X·2X·3X·4X 버튼으로 정합니다. 새 프로필은 VFG를 기본으로 고르며, 프레임 생성 자체는 꺼진 상태로 시작합니다.
 - **HUD 잠금·크로스헤어 유지**는 점수판이나 조준점처럼 움직이지 않는 화면 요소가 보간되면서 흔들리지 않도록 원래 모양을 유지합니다.
 
 ---
@@ -81,9 +87,9 @@ flowchart LR
 
 [최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 `FrameDoubler_v`로 시작하는 Windows용 ZIP을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
 
-3.0.0을 사용 중이라면 앱의 업데이트 알림에서도 설치할 수 있습니다.
+이전 버전을 사용 중이라면 앱의 업데이트 알림에서도 설치할 수 있습니다.
 
-1. 처음 실행하면 NVIDIA 런타임(약 600MB)을 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)에서 내려받아 설치합니다. 한 번만 설치하면 되고, 앱을 업데이트해도 유지됩니다.
+1. 처음 실행하면 NVIDIA 런타임을 [Veyra 릴리스](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)(약 750MB, 런타임만 설치)에서 내려받습니다. 받지 못하면 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)(약 600MB)에서 한 번 더 받습니다. 경로는 설정 → 구성 요소와 라이선스에서 바꿀 수 있고, 한 번 설치하면 앱을 업데이트해도 유지됩니다.
 2. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
 3. **프로 모드 → 프레임 생성**에서 프레임 생성을 켜고, 30fps 게임이면 중복 프레임 제거를 **자동 제거**로 둡니다.
 4. 실행 중에는 `F4`·`F5`로 프레임 생성과 중복 프레임 제거를 바로 전환하고, `F8`로 녹화를 시작합니다.
@@ -108,29 +114,33 @@ flowchart LR
 <br>
 
 앱 테두리를 숨기고 창을 영상 비율에 맞춥니다. 마우스를 화면 아래쪽 끝으로 가져가면 페이지 이동과 창 조작 막대가 나타납니다. `Tab`으로 프로 모드와 오갈 수 있습니다.
+
+![게임 화면만 보이고 아래쪽에 독이 뜬 간단 모드](assets/screenshots/simple-mode.webp)
 </details>
 
 <details>
 <summary><b>프로 모드</b>: 효과를 조절하고 성능을 확인합니다</summary>
 <br>
 
-프레임 생성, 중복 프레임 제거, NR 화질 개선, 초해상도(DLSS SR·RTX Video SR·NIS), RTX Video HDR, 색 보정, 안티에일리어싱을 한 화면에서 다룹니다. 아래쪽에는 제출 프레임률, 1% low, 단계별 GPU 처리 시간, 지연이 실시간으로 표시됩니다. 빠른 설정과 캡처 진단이 원인에 맞는 설정을 제안합니다.
+프레임 생성, 중복 프레임 제거, NR 화질 개선, 초해상도(DLSS SR·RTX Video SR·NIS), RTX Video HDR, 색 보정, 안티에일리어싱을 한 화면에서 다룹니다. 아래쪽에는 제출 프레임률, 1% low, 단계별 GPU 처리 시간, 지연이 실시간으로 표시됩니다. 빠른 설정과 캡처 진단이 원인에 맞는 설정을 제안합니다. 프레임 생성 배율은 1X·2X·3X·4X 버튼으로 고릅니다.
+
+![프레임 생성 패널을 연 FrameDoubler 프로 모드](assets/screenshots/pro-mode.webp)
 </details>
 
 <details>
 <summary><b>파일 변환</b>: 저장한 30fps 영상을 60fps로 바꿉니다</summary>
 <br>
 
-여러 파일을 대기열에 넣고 VFG 또는 DLSS 프레임 생성으로 변환합니다. 원본 비트레이트 유지, 프레임률에 비례한 비트레이트, 사용자 지정 출력 중에서 고르고, 오디오·자막 트랙을 그대로 옮길 수 있습니다. 캡처 카드가 없어도 사용할 수 있습니다.
+여러 파일을 대기열에 넣고 VFG 또는 DLSS 프레임 생성으로 변환합니다. 대기열의 각 파일에 코덱·해상도·프레임률·비트레이트·오디오·용량이 보이고, 파일을 누르면 캡처를 끊지 않고 16:9 미리보기로 재생하며 비트 깊이·색 정보·트랙까지 확인합니다. 원본 비트레이트 유지, 프레임률에 비례한 비트레이트, 사용자 지정 출력 중에서 고르고, 오디오·자막 트랙을 그대로 옮길 수 있습니다. 캡처 카드가 없어도 사용할 수 있습니다.
 
-![대기열과 출력 설정을 보여 주는 파일 변환 화면](assets/screenshots/file-conversion.webp)
+![대기열, 미리보기와 파일 정보, 출력 설정을 보여 주는 파일 변환 화면](assets/screenshots/file-conversion.webp)
 </details>
 
 <details>
 <summary><b>녹화와 설정</b>: 보이는 그대로 기록합니다</summary>
 <br>
 
-녹화는 고정 프레임률(CFR)이 기본이며, 코덱(H.264·HEVC), 비트레이트, 녹화 프레임률, 2패스 인코딩을 고를 수 있습니다. 즉시 리플레이, 클립 마커, 마이크 혼합, 녹화 보관함과 전후 비교를 제공합니다. 테마(선셋·클래식)와 15개 인터페이스 언어도 설정에서 바꿉니다.
+녹화는 고정 프레임률(CFR)이 기본이며, 코덱(H.264·HEVC), 비트레이트, 녹화 프레임률, 2패스 인코딩을 고를 수 있습니다. 즉시 리플레이, 클립 마커, 마이크 혼합, 녹화 보관함과 전후 비교를 제공합니다. 테마 9가지(선셋·황혼·에일리언 등)와 강조색, 15개 인터페이스 언어, NVIDIA 런타임 업데이트와 내려받기 경로도 설정에서 바꿉니다.
 
 ![녹화 폴더, 화질, 소리 설정을 보여 주는 설정의 녹화 탭](assets/screenshots/recording.webp)
 </details>
@@ -143,7 +153,7 @@ flowchart LR
 
 | 항목 | 기준 |
 | --- | --- |
-| 운영체제 | Windows 11 64비트 |
+| 운영체제 | Windows 10·11 64비트 |
 | GPU | NVIDIA GeForce RTX. VFG는 RTX 40·50(RTX 30은 실험 지원), DLSS 프레임 생성은 GPU와 드라이버가 지원할 때 사용할 수 있습니다 |
 | 캡처 장치 | Windows에서 인식되는 HDMI 캡처 카드(UVC·DirectShow). AVerMedia, Magewell, Blackmagic DeckLink 장치도 지원합니다 |
 | 저장 공간 | 앱 약 170MB, NVIDIA 런타임 약 600MB |

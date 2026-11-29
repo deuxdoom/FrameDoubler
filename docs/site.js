@@ -22,7 +22,7 @@ const english = {
   "heroLead": "Play through your capture card with real-time NVIDIA frame generation. Record the result directly in FrameDoubler.",
   "getWindows": "Download for Windows",
   "seeScreens": "See the app",
-  "platform": "Windows 11 · NVIDIA GeForce RTX",
+  "platform": "Windows 10/11 · NVIDIA GeForce RTX",
   "openSource": "Free and open source",
   "drive": "The 30 fps view is recreated by reducing the recorded frame rate.",
   "original": "Original",
@@ -43,18 +43,10 @@ const english = {
   "outputNote": "New frames fill the gaps between originals.",
   "screensTitle": "From capture to recording.",
   "screensLead": "Connect your capture card from Home. Play in Simple mode or fine-tune video and audio in Pro mode.",
-  "shotPro": "Pro mode",
-  "shotHome": "Home",
-  "shotConv": "File conversion",
-  "shotRec": "Recording settings",
-  "shotProNote": "Choose a frame generation method and quality level, and check frame rate and latency in real time.",
-  "shotHomeNote": "Connect automatically or choose the capture card, video format, and audio input yourself.",
-  "shotConvNote": "Queue existing videos and choose NVIDIA VFG or DLSS Frame Generation for the export.",
-  "shotRecNote": "Set recording format, quality, audio, and Instant Replay in one place.",
   "featureTitle": "Tune the way you play.",
   "featureLead": "Match the output to your display, protect the HUD, and adjust the sharpness and brightness of your game.",
   "fgTitle": "Real-time frame generation",
-  "fgBody": "NVIDIA VFG offers 2× to 8× generation with three quality levels. DLSS Frame Generation is also available. Use adaptive multipliers and frame pacing correction to match the output to your display.",
+  "fgBody": "Pick 1×, 2×, 3×, or 4× with buttons for both NVIDIA VFG and DLSS Frame Generation; VFG offers three quality levels. Use adaptive multipliers and frame pacing correction to match the output to your display.",
   "fgNote": "2× examples · 30 to 60 fps or 60 to 120 fps",
   "hudTitle": "HUD and crosshair protection",
   "hudBody": "Lock the HUD and keep overlays sharp with game presets, automatic HUD detection, and crosshair preservation.",
@@ -72,7 +64,7 @@ const english = {
   "step3": "Enable frame generation",
   "step3Note": "Turn frame generation on in Pro mode. For 30 fps games, set Duplicate Frame Removal to Auto.",
   "os": "Operating system",
-  "osValue": "Windows 11 64-bit",
+  "osValue": "Windows 10/11 64-bit",
   "capture": "Capture",
   "captureValue": "Compatible HDMI capture card",
   "storage": "Disk space",
@@ -95,9 +87,37 @@ const english = {
   "q5": "Where can I find FrameDoubler 2.x?",
   "a5": "View the v2.0.3 release",
   "downloadTitle": "Ready for your next session.",
-  "downloadNote": "Portable ZIP for Windows 11 · Free and open source · GPL-3.0",
+  "downloadNote": "Portable ZIP for Windows 10/11 · Free and open source · GPL-3.0",
   "changelog": "Changelog",
   "basedOn": "Built with contributions from",
+  "placePro": "Pro mode",
+  "tileProTitle": "Video and processing at a glance",
+  "tileProBody": "Toggle effects beside the capture and watch the signal, processing stages and frame rate live.",
+  "placeProFg": "Pro mode · Frame Gen",
+  "tileFgTitle": "1× to 4× frame generation",
+  "tileFgBody": "Pick the multiplier with buttons, together with duplicate frame removal and VFG quality.",
+  "placeProQuality": "Pro mode · Quality",
+  "tileQualityTitle": "Processing order and NR",
+  "tileQualityBody": "See every stage from input to frame generation and stack NR layers to refine the picture.",
+  "placeMin": "Simple mode",
+  "tileMinTitle": "Simple mode, just the game",
+  "tileMinBody": "Show only the game without window chrome; open tools from the dock at the bottom.",
+  "placeHome": "Home",
+  "tileCaptureTitle": "Connect a capture card",
+  "tileCaptureBody": "Choose the device, format and audio, or connect everything at once with Auto connect.",
+  "placeExp": "File conversion",
+  "tileExpTitle": "File conversion and file details",
+  "tileExpBody": "Preview files while the capture keeps running and check codec, resolution and tracks.",
+  "placeSetRec": "Settings · Recording",
+  "tileRecTitle": "Constant frame rate recording",
+  "tileRecBody": "Set H.264 or HEVC, bitrate, audio and instant replay.",
+  "placeSetLook": "Settings · Appearance",
+  "tileLookTitle": "Nine themes",
+  "tileLookBody": "Pick Sunset, Dusk, Alien and more, plus an accent color, from preview tiles.",
+  "placeSetComp": "Settings · Components",
+  "tileCompTitle": "NVIDIA runtime management",
+  "tileCompBody": "Check the runtime version and update it from Veyra GitHub or the backup source.",
+  "tourHint": "Select a card to see where it sits on the full screen.",
   "top": "Back to top"
 };
 
@@ -106,13 +126,22 @@ const labels = {
   lang: "Language",
   preview: "City driving frame rate comparison",
   compare: "Divider between 30 fps and 60 fps",
-  tabs: "Select an app screen"
+  tour: "App screen tour",
+  close: "Close",
+  prev: "Previous screen",
+  next: "Next screen"
 };
-const captions = {
-  "pro-mode": ["프레임 생성 방식과 품질을 고르고, 프레임률과 지연을 실시간으로 확인할 수 있습니다.", "shotProNote"],
-  home: ["자동 연결을 누르거나 캡처 카드, 영상 형식, 오디오 입력을 직접 선택할 수 있습니다.", "shotHomeNote"],
-  "file-conversion": ["기존 영상을 대기열에 넣고 VFG나 DLSS 프레임 생성으로 내보낼 수 있습니다.", "shotConvNote"],
-  recording: ["녹화 형식과 품질, 오디오, 즉시 리플레이를 한 곳에서 설정할 수 있습니다.", "shotRecNote"]
+// Each card zooms into part of a full screen; [left, top, width, height] as fractions of that screen.
+const tourFocus = {
+  pro: ["pro-fg", null],
+  fg: ["pro-fg", [0.7367, 0.1663, 0.2461, 0.3337]],
+  quality: ["pro-quality", [0.7367, 0.1575, 0.2461, 0.4925]],
+  min: ["min", null],
+  capture: ["capture", [0.2719, 0.1025, 0.4562, 0.795]],
+  exp: ["exp", [0.0563, 0.1087, 0.6898, 0.7625]],
+  rec: ["set-rec", [0.2344, 0.3187, 0.5, 0.3563]],
+  look: ["set-look", [0.2344, 0.2725, 0.5, 0.2025]],
+  comp: ["set-comp", [0.2344, 0.1338, 0.5, 0.2013]]
 };
 const strings = [...document.querySelectorAll("[data-copy]")].map(element => ({
   element, ko: element.textContent, en: english[element.dataset.copy]
@@ -121,10 +150,10 @@ const accessibleNames = [...document.querySelectorAll("[data-label]")].map(eleme
   element, ko: element.getAttribute("aria-label"), en: labels[element.dataset.label]
 }));
 const languageButtons = [...document.querySelectorAll("[data-lang]")];
-const tabs = [...document.querySelectorAll(".tab")];
-const image = document.querySelector("#shot");
-const caption = document.querySelector("#shot-caption");
-const panel = document.querySelector("#shot-panel");
+const tiles = [...document.querySelectorAll(".tile")];
+const viewer = document.querySelector("#viewer");
+const viewerImage = document.querySelector("#viewer-image");
+const viewerFocus = document.querySelector("#viewer-focus");
 const video = document.querySelector("#preview");
 const playback = document.querySelector("#playback");
 const player = video.parentElement;
@@ -133,41 +162,47 @@ const picture = document.querySelector("#compare-frame");
 const pictureContext = picture.getContext("2d");
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 let language = "ko";
-let activeTab = tabs[0];
+let viewerIndex = 0;
 
-function selectShot(tab, focus = false) {
-  activeTab = tab;
-  for (const candidate of tabs) {
-    candidate.setAttribute("aria-selected", String(candidate === tab));
-    candidate.tabIndex = candidate === tab ? 0 : -1;
+function updateTiles() {
+  for (const tile of tiles) tile.querySelector("img").src = "img/" + language + "-tile-" + tile.dataset.tile + ".webp";
+  if (viewer.open) showTile(viewerIndex);
+}
+
+function showTile(index) {
+  viewerIndex = (index + tiles.length) % tiles.length;
+  const tile = tiles[viewerIndex];
+  const [screen, focus] = tourFocus[tile.dataset.tile];
+  viewerImage.src = "img/" + language + "-" + screen + ".webp";
+  viewerImage.alt = "FrameDoubler · " + tile.querySelector("strong").textContent;
+  document.querySelector("#viewer-place").textContent = tile.querySelector(".tile-place").textContent;
+  document.querySelector("#viewer-title").textContent = tile.querySelector("strong").textContent;
+  document.querySelector("#viewer-body").textContent = tile.querySelector(".tile-copy > span").textContent;
+  document.querySelector("#viewer-count").textContent = (viewerIndex + 1) + " / " + tiles.length;
+  viewerFocus.hidden = !focus;
+  if (focus) {
+    const [left, top, width, height] = focus;
+    Object.assign(viewerFocus.style, {
+      left: left * 100 + "%", top: top * 100 + "%", width: width * 100 + "%", height: height * 100 + "%"
+    });
   }
-  const name = tab.dataset.shot;
-  image.src = "img/" + language + "-" + name + ".webp";
-  image.alt = "FrameDoubler · " + tab.textContent;
-  const [korean, key] = captions[name];
-  caption.textContent = language === "en" ? english[key] : korean;
-  panel.setAttribute("aria-labelledby", tab.id);
-  if (focus) tab.focus();
 }
 
-for (const tab of tabs) {
-  tab.addEventListener("click", () => selectShot(tab));
-  tab.addEventListener("keydown", event => {
-    const index = tabs.indexOf(tab);
-    const destinations = {
-      ArrowRight: (index + 1) % tabs.length,
-      ArrowDown: (index + 1) % tabs.length,
-      ArrowLeft: (index + tabs.length - 1) % tabs.length,
-      ArrowUp: (index + tabs.length - 1) % tabs.length,
-      Home: 0,
-      End: tabs.length - 1
-    };
-    const destination = destinations[event.key];
-    if (!Number.isInteger(destination)) return;
-    event.preventDefault();
-    selectShot(tabs[destination], true);
-  });
-}
+tiles.forEach((tile, index) => tile.addEventListener("click", () => {
+  showTile(index);
+  if (typeof viewer.showModal === "function") viewer.showModal();
+}));
+viewer.addEventListener("click", event => {
+  const action = event.target.closest("[data-viewer]")?.dataset.viewer;
+  if (action === "close" || event.target === viewer) viewer.close();
+  else if (action === "prev") showTile(viewerIndex - 1);
+  else if (action === "next") showTile(viewerIndex + 1);
+});
+viewer.addEventListener("keydown", event => {
+  if (event.key === "ArrowLeft") showTile(viewerIndex - 1);
+  else if (event.key === "ArrowRight") showTile(viewerIndex + 1);
+});
+viewer.addEventListener("close", () => tiles[viewerIndex].focus({preventScroll: true}));
 
 function updatePlaybackLabel() {
   const playing = !video.paused;
@@ -189,7 +224,7 @@ function setLanguage(value) {
   for (const button of languageButtons) {
     button.setAttribute("aria-pressed", String(button.dataset.lang === value));
   }
-  selectShot(activeTab);
+  updateTiles();
   updatePlaybackLabel();
   updateComparisonLabel();
 }
@@ -328,3 +363,34 @@ function scheduleNavigationUpdate() {
 addEventListener("scroll", scheduleNavigationUpdate, {passive: true});
 addEventListener("resize", scheduleNavigationUpdate);
 scheduleNavigationUpdate();
+
+// The latest app release sets the download buttons' ZIP and the version labels; the HTML keeps the last known one.
+const releaseRoot = "https://github.com/deuxdoom/FrameDoubler/releases/";
+function applyRelease(release) {
+  const version = String(release.tag || "").replace(/^v/, "");
+  const zip = release.assets.find(asset => /^FrameDoubler_v\d+\.zip$/i.test(asset.name) && asset.url.startsWith(releaseRoot + "download/"));
+  if (!/^\d+(\.\d+)+$/.test(version) || !zip) return;
+  for (const link of document.querySelectorAll("[data-download]")) link.href = zip.url;
+  for (const label of document.querySelectorAll("[data-version]")) label.textContent = version;
+  if (release.page.startsWith(releaseRoot)) {
+    for (const link of document.querySelectorAll("[data-release-link]")) link.href = release.page;
+  }
+}
+(async () => {
+  try {
+    const cached = JSON.parse(sessionStorage.getItem("fd-release") || "null");
+    if (cached && Date.now() - cached.at < 3600000) { applyRelease(cached.release); return; }
+  } catch {}
+  try {
+    const response = await fetch("https://api.github.com/repos/deuxdoom/FrameDoubler/releases/latest",
+                                 {headers: {Accept: "application/vnd.github+json"}});
+    if (!response.ok) return;
+    const data = await response.json();
+    const release = {
+      tag: data.tag_name, page: String(data.html_url || ""),
+      assets: (data.assets || []).map(asset => ({name: String(asset.name), url: String(asset.browser_download_url)}))
+    };
+    applyRelease(release);
+    try { sessionStorage.setItem("fd-release", JSON.stringify({at: Date.now(), release})); } catch {}
+  } catch {}
+})();

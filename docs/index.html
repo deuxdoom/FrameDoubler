@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FrameDoubler · 콘솔 게임을 위한 실시간 프레임 생성</title>
-<meta name="description" content="캡처 카드의 콘솔 게임을 NVIDIA VFG와 DLSS로 더 부드럽게 즐기고, 고정 프레임률로 녹화하세요. Windows 11용 무료 오픈소스 앱입니다.">
+<meta name="description" content="캡처 카드의 콘솔 게임을 NVIDIA VFG와 DLSS로 더 부드럽게 즐기고, 고정 프레임률로 녹화하세요. Windows 10·11용 무료 오픈소스 앱입니다.">
 <meta name="theme-color" content="#0f1316">
 <link rel="canonical" href="https://deuxdoom.github.io/FrameDoubler/">
 <link rel="icon" href="img/symbol.svg" type="image/svg+xml">
@@ -62,14 +62,14 @@
   <section class="hero">
     <div class="wrap hero-layout">
       <div class="hero-copy">
-        <p class="product">FrameDoubler <span>3.0</span></p>
+        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.0.1" data-release-link>FrameDoubler <span data-version>3.0.1</span></a></p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
         <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/latest" data-copy="getWindows">Windows용 다운로드</a>
+          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.0.1/FrameDoubler_v301.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
-        <p class="hero-meta"><span data-copy="platform">Windows 11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
+        <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
       </div>
       <figure class="demo">
         <div class="player" role="group" aria-label="도심 주행 프레임률 비교" data-label="preview">
@@ -128,22 +128,72 @@
         <h2 data-copy="screensTitle">연결부터 녹화까지, 한 앱에서.</h2>
         <p data-copy="screensLead">홈에서 캡처 카드를 연결하고, 간단 모드에서는 게임에 집중하고, 프로 모드에서는 영상과 오디오를 세밀하게 조정하세요.</p>
       </div>
-      <div class="gallery">
-        <div class="gallery-side">
-          <div class="tabs" role="tablist" aria-label="앱 화면 선택" data-label="tabs">
-            <button class="tab" id="tab-pro-mode" type="button" role="tab" aria-controls="shot-panel" aria-selected="true" data-shot="pro-mode" data-copy="shotPro">프로 모드</button>
-            <button class="tab" id="tab-home" type="button" role="tab" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-shot="home" data-copy="shotHome">홈</button>
-            <button class="tab" id="tab-file-conversion" type="button" role="tab" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-shot="file-conversion" data-copy="shotConv">파일 변환</button>
-            <button class="tab" id="tab-recording" type="button" role="tab" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-shot="recording" data-copy="shotRec">녹화 설정</button>
-          </div>
-          <p id="shot-caption" data-copy="shotProNote">프레임 생성 방식과 품질을 고르고, 프레임률과 지연을 실시간으로 확인할 수 있습니다.</p>
-        </div>
-        <div class="shot-panel" id="shot-panel" role="tabpanel" aria-labelledby="tab-pro-mode" tabindex="0">
-          <img id="shot" src="img/ko-pro-mode.webp" loading="lazy" alt="FrameDoubler 프로 모드">
-        </div>
+      <div class="tour" role="group" data-label="tour" aria-label="앱 화면 둘러보기">
+        <button class="tile tile-hero" type="button" data-tile="pro">
+          <span class="tile-media"><img src="img/ko-tile-pro.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placePro">프로 모드</span>
+          <span class="tile-copy"><strong data-copy="tileProTitle">영상과 처리 상태를 한 화면에서</strong><span data-copy="tileProBody">캡처 화면 옆에서 효과를 켜고 끄며, 신호·처리 단계·프레임률을 실시간으로 봅니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="fg">
+          <span class="tile-media"><img src="img/ko-tile-fg.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeProFg">프로 모드 · 프레임 생성</span>
+          <span class="tile-copy"><strong data-copy="tileFgTitle">1X~4X 프레임 생성</strong><span data-copy="tileFgBody">배율을 버튼으로 고르고 중복 프레임 제거와 VFG 품질을 함께 정합니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="quality">
+          <span class="tile-media"><img src="img/ko-tile-quality.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeProQuality">프로 모드 · 품질</span>
+          <span class="tile-copy"><strong data-copy="tileQualityTitle">처리 순서와 NR</strong><span data-copy="tileQualityBody">입력부터 프레임 생성까지 처리 순서를 보고, NR 층을 쌓아 화질을 다듬습니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="min">
+          <span class="tile-media"><img src="img/ko-tile-min.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeMin">간단 모드</span>
+          <span class="tile-copy"><strong data-copy="tileMinTitle">게임만 보이는 간단 모드</strong><span data-copy="tileMinBody">창 테두리 없이 게임 화면만 띄우고, 아래쪽 독에서 기능을 엽니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="capture">
+          <span class="tile-media"><img src="img/ko-tile-capture.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeHome">홈</span>
+          <span class="tile-copy"><strong data-copy="tileCaptureTitle">캡처 카드 연결</strong><span data-copy="tileCaptureBody">장치·형식·오디오를 고르거나 자동 연결로 한 번에 연결합니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="exp">
+          <span class="tile-media"><img src="img/ko-tile-exp.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeExp">파일 변환</span>
+          <span class="tile-copy"><strong data-copy="tileExpTitle">파일 변환과 파일 정보</strong><span data-copy="tileExpBody">캡처를 유지한 채 파일을 미리 보고, 코덱·해상도·트랙 정보를 확인합니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="rec">
+          <span class="tile-media"><img src="img/ko-tile-rec.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeSetRec">설정 · 녹화</span>
+          <span class="tile-copy"><strong data-copy="tileRecTitle">고정 프레임률 녹화</strong><span data-copy="tileRecBody">H.264·HEVC, 비트레이트, 오디오와 즉시 리플레이를 정합니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="look">
+          <span class="tile-media"><img src="img/ko-tile-look.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeSetLook">설정 · 모양</span>
+          <span class="tile-copy"><strong data-copy="tileLookTitle">테마 9가지</strong><span data-copy="tileLookBody">선셋, 황혼, 에일리언 등 테마와 강조색을 미리보기 타일로 고릅니다.</span></span>
+        </button>
+        <button class="tile" type="button" data-tile="comp">
+          <span class="tile-media"><img src="img/ko-tile-comp.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeSetComp">설정 · 구성 요소</span>
+          <span class="tile-copy"><strong data-copy="tileCompTitle">NVIDIA 런타임 관리</strong><span data-copy="tileCompBody">런타임 버전을 확인하고 Veyra GitHub이나 백업 경로에서 업데이트합니다.</span></span>
+        </button>
       </div>
+      <p class="tour-hint" data-copy="tourHint">카드를 누르면 전체 화면에서 해당 위치를 보여 줍니다.</p>
     </div>
   </section>
+
+  <dialog class="viewer" id="viewer" aria-labelledby="viewer-title">
+    <div class="viewer-head">
+      <div><p class="viewer-place" id="viewer-place"></p><h3 id="viewer-title"></h3></div>
+      <button class="viewer-button" type="button" data-viewer="close" aria-label="닫기" data-label="close">✕</button>
+    </div>
+    <div class="viewer-frame"><img id="viewer-image" alt=""><span class="viewer-focus" id="viewer-focus" aria-hidden="true"></span></div>
+    <div class="viewer-foot">
+      <p id="viewer-body"></p>
+      <div class="viewer-nav">
+        <button class="viewer-button" type="button" data-viewer="prev" aria-label="이전 화면" data-label="prev">‹</button>
+        <span id="viewer-count"></span>
+        <button class="viewer-button" type="button" data-viewer="next" aria-label="다음 화면" data-label="next">›</button>
+      </div>
+    </div>
+  </dialog>
 
   <section class="section details-section" id="features">
     <div class="wrap">
@@ -155,7 +205,7 @@
         <article class="feature feature-main">
           <p class="section-label">NVIDIA VFG · DLSS FG</p>
           <h3 data-copy="fgTitle">실시간 프레임 생성</h3>
-          <p data-copy="fgBody">NVIDIA VFG는 2~8배와 세 가지 품질을 지원합니다. DLSS 프레임 생성도 선택할 수 있습니다. 적응형 배수와 프레임 페이싱 보정으로 모니터에 맞게 출력을 조정하세요.</p>
+          <p data-copy="fgBody">NVIDIA VFG와 DLSS 프레임 생성 모두 1X·2X·3X·4X 버튼으로 배율을 고르며, VFG는 세 가지 품질을 지원합니다. 적응형 배수와 프레임 페이싱 보정으로 모니터에 맞게 출력을 조정하세요.</p>
           <div class="frame-example" aria-hidden="true"><span>30</span><i></i><span>60</span><i></i><span>120</span><small>fps</small></div>
           <p class="feature-note" data-copy="fgNote">2배 생성 예시 · 30fps → 60fps, 60fps → 120fps</p>
         </article>
@@ -191,7 +241,7 @@
         <aside class="requirements" id="requirements">
           <h3 data-copy="requirements">시스템 요구 사항</h3>
           <dl>
-            <dt data-copy="os">운영 체제</dt><dd data-copy="osValue">Windows 11 64비트</dd>
+            <dt data-copy="os">운영 체제</dt><dd data-copy="osValue">Windows 10·11 64비트</dd>
             <dt>GPU</dt><dd>NVIDIA GeForce RTX</dd>
             <dt data-copy="capture">캡처</dt><dd data-copy="captureValue">호환 HDMI 캡처 카드</dd>
             <dt data-copy="storage">저장 공간</dt><dd data-copy="storageValue">앱 약 170MB · 런타임 약 600MB</dd>
@@ -221,9 +271,9 @@
 
   <section class="download-section" id="download">
     <div class="wrap download-panel">
-      <div><p class="product">FrameDoubler <span>3.0</span></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.0.1" data-release-link>FrameDoubler <span data-version>3.0.1</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
       <div class="download-actions">
-        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/latest" data-copy="getWindows">Windows용 다운로드</a>
+        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.0.1/FrameDoubler_v301.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>
       </div>
     </div>
