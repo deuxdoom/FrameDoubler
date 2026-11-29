@@ -310,7 +310,7 @@ ColumnLayout {
             Layout.fillWidth:true
             title:panel.sections[index];glyph:"palette";hue:"#E0C341"
             summary:panel.compact?panel.sectionCounts[index]+qsTr(" 项"):""
-            open:!panel.compact&&index<2
+            open:false
             enabledSwitch:false
             compactHeader:true
             bypassed:index<7&&(panel.state.groupBypassMask&(1<<index))!==0

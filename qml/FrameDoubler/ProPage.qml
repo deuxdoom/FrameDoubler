@@ -99,7 +99,7 @@ VPage {
 
     // Design's st.tab: quality / fg / color / audio / display, and fav (favourites).
     property string tab: "fav"
-    // Favourites (user request 2026-11-29): the stars live in preference proFavorites; the
+    // Favourites: the stars live in preference proFavorites; the
     // fav tab shows every tab's block with only the starred cards and rows. Before anything
     // is saved, the frame generation method, multiplier, duplicate removal, VFG quality and NR are starred.
     Binding {
@@ -1045,7 +1045,7 @@ VPage {
             clip: true
             Layout.fillWidth: true
             Layout.fillHeight: true
-            // Narrower than the frame rate card beside it (user request 2026-11-29).
+            // Narrower than the frame rate card beside it.
             Layout.minimumWidth: 220
             Layout.preferredWidth: 230
             Layout.horizontalStretchFactor: 2
@@ -1427,7 +1427,7 @@ VPage {
                 Layout.rightMargin: 10
                 implicitHeight: chainCol.implicitHeight + 20
                 objectName: "pro-processing-order"
-                // At the top of the favourites tab (user request 2026-11-29).
+                // At the top of the favourites tab.
                 // Leave the controls a usable scroll area in short windows.
                 visible: root.tab === "fav" && insp.height >= 240
                 radius: 12
@@ -2012,7 +2012,7 @@ VPage {
                             bypassed: framedoubler.nrLayers.length > 0 && !framedoubler.nrAnyEnabled
                             strikeBypassed: false
                             onToggled: on => framedoubler.setAllNrEnabled(on)
-                            open: true
+                            open: false
                             headerActions: [
                                 Row {
                                     objectName: "list-nr-count"

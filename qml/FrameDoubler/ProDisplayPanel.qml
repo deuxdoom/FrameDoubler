@@ -824,23 +824,19 @@ ColumnLayout {
                 }
     VGroup {
         VRow {
-            favoriteKey: "display.submit-fps"
             label: qsTr("提交帧率")
             value: framedoubler.submitFpsKnown ? framedoubler.submitFps.toFixed(2) : qsTr("未测量")
         }
         VRow {
-            favoriteKey: "display.low1"
             label: qsTr("1% low")
             hint: qsTr("最近 10 秒里最慢的 1% 提交间隔折算的帧率，和 RTSS 等叠加工具的算法相同")
             value: framedoubler.submitLowFpsKnown ? framedoubler.submitLowFps.toFixed(2) : "—"
         }
         VRow {
-            favoriteKey: "display.late-p95"
             label: qsTr("晚点 P95")
             value: framedoubler.lateP95Ms.toFixed(2) + " ms"
         }
         VRow {
-            favoriteKey: "display.schedule-p95"
             label: qsTr("调度等待 P95")
             value: framedoubler.scheduleP95Ms.toFixed(2) + " ms"
         }
