@@ -19,6 +19,7 @@ KEEP = ("zh", "ctx", "src") + LANGS
 REMOVED_QML = {
     "LiveTranslationDialog.qml", "NodePage.qml", "PcSourceDialog.qml", "PlaylistWindow.qml",
     "Ps5SourceDialog.qml", "ScreenSourceDialog.qml", "StreamHud.qml", "SubtitleSettingsDialog.qml",
+    "FullscreenBackground.qml", "PortraitBackgroundSettings.qml",
 }
 SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 

@@ -13,7 +13,6 @@ import QtQuick.Layouts
 
 VPage {
     id: root
-    property alias videoBackgroundHost: stage
     signal requestPage(string page)
 
     // cineIn (pages.css @keyframes cineIn): the stage opens from inset(12% 0 12% 0 round 8px) to

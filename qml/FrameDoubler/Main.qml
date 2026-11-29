@@ -201,28 +201,6 @@ Window {
         strokeColor: root.cinema ? "transparent" : Theme.stroke
     }
 
-    // Below the fullscreen quick-adjust panels. In normal windows the same
-    // backdrop belongs to the page's video area, above the opaque card itself.
-    Item {
-        id: fullscreenBackgroundHost
-        anchors.fill: parent
-    }
-    FullscreenBackground {
-        id: ultrawideBackground
-        readonly property Item previewHost: root.fullscreen ? null
-            : root.shownPage === "pro" ? proPage.videoBackgroundHost
-            : root.shownPage === "min" ? minPage.videoBackgroundHost : null
-        parent: previewHost || fullscreenBackgroundHost
-        width: videoHost.width
-        height: videoHost.height
-        active: root.shownPage === root.page && framedoubler.hasSource
-            && (previewHost !== null || (root.fullscreen && root.page !== "home" && root.page !== "set"))
-            && (framedoubler.aspectMode === 0 || framedoubler.aspectMode >= 4)
-        pictureAspect: root.reportedAspect
-        pixelRatio: root.Screen.devicePixelRatio
-        settingsOpen: root.page === "set" && settingsPage.section === "look"
-    }
-
     // The one host item for the native video window; main.cpp finds it by name.
     // Exactly one must exist in the tree: an earlier version had a copy in each
     // page and the engine bound its swapchain to a hidden, zero-sized one.
@@ -352,7 +330,6 @@ Window {
             id: settingsPage
             pageId: "set"
             home: pages
-            fullscreenBackground: ultrawideBackground
             fullscreenDisplays: root.fullscreenDisplays
             onRequestPage: p => root.goPage(p)
         }

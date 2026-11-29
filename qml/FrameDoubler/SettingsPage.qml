@@ -14,7 +14,6 @@ import QtQuick.Layouts
 VPage {
     id: root
     signal requestPage(string page)
-    property Item fullscreenBackground
     property var fullscreenDisplays: []
 
     property string section: "look"
@@ -180,13 +179,6 @@ VPage {
                         font.pixelSize: Theme.fsBody
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        active: !!root.fullscreenBackground && root.section === "look"
-                        sourceComponent: Component {
-                            PortraitBackgroundSettings { controller: root.fullscreenBackground }
-                        }
                     }
                     VH3 { text: qsTr("颜色"); Layout.topMargin: 6 }
                     VGroup {
