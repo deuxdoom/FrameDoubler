@@ -27,10 +27,7 @@ Item {
             if (child.lazyKey === key && !child.active) child.active = true
         }
         if (key === "save") saveDialog.resetForOpen()
-        if (key === "manage") {
-            manageDialog.mode = framedoubler.nodeMode === 1 ? "node" : "list"
-            manageDialog.feedback = ""
-        }
+        if (key === "manage") manageDialog.feedback = ""
         framedoubler.logUi("ui-dialog", "open " + key + " (was " + (host.dialog || "none") + ")")
         host.dialog = key
     }

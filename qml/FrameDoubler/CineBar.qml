@@ -507,8 +507,8 @@ Rectangle {
         aboveLimit: bar.menuBottomLimit
         title: qsTr("预设")
         readonly property var mk: p => ({ label: p.name, note: p.note, checked: p.name === framedoubler.currentPresetName,
-                                          tag: p.nodeMode ? qsTr("节点") : "", preset: p.index })
-        items: [{ head: qsTr("列表预设") }].concat(framedoubler.presets.filter(p => !p.nodeMode).map(mk))
+                                          preset: p.index })
+        items: framedoubler.presets.filter(p => !p.nodeMode).map(mk)
             .concat([{ sep: true }, { label: qsTr("去专业模式管理预设…"), icon: "sliders", act: "pro" }])
         onPicked: (i, o) => {
             if (o.act === "pro") bar.requestPage("pro")

@@ -1733,7 +1733,7 @@ VPage {
                                 objectName: "list-nr-shape"
                                 Layout.fillWidth: true
                                 Layout.topMargin: 4
-                                visible: framedoubler.nodeMode === 0 && framedoubler.nrLayers.length > 0
+                                visible: framedoubler.nrLayers.length > 0
                                 title: qsTr("精细调整")
                                 glyph: "sliders"; hue: Theme.accent
                                 enabledSwitch: false
@@ -1790,7 +1790,6 @@ VPage {
                                 objectName: "list-output-stabiliser"
                                 Layout.fillWidth: true
                                 Layout.topMargin: 4
-                                visible: framedoubler.nodeMode === 0
                                 title: qsTr("输出稳定器 · 抗闪烁")
                                 glyph: "shield"; hue: Theme.accent
                                 summary: framedoubler.nrHoldStrength > 0
@@ -1842,7 +1841,6 @@ VPage {
                                 objectName: "list-nr-reuse"
                                 Layout.fillWidth: true
                                 Layout.topMargin: 4
-                                visible: framedoubler.nodeMode === 0
                                 title: qsTr("NR 自动推理复用")
                                 glyph: "zap"; hue: Theme.accent
                                 summary: framedoubler.nrReuseMode === 0
@@ -1883,7 +1881,6 @@ VPage {
                                 objectName: "list-global-protection"
                                 Layout.fillWidth: true
                                 Layout.topMargin: 4
-                                visible: framedoubler.nodeMode===0
                                 title: qsTr("NR 全局保护区域")
                                 glyph: "shield"; hue: Theme.accent
                                 summary: qsTr("区域内排除所有 NR 层")
@@ -1896,7 +1893,6 @@ VPage {
                         VAccordion {
                             objectName: "list-effect-exclusion"
                             Layout.fillWidth: true
-                            visible: framedoubler.nodeMode===0
                             title: qsTr("全效果剔除")
                             glyph: "shield"; hue: Theme.accent
                             summary: qsTr("区域内恢复原始画面与帧率")
@@ -2308,8 +2304,8 @@ VPage {
     // presets.js VY.presetMenu(app, anchor, 'list').
     VMenu {
         id: presetMenu
-        title: framedoubler.nodeMode === 1 ? qsTr("节点预设") : qsTr("列表预设")
-        items: framedoubler.presets.filter(p => p.nodeMode === (framedoubler.nodeMode === 1))
+        title: qsTr("预设")
+        items: framedoubler.presets.filter(p => !p.nodeMode)
             .map(p => ({ label: p.name, note: p.note, checked: p.name === framedoubler.currentPresetName,
                          tag: p.builtin ? qsTr("内置") : "", preset: p.index }))
             .concat([{ sep: true },
@@ -2366,112 +2362,6 @@ VPage {
             // Let the model remove the card only after acceptance; a fade also
             // hides a retained layer when the engine refuses deletion.
             else if (o.act === "del") framedoubler.removeEffect(nodeIndex)
-        }
-    }
-
-    // presets.js DIALOGS.toNode / toList: the two modes side by side, then what
-    // switching means. Independent configurations; the node canvas starts empty
-    // the first time and keeps its chain afterwards.
-    component ModeCard: Rectangle {
-        id: mc
-        property string glyph: ""
-        property string heading: ""
-        property string detail: ""
-        property string tag: ""
-        property bool active: false
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        implicitHeight: modeCol.implicitHeight + 24
-        radius: 12
-        color: active ? Qt.rgba(1, 138 / 255, 61 / 255, 0.08) : Theme.card2
-        border.width: 1
-        border.color: active ? Theme.accent : Theme.stroke
-        ColumnLayout {
-            id: modeCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 12
-            spacing: 6
-            Rectangle {
-                implicitWidth: 28; implicitHeight: 28; radius: 8
-                color: Qt.rgba(1, 1, 1, 0.06)
-                VIcon { anchors.centerIn: parent; name: mc.glyph; size: 14 }
-            }
-            Text {
-                text: mc.heading
-                color: Theme.t1
-                font.family: Theme.fontUi; font.pixelSize: 13
-                font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
-            }
-            Text {
-                Layout.fillWidth: true
-                text: mc.detail
-                color: Theme.t3
-                font.family: Theme.fontUi; font.pixelSize: 11
-                wrapMode: Text.WordWrap
-            }
-            VTag { text: mc.tag; kind: mc.active ? "acc" : "" }
-        }
-    }
-    component Bullet: RowLayout {
-        id: bl
-        property string text: ""
-        Layout.fillWidth: true
-        spacing: 8
-        Rectangle { Layout.alignment: Qt.AlignTop; Layout.topMargin: 7; implicitWidth: 4; implicitHeight: 4; radius: 2; color: Theme.t3 }
-        Text {
-            Layout.fillWidth: true
-            text: bl.text
-            color: Theme.t2
-            font.family: Theme.fontUi; font.pixelSize: 12
-            wrapMode: Text.WordWrap
-            lineHeight: 1.25
-        }
-    }
-
-    VConfirm {
-        id: switchDialog
-        property int targetMode: 1
-        objectName: "node-switch-dialog"
-        cardWidth: targetMode === 1 ? 560 : 480
-        glyph: targetMode === 1 ? "nodes" : "list"
-        title: targetMode === 1 ? qsTr("切换到节点模式？") : qsTr("切换回列表模式？")
-        acceptText: targetMode === 1 ? qsTr("切换到节点模式") : qsTr("切换到列表模式")
-        acceptIcon: targetMode === 1 ? "nodes" : "list"
-        RowLayout {
-            objectName: "node-switch-cards"
-            visible: switchDialog.targetMode === 1
-            Layout.fillWidth: true
-            spacing: 8
-            ModeCard {
-                glyph: "list"
-                heading: qsTr("列表模式")
-                detail: qsTr("固定顺序：超分 → NR → 保护 → HDR → 补帧")
-                tag: qsTr("当前 · 设置会原样保留")
-            }
-            VIcon { name: "right"; color: Theme.t3 }
-            ModeCard {
-                glyph: "nodes"
-                heading: qsTr("节点模式")
-                detail: qsTr("自由排列节点，按连线顺序运行")
-                tag: qsTr("首次进入为空白画布，之后保留上次的节点链")
-                active: true
-            }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 6
-            Bullet { visible: switchDialog.targetMode === 1; text: qsTr("两种模式的设置、预设完全分开保存，切回列表时恢复列表原来的设置。") }
-            Bullet { visible: switchDialog.targetMode === 1; text: qsTr("切换会重建处理链，画面可能停顿几百毫秒。") }
-            Bullet { visible: switchDialog.targetMode === 1; text: qsTr("节点模式按连线顺序真实执行；离线导出仅支持列表模式。") }
-            Bullet { visible: switchDialog.targetMode === 0; text: qsTr("回到列表模式，恢复列表之前的设置和预设。") }
-            Bullet { visible: switchDialog.targetMode === 0; text: qsTr("节点链会保留，下次切回节点模式时继续使用。") }
-            Bullet { visible: switchDialog.targetMode === 0; text: qsTr("切换会重建处理链，画面可能停顿几百毫秒。") }
-        }
-        onAccepted: {
-            framedoubler.nodeMode = targetMode
-            if (framedoubler.nodeMode === targetMode) root.requestPage(targetMode === 1 ? "node" : "pro")
         }
     }
 

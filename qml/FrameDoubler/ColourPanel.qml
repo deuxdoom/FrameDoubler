@@ -174,7 +174,7 @@ ColumnLayout {
                     Layout.fillWidth:true
                     spacing:2
                     Text {
-                        text:panel.state.index<0?qsTr("没有调色节点"):framedoubler.nodeMode===1?qsTr("调色 · 实例 ")+(panel.state.index+1):qsTr("调色")
+                        text:panel.state.index<0?qsTr("没有调色节点"):qsTr("调色")
                         color:Theme.t1;font.family:Theme.fontUi;font.pixelSize:13
                         font.weight:Font.DemiBold;font.variableAxes:Theme.axesDemiBold
                     }

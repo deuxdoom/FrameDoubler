@@ -493,8 +493,7 @@ Window {
     property bool fullRestorePending: false
     property bool fullLocked: false
     // Fullscreen quick-adjust panel (Home): the professional mode's own controls
-    // over the picture - the list inspector (with the performance orbs) in list
-    // mode, the node canvas along the bottom in node mode (framedoubler.nodeMode). From
+    // over the picture - the inspector with the performance orbs. From
     // 极简 the professional page becomes current underneath the fullscreen picture
     // while the panel is open, and 极简 returns when it closes.
     property bool quickPanel: false

@@ -8,7 +8,6 @@ DialogLayer {
     objectName: "preset-save-dialog"
     key: "save"
     glyph: "plus"
-    readonly property string kindLabel: framedoubler.nodeMode === 1 ? qsTr("节点") : qsTr("列表")
     title: qsTr("프리셋으로 저장")
     sub: qsTr("프리셋을 적용하면 아래에서 고른 항목만 바뀝니다")
     dialogWidth: 580
@@ -60,9 +59,9 @@ DialogLayer {
             if (bit >= 0 && chosen[part.id] === true) mask |= (1 << bit)
         }
         if (mask === 0) { saveNote.text = qsTr("至少选择一项内容"); return }
-        if (framedoubler.savePresetAs(name, mask, framedoubler.nodeMode === 1)) {
+        if (framedoubler.savePresetAs(name, mask, false)) {
             if (saveAsDefault.checked) {
-                const saved = framedoubler.presets.find(p => p.name === name && p.nodeMode === (framedoubler.nodeMode === 1))
+                const saved = framedoubler.presets.find(p => p.name === name && !p.nodeMode)
                 if (saved) framedoubler.setDefaultPreset(saved.index)
             }
             dialogHost.close()

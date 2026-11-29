@@ -549,6 +549,72 @@ OVERRIDES = {
 # Overrides that only rename (the meaning stays FrameDoubler's): the other languages keep FrameDoubler's translation.
 KEEP_OTHER_LANGUAGES = {"专业模式", "极简模式", "切换极简 / 专业"}
 
+# 파일 변환 is FrameDoubler's name for the export page (2026-11-29): Korean, and English where it shows,
+# say conversion; the other languages keep their translation.
+CONVERSION_TERMS = {
+    "关闭时增强、补帧和导出用性能最强的显卡": ("끄면 화질 보정·프레임 생성·파일 변환에 성능이 가장 높은 GPU를 사용합니다.", "When off, enhancement, frame generation and export use the most powerful GPU"),
+    "加入导出队列": ("변환 대기열에 추가", "Add to conversion queue"),
+    "名称会显示在极简模式和导出页的预设菜单里": ("이름은 프로 모드·간단 모드의 프리셋 메뉴와 파일 변환 설정에 표시됩니다.", "The name appears in the Pro and Simple mode preset menus and in the file conversion settings."),
+    "增强、补帧和导出都在「%1」上运行；切换后重新打开视频生效": ("화질 보정·프레임 생성·파일 변환을 ‘%1’에서 처리합니다. 바꾼 뒤 캡처를 다시 연결하세요.", "Enhancement, frame generation and export run on \"%1\"; reopen the video after switching"),
+    "导出 ": ("변환 구간 ", "Range "),
+    "导出中 ": ("변환 중 ", "Converting "),
+    "导出任务的增强参数无效，请查看任务日志中的具体参数错误": ("변환 보정 설정이 잘못되었습니다. 잘못된 값은 작업 로그를 확인하세요.", "Invalid export enhancement settings. See the task log for the parameter error."),
+    "导出任务的效果链与冻结参数不一致": ("변환 효과 체인이 고정된 설정과 일치하지 않습니다.", "The export effect chain does not match the frozen settings"),
+    "导出任务的路径、剪辑、封装或轨道参数无效": ("잘못된 변환 경로, 트림, 컨테이너 또는 트랙 설정", "Invalid export path, trim, container or track settings"),
+    "导出任务通信协议不匹配": ("변환 작업 프로토콜 불일치", "Export task protocol mismatch"),
+    "导出失败：%1": ("변환 실패: %1", "Conversion failed: %1"),
+    "导出失败；详见独立任务日志": ("변환하지 못했습니다. 해당 작업의 로그를 확인하세요.", "Export failed; see the job's own log"),
+    "导出完成": ("변환 완료", "Conversion complete"),
+    "导出封装或轨道设置无效": ("잘못된 변환 컨테이너 또는 트랙 설정", "Invalid export container or track settings"),
+    "导出已取消": ("변환이 취소되었습니다.", "Conversion cancelled"),
+    "导出已取消，可重新开始": ("변환이 취소되었습니다. 다시 시작할 수 있습니다.", "Conversion cancelled; you can start again"),
+    "导出已暂停": ("변환이 일시중지되었습니다.", "Conversion paused"),
+    "导出异常，请查看诊断": ("변환 오류; 진단 보기", "Export error; see diagnostics"),
+    "导出时显卡多次被系统重置": ("변환 중에 GPU가 여러 번 재설정되었습니다.", "The GPU was reset several times during the export"),
+    "导出设置无效：%1": ("잘못된 변환 설정: %1", "Invalid export settings: %1"),
+    "导出进程隔离失败": ("변환 프로세스 격리 실패", "Export process isolation failed"),
+    "导出页和极简模式都从这里的预设中选择": ("프로 모드·간단 모드와 파일 변환에서 함께 쓰는 프리셋입니다.", "Presets shared by Pro mode, Simple mode and file conversion."),
+    "导出预设已不存在，请重新选择": ("파일 변환에 고른 프리셋이 없습니다. 다시 고르세요.", "The preset chosen for file conversion no longer exists. Choose another."),
+    "导出预读首帧失败": ("변환의 첫 프레임 앞부분을 읽지 못했습니다.", "Export could not read the first frame ahead"),
+    "尚无导出任务": ("아직 변환 작업이 없습니다.", "No export job yet"),
+    "已关闭正在播放的内容，显卡全部留给导出": ("변환에 GPU를 모두 쓰도록 캡처 화면을 닫았습니다.", "Closed the capture so the conversion gets the whole GPU"),
+    "当前显卡不能使用所选超分，本次导出关闭超分": ("이 GPU는 선택한 초해상도를 지원하지 않아 이번 변환에서는 끕니다.", "This GPU cannot use the selected super resolution; it is off for this export"),
+    "待导出": ("변환 전", "Not started"),
+    "无法为本次导出预留唯一临时文件": ("이 변환을 위해 고유한 임시 파일을 예약할 수 없습니다.", "Could not reserve a unique temporary file for this export"),
+    "无法创建导出通信资源": ("변환 통신 리소스를 생성할 수 없습니다.", "Could not create the export communication resources"),
+    "无法初始化导出进程": ("변환 프로세스를 초기화할 수 없습니다.", "Could not initialize the export process"),
+    "无法启动导出进程": ("변환 프로세스를 시작할 수 없습니다.", "Could not start the export process"),
+    "无法建立导出进程生命周期": ("변환 프로세스 수명을 설정할 수 없습니다.", "Could not set up the export process lifetime"),
+    "无法映射导出通信资源": ("변환 통신 리소스를 매핑할 수 없습니다.", "Could not map the export communication resources"),
+    "无法运行导出进程": ("변환 프로세스를 실행할 수 없습니다.", "Could not run the export process"),
+    "显卡在导出时被系统重置（第 {} 次），前面已保存，正在从 {:.1f} 秒接着导出": ("변환 중 GPU 재설정 {}회 · {:.1f}초부터 계속합니다. 이전 구간은 저장했습니다.", "The GPU was reset during the export (time {}); the part so far is saved, continuing from {:.1f} s"),
+    "暂停导出": ("변환 일시 정지", "Pause conversion"),
+    "正在准备独立导出任务": ("별도 프로세스에서 변환 준비", "Preparing the separate export job"),
+    "正在导出：{}张源帧 / {}张编码帧（{}）": ("변환 중: 원본 {}프레임 / 인코딩 {}프레임({})", "Converting: {} source frames / {} encoded frames ({})"),
+    "正在按队列顺序导出": ("대기열 순서대로 변환", "Converting in queue order"),
+    "没有待导出文件；失败项请先点击重试": ("변환 대기 중인 파일이 없습니다. 실패한 항목에 대해 먼저 재시도를 클릭하세요.", "No files to convert. Retry failed items first."),
+    "添加或拖入多个视频\n添加后不会立即导出": ("여러 영상을 추가하거나 끌어 놓으세요.\n추가만으로 변환이 시작되지는 않습니다.", "Add or drop several videos\nAdding them does not start the conversion"),
+    "添加文件后，点击开始导出": ("파일을 추가한 다음 변환 시작을 클릭하세요.", "Add files, then select Start conversion"),
+    "等待导出": ("변환 대기 중", "Waiting to convert"),
+    "继续导出": ("변환 계속", "Resume conversion"),
+    "视频导出失败，请查看诊断": ("비디오 변환에 실패했습니다. 진단 보기", "Video conversion failed; see diagnostics"),
+    "视频导出完成": ("동영상 변환 완료", "Video conversion complete"),
+    "视频导出完成（{}）": ("영상 변환 완료 ({})", "Video conversion complete ({})"),
+    "设置已保存，请等待导出结束后重启软件": ("설정이 저장되었습니다. 변환이 완료된 후 다시 시작하세요.", "Settings saved. Restart after the conversion finishes."),
+    "请选择本地视频与有效导出设置": ("로컬 비디오와 유효한 변환 설정을 선택하세요", "Choose a local video and valid export settings"),
+    "选择导出目录": ("변환 파일 저장 폴더 선택", "Choose a folder for converted files"),
+    "；RTX Video HDR 初始化失败，本次保留 SDR（错误码见日志）": ("; RTX 비디오 HDR을 초기화하지 못했습니다. 이 변환은 SDR로 유지됩니다(로그의 오류 코드).", "; RTX Video HDR failed to initialize, this export stays SDR (error code in the log)"),
+}
+OVERRIDES.update(CONVERSION_TERMS)
+# Node mode is gone (2026-11-29): the beauty and colour panels name layers and the adjustment, not nodes.
+OVERRIDES.update({
+    "人脸识别 · 全部美颜节点共用": ("얼굴 인식 · 모든 뷰티 레이어에서 공유", "Face detection · shared by every beauty layer"),
+    "没有调色节点": ("색상 보정 없음", "No color adjustment"),
+})
+KEEP_OTHER_LANGUAGES |= {"人脸识别 · 全部美颜节点共用", "没有调色节点"}
+KEEP_OTHER_LANGUAGES |= set(CONVERSION_TERMS)
+
+
 # Short right-panel descriptions in every language (2026-11-28).
 for _key, _texts in json.loads(Path(__file__).with_name("fd_short_hints.json").read_text(encoding="utf-8")).items():
     OVERRIDES[_key] = (_texts["ko"], _texts["en"], {k: v for k, v in _texts.items() if k not in ("ko", "en")})

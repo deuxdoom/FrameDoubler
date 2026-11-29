@@ -2055,5 +2055,22 @@
   "ar": "مكونات NVIDIA تم تنزيلها من المصدر المحدد والتحقق منها عبر SHA-256.",
   "pl": "Komponenty NVIDIA pobrane z wybranego źródła i sprawdzone przez SHA-256.",
   "ru": "Компоненты NVIDIA, загруженные из выбранного источника и проверенные по SHA-256."
+ },
+ "아직 저장한 프리셋이 없습니다.": {
+  "ko": "아직 저장한 프리셋이 없습니다.",
+  "en": "No saved presets yet.",
+  "zh-CN": "还没有保存的预设。",
+  "zh-TW": "還沒有儲存的預設。",
+  "ja": "保存したプリセットはまだありません。",
+  "nl": "Nog geen opgeslagen presets.",
+  "de": "Noch keine gespeicherten Voreinstellungen.",
+  "es": "Aún no hay preajustes guardados.",
+  "fr": "Aucun préréglage enregistré pour l’instant.",
+  "it": "Nessun preset salvato.",
+  "pt-BR": "Ainda não há predefinições salvas.",
+  "tr": "Henüz kayıtlı ön ayar yok.",
+  "ar": "لا توجد إعدادات مسبقة محفوظة بعد.",
+  "pl": "Brak zapisanych ustawień.",
+  "ru": "Сохранённых пресетов пока нет."
  }
 }

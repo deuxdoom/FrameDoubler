@@ -10,7 +10,6 @@ DialogLayer {
     title: qsTr("管理预设")
     sub: qsTr("导出页和极简模式都从这里的预设中选择")
     dialogWidth: 620
-    property string mode: "list"
     property string feedback: ""
     property bool feedbackError: false
     function runAction(action, index, name) {
@@ -36,16 +35,10 @@ DialogLayer {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 8
-        // presets.js manage: the mode toggle, then 导入 / 导出 on the right.
+        // 导入 / 导出 on the right.
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            VSeg {
-                objectName: "preset-manage-mode"
-                options: [{ id: "list", label: qsTr("列表预设") }, { id: "node", label: qsTr("节点预设") }]
-                current: manageDialog.mode
-                onPicked: mode => { manageDialog.mode = mode; manageDialog.feedback = "" }
-            }
             Item { Layout.fillWidth: true }
             VButton { objectName: "preset-import"; ghost: true; iconName: "import"; text: qsTr("导入"); onClicked: framedoubler.importPresetDialog() }
             VButton {
@@ -58,15 +51,14 @@ DialogLayer {
         }
         Text {
             visible: presetRows.count === 0
-            text: qsTr("这个模式还没有预设。")
+            text: qsTr("아직 저장한 프리셋이 없습니다.")
             color: Theme.t3
             font.family: Theme.fontUi
             font.pixelSize: Theme.fsSmall
         }
         Repeater {
             id: presetRows
-            model: manageDialog.shown
-                   ? framedoubler.presets.filter(p => p.nodeMode === (manageDialog.mode === "node")) : []
+            model: manageDialog.shown ? framedoubler.presets.filter(p => !p.nodeMode) : []
             delegate: Rectangle {
                 id: presetRow
                 required property var modelData
@@ -100,7 +92,7 @@ DialogLayer {
                     Rectangle {
                         implicitWidth: 30; implicitHeight: 30; radius: 9
                         color: Qt.rgba(1, 1, 1, 0.05)
-                        VIcon { anchors.centerIn: parent; name: modelData.nodeMode ? "nodes" : "layers"; size: 14; color: Theme.t2 }
+                        VIcon { anchors.centerIn: parent; name: "layers"; size: 14; color: Theme.t2 }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -121,8 +113,8 @@ DialogLayer {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: modelData.note.length > 0 ? modelData.note
-                                  : (modelData.nodeMode ? qsTr("节点预设") : qsTr("列表预设"))
+                            visible: modelData.note.length > 0
+                            text: modelData.note
                             color: Theme.t3
                             font.family: Theme.fontUi
                             font.pixelSize: 11
@@ -156,7 +148,7 @@ DialogLayer {
             id: presetExportMenu
             objectName: "preset-export-menu"
             title: qsTr("导出预设")
-            items: framedoubler.presets.filter(p => p.nodeMode === (manageDialog.mode === "node"))
+            items: framedoubler.presets.filter(p => !p.nodeMode)
                 .map(p => ({ label: p.name, note: p.note, icon: "upload", preset: p.index }))
             onPicked: (i, o) => framedoubler.exportPresetDialog(o.preset)
         }
