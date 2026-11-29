@@ -85,9 +85,9 @@ flowchart LR
 
 ## 🚀 다운로드 및 실행
 
-[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 Windows용 `FrameDoubler_v310.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
+[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 Windows용 `FrameDoubler_v311.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드이며 실행 프로그램이 아닙니다.
 
-3.0.1에서는 앱의 업데이트 알림으로 설치할 수 있습니다. 기존 사용자 설정과 NVIDIA 런타임은 유지됩니다.
+3.1.0에서는 앱의 업데이트 알림으로 설치할 수 있습니다. 기존 사용자 설정과 NVIDIA 런타임은 유지됩니다.
 
 1. NVIDIA 런타임이 없으면 첫 실행 안내에서 [Veyra 릴리스](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)(약 750MB, 런타임만 설치)에서 내려받습니다. 받지 못하면 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)(약 600MB)에서 한 번 더 받습니다. 경로는 설정 → 구성 요소와 라이선스에서 바꿀 수 있고, 한 번 설치하면 앱을 업데이트해도 유지됩니다.
 2. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
@@ -105,6 +105,8 @@ flowchart LR
 <br>
 
 캡처 카드 설정 창에서 장치, 해상도·프레임률·픽셀 형식, 드라이버 속성, 오디오 입력을 고릅니다. 간단 모드, 프로 모드, 파일 변환으로 바로 이동할 수 있습니다.
+
+DirectShow 입력이 5.1·7.1 PCM을 지원하면 캡처 카드 설정에서 채널 수를 선택할 수 있습니다. 해당 스피커 배치를 지원하는 Windows 출력에서 스테레오 다운믹스를 끄면 다채널로 재생합니다.
 
 ![캡처 카드 설정과 세 가지 모드로 들어가는 FrameDoubler 홈](assets/screenshots/home.webp)
 </details>
