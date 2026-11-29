@@ -1169,7 +1169,8 @@ Window {
         // override a test passes on the command line.
         if (framedoubler.initialPage.length > 0)
             root.page = ["home", "min", "pro", "exp", "set"].indexOf(framedoubler.initialPage) >= 0 ? framedoubler.initialPage : "home"
-        if (root.test.tab !== undefined) proPage.tab = root.test.tab
+        // After start-up, as a click would be: the pro page has already opened on its own tab.
+        if (root.test.tab !== undefined) Qt.callLater(() => proPage.tab = root.test.tab)
         if (root.test.section !== undefined) settingsPage.section = root.test.section
         // Test switch --fg <backend>[:<multiplier>][:q<vfgQuality>][:dedup[N]], e.g. vfg:2:q2:dedup (auto), dedup6 (fixed 60->30).
         if (root.test.fg !== undefined) {

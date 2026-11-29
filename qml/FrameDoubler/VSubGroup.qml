@@ -21,6 +21,9 @@ Rectangle {
     property var favoriteAbove: []
     property var favoriteBelow: []
     readonly property bool shownOpen: expanded || FdFavorites.opens(sub)
+    // A binding, not the default value: the override below restores it. A plain value would be
+    // read while a hidden tab made it false, and that false came back (2026-11-29).
+    visible: FdFavorites.shows(sub)
     Binding { target: sub; property: "visible"; value: false; when: !FdFavorites.shows(sub) }
     Component.onCompleted: FdFavorites.attach(sub)
     onParentChanged: FdFavorites.attach(sub)

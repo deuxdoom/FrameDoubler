@@ -19,6 +19,9 @@ Item {
     property bool favoriteScoped: false
     property var favoriteAbove: []
     readonly property bool starShown: favoriteScoped && favoriteStar && favoriteKey.length > 0
+    // A binding, not the default value: the override below restores it. A plain value would be
+    // read while a hidden tab made it false, and that false came back (2026-11-29).
+    visible: FdFavorites.shows(row)
     Binding { target: row; property: "visible"; value: false; when: !FdFavorites.shows(row) }
     Component.onCompleted: FdFavorites.attach(row)
     onParentChanged: FdFavorites.attach(row)

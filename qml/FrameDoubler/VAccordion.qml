@@ -31,6 +31,9 @@ Rectangle {
     property var favoriteBelow: []
     readonly property bool starShown: favoriteScoped && favoriteKey.length > 0
     readonly property bool shownOpen: open || FdFavorites.opens(acc)
+    // A binding, not the default value: the override below restores it. A plain value would be
+    // read while a hidden tab made it false, and that false came back (2026-11-29).
+    visible: FdFavorites.shows(acc)
     Binding { target: acc; property: "visible"; value: false; when: !FdFavorites.shows(acc) }
     onParentChanged: FdFavorites.attach(acc)
     // [{ label, count, open }] — nested groups, as the design draws them.
