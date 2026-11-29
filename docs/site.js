@@ -80,7 +80,7 @@ const english = {
   "q2": "Where can I check video processing latency?",
   "a2": "Pro mode displays video processing latency. The reading depends on the GPU, input resolution, generation quality, and enabled effects.",
   "q3": "How do I install the NVIDIA runtime?",
-  "a3": "Follow the prompts on first launch. To install the runtime manually for 3.0.1, extract the downloaded ZIP next to FrameDoubler.exe.",
+  "a3": "Follow the prompts on first launch. To install the runtime manually, extract the downloaded ZIP next to FrameDoubler.exe.",
   "runtime": "NVIDIA runtime",
   "q4": "Do recordings include generated frames?",
   "a4": "Yes. FrameDoubler records the displayed result at a constant frame rate.",
