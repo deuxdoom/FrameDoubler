@@ -1,4 +1,3 @@
-// The dock appears at the bottom edge in Simple mode and fullscreen.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -22,13 +21,19 @@ Item {
     property bool pillHidden: false
     signal requestTogglePill()
 
-    property bool opened: false
-    // Test switch --dock-pinned: stays open regardless of hover.
+    property bool simpleMode: false
     property bool pinned: false
-    // Fullscreen lock (Ctrl+L): the pointer no longer brings the dock up.
+    signal requestPinned(bool pinned)
     property bool locked: false
-    // Review: holds one button's tooltip shown (--tip).
     property string forcedTip: ""
+    property point pointerPosition: Qt.point(-1, -1)
+    readonly property int bottomGap: 12
+    readonly property real revealWidth: simpleMode ? bar.width : width
+    readonly property real revealHeight: simpleMode ? bar.height + bottomGap : 14
+    readonly property bool pointerInRevealArea: Math.abs(pointerPosition.x - x - width / 2) <= revealWidth / 2
+        && pointerPosition.y >= y + height - revealHeight && pointerPosition.y < y + height
+    readonly property bool hovered: pointerInRevealArea || barHover.hovered
+    readonly property bool opened: visible && (pinned || (!locked && (hovered || retract.running)))
     readonly property real barY: bar.y
 
     readonly property var items: [
@@ -39,24 +44,34 @@ Item {
         { id: "set", icon: "settings", tip: qsTr("설정") }
     ]
 
-    function open() { retract.stop(); if (!locked) opened = true }
-    function close() { retract.stop(); if (!pinned) opened = false }
-    onVisibleChanged: if (!visible) close()
-    onLockedChanged: if (locked) close()
-    Timer {
-        id: retract
-        interval: 450
-        onTriggered: if (!dockRoot.pinned) dockRoot.opened = false
+    function keepOpenFor(ms) {
+        retract.interval = ms
+        retract.restart()
     }
+    function showOnEntry() {
+        if (simpleMode && visible && !locked && !pinned) keepOpenFor(1800)
+        else retract.stop()
+    }
+    onVisibleChanged: showOnEntry()
+    onSimpleModeChanged: showOnEntry()
+    onLockedChanged: showOnEntry()
+    Component.onCompleted: showOnEntry()
+    onHoveredChanged: {
+        if (hovered) retract.stop()
+        else if (visible && !locked && !pinned) keepOpenFor(450)
+    }
+    onPinnedChanged: {
+        if (pinned) retract.stop()
+        else if (visible && !locked && !hovered) keepOpenFor(450)
+    }
+    Timer { id: retract }
 
-    // The bottom 12px: the pointer there brings the dock up; a drag moves the window.
+    // Keep the window drag strip independent of the hover area.
     Item {
-        id: zone
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 12
-        HoverHandler { onHoveredChanged: if (hovered) dockRoot.open(); else if (!barHover.hovered) retract.restart() }
+        height: dockRoot.bottomGap
         DragHandler { target: null; onActiveChanged: if (active) dockRoot.requestMove() }
     }
     Rectangle {
@@ -71,7 +86,6 @@ Item {
         opacity: dockRoot.opened ? 0 : 1
         Behavior on width { NumberAnimation { duration: Theme.d(400); easing.bezierCurve: Theme.spring } }
         Behavior on opacity { NumberAnimation { duration: Theme.d(200) } }
-        HoverHandler { onHoveredChanged: if (hovered) dockRoot.open() }
     }
 
     // A tooltip above a dock button.
@@ -111,7 +125,7 @@ Item {
         property real coverRadius: height / 2
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: dockRoot.opened ? 12 : -56
+        anchors.bottomMargin: dockRoot.opened ? dockRoot.bottomGap : -height
         implicitWidth: content.implicitWidth + 20
         width: implicitWidth
         height: 44
@@ -120,13 +134,10 @@ Item {
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.1)
         Behavior on anchors.bottomMargin {
-            NumberAnimation { duration: Theme.d(550); easing.bezierCurve: Theme.spring }
+            NumberAnimation { duration: Theme.d(360); easing.type: Easing.InOutCubic }
         }
 
-        HoverHandler {
-            id: barHover
-            onHoveredChanged: if (hovered) dockRoot.open(); else retract.restart()
-        }
+        HoverHandler { id: barHover }
         DragHandler {
             objectName: "fd-dock-move"
             target: null
@@ -233,6 +244,35 @@ Item {
                 DockTip { text: dockRoot.pillHidden ? qsTr("显示播放条") : qsTr("隐藏播放条"); on: pillHover.hovered }
                 HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: pillTap; onTapped: dockRoot.requestTogglePill() }
+            }
+
+            ToolButton {
+                id: pin
+                objectName: "fd-dock-pin"
+                visible: dockRoot.simpleMode
+                enabled: dockRoot.opened
+                implicitWidth: 32
+                implicitHeight: 30
+                padding: 0
+                hoverEnabled: true
+                checkable: true
+                checked: dockRoot.pinned
+                text: dockRoot.pinned ? qsTr("自动隐藏") : qsTr("始终显示")
+                onClicked: dockRoot.requestPinned(checked)
+                contentItem: Item {
+                    VIcon {
+                        anchors.centerIn: parent
+                        name: dockRoot.pinned ? "pin" : "pinOff"
+                        color: dockRoot.pinned ? Theme.accent : "#FFFFFF"
+                        opacity: dockRoot.pinned || pin.hovered ? 1 : 0.65
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
+                background: Rectangle {
+                    radius: height / 2
+                    color: pin.down || pin.hovered || pin.visualFocus ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                }
+                DockTip { text: pin.text; on: pin.hovered || pin.visualFocus }
             }
 
             // The engine lamp: lit only while the engine really runs.

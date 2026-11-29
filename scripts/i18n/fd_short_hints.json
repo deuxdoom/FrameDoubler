@@ -1257,22 +1257,22 @@
   "pl": "Dok trybu prostego",
   "ru": "Панель простого режима"
  },
- "간단 모드와 전체 화면에서 평소에는 숨기고, 포인터를 창 아래쪽 끝으로 가져가면 나타납니다.": {
-  "ko": "간단 모드와 전체 화면에서 평소에는 숨기고, 포인터를 창 아래쪽 끝으로 가져가면 나타납니다.",
-  "en": "Hidden in simple mode and full screen until you move the pointer to the bottom edge of the window.",
-  "zh-CN": "在简洁模式和全屏时平时隐藏，指针移到窗口底部边缘时出现。",
-  "zh-TW": "在簡潔模式和全螢幕時平時隱藏，指標移到視窗底部邊緣時出現。",
-  "ja": "シンプルモードと全画面では普段は隠れ、ポインターをウィンドウの下端に移すと現れます。",
-  "nl": "Verborgen in eenvoudige modus en volledig scherm tot je de aanwijzer naar de onderrand van het venster beweegt.",
-  "de": "Im einfachen Modus und im Vollbild ausgeblendet, bis der Zeiger an den unteren Fensterrand kommt.",
-  "es": "Oculto en el modo sencillo y en pantalla completa hasta que llevas el puntero al borde inferior de la ventana.",
-  "fr": "Masqué en mode simple et en plein écran jusqu’à ce que le pointeur atteigne le bord inférieur de la fenêtre.",
-  "it": "Nascosto in modalità semplice e a schermo intero finché non porti il puntatore sul bordo inferiore della finestra.",
-  "pt-BR": "Fica oculto no modo simples e em tela cheia até você levar o ponteiro à borda inferior da janela.",
-  "tr": "Basit modda ve tam ekranda gizlidir; işaretçiyi pencerenin alt kenarına götürünce görünür.",
-  "ar": "مخفي في الوضع البسيط وملء الشاشة حتى تحرّك المؤشر إلى الحافة السفلية للنافذة.",
-  "pl": "Ukryty w trybie prostym i na pełnym ekranie, dopóki nie przesuniesz wskaźnika do dolnej krawędzi okna.",
-  "ru": "Скрыта в простом и полноэкранном режимах, пока указатель не окажется у нижнего края окна."
+ "포인터를 창 아래 가운데로 가져가면 독이 나타납니다. 전체 화면에서는 아래쪽 끝으로 가져가세요.": {
+  "ko": "포인터를 창 아래 가운데로 가져가면 독이 나타납니다. 전체 화면에서는 아래쪽 끝으로 가져가세요.",
+  "en": "Move the pointer to the bottom center to show the dock. In fullscreen, use the bottom edge.",
+  "zh-CN": "将指针移到窗口底部中央即可显示停靠栏。全屏时移到下边缘即可。",
+  "zh-TW": "將指標移到視窗底部中央即可顯示停靠列。全螢幕時移到下邊緣即可。",
+  "ja": "ポインターをウィンドウの下部中央に移すとドックが表示されます。全画面では下端に移してください。",
+  "nl": "Beweeg de aanwijzer naar het midden onderaan om het dock te tonen. Gebruik in volledig scherm de onderrand.",
+  "de": "Bewege den Zeiger unten in die Mitte, um das Dock zu zeigen. Im Vollbild genügt der untere Rand.",
+  "es": "Lleva el puntero al centro de la parte inferior para mostrar el dock. En pantalla completa, usa el borde inferior.",
+  "fr": "Placez le pointeur en bas au centre pour afficher le dock. En plein écran, placez-le sur le bord inférieur.",
+  "it": "Sposta il puntatore in basso al centro per mostrare il dock. A schermo intero, spostalo sul bordo inferiore.",
+  "pt-BR": "Leve o ponteiro ao centro da parte inferior para mostrar o dock. Em tela cheia, use a borda inferior.",
+  "tr": "Rıhtımı göstermek için işaretçiyi pencerenin alt orta kısmına götürün. Tam ekranda alt kenarı kullanın.",
+  "ar": "حرّك المؤشر إلى منتصف أسفل النافذة لإظهار الشريط. في ملء الشاشة، استخدم الحافة السفلية.",
+  "pl": "Przesuń wskaźnik na dół pośrodku okna, aby pokazać dok. Na pełnym ekranie użyj dolnej krawędzi.",
+  "ru": "Чтобы показать панель, наведите указатель на нижнюю часть окна по центру. В полноэкранном режиме используйте нижний край."
  },
  "FrameDoubler 창을 다른 창보다 항상 위에 둡니다. 공략이나 채팅 창을 함께 볼 때 편합니다.": {
   "ko": "FrameDoubler 창을 다른 창보다 항상 위에 둡니다. 공략이나 채팅 창을 함께 볼 때 편합니다.",

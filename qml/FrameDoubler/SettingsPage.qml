@@ -333,7 +333,7 @@ VPage {
                     VGroup {
                         VRow {
                             label: qsTr("간단 모드 독")
-                            hint: qsTr("간단 모드와 전체 화면에서 평소에는 숨기고, 포인터를 창 아래쪽 끝으로 가져가면 나타납니다.")
+                            hint: qsTr("포인터를 창 아래 가운데로 가져가면 독이 나타납니다. 전체 화면에서는 아래쪽 끝으로 가져가세요.")
                             VSeg {
                                 objectName: "set-dock"
                                 options: [{ id: "auto", label: qsTr("自动隐藏") }, { id: "always", label: qsTr("始终显示") }]

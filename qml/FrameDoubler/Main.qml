@@ -410,13 +410,15 @@ Window {
     FdDock {
         id: dock
         objectName: "fd-dock"
-        visible: (root.page === "min" && !root.fullscreen) || (root.fullscreen && root.pillHidden)
+        visible: simpleMode || (root.fullscreen && root.pillHidden)
+        simpleMode: root.cinema && !root.fullscreen
         currentPage: root.page
         maximized: root.maximized || root.fullscreen
         pinned: root.test.dockPinned === true || framedoubler.preferences.dockPinned === true
+        onRequestPinned: value => framedoubler.setPreference("dockPinned", value)
+        pointerPosition: pointerWatch.hovered ? pointerWatch.point.scenePosition : Qt.point(-1, -1)
         locked: root.fullLocked
         forcedTip: root.test.tip !== undefined ? root.test.tip : ""
-        opened: pinned
         // In fullscreen only the picture is on screen: leave fullscreen first for another page.
         onRequestPage: p => {
             if (root.fullscreen && root.goPageTarget(p) !== root.page) root.toggleFullscreen()
@@ -598,13 +600,6 @@ Window {
             if (Math.abs(p.x - last.x) < 1 && Math.abs(p.y - last.y) < 1) return
             last = p
             root.pointerActivity()
-            // 간단 모드: the bottom edge brings the dock up. Its own 12px hot zone sits under
-            // the native picture, where hover is not always delivered, so the window-wide
-            // handler helps it.
-            if (dock.visible && !root.fullLocked) {
-                if (p.y >= root.height - 14) dock.open()
-                else if (p.y < root.height - 90 && dock.opened && !dock.pinned) dock.close()
-            }
         }
     }
     MouseArea {

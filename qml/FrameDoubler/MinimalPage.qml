@@ -2,7 +2,7 @@
 //
 // The window snaps to the picture's aspect ratio (no letterbox bars) and only the console picture is
 // on screen: FrameDoubler's title bar, navigation and status strip are hidden, and the page switch and
-// window buttons rise from the bottom edge instead (FdDock.qml in Main.qml). FrameDoubler's cinema control
+// window buttons rise at the bottom center (FdDock.qml in Main.qml). FrameDoubler's cinema control
 // pill is not shown in the window; fullscreen keeps its own control pill.
 //
 // The window resize itself is Main.qml's job (it owns the window); this page only reports the
