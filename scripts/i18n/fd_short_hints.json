@@ -1,4 +1,38 @@
 {
+ "PCM 채널": {
+  "ko": "PCM 채널",
+  "en": "PCM channels",
+  "zh-CN": "PCM 声道",
+  "zh-TW": "PCM 聲道",
+  "ja": "PCM チャンネル",
+  "nl": "PCM-kanalen",
+  "de": "PCM-Kanäle",
+  "es": "Canales PCM",
+  "fr": "Canaux PCM",
+  "it": "Canali PCM",
+  "pt-BR": "Canais PCM",
+  "tr": "PCM kanalları",
+  "ar": "قنوات PCM",
+  "pl": "Kanały PCM",
+  "ru": "Каналы PCM"
+ },
+ "선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.": {
+  "ko": "선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.",
+  "en": "The selected multichannel PCM input is unavailable. Video continues.",
+  "zh-CN": "所选的多声道 PCM 输入不可用，视频继续显示。",
+  "zh-TW": "所選的多聲道 PCM 輸入無法使用，影片會繼續顯示。",
+  "ja": "選択したマルチチャンネル PCM 入力を使用できません。映像は引き続き表示されます。",
+  "nl": "De gekozen meerkanaals PCM-invoer is niet beschikbaar. Het beeld blijft zichtbaar.",
+  "de": "Der gewählte Mehrkanal-PCM-Eingang ist nicht verfügbar. Das Bild wird weiter angezeigt.",
+  "es": "La entrada PCM multicanal seleccionada no está disponible. El vídeo continúa.",
+  "fr": "L’entrée PCM multicanal sélectionnée est indisponible. La vidéo continue.",
+  "it": "L’ingresso PCM multicanale selezionato non è disponibile. Il video continua.",
+  "pt-BR": "A entrada PCM multicanal selecionada não está disponível. O vídeo continua.",
+  "tr": "Seçilen çok kanallı PCM girişi kullanılamıyor. Video devam ediyor.",
+  "ar": "إدخال PCM متعدد القنوات المحدد غير متاح. يستمر عرض الفيديو.",
+  "pl": "Wybrane wielokanałowe wejście PCM jest niedostępne. Obraz jest nadal wyświetlany.",
+  "ru": "Выбранный многоканальный вход PCM недоступен. Видео продолжает отображаться."
+ },
  "K 保留原有模型；M、L 为 DLSS 4.5。L 针对较低输入分辨率，实际画质与耗时取决于片源。": {
   "ko": "K는 기존 모델, M·L은 DLSS 4.5입니다. L은 낮은 입력 해상도용입니다.",
   "en": "K is the original model; M and L are DLSS 4.5. L suits low input resolutions.",

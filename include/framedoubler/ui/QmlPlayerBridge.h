@@ -156,6 +156,8 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantList captureSharperFormat READ captureSharperFormat NOTIFY captureChanged)
     Q_PROPERTY(QVariantList captureAudioInputs READ captureAudioInputs NOTIFY captureChanged)
     Q_PROPERTY(int captureAudioChoice READ captureAudioChoice WRITE setCaptureAudioChoice NOTIFY captureChanged)
+    Q_PROPERTY(QVariantList captureAudioLayouts READ captureAudioLayouts NOTIFY captureChanged)
+    Q_PROPERTY(int captureAudioChannels READ captureAudioChannels WRITE setCaptureAudioChannels NOTIFY captureChanged)
     Q_PROPERTY(bool captureVirtualAudioInstalled READ captureVirtualAudioInstalled NOTIFY captureChanged)
     Q_PROPERTY(bool captureVirtualAudioRemovalBlocked READ captureVirtualAudioRemovalBlocked NOTIFY snapshotChanged)
     Q_PROPERTY(bool captureVirtualAudioBusy READ captureVirtualAudioBusy NOTIFY captureChanged)
@@ -752,6 +754,9 @@ public:
     Q_INVOKABLE bool fdUseSharperCaptureFormat();
     QVariantList captureAudioInputs() const;
     int captureAudioChoice() const;
+    QVariantList captureAudioLayouts() const;
+    int captureAudioChannels() const;
+    void setCaptureAudioChannels(int channels);
     void setCaptureAudioChoice(int choice);
     int captureColorSpace() const;
     void setCaptureColorSpace(int value);

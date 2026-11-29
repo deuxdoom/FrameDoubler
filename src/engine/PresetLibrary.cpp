@@ -566,15 +566,17 @@ ChainValidation PresetLibrary::applyToChain(const PresetEntry& entry, EffectChai
         next = arranged;
     }
     if (hasChain || hasFg) {
-        if (!hasFg) next.fgMultiplier = chain.fgMultiplier;
         auto* fg = next.firstOf(EffectType::FrameGeneration);
-        if (!fg && nextSettings.multiplier > 1) {
-            if (next.nodeCount == kMaxChainNodes) return {false, "合并后无法添加补帧节点"};
-            fg = &next.nodes[next.nodeCount++];
-            *fg = {}; fg->type = EffectType::FrameGeneration;
+        if (hasFg || !fg || fg->enabled) {
+            if (!hasFg) next.fgMultiplier = chain.fgMultiplier;
+            if (!fg && nextSettings.multiplier > 1) {
+                if (next.nodeCount == kMaxChainNodes) return {false, "合并后无法添加补帧节点"};
+                fg = &next.nodes[next.nodeCount++];
+                *fg = {}; fg->type = EffectType::FrameGeneration;
+            }
+            if (fg) fg->enabled = nextSettings.multiplier > 1;
+            if (nextSettings.multiplier > 1) next.fgMultiplier = nextSettings.multiplier;
         }
-        if (fg) fg->enabled = nextSettings.multiplier > 1;
-        if (nextSettings.multiplier > 1) next.fgMultiplier = nextSettings.multiplier;
     }
     if (const auto v = validateChain(next); !v.accepted) return v;
     if (hasChain || hasColor) fromChain(next, nextSettings);

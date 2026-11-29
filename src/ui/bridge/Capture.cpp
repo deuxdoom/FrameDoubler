@@ -12,7 +12,7 @@
 namespace framedoubler::ui {
 // --- capture dialog ----------------------------------------------------------
 static std::vector<source::CaptureDevice> captureAudioDeviceDetails() {
-    auto devices = source::CaptureCardSource::deviceDetails(true);
+    auto devices = source::CaptureCardSource::deviceDetails(true,true);
     std::erase_if(devices, [](const auto& device){return device.wasapi||device.virtualSpeaker;});
     return devices;
 }
@@ -46,7 +46,7 @@ void QmlPlayerBridge::setCaptureDeviceId(const QString& value) {
     // A new card gets its embedded audio or its uniquely matched DirectShow input.
     impl_->captureColor = impl_->capturePrefs.colorForDevice(impl_->captureDevice);
     if(impl_->captureDevice==impl_->capturePrefs.videoPath)impl_->restoreCaptureForm();
-    else {impl_->captureAudioChoice=impl_->suggestedCaptureAudio();impl_->captureAudioMissing=false;}
+    else {impl_->captureAudioChoice=impl_->suggestedCaptureAudio();impl_->captureAudioChannels=0;impl_->captureAudioMissing=false;}
     if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
     if (!impl_->captureDevice.empty()) queryCapture(1, impl_->captureDevice);
     emit captureChanged();
@@ -229,11 +229,32 @@ QVariantList QmlPlayerBridge::captureAudioInputs() const {
 int QmlPlayerBridge::captureAudioChoice() const { return impl_->captureAudioMissing?-4:impl_->captureAudioChoice; }
 void QmlPlayerBridge::setCaptureAudioChoice(int choice) {
     if (choice < source::kCaptureAudioFromVideoDevice || choice >= int(impl_->captureAudio.size())) return;
+    if (choice == impl_->captureAudioChoice && !impl_->captureAudioMissing) return;
     impl_->captureAudioChoice = choice;
+    impl_->captureAudioChannels=0;
     impl_->captureAudioMissing=false;
     // Remember the audio choice for this device as soon as it is picked, not only on
     // 连接并开始 (field report 2026-10-01: picked, closed, and it was gone next time).
     if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    emit captureChanged();
+}
+QVariantList QmlPlayerBridge::captureAudioLayouts() const {
+    const auto available=impl_->captureSurroundChannelCounts();
+    QVariantList out{QVariantMap{{"id",0},{"label",uiText(L"自动")}}};
+    for(const auto channels:{6u,8u}){
+        const bool supported=(available&(1u<<channels))!=0;
+        if(supported||channels==impl_->captureAudioChannels)
+            out<<QVariantMap{{"id",int(channels)},{"label",channels==6?QStringLiteral("5.1 PCM"):QStringLiteral("7.1 PCM")},{"disabled",!supported}};
+    }
+    return out;
+}
+int QmlPlayerBridge::captureAudioChannels() const { return int(impl_->captureAudioChannels); }
+void QmlPlayerBridge::setCaptureAudioChannels(int channels) {
+    auto& i=*impl_;
+    if(!source::validCaptureAudioChannels(unsigned(channels))||i.captureAudioChannels==unsigned(channels))return;
+    if(channels&&!(i.captureSurroundChannelCounts()&(1u<<channels)))return;
+    i.captureAudioChannels=unsigned(channels);
+    if(!i.persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
     emit captureChanged();
 }
 int QmlPlayerBridge::captureColorSpace() const { return int(source::captureColorSpace(impl_->captureColor)); }
@@ -376,7 +397,7 @@ void QmlPlayerBridge::queryCapture(int kind, std::wstring device) {
         if(FAILED(initialized)){q.info.code=initialized;q.info.stage=L"COM initialization";return q;}
         try {
             if (kind == 0 || kind == 2) {
-                q.video = source::CaptureCardSource::deviceDetails();
+                q.video = source::CaptureCardSource::deviceDetails(false,true);
                 q.audio = captureAudioDeviceDetails();
                 if (kind == 0) q.virtualAudioInstalled = !source::WasapiAudioInput::devices(true,true).empty();
             }
@@ -572,16 +593,18 @@ bool QmlPlayerBridge::startCaptureSession() {
     if(device<0){emit notice(tr("请先选择采集设备和格式"),true);return false;}
     if(!format){emit notice(i.captureFormatKey.empty()&&i.capturePrefs.formatKey.empty()?tr("请先选择分辨率和像素格式"):tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"),true);return false;}
     if(!format->supported){emit notice(tr("设备提供此格式，但当前播放器不支持其尺寸或像素布局，请选择其他格式"),true);return false;}
-    if(i.captureAudioMissing){emit notice(tr("上次的音频输入未连接，请插回设备或重新选择音频输入"),true);return false;}
-    const int audio = i.captureAudioChoice;
-    const source::CaptureDevice* audioDevice = audio >= 0 && size_t(audio) < i.captureAudio.size() ? &i.captureAudio[size_t(audio)] : nullptr;
+    if(i.captureAudioMissing&&!i.captureAudioChannels){emit notice(tr("上次的音频输入未连接，请插回设备或重新选择音频输入"),true);return false;}
+    const int audio = i.captureAudioMissing?0:i.captureAudioChoice;
+    const source::CaptureDevice rememberedAudio{L"",i.capturePrefs.audioPath};
+    const source::CaptureDevice* audioDevice = i.captureAudioMissing?&rememberedAudio:
+        audio >= 0 && size_t(audio) < i.captureAudio.size() ? &i.captureAudio[size_t(audio)] : nullptr;
     const auto path = source::CaptureCardSource::makeCapturePath(unsigned(device), i.captureVideo[size_t(device)], format->index, audio,
-                                                                 audioDevice, i.captureColor, i.captureFps, format->key);
+                                                                 audioDevice, i.captureColor, i.captureFps, format->key, i.captureAudioChannels);
     if (path.empty()) { emit notice(tr("无法生成采集连接参数"), true); return false; }
     if(!i.persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
     i.facade.noteCaptureSession({i.captureDevice, format->key, i.facade.presets().entries().empty() ? std::wstring{} : wideOf(currentPresetName()),
                                  i.captureFps > 0 ? i.captureFps : format->fps, true});
-    framedoubler::log::info("capture-ui", std::format("connect format={} audio={} color={} fps={}", QString::fromStdWString(format->label).toStdString(), audio, i.captureColor, i.captureFps));
+    framedoubler::log::info("capture-ui", std::format("connect format={} audio={} color={} fps={} pcmChannels={}", QString::fromStdWString(format->label).toStdString(), audio, i.captureColor, i.captureFps, i.captureAudioChannels));
     i.prefs["captureDeviceName"] = utf8Of(i.captureVideo[size_t(device)].name);
     if(captureBlackmagicDevice())i.prefs[source::decklink::isPath(i.captureDevice)?"blackmagicNativeLastDevice":"blackmagicDirectShowLastDevice"]=utf8Of(i.captureDevice);
     rememberSource(QStringLiteral("capture"), utf8Of(i.captureVideo[size_t(device)].name));

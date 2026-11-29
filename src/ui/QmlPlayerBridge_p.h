@@ -414,6 +414,7 @@ struct QmlPlayerBridge::Impl {
     std::wstring captureResolutionChoice, captureRateChoice;
     std::wstring captureRequestedResolution;
     int captureAudioChoice = source::kCaptureAudioDisabled;
+    unsigned captureAudioChannels = 0;
     bool captureAutoConnect = false;   // FrameDoubler: connect the found card once its formats are read
     bool captureVirtualAudioInstalled = false;
     VirtualCaptureAudioSetup* captureVirtualAudioSetup = nullptr;
@@ -603,19 +604,33 @@ struct QmlPlayerBridge::Impl {
         captureFps=capturePrefs.requestedFps;
         captureColor=capturePrefs.colorForDevice(captureDevice);
         captureAudioChoice=source::kCaptureAudioDisabled;
+        captureAudioChannels=0;
         captureAudioMissing=false;
-        if(capturePrefs.audioMode==source::kCaptureAudioFromVideoDevice)captureAudioChoice=source::kCaptureAudioFromVideoDevice;
+        if(capturePrefs.audioMode==source::kCaptureAudioFromVideoDevice){
+            captureAudioChoice=source::kCaptureAudioFromVideoDevice;
+            if(!source::decklink::isPath(captureDevice))captureAudioChannels=capturePrefs.audioChannels;
+        }
         else if(source::captureAudioIsWasapi(capturePrefs.audioMode)){
             captureAudioChoice=suggestedCaptureAudio();
             captureAudioMissing=captureAudioChoice==source::kCaptureAudioDisabled;
         }
         else if(!capturePrefs.audioPath.empty()){
             captureAudioMissing=true;
+            captureAudioChannels=capturePrefs.audioChannels;
             for(size_t k=0;k<captureAudio.size();++k)
                 if(captureAudio[k].path==capturePrefs.audioPath&&captureAudio[k].audioMode()==capturePrefs.audioMode){
                     captureAudioChoice=int(k);captureAudioMissing=false;break;
                 }
         }
+    }
+    unsigned captureSurroundChannelCounts() const {
+        if(captureAudioChoice==source::kCaptureAudioFromVideoDevice){
+            const auto device=std::find_if(captureVideo.begin(),captureVideo.end(),[this](const auto& d){return d.path==captureDevice;});
+            return device!=captureVideo.end()?device->surroundChannelCounts:0;
+        }
+        if(captureAudioChoice>=0&&size_t(captureAudioChoice)<captureAudio.size())
+            return captureAudio[size_t(captureAudioChoice)].surroundChannelCounts;
+        return 0;
     }
     bool persistCaptureSelection(bool explicitFormat = false) {
         if(captureDevice.empty())return true; // Disconnecting a card must retain it.
@@ -639,6 +654,7 @@ struct QmlPlayerBridge::Impl {
             capturePrefs.audioPath=audio?audio->path:std::wstring{};
             capturePrefs.audioMode=audio?audio->audioMode():captureAudioChoice;
         }
+        capturePrefs.audioChannels=captureAudioChannels;
         if(ui::CapturePreferenceStore(dataDir).save(capturePrefs))return true;
         framedoubler::log::error("capture-ui","capture settings could not be saved");return false;
     }

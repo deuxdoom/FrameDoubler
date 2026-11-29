@@ -370,6 +370,73 @@ bool audioOutputPin(IPin* pin){
     for(;;){AM_MEDIA_TYPE* type=nullptr;const HRESULT hr=types->Next(1,&type,nullptr);if(hr!=S_OK||!type)break;const bool audio=type->majortype==MEDIATYPE_Audio;freeType(type);if(audio)return true;}
     return false;
 }
+bool audioPcm(const AM_MEDIA_TYPE& type,sink::WavePcmFormat& pcm){
+    return type.majortype==MEDIATYPE_Audio&&type.formattype==FORMAT_WaveFormatEx&&
+        sink::parseWavePcm(type.pbFormat,type.cbFormat,pcm);
+}
+constexpr auto kSurroundInputUnavailable=L"선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.";
+
+std::vector<dshow::OwnedCaptureType> audioPinTypes(IPin* pin,bool includeCaps){
+    std::vector<dshow::OwnedCaptureType> result;
+    ComPtr<IAMStreamConfig> config;
+    if(SUCCEEDED(pin->QueryInterface(IID_PPV_ARGS(&config)))){
+        AM_MEDIA_TYPE* raw=nullptr;
+        const auto currentHr=config->GetFormat(&raw);
+        auto current=dshow::ownCaptureType(raw);
+        if(SUCCEEDED(currentHr)&&current){
+            if(includeCaps&&current->majortype==MEDIATYPE_Video)return result;
+            result.push_back(std::move(current));
+        }
+        int count=0,size=0;
+        if(includeCaps&&config->GetNumberOfCapabilities(&count,&size)==S_OK&&count>0&&count<=65536&&size>0&&size<=65536){
+            std::vector<BYTE> buffer(size);
+            for(int index=0;index<count;++index){
+                raw=nullptr;
+                const auto hr=config->GetStreamCaps(index,&raw,buffer.data());
+                auto type=dshow::ownCaptureType(raw);
+                if(hr==S_OK&&type&&type->majortype==MEDIATYPE_Audio)result.push_back(std::move(type));
+            }
+        }
+    }
+    ComPtr<IEnumMediaTypes> types;
+    if(SUCCEEDED(pin->EnumMediaTypes(&types))){
+        for(;;){
+            AM_MEDIA_TYPE* raw=nullptr;
+            const auto hr=types->Next(1,&raw,nullptr);
+            auto type=dshow::ownCaptureType(raw);
+            if(hr!=S_OK||!type)break;
+            result.push_back(std::move(type));
+        }
+    }
+    return result;
+}
+struct PcmPinFormat {
+    ComPtr<IPin> pin;
+    dshow::OwnedCaptureType mediaType;
+    sink::WavePcmFormat pcm;
+};
+std::vector<PcmPinFormat> surroundPcmFormats(IBaseFilter* filter){
+    std::vector<PcmPinFormat> formats;
+    ComPtr<IEnumPins> pins;
+    if(!filter||FAILED(filter->EnumPins(&pins)))return formats;
+    for(ComPtr<IPin> pin;pins->Next(1,&pin,nullptr)==S_OK;pin.Reset()){
+        PIN_DIRECTION direction{};
+        if(FAILED(pin->QueryDirection(&direction))||direction!=PINDIR_OUTPUT)continue;
+        for(auto& type:audioPinTypes(pin.Get(),true)){
+            sink::WavePcmFormat pcm;
+            if(!audioPcm(*type,pcm))continue;
+            switch(pcm.layout.mask){
+            case KSAUDIO_SPEAKER_5POINT1:
+            case KSAUDIO_SPEAKER_5POINT1_SURROUND:
+            case KSAUDIO_SPEAKER_7POINT1:
+            case KSAUDIO_SPEAKER_7POINT1_SURROUND:
+                formats.push_back({pin,std::move(type),pcm});
+                break;
+            }
+        }
+    }
+    return formats;
+}
 HRESULT findAudioOutputPin(IBaseFilter* filter,ComPtr<IPin>& result){
     result.Reset();if(!filter)return E_POINTER;ComPtr<IEnumPins> pins;HRESULT hr=filter->EnumPins(&pins);if(FAILED(hr))return hr;
     ComPtr<IPin> fallback;
@@ -456,12 +523,12 @@ bool parseInt(std::wstring_view text,int& value){
     if(text.empty())return false;const std::wstring copy(text);size_t consumed=0;try{value=std::stoi(copy,&consumed);}catch(...){return false;}return consumed==copy.size();
 }
 bool parseUnsigned(std::wstring_view text,unsigned& value){int parsed=0;if(!parseInt(text,parsed)||parsed<0)return false;value=static_cast<unsigned>(parsed);return true;}
-struct CaptureSelection {unsigned videoIndex=0;int format=0;int audio=kCaptureAudioDisabled;unsigned colorOverride=0;double requestedFps=0;bool stable=false;std::wstring videoPath,audioPath,formatKey;};
+struct CaptureSelection {unsigned videoIndex=0;int format=0;int audio=kCaptureAudioDisabled;unsigned colorOverride=0,audioChannels=0;double requestedFps=0;bool stable=false;std::wstring videoPath,audioPath,formatKey;};
 bool parseCapturePath(std::wstring_view path,CaptureSelection& selection){
     selection={};
     if(const auto query=path.find(L'?');query!=std::wstring_view::npos){
         std::wstring encodedKey;
-        if(!parseCapturePathOptions(path.substr(query+1),selection.requestedFps,encodedKey)||!decodePath(encodedKey,selection.formatKey))return false;
+        if(!parseCapturePathOptions(path.substr(query+1),selection.requestedFps,encodedKey,selection.audioChannels)||!decodePath(encodedKey,selection.formatKey))return false;
         path=path.substr(0,query);
     }
     constexpr std::wstring_view prefix=L"capture2:";
@@ -470,11 +537,13 @@ bool parseCapturePath(std::wstring_view path,CaptureSelection& selection){
         for(size_t i=0;i<fields.size();++i){const size_t end=path.find(L':',cursor);if(i+1<fields.size()){if(end==std::wstring_view::npos)return false;fields[i]=path.substr(cursor,end-cursor);cursor=end+1;}else{if(end!=std::wstring_view::npos)return false;fields[i]=path.substr(cursor);}}
         if(fields[0].empty()||!decodePath(fields[0],selection.videoPath)||!parseInt(fields[1],selection.format)||!parseInt(fields[2],selection.audio)||!decodePath(fields[3],selection.audioPath)||!parseUnsigned(fields[4],selection.colorOverride)||selection.format<0||!validCaptureColorOverride(selection.colorOverride))return false;
         if(selection.audio!=kCaptureAudioDisabled&&selection.audio!=kCaptureAudioFromVideoDevice&&!captureAudioIsWasapi(selection.audio)&&selection.audio<0)return false;
+        if(selection.audioChannels&&selection.audio<0&&
+            (selection.audio!=kCaptureAudioFromVideoDevice||decklink::isPath(selection.videoPath)))return false;
         if((selection.audio>=0||captureAudioIsWasapi(selection.audio))&&selection.audioPath.empty())return false;selection.stable=true;return true;
     }
     unsigned videoIndex=0,colorOverride=0;int format=0,audio=kCaptureAudioDisabled;const std::wstring legacy(path);
     const int fields=swscanf_s(legacy.c_str(),L"capture:%u:%d:%d:%u",&videoIndex,&format,&audio,&colorOverride);
-    if(fields<3||format<0||audio<kCaptureAudioFromVideoDevice||!validCaptureColorOverride(colorOverride))return false;
+    if(fields<3||format<0||audio<kCaptureAudioFromVideoDevice||!validCaptureColorOverride(colorOverride)||selection.audioChannels)return false;
     selection.videoIndex=videoIndex;selection.format=format;selection.audio=audio;selection.colorOverride=fields>=4?colorOverride:0;return true;
 }
 }
@@ -1035,14 +1104,23 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
 CaptureCardSource::CaptureCardSource():p_(std::make_unique<Impl>()){}
 HANDLE CaptureCardSource::frameEvent()const{return p_->frameEvent;}
 CaptureCardSource::~CaptureCardSource(){close();if(p_->frameEvent){CloseHandle(p_->frameEvent);p_->frameEvent=nullptr;}}
-std::vector<CaptureDevice> CaptureCardSource::deviceDetails(bool audio){
+std::vector<CaptureDevice> CaptureCardSource::deviceDetails(bool audio,bool probePcmChannels){
     std::vector<CaptureDevice> result;
     for(auto& moniker:monikers(audio)){
         CaptureDevice device;device.name=propertyString(moniker.Get(),L"FriendlyName");
         if(device.name.empty())device.name=L"Unknown capture device";
         device.path=monikerPath(moniker.Get());
-        if(!audio){ComPtr<IBaseFilter> filter;ComPtr<IPin> audioPin;
-            if(SUCCEEDED(moniker->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&filter)))&&SUCCEEDED(findAudioOutputPin(filter.Get(),audioPin)))device.hasEmbeddedAudio=true;
+        if(!audio||probePcmChannels){
+            ComPtr<IBaseFilter> filter;
+            if(SUCCEEDED(moniker->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&filter)))){
+                ComPtr<IPin> audioPin;
+                if(!audio)device.hasEmbeddedAudio=SUCCEEDED(findAudioOutputPin(filter.Get(),audioPin));
+                if(probePcmChannels){
+                    for(const auto& format:surroundPcmFormats(filter.Get()))device.surroundChannelCounts|=1u<<format.pcm.layout.channels;
+                    if(!audio&&device.surroundChannelCounts)device.hasEmbeddedAudio=true;
+                    log::info("capture-audio-capabilities",std::format("pathTag={} channels6={} channels8={}",pathTag(device.path),bool(device.surroundChannelCounts&(1u<<6)),bool(device.surroundChannelCounts&(1u<<8))));
+                }
+            }
         }
         result.push_back(std::move(device));
     }
@@ -1051,9 +1129,11 @@ std::vector<CaptureDevice> CaptureCardSource::deviceDetails(bool audio){
     return result;
 }
 std::vector<std::wstring> CaptureCardSource::devices(bool audio){std::vector<std::wstring> result;for(auto& device:deviceDetails(audio))result.push_back(std::move(device.name));return result;}
-std::wstring CaptureCardSource::makeCapturePath(unsigned videoIndex,const CaptureDevice& video,int format,int audioMode,const CaptureDevice* audio,unsigned colorOverride,double requestedFps,std::wstring_view formatKey){
-    if(!validCaptureFrameRate(requestedFps)||!validCaptureColorOverride(colorOverride))return {};
-    const auto suffix=capturePathOptions(requestedFps,encodePath(formatKey));
+std::wstring CaptureCardSource::makeCapturePath(unsigned videoIndex,const CaptureDevice& video,int format,int audioMode,const CaptureDevice* audio,unsigned colorOverride,double requestedFps,std::wstring_view formatKey,unsigned audioChannels){
+    if(!validCaptureFrameRate(requestedFps)||!validCaptureColorOverride(colorOverride)||!validCaptureAudioChannels(audioChannels))return {};
+    if(audioChannels&&(video.path.empty()||(audioMode==kCaptureAudioFromVideoDevice
+        ? audio||decklink::isPath(video.path) : audioMode<0||!audio||audio->wasapi||audio->path.empty())))return {};
+    const auto suffix=capturePathOptions(requestedFps,encodePath(formatKey),audioChannels);
     if(audio&&audio->wasapi){
         if(video.path.empty()||audio->path.empty())return {};
         return std::format(L"capture2:{}:{}:{}:{}:{}{}",encodePath(video.path),format,audio->audioMode(),encodePath(audio->path),colorOverride,suffix);
@@ -1301,7 +1381,7 @@ bool CaptureCardSource::configureDeckLink(const SourceOpenDesc& desc){
         if(SUCCEEDED(hr)&&connectDirectShowAudio(desc))hr=p.graph.As(&p.control);
         else if(SUCCEEDED(hr))hr=E_FAIL;
         log::info("decklink-audio",std::format("separate DirectShow audio hr=0x{:08X}",uint32_t(hr)));
-        if(FAILED(hr))p.audioError=L"独立采集音频配置失败；BMD 原生视频继续运行";
+        if(FAILED(hr))p.audioError=selection.audioChannels?kSurroundInputUnavailable:L"独立采集音频配置失败；BMD 原生视频继续运行";
     }
     p.configured=true;reconnectDesc_=desc;reconnectFormat_=selected->key;reconnectInfo_=p.info;
     return true;
@@ -1633,7 +1713,7 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
             if(!selection.stable){auto list=monikers(false);if(selection.videoIndex<list.size())wantedPath=monikerPath(list[selection.videoIndex].Get());}
             wantedName=captureDeviceName(wantedPath);
         }
-        const bool useVendor=avermedia::eligible(wantedName,wantedPath,p.audioIngressMode)
+        const bool useVendor=!selection.audioChannels&&avermedia::eligible(wantedName,wantedPath,p.audioIngressMode)
             &&!AverMediaAudioSwitch::locateComponentRoot().empty();
         // Preserve the explicit receiver passthrough preference. Automatic mode
         // uses the vendor graph, PCM-only never arms the non-PCM component.
@@ -1647,7 +1727,9 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
             if(!audioReady)audioReady=connectDirectShowAudio(desc);
         }
         if(!audioReady){
-            p.audioError=L"采集音频设备或 PCM 格式不可用；视频继续运行";
+            p.audioError=selection.audioChannels?kSurroundInputUnavailable
+                :L"采集音频设备或 PCM 格式不可用；视频继续运行";
+            p.audioStartFailed=selection.audioChannels!=0;
             log::warn("capture-audio","audio connection unavailable; retaining video capture");
             if(p.audioFilter)p.graph->RemoveFilter(p.audioFilter.Get());
             p.audioFilter.Reset();
@@ -1902,28 +1984,21 @@ bool CaptureCardSource::connectDirectShowAudio(const SourceOpenDesc& desc){
         const std::wstring deviceName=p.pendingAudioName.empty()?filterName(audioFilter.Get()):p.pendingAudioName;
         p.audioFilter=audioFilter;p.directShowAudioName=deviceName;log::info("capture-audio",std::format("binding=separate embedded=0 audioIndex={} device=\"{}\" pathTag={}",audio,narrowForLog(deviceName),pathTag(selection.audioPath)));
     }
-    ComPtr<IPin> audioPin;hr=audioPinFor(p.builder.Get(),audioFilter.Get(),audioPin);
+    ComPtr<IPin> audioPin;
+    if(!selection.audioChannels)hr=audioPinFor(p.builder.Get(),audioFilter.Get(),audioPin);
     if(FAILED(hr)){
         if(embedded)p.embeddedAudioUnavailable=true;
         log::warn("capture-audio",std::format("audio output pin not found embedded={} hr=0x{:08X}{}",embedded?1:0,uint32_t(hr),
             embedded?" (this video filter exposes no audio pin; select the separate audio device)":""));
         return false;
     }
-    ComPtr<IEnumMediaTypes> types;hr=audioPin->EnumMediaTypes(&types);if(FAILED(hr)){types.Reset();log::warn("capture-audio",std::format("EnumMediaTypes hr=0x{:08X}; trying current driver format",uint32_t(hr)));}
-    // Preserve the device's actual speaker layout. Enumeration order is
-    // commonly stereo first even when native 5.1 is available.
-    auto releaseType=[](AM_MEDIA_TYPE* type){freeType(type);};
-    using AudioType=std::unique_ptr<AM_MEDIA_TYPE,decltype(releaseType)>;
-    std::vector<AudioType> candidates;
-    ComPtr<IAMStreamConfig> audioConfig;
-    if(SUCCEEDED(audioPin.As(&audioConfig))){
-        AM_MEDIA_TYPE* current=nullptr;const auto currentHr=audioConfig->GetFormat(&current);
-        log::info("capture-audio",std::format("current driver format hr=0x{:08X}",uint32_t(currentHr)));
-        if(SUCCEEDED(currentHr)&&current)candidates.emplace_back(current,releaseType);else if(current)freeType(current);
+    std::vector<PcmPinFormat> audioTypes;
+    if(selection.audioChannels){
+        audioTypes=surroundPcmFormats(audioFilter.Get());
+        std::erase_if(audioTypes,[&](const auto& format){return format.pcm.layout.channels!=selection.audioChannels;});
     }
-    while(types){AM_MEDIA_TYPE* type=nullptr;const auto next=types->Next(1,&type,nullptr);
-        if(next!=S_OK||!type){if(type)freeType(type);break;}candidates.emplace_back(type,releaseType);}
-std::vector<AudioType> audioTypes;std::vector<AudioType> bitstreamTypes;unsigned typeIndex=0;
+    auto candidates=audioPin?audioPinTypes(audioPin.Get(),false):std::vector<dshow::OwnedCaptureType>{};
+std::vector<dshow::OwnedCaptureType> bitstreamTypes;unsigned typeIndex=0;
 // Dolby/DTS bitstream capability probe: the capture card may expose AC-3 /
 // E-AC-3 (Dolby Digital Plus, includes Atmos over DD+) / TrueHD / DTS instead
 // of PCM. FrameDoubler currently consumes PCM only, so a compressed stream is reported
@@ -1945,8 +2020,7 @@ auto bitstreamName=[](const GUID& subtype)->const char*{
     }
 };
 for(auto& owned:candidates){AM_MEDIA_TYPE* type=owned.get();if(type->majortype!=MEDIATYPE_Audio)continue;
-sink::WavePcmFormat pcm;bool supported=false;
-if(type->formattype==FORMAT_WaveFormatEx&&type->pbFormat)supported=sink::parseWavePcm(type->pbFormat,type->cbFormat,pcm);
+sink::WavePcmFormat pcm;const bool supported=audioPcm(*type,pcm);
 if(!supported){
     const char* name=bitstreamName(type->subtype);
 if(name){
@@ -1958,28 +2032,27 @@ if(name){
             const auto* wave=reinterpret_cast<const WAVEFORMATEX*>(type->pbFormat);
             log::info("capture-audio",std::format("mediaType={} major=0x{:08X} subtype=0x{:08X} tag={} channels={} mask=0x{:X} rate={} containerBits={} validBits={} floating={} pcm={}",typeIndex++,type->majortype.Data1,type->subtype.Data1,wave->wFormatTag,wave->nChannels,supported?pcm.layout.mask:0,wave->nSamplesPerSec,wave->wBitsPerSample,supported?pcm.validBits:0,supported&&pcm.floating?1:0,supported?1:0));
         }else log::info("capture-audio",std::format("mediaType={} major=0x{:08X} subtype=0x{:08X} format=0x{:08X} pcm=0",typeIndex++,type->majortype.Data1,type->subtype.Data1,type->formattype.Data1));
-        if(supported)audioTypes.push_back(std::move(owned));
+        if(supported)audioTypes.push_back({audioPin,std::move(owned),pcm});
         else if(bitstreamName(type->subtype))bitstreamTypes.push_back(std::move(owned));
     }
 log::info("capture-audio-bitstream",std::format("device bitstream types={} [{}] pcmTypes={}",bitstreamTypeCount,bitstreamSummary.empty()?"none":bitstreamSummary,audioTypes.size()));
-const bool wantBitstreamFirst=p.audioIngressMode==2;
-const bool allowBitstream=p.audioIngressMode!=1;
+const bool wantBitstreamFirst=!selection.audioChannels&&p.audioIngressMode==2;
+const bool allowBitstream=!selection.audioChannels&&p.audioIngressMode!=1;
 if(p.audioIngressMode==1&&bitstreamTypeCount>0)log::info("capture-audio-ingress","manual PCM-only selected: bitstream types are ignored even though the device offers them");
-if(audioTypes.empty()&&(!allowBitstream||bitstreamTypes.empty())){log::warn("capture-audio","audio pin has no usable media type for the selected ingress mode");return false;}
+if(audioTypes.empty()&&(!allowBitstream||bitstreamTypes.empty())){log::warn("capture-audio",std::format("no usable media type for the selected ingress mode; requestedPcmChannels={}",selection.audioChannels));return false;}
     std::stable_sort(audioTypes.begin(),audioTypes.end(),[](const auto& a,const auto& b){
-        sink::WavePcmFormat lhs{},rhs{};
-        if(!sink::parseWavePcm(a->pbFormat,a->cbFormat,lhs)||!sink::parseWavePcm(b->pbFormat,b->cbFormat,rhs))return false;
-        return sink::preferCaptureAudioFormat(lhs,rhs);
+        return sink::preferCaptureAudioFormat(a.pcm,b.pcm);
     });
     bool connectedAudio=false;
     // PCM attempt as a lambda so the bitstream-preferred mode can try it after
     // the compressed types instead of before them.
     auto connectPcm=[&]()->bool{
-    for(const auto& owned:audioTypes){
-        auto* type=owned.get();
+    for(const auto& format:audioTypes){
+        auto* type=format.mediaType.get();
+        auto* pcmPin=format.pin.Get();
         auto session=std::make_unique<sink::CaptureAudioSession>();ComPtr<IBaseFilter> candidate;ComPtr<IPin> terminal;
-        sink::WavePcmFormat parsed{};
-        if(type->formattype==FORMAT_WaveFormatEx&&type->pbFormat&&type->cbFormat>=sizeof(WAVEFORMATEX)&&sink::parseWavePcm(type->pbFormat,type->cbFormat,parsed)&&session->configure(parsed)){
+        const auto& parsed=format.pcm;
+        if(session->configure(parsed)){
             auto* target=session.get();
             auto probe=std::make_shared<sink::Iec61937Probe>();
             // A 16-bit stereo pin can carry Dolby/DTS as IEC 61937: a PS5 set to
@@ -2040,8 +2113,15 @@ if(audioTypes.empty()&&(!allowBitstream||bitstreamTypes.empty())){log::warn("cap
             // Request small input blocks before connection; downstream
             // playback cannot undo time spent filling a driver buffer.
             // Some devices reject this advisory API, so do not fail capture.
-            if(SUCCEEDED(hr))suggestCaptureAudioBuffering(audioPin.Get(),*reinterpret_cast<const WAVEFORMATEX*>(type->pbFormat));
-            if(SUCCEEDED(hr))hr=p.graph->ConnectDirect(audioPin.Get(),terminal.Get(),type);
+            if(SUCCEEDED(hr)&&selection.audioChannels){
+                ComPtr<IAMStreamConfig> config;
+                if(SUCCEEDED(pcmPin->QueryInterface(IID_PPV_ARGS(&config)))){
+                    const auto set=config->SetFormat(type);
+                    log::info("capture-audio",std::format("explicit PCM channels={} mask=0x{:X} SetFormat hr=0x{:08X}",parsed.layout.channels,parsed.layout.mask,uint32_t(set)));
+                }
+            }
+            if(SUCCEEDED(hr))suggestCaptureAudioBuffering(pcmPin,parsed.wave);
+            if(SUCCEEDED(hr))hr=p.graph->ConnectDirect(pcmPin,terminal.Get(),type);
             if(SUCCEEDED(hr)){p.audioSink=candidate;p.audioSession=std::move(session);p.carrierProbe=probe;connectedAudio=true;log::info("capture-audio",std::format("selected media type channels={} mask=0x{:X} rate={} containerBits={} validBits={} floating={}",parsed.layout.channels,parsed.layout.mask,parsed.wave.nSamplesPerSec,parsed.wave.wBitsPerSample,parsed.validBits,parsed.floating?1:0));}
             else if(candidate)p.graph->RemoveFilter(candidate.Get());
             log::info("capture-audio",std::format("PCM ConnectDirect hr=0x{:X}",unsigned(hr)));
@@ -2279,13 +2359,15 @@ bool CaptureCardSource::start(){
         log::warn("capture-audio-fallback",std::format("withAudio=0x{:08X} videoOnly=0x{:08X}",uint32_t(started.initial),uint32_t(hr)));
         if(SUCCEEDED(hr)){
             p.audioStartFailed=true;
-            const auto endpoint=matchingWasapiEndpoint(p.directShowAudioName);
+            CaptureSelection selection;
+            parseCapturePath(reconnectDesc_.path,selection);
+            const auto endpoint=selection.audioChannels?std::wstring{}:matchingWasapiEndpoint(p.directShowAudioName);
             if(!endpoint.empty()){
                 p.wasapi=std::make_unique<WasapiAudioInput>();
                 if(!p.wasapi->configure(endpoint))p.wasapi.reset();
             }
             log::warn("capture-audio-fallback",std::format("device=\"{}\" wasapiEndpoint={}",narrowForLog(p.directShowAudioName),p.wasapi?"matched":"none"));
-            p.audioError=p.wasapi?L"采集卡音频无法与画面一起启动，已改用该采集卡的 Windows 音频输入。"
+            p.audioError=selection.audioChannels?kSurroundInputUnavailable:p.wasapi?L"采集卡音频无法与画面一起启动，已改用该采集卡的 Windows 音频输入。"
                                  :L"采集卡音频启动失败，画面继续。可在采集卡设置中选择其他音频输入或关闭音频。";
         }
     }
@@ -2428,7 +2510,7 @@ bool CaptureCardSource::reconnect(float gain,unsigned syncMode,int offsetMs){
         return false;
     }
     auto reopen=desc;reopen.path=std::format(L"capture2:{}:{}:{}:{}:{}",encodePath(selection.videoPath),format,selection.audio,encodePath(selection.audioPath),selection.colorOverride);
-    reopen.path+=capturePathOptions(selection.requestedFps,encodePath(key));
+    reopen.path+=capturePathOptions(selection.requestedFps,encodePath(key),selection.audioChannels);
     bool ok=configure(reopen);
     if(ok&&!decklink::isPath(selection.videoPath)){const auto& current=p_->info;
         ok=current.width==expected.width&&current.height==expected.height&&captureFrameRateMatches(expected.averageFps,p_->layout.duration)&&current.color.pixelFormat==expected.color.pixelFormat&&

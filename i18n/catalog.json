@@ -66954,6 +66954,44 @@
    "ar": "حرّك المؤشر إلى منتصف أسفل النافذة لإظهار الشريط. في ملء الشاشة، استخدم الحافة السفلية.",
    "pl": "Przesuń wskaźnik na dół pośrodku okna, aby pokazać dok. Na pełnym ekranie użyj dolnej krawędzi.",
    "ru": "Чтобы показать панель, наведите указатель на нижнюю часть окна по центру. В полноэкранном режиме используйте нижний край."
+  },
+  {
+   "zh": "PCM 채널",
+   "src": "FrameDoubler",
+   "zh-CN": "PCM 声道",
+   "zh-TW": "PCM 聲道",
+   "en": "PCM channels",
+   "ja": "PCM チャンネル",
+   "ko": "PCM 채널",
+   "nl": "PCM-kanalen",
+   "de": "PCM-Kanäle",
+   "es": "Canales PCM",
+   "fr": "Canaux PCM",
+   "it": "Canali PCM",
+   "pt-BR": "Canais PCM",
+   "tr": "PCM kanalları",
+   "ar": "قنوات PCM",
+   "pl": "Kanały PCM",
+   "ru": "Каналы PCM"
+  },
+  {
+   "zh": "선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "所选的多声道 PCM 输入不可用，视频继续显示。",
+   "zh-TW": "所選的多聲道 PCM 輸入無法使用，影片會繼續顯示。",
+   "en": "The selected multichannel PCM input is unavailable. Video continues.",
+   "ja": "選択したマルチチャンネル PCM 入力を使用できません。映像は引き続き表示されます。",
+   "ko": "선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.",
+   "nl": "De gekozen meerkanaals PCM-invoer is niet beschikbaar. Het beeld blijft zichtbaar.",
+   "de": "Der gewählte Mehrkanal-PCM-Eingang ist nicht verfügbar. Das Bild wird weiter angezeigt.",
+   "es": "La entrada PCM multicanal seleccionada no está disponible. El vídeo continúa.",
+   "fr": "L’entrée PCM multicanal sélectionnée est indisponible. La vidéo continue.",
+   "it": "L’ingresso PCM multicanale selezionato non è disponibile. Il video continua.",
+   "pt-BR": "A entrada PCM multicanal selecionada não está disponível. O vídeo continua.",
+   "tr": "Seçilen çok kanallı PCM girişi kullanılamıyor. Video devam ediyor.",
+   "ar": "إدخال PCM متعدد القنوات المحدد غير متاح. يستمر عرض الفيديو.",
+   "pl": "Wybrane wielokanałowe wejście PCM jest niedostępne. Obraz jest nadal wyświetlany.",
+   "ru": "Выбранный многоканальный вход PCM недоступен. Видео продолжает отображаться."
   }
  ]
 }

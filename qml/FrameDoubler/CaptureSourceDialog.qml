@@ -331,6 +331,17 @@ DialogLayer {
             }
         }
         VRow {
+            visible: framedoubler.captureAudioLayouts.length > 1
+            label: qsTr("PCM 채널")
+            VSelect {
+                objectName: "capture-pcm-channels"
+                implicitWidth: 260
+                value: captureDialog.labelOf(framedoubler.captureAudioLayouts, framedoubler.captureAudioChannels, qsTr("自动"))
+                options: framedoubler.captureAudioLayouts
+                onPicked: id => framedoubler.captureAudioChannels = Number(id)
+            }
+        }
+        VRow {
             label: qsTr("本机音频监听")
             hint: qsTr("关闭后仍可录制和保存回放；本机不播放采集声音")
             VSwitch {
@@ -374,6 +385,7 @@ DialogLayer {
             label: qsTr("Dolby / DTS 位流")
             VSeg {
                 objectName: "capture-audio-ingress"
+                enabled: framedoubler.captureAudioChannels === 0
                 options: [{ id: "0", label: qsTr("自动") }, { id: "1", label: qsTr("强制 PCM") }, { id: "2", label: qsTr("位流优先") }]
                 current: String(framedoubler.captureAudioIngress)
                 onPicked: id => framedoubler.captureAudioIngress = Number(id)
