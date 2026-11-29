@@ -49,8 +49,10 @@ Item {
     // row is only ever placed inside a layout.
     // A hint that wraps (narrow panels) grows the row instead of running into
     // the next one.
-    implicitHeight: Math.max(Theme.rowMinHeight, mainRow.implicitHeight + 8)
-        + (hintUnder ? belowHint.implicitHeight + 6 : 0)
+    // The label and control sit in the middle of the row's own height (a short row
+    // left all of its spare height below, which a one-row group showed).
+    readonly property real baseHeight: Math.max(Theme.rowMinHeight, mainRow.implicitHeight + 8)
+    implicitHeight: baseHeight + (hintUnder ? belowHint.implicitHeight + 6 : 0)
     Layout.preferredHeight: implicitHeight
     Layout.fillWidth: true
     GridLayout {
@@ -58,6 +60,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
+        anchors.topMargin: Math.round((row.baseHeight - implicitHeight) / 2)
         columns: row.stacked ? 2 : 3
         columnSpacing: 12
         rowSpacing: 6
