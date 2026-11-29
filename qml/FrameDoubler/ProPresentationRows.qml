@@ -10,7 +10,11 @@ ColumnLayout {
     readonly property var profileTools: ("nvidiaVrrProfile" in framedoubler) ? framedoubler.nvidiaVrrProfile : null
     Layout.fillWidth: true
     spacing: 0
+    // A layout whose rows are all hidden kept its old height in the favourites tab.
+    visible: FdFavorites.shows(syncRow) || FdFavorites.shows(vrrRow) || FdFavorites.shows(capRow)
     VRow {
+        id: syncRow
+        favoriteKey: "display.sync"
         label: qsTr("显示同步")
         // The explanation is long; keep it under the row so a short option strip
         // does not squeeze it into a narrow column beside the control.
@@ -27,6 +31,8 @@ ColumnLayout {
     // do it. The state is read on events only; 刷新显示器状态 in the 信号
     // card asks the driver again.
     VRow {
+        id: vrrRow
+        favoriteKey: "display.vrr"
         label: qsTr("可变刷新")
         hint: framedoubler.vrrHint
         VSwitch {
@@ -37,8 +43,10 @@ ColumnLayout {
             onToggled: checked => framedoubler.variableRefresh = checked
         }
     }
-    NvidiaVrrProfileRow { backend: presentationRows.profileTools }
+    NvidiaVrrProfileRow { backend: presentationRows.profileTools; favoriteKey: "display.vrr"; favoriteStar: false }
     VRow {
+        id: capRow
+        favoriteKey: "display.output-cap"
         label: qsTr("输出上限")
         hint: framedoubler.presentationStatus
         VSeg {
@@ -49,6 +57,8 @@ ColumnLayout {
         }
     }
     VRow {
+        favoriteKey: "display.output-cap"
+        favoriteStar: false
         label: qsTr("自定义上限")
         visible: framedoubler.outputRateMode === 2
         RowLayout {

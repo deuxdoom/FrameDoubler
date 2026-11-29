@@ -13,6 +13,7 @@ ColumnLayout {
     VGroup {
         ProPresentationRows { }
         VRow {
+            favoriteKey: "display.compare"
             label: qsTr("原画 / 增强对比")
             hint: (framedoubler.compareMode === 2 ? qsTr("在画面上按住左键拖动分割线：左边原画、右边增强。") : "") + (framedoubler.compareMode !== 0 ? qsTr("对比时补帧暂停，关闭对比后恢复") : "")
             VSeg {
@@ -23,6 +24,8 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "display.compare"
+            favoriteStar: false
             label: qsTr("对照底图")
             hint: qsTr("低延迟 NR 先行时，“增强前底图”是原图缩放，不是独立超分对照")
             visible: framedoubler.compareMode !== 0
@@ -34,6 +37,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "display.hold-compare"
             label: qsTr("按住 V 查看原画")
             hint: qsTr("按键可在 设置 → 快捷键 里改")
             VSwitch {
@@ -43,6 +47,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "display.aspect"
             label: qsTr("画面比例")
             hint: framedoubler.aspectMode === 1 ? qsTr("原始 = 一个输出像素对一个屏幕像素") : framedoubler.aspectMode === 2 ? qsTr("填满窗口，超出部分裁掉") : ""
             VSelect {
@@ -53,6 +58,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "display.force-sdr"
             label: qsTr("强制 SDR 预览")
             hint: qsTr("HDR 片源也按 SDR 显示；与采集卡的“转为 SDR 显示”是同一设置")
             VSwitch {
@@ -62,6 +68,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "display.ambient"
             label: qsTr("주변 배경 채우기")
             hint: qsTr("영상 바깥 여백을 흐린 배경으로 채웁니다.")
             VSwitch {
@@ -70,6 +77,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "display.crop"
             label: qsTr("캡처 화면 자르기")
             VSwitch {
                 checked: framedoubler.preferences.captureCrop === true
@@ -85,6 +93,8 @@ ColumnLayout {
             ] : []
             VRow {
                 id: cropRow
+                favoriteKey: "display.crop"
+                favoriteStar: false
                 required property var modelData
                 label: modelData.label
                 hint: (Number(framedoubler.preferences[modelData.key] || 0) / 10).toFixed(1) + "%"
@@ -101,6 +111,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "display.hdr-output"
             label: qsTr("HDR 输出格式")
             hint: qsTr("补帧路径固定 HDR10；需要 Windows HDR 开启")
             VSeg { objectName: "display-hdr-output"; options: [{id:"0",label:"HDR10"},{id:"1",label:qsTr("scRGB 浮点")}]; current: String(framedoubler.hdrOutputMode); onPicked: id => framedoubler.hdrOutputMode = Number(id) }
@@ -111,6 +122,7 @@ ColumnLayout {
                 VAccordion {
                     id: hdrCurveAccordion
                     objectName: "list-hdr-curve"
+                    favoriteKey: "display.hdr-curve"
                     Layout.fillWidth: true
                     glyph: "sun"
                     hue: "#F5C84B"
@@ -686,6 +698,7 @@ ColumnLayout {
                 // 杜比视界：独立一张卡，不混进 HDR 曲线的基础设置里。
                 VAccordion {
                     objectName: "list-hdr-dovi"
+                    favoriteKey: "display.dovi"
                     Layout.fillWidth: true
                     Layout.topMargin: 12
                     glyph: "sun"
@@ -811,19 +824,23 @@ ColumnLayout {
                 }
     VGroup {
         VRow {
+            favoriteKey: "display.submit-fps"
             label: qsTr("提交帧率")
             value: framedoubler.submitFpsKnown ? framedoubler.submitFps.toFixed(2) : qsTr("未测量")
         }
         VRow {
+            favoriteKey: "display.low1"
             label: qsTr("1% low")
             hint: qsTr("最近 10 秒里最慢的 1% 提交间隔折算的帧率，和 RTSS 等叠加工具的算法相同")
             value: framedoubler.submitLowFpsKnown ? framedoubler.submitLowFps.toFixed(2) : "—"
         }
         VRow {
+            favoriteKey: "display.late-p95"
             label: qsTr("晚点 P95")
             value: framedoubler.lateP95Ms.toFixed(2) + " ms"
         }
         VRow {
+            favoriteKey: "display.schedule-p95"
             label: qsTr("调度等待 P95")
             value: framedoubler.scheduleP95Ms.toFixed(2) + " ms"
         }

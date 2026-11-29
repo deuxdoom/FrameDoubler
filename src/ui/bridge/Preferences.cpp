@@ -9,6 +9,7 @@
 #include "framedoubler/pipeline/FdEnhanceShape.h"
 #include "framedoubler/sink/SoundProfile.h"
 #include <QColor>
+#include <QRegularExpression>
 #include <QSysInfo>
 #include <QWindow>
 #include "framedoubler/engine/PerfReport.h"
@@ -392,7 +393,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"subtitleMargin", {0, 240}}, {"subtitleLines", {0, 8}},
         {"liveSubtitleSize", {0, 56}}, {"liveSubtitleShadow", {-1, 8}}, {"liveSubtitleLines", {0, 3}},
         // 列表模式 parameter panel width (ProPage splitter); QML clamps it to the window.
-        {"listInspectorWidth", {376, 4000}},
+        {"listInspectorWidth", {440, 4000}},
         // Network sources (#48): seconds to collect before the first picture; -1 follows the buffer level.
         {"networkPrebuffer", {-1, 60}},
         {"networkTimeshift", {0, 600}},
@@ -563,6 +564,13 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         QStringList kept;
         for (const auto& part : value.toString().split(QLatin1Char(','), Qt::SkipEmptyParts))
             if (sections.contains(part) && !kept.contains(part)) kept << part;
+        stored = kept.join(QLatin1Char(','));
+    } else if (key == QLatin1String("proFavorites")) {
+        // Starred cards and rows of the pro panel, as "tab.item" keys in star order.
+        static const QRegularExpression pattern(QStringLiteral("^[a-z]+\\.[a-z0-9-]{1,40}$"));
+        QStringList kept;
+        for (const auto& part : value.toString().split(QLatin1Char(','), Qt::SkipEmptyParts))
+            if (pattern.match(part).hasMatch() && !kept.contains(part) && kept.size() < 128) kept << part;
         stored = kept.join(QLatin1Char(','));
     } else if (key == QLatin1String("fdOptimizeGoal")) {
         const QString goal = value.toString();

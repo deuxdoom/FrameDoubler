@@ -15,8 +15,17 @@ Rectangle {
     property bool expanded: false
     property bool instantExpansion: false
     default property alias content: inner.data
+    // Pro panel favourites (FdFavorites): opened by the favourites tab when it holds a starred row.
+    property string favoriteKey: ""
+    property bool favoriteScoped: false
+    property var favoriteAbove: []
+    property var favoriteBelow: []
+    readonly property bool shownOpen: expanded || FdFavorites.opens(sub)
+    Binding { target: sub; property: "visible"; value: false; when: !FdFavorites.shows(sub) }
+    Component.onCompleted: FdFavorites.attach(sub)
+    onParentChanged: FdFavorites.attach(sub)
 
-    implicitHeight: header.implicitHeight + (expanded ? inner.implicitHeight + 8 : 0)
+    implicitHeight: header.implicitHeight + (shownOpen ? inner.implicitHeight + 8 : 0)
     radius: 9
     color: Qt.rgba(1, 1, 1, 0.03)
     clip: true
@@ -60,7 +69,7 @@ Rectangle {
                 VIcon {
                     name: "down"
                     color: Theme.t3
-                    rotation: sub.expanded ? 180 : 0
+                    rotation: sub.shownOpen ? 180 : 0
                     Behavior on rotation { NumberAnimation { duration: Theme.d(300); easing.bezierCurve: Theme.spring } }
                 }
             }
@@ -75,7 +84,7 @@ Rectangle {
             Layout.rightMargin: 10
             Layout.bottomMargin: 8
             spacing: 2
-            visible: sub.expanded
+            visible: sub.shownOpen
         }
     }
 }

@@ -12,6 +12,16 @@ Item {
     property bool hintBelow: false
     // FrameDoubler (from PushFPS, todo P3-6): a short explanation behind a "?" beside the label (VHelp).
     property string help: ""
+    // Pro panel favourites (FdFavorites). A row that only follows another row's star
+    // (its detail rows) shares the key and sets favoriteStar false.
+    property string favoriteKey: ""
+    property bool favoriteStar: true
+    property bool favoriteScoped: false
+    property var favoriteAbove: []
+    readonly property bool starShown: favoriteScoped && favoriteStar && favoriteKey.length > 0
+    Binding { target: row; property: "visible"; value: false; when: !FdFavorites.shows(row) }
+    Component.onCompleted: FdFavorites.attach(row)
+    onParentChanged: FdFavorites.attach(row)
     // Width left for the label and hint beside the control.
     readonly property real textRoom: width - slot.visibleControlWidth - (value.length ? 52 : 0) - 12
     readonly property bool stacked: width > 0 && textRoom < Math.min(170, labelMetrics.advanceWidth(label))
@@ -63,13 +73,21 @@ Item {
                 text: row.label; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody; wrapMode: Text.Wrap
                 // FrameDoubler (from PushFPS VRow): the help mark follows the label's first line, placed by hand
                 // so the row's width never depends on itself.
-                rightPadding: row.help.length > 0 ? helpMark.width + 5 : 0
+                rightPadding: (row.help.length > 0 ? helpMark.width + 5 : 0) + (row.starShown ? rowStar.width + 4 : 0)
                 VHelp {
                     id: helpMark
                     objectName: "vrow-help"
                     visible: row.help.length > 0
                     text: row.help
                     x: parent.leftPadding + Math.min(parent.contentWidth, Math.max(0, parent.width - parent.rightPadding)) + 5
+                    y: parent.topPadding + Math.max(0, (labelMetrics.height - height) / 2)
+                }
+                FdFavoriteStar {
+                    id: rowStar
+                    visible: row.starShown
+                    key: row.favoriteKey
+                    x: parent.leftPadding + Math.min(parent.contentWidth, Math.max(0, parent.width - parent.rightPadding))
+                       + (helpMark.visible ? helpMark.width + 9 : 4)
                     y: parent.topPadding + Math.max(0, (labelMetrics.height - height) / 2)
                 }
             }

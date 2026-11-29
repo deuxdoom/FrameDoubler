@@ -145,7 +145,7 @@ ColumnLayout {
     Rectangle {
         id: colourTop
         objectName:"colour-top"
-        visible:!panel.compact
+        visible:!panel.compact&&!FdFavorites.filtering
         Layout.fillWidth:true
         implicitHeight:topCol.implicitHeight+10
         radius:12
@@ -248,6 +248,7 @@ ColumnLayout {
     // whole-chain presets. Applying one replaces this instance only.
     VRow {
         visible:!panel.compact
+        favoriteKey:"color.look"
         label:qsTr("颜色预设")
         VSelect {
             objectName:"colour-look-select"
@@ -258,7 +259,7 @@ ColumnLayout {
         }
     }
     RowLayout {
-        visible:!panel.compact
+        visible:!panel.compact&&(!FdFavorites.filtering||FdFavorites.has("color.look"))
         Layout.fillWidth:true
         spacing:6
         NameField {
@@ -305,6 +306,7 @@ ColumnLayout {
             id: section
             required property int index
             objectName:"colour-section-"+index
+            favoriteKey:"color.section-"+index
             Layout.fillWidth:true
             title:panel.sections[index];glyph:"palette";hue:"#E0C341"
             summary:panel.compact?panel.sectionCounts[index]+qsTr(" 项"):""

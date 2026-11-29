@@ -1,6 +1,6 @@
 // 专业模式 · 列表视图, rebuilt from the design (pages-pro.js + pages.css .pro).
 //
-// The design's grid: 1fr | 376px columns, rows auto | 1fr | auto, gap 10,
+// The design's grid: 1fr | 440px columns, rows auto | 1fr | auto, gap 10,
 // padding 14. The inspector spans rows 2-3 on the right; the three meters sit
 // under the video with room for the active rate-policy explanation.
 //
@@ -85,7 +85,7 @@ VPage {
             ++i
         }
     }
-    onTabChanged: Qt.callLater(() => stagger(tab === "quality" ? qualityCol : tab === "fg" ? fgCol
+    onTabChanged: Qt.callLater(() => stagger(tab === "fav" ? null : tab === "quality" ? qualityCol : tab === "fg" ? fgCol
                                            : tab === "color" ? colourPanel.sectionColumn
                                            : tab === "audio" ? audioCol : displayCol, 30, 460, 10))
 
@@ -97,8 +97,19 @@ VPage {
     function markPop(number) { popLayer = number; popReset.restart() }
     function markBeautyPop(number) { popBeauty = number; popReset.restart() }
 
-    // Design's st.tab: quality / fg / color / audio / display.
-    property string tab: "quality"
+    // Design's st.tab: quality / fg / color / audio / display, and fav (favourites).
+    property string tab: "fav"
+    // Favourites (user request 2026-11-29): the stars live in preference proFavorites; the
+    // fav tab shows every tab's block with only the starred cards and rows. Before anything
+    // is saved, the frame generation method, multiplier, duplicate removal and NR are starred.
+    Binding {
+        target: FdFavorites; property: "text"
+        value: framedoubler.preferences.proFavorites === undefined ? "fg.backend,fg.multiplier,fg.dedup,quality.nr"
+             : String(framedoubler.preferences.proFavorites)
+    }
+    Binding { target: FdFavorites; property: "filtering"; value: root.tab === "fav" }
+    Connections { target: FdFavorites; function onSaveRequested(text) { framedoubler.setPreference("proFavorites", text) } }
+    function favBlock(id) { return root.tab === "fav" && FdFavorites.anyIn(id) }
     property int selectedEffect: -1
     // 处理顺序 "点击定位": switch to the chip's tab, open its card and scroll
     // the inspector so the card sits at the top.
@@ -922,6 +933,7 @@ VPage {
             // Use pixel widths in the same range as the minimum. A ratio
             // below the minimum is clamped and would squeeze the other cards.
             Layout.preferredWidth: 210
+            Layout.horizontalStretchFactor: 2
             radius: Theme.rCard
             color: Theme.card
             border.width: 1
@@ -1032,7 +1044,9 @@ VPage {
             clip: true
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredWidth: 300
+            // Narrower than the frame rate card beside it (user request 2026-11-29).
+            Layout.preferredWidth: 230
+            Layout.horizontalStretchFactor: 2
             radius: Theme.rCard
             color: Theme.card
             border.width: 1
@@ -1148,7 +1162,8 @@ VPage {
             readonly property bool wide: width >= 380
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredWidth: 230
+            Layout.preferredWidth: 300
+            Layout.horizontalStretchFactor: 3
             radius: Theme.rCard
             color: Theme.card
             border.width: 1
@@ -1252,15 +1267,16 @@ VPage {
         }
     }
 
-    // --- inspector (376px by default, rows 2-3) ----------------------------
+    // --- inspector (440px by default, rows 2-3) ----------------------------
     // The panel can be widened by dragging the gap between it and the picture
     // (field request 2026-10-05); the width is remembered, a double click on the
-    // gap returns to the design's 376px. It never goes narrower than that, and
-    // the picture keeps at least 640px, where the meters under it still read.
-    readonly property real inspectorMax: Math.max(376, root.width - 14 * 2 - 10 - 640)
+    // gap returns to 440px (six tabs with favourites). It never goes narrower than
+    // that, and the picture keeps at least 640px, where the meters under it still read.
+    readonly property real inspectorBase: 440
+    readonly property real inspectorMax: Math.max(inspectorBase, root.width - 14 * 2 - 10 - 640)
     property real inspectorDrag: -1
-    readonly property real inspectorWidth: Math.max(376, Math.min(inspectorMax,
-        inspectorDrag >= 0 ? inspectorDrag : Number(framedoubler.preferences.listInspectorWidth || 376)))
+    readonly property real inspectorWidth: Math.max(inspectorBase, Math.min(inspectorMax,
+        inspectorDrag >= 0 ? inspectorDrag : Number(framedoubler.preferences.listInspectorWidth || inspectorBase)))
     MouseArea {
         id: inspectorSplit
         objectName: "pro-inspector-split"
@@ -1281,7 +1297,7 @@ VPage {
         }
         onPositionChanged: mouse => {
             if (!pressed) return
-            root.inspectorDrag = Math.max(376, Math.min(root.inspectorMax, pressWidth - (mapToItem(root, mouse.x, 0).x - pressX)))
+            root.inspectorDrag = Math.max(root.inspectorBase, Math.min(root.inspectorMax, pressWidth - (mapToItem(root, mouse.x, 0).x - pressX)))
         }
         onReleased: {
             const width = Math.round(root.inspectorWidth)
@@ -1289,7 +1305,7 @@ VPage {
             framedoubler.setPreference("listInspectorWidth", width)
         }
         onCanceled: root.inspectorDrag = -1
-        onDoubleClicked: framedoubler.setPreference("listInspectorWidth", 376)
+        onDoubleClicked: framedoubler.setPreference("listInspectorWidth", root.inspectorBase)
         // A hairline handle while the pointer is on the gap.
         Rectangle {
             anchors.centerIn: parent
@@ -1320,7 +1336,7 @@ VPage {
         anchors.topMargin: 10
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 14
-        width: root.overlay ? 376 : root.inspectorWidth
+        width: root.overlay ? root.inspectorBase : root.inspectorWidth
         radius: Theme.rCard
         color: Theme.card
         border.width: 1
@@ -1342,13 +1358,14 @@ VPage {
             anchors.rightMargin: root.tab === "color" ? insp.border.width : 0
             spacing: 0
 
-            // .insp-tabs: five tabs, equal width, 30px, radius 9.
+            // .insp-tabs: the favourites star first, then five tabs of equal width, 30px, radius 9.
             RowLayout {
                 Layout.fillWidth: true
                 Layout.margins: 8
                 spacing: 2
                 Repeater {
                     model: [
+                        { id: "fav", label: qsTr("收藏"), star: true },
                         { id: "quality", label: qsTr("画质") },
                         { id: "fg", label: qsTr("补帧") },
                         { id: "color", label: qsTr("色彩") },
@@ -1357,15 +1374,29 @@ VPage {
                     ]
                     delegate: Rectangle {
                         required property var modelData
-                        Layout.fillWidth: true
-                        implicitWidth: tabLabel.implicitWidth + 10
+                        readonly property bool starTab: modelData.star === true
+                        objectName: "pro-tab-" + modelData.id
+                        Layout.fillWidth: !starTab
+                        implicitWidth: starTab ? 40 : tabLabel.implicitWidth + 10
                         implicitHeight: Math.max(30, tabLabel.implicitHeight + 8)
                         radius: 9
                         color: root.tab === modelData.id ? Theme.card3
                              : tabHover.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
                         Behavior on color { ColorAnimation { duration: Theme.d(200) } }
+                        VIcon {
+                            anchors.centerIn: parent
+                            visible: parent.starTab
+                            name: "starfilled"
+                            size: 16
+                            color: FdFavorites.starColor
+                            opacity: root.tab === "fav" || tabHover.hovered ? 1 : 0.75
+                        }
+                        ToolTip.visible: starTab && tabHover.hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: modelData.label
                         Text {
                             id: tabLabel
+                            visible: !parent.starTab
                             width: Math.max(1, parent.width - 6)
                             anchors.centerIn: parent
                             horizontalAlignment: Text.AlignHCenter
@@ -1390,9 +1421,9 @@ VPage {
                 Layout.rightMargin: 10
                 implicitHeight: chainCol.implicitHeight + 20
                 objectName: "pro-processing-order"
-                // The design draws the chain bar on the 画质 tab only.
+                // At the top of the favourites tab (user request 2026-11-29).
                 // Leave the controls a usable scroll area in short windows.
-                visible: root.tab === "quality" && insp.height >= 240
+                visible: root.tab === "fav" && insp.height >= 240
                 radius: 12
                 color: Qt.rgba(1, 1, 1, 0.03)
                 border.width: 1
@@ -1499,29 +1530,321 @@ VPage {
                 ScrollBar.vertical: VScrollBar {
                     id: inspectorScroll
                     objectName: "pro-inspector-scrollbar"
-                    wide: root.tab === "color" || root.tab === "quality"
+                    wide: root.tab === "color" || root.tab === "quality" || root.tab === "fav"
                 }
 
                 ColumnLayout {
                     id: body
+                    // Cards and rows inside take part in the favourites tab (FdFavorites.attach).
+                    readonly property bool favoriteScope: true
                     // CSS thin scrollbars consume 10px on the reference host;
                     // reserve their gutter instead of drawing over the colour card.
-                    width: parent.width - 20 - ((root.tab === "quality" || (root.tab === "color" && inspectorScroll.size < 1)) ? inspectorScroll.implicitWidth : 0)
+                    width: parent.width - 20 - ((root.tab === "quality" || root.tab === "fav" || (root.tab === "color" && inspectorScroll.size < 1)) ? inspectorScroll.implicitWidth : 0)
                     x: 10
                     spacing: 6
+
+                    // --- 收藏 -------------------------------------------------
+                    ColumnLayout {
+                        objectName: "pro-favorites-empty"
+                        Layout.fillWidth: true
+                        Layout.topMargin: 28
+                        Layout.leftMargin: 12
+                        Layout.rightMargin: 12
+                        visible: root.tab === "fav" && FdFavorites.keys.length === 0
+                        spacing: 8
+                        VIcon { Layout.alignment: Qt.AlignHCenter; name: "star"; size: 30; color: FdFavorites.starColor }
+                        Text {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            text: qsTr("还没有收藏的设置")
+                            color: Theme.t1
+                            font.family: Theme.fontUi
+                            font.pixelSize: Theme.fsBody
+                            font.weight: Font.Medium
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            text: qsTr("点击各项名称旁的空星，常用设置就会集中到这里。")
+                            color: Theme.t3
+                            font.family: Theme.fontUi
+                            font.pixelSize: Theme.fsSmall
+                        }
+                    }
+                    // --- 补帧 -------------------------------------------------
+                    // pages-pro.js fg tab: one 补帧 card with its switch ("始终在所有
+                    // 画质效果之后"), the optical-flow and presentation groups nested
+                    // as sub-panels. Backend choices share the node editor's
+                    // bridge contract; FSR 4 requests never silently become 3.1.
+                    VEyebrow { objectName: "pro-favorites-fg"; visible: root.favBlock("fg"); text: qsTr("补帧"); Layout.topMargin: 2 }
+                    ColumnLayout {
+                        id: fgCol
+                        Layout.fillWidth: true
+                        spacing: 6
+                        visible: root.tab === "fg" || root.favBlock("fg")
+                        objectName: "list-fg-group"
+
+                        VAccordion {
+                            id: fgCard
+                            objectName: "list-fg-card"
+                            favoriteKey: "fg.card"
+                            readonly property var backendOption: framedoubler.fgBackendChoices.find(o => o.id === framedoubler.fgBackendName)
+                            instantExpansion: root.onboardingActive
+                            Layout.fillWidth: true
+                            glyph: "layers"
+                            hue: "#3DDC84"
+                            title: qsTr("补帧")
+                            summary: qsTr("始终在所有画质效果之后") + (framedoubler.fgEnabled
+                                     ? " · " + framedoubler.fgMultiplier + "X " + Support.fgBackendShortLabel(backendOption)
+                                     : qsTr(" · 已关闭"))
+                            switchObjectName: "list-fg-enabled"
+                            switchAvailable: Support.available(framedoubler, "frame-generation")
+                            on: framedoubler.fgEnabled
+                            onToggled: on => framedoubler.fgEnabled = on
+                            open: true
+
+                            VRow {
+                                favoriteKey: "fg.backend"
+                                label: qsTr("补帧方式")
+                                hint: framedoubler.fgProviderText
+                                VSelect {
+                                    id: fgBackendSelect
+                                    objectName: "list-fg-backend"
+                                    options: framedoubler.fgBackendChoices
+                                    value: (fgCard.backendOption || options[0] || {}).label || ""
+                                    displayValue: Support.fgBackendShortLabel(selectedOption) || value
+                                    onPicked: id => framedoubler.fgBackendName = id
+                                }
+                            }
+                            VRow {
+                                favoriteKey: "fg.motion"
+                                label: qsTr("补帧运动来源")
+                                visible: framedoubler.fgBackendName !== "vfg"
+                                VSeg { objectName: "list-fg-motion"; options: [{id:"0",label:qsTr("零运动")},{id:"1",label:qsTr("光流")}]; current: String(framedoubler.fgMotionSource); onPicked: id => framedoubler.fgMotionSource = Number(id) }
+                            }
+                            VRow {
+                                favoriteKey: "fg.multiplier"
+                                label: qsTr("倍率")
+                                // 档位与作者原版一致（只有数字档）；自动选择由下方独立开关控制。
+                                hint: framedoubler.fgDisplayHint.length > 0 ? framedoubler.fgDisplayHint : framedoubler.fgMaxMultiplier + qsTr("X 为上限")
+                                hintColor: framedoubler.fgDisplayHint.length > 0 ? Theme.warn : Theme.t3
+                                // 1X turns frame generation off.
+                                VSeg {
+                                    objectName: "list-fg-multiplier"
+                                    options: [{ id: "1", label: "1X" }].concat(framedoubler.fgMultiplierChoices)
+                                    current: String(framedoubler.fgMultiplier)
+                                    onPicked: id => framedoubler.fgMultiplier = parseInt(id)
+                                }
+                            }
+                            // FrameDoubler: duplicate-frame removal matters for every 30 fps console game, so it
+                            // sits right under the multiplier instead of inside the optical-flow group
+                            // (user request 2026-11-27).
+                            DedupModeRow { id: dedupRow; backend: framedoubler; namePrefix: "list"; favoriteKey: "fg.dedup" }
+                            VRow {
+                                favoriteKey: "fg.dlss-lite"
+                                label: qsTr("DLSS 性能模式")
+                                visible: framedoubler.fgBackendName === "dlss"
+                                enabled: framedoubler.dlssgLiteAvailable
+                                opacity: enabled ? 1 : 0.5
+                                hint: framedoubler.dlssgLiteHint
+                                VSwitch {
+                                    objectName: "list-dlssg-lite"
+                                    checked: framedoubler.dlssgLite
+                                    onToggled: checked => framedoubler.dlssgLite = checked
+                                }
+                            }
+                            VRow {
+                                favoriteKey: "fg.vfg-quality"
+                                label: qsTr("VFG 质量")
+                                visible: framedoubler.fgBackendName === "vfg"
+                                hint: qsTr("高质量更耗时；混合档：每对原帧的中间帧用前一档，其余用后一档")
+                                VSelect {
+                                    objectName: "list-vfg-quality"
+                                    options: [{id:"0",label:qsTr("低")},{id:"1",label:qsTr("中")},{id:"2",label:qsTr("高")},{id:"3",label:qsTr("高+中")},{id:"4",label:qsTr("高+低")},{id:"5",label:qsTr("中+低")}]
+                                    value: options[framedoubler.vfgQuality].label
+                                    onPicked: id => framedoubler.vfgQuality = Number(id)
+                                }
+                            }
+                            VRow {
+                                favoriteKey: "fg.vfg-auto"
+                                label: qsTr("VFG 自动调控")
+                                visible: framedoubler.fgBackendName === "vfg"
+                                enabled: framedoubler.vfgQuality !== 0 && framedoubler.fgMultiplier === 2
+                                opacity: enabled ? 1 : 0.5
+                                hint: qsTr("实时采集 2X 时，当前档来不及赶上屏幕刷新，这一对帧就改用下一档，不丢帧也不加延迟。多占约 2 GB 显存，显存不够时不生效")
+                                VSwitch {
+                                    objectName: "list-vfg-auto-regulate"
+                                    checked: framedoubler.vfgAutoRegulate
+                                    onToggled: checked => framedoubler.vfgAutoRegulate = checked
+                                }
+                            }
+                            VRow {
+                                favoriteKey: "fg.strict"
+                                label: qsTr("严格补帧节奏")
+                                hint: qsTr("帧同步 · 默认关闭")
+                                VSwitch {
+                                    checked: framedoubler.fgStrict
+                                    onToggled: checked => framedoubler.fgStrict = checked
+                                }
+                            }
+                            VRow {
+                                objectName: "list-fg-auto-multiplier"
+                                favoriteKey: "fg.auto-multiplier"
+                                label: qsTr("自动选择倍率")
+                                visible: framedoubler.fgAutoMultiplierAvailable
+                                hint: framedoubler.fgAutoMultiplierEnabled
+                                      ? qsTr("按源帧率和输出上限自动选档；源帧率超过上限时关闭补帧")
+                                      : qsTr("关闭时按手动选的倍率 · 默认关闭")
+                                hintBelow: framedoubler.fgAutoMultiplierEnabled
+                                VSwitch {
+                                    checked: framedoubler.fgAutoMultiplierEnabled
+                                    onToggled: checked => framedoubler.fgAutoMultiplierEnabled = checked
+                                }
+                            }
+                            VRow {
+                                objectName: "list-fg-adaptive"
+                                favoriteKey: "fg.adaptive"
+                                label: qsTr("自适应倍率")
+                                visible: framedoubler.fgMultiplier > 2 && (framedoubler.fgBackendName === "dlss" || framedoubler.fgBackendName === "vfg")
+                                hint: qsTr("把所选倍率当上限，按游戏实时帧率逐对选用最接近目标帧率（输出上限或屏幕刷新率）的倍率，游戏掉帧时输出仍保持平稳；不重建补帧 · 默认关闭")
+                                VSwitch {
+                                    objectName: "list-fg-adaptive-switch"
+                                    checked: framedoubler.fgAdaptive
+                                    onToggled: checked => framedoubler.fgAdaptive = checked
+                                }
+                            }
+                            VRow {
+                                objectName: "list-pacing-repair"
+                                favoriteKey: "fg.pacing-repair"
+                                label: qsTr("帧节奏修复")
+                                hint: qsTr("锁 30 帧但送帧不均（17/50 ms 交替）的主机游戏，补帧前把真实帧排回均匀间隔；只处理能确认是不均匀送帧的情况，最多晚一个采集刷新 · 需自动去重 · 默认关闭")
+                                VSwitch {
+                                    objectName: "list-pacing-repair-switch"
+                                    checked: framedoubler.pacingRepair
+                                    onToggled: checked => framedoubler.pacingRepair = checked
+                                }
+                            }
+                            VRow {
+                                objectName: "list-hud-lock"
+                                favoriteKey: "fg.hud-lock"
+                                label: qsTr("HUD 自动锁定")
+                                hint: qsTr("自动找出持续静止且有边缘的像素（文字、准星、血条、小地图），生成帧直接用真实帧的这些像素，减少 HUD 拖影和抖动，不需要画框 · 默认关闭")
+                                VSwitch {
+                                    objectName: "list-hud-lock-switch"
+                                    checked: framedoubler.hudLock
+                                    onToggled: checked => framedoubler.hudLock = checked
+                                }
+                            }
+                            // FrameDoubler (from PushFPS, todo P3-2): the still rule (preference fdHudStill, off unless
+                            // switched on), beside Live HUD Lock; both run in PushFPS's HUD lock pass.
+                            VRow {
+                                objectName: "list-fg-hudstill-row"
+                                favoriteKey: "fg.hud-still"
+                                label: qsTr("保持 HUD 清晰")
+                                hint: framedoubler.preferences.fdHudStill === true ? qsTr("已开启：镜头移动时画面可能变糊，物体边缘可能破碎；出现这种情况请关闭") : qsTr("已关闭：HUD 交给补帧处理")
+                                VSwitch {
+                                    objectName: "list-fg-hudstill"
+                                    checked: framedoubler.preferences.fdHudStill === true
+                                    onToggled: checked => framedoubler.setPreference("fdHudStill", checked)
+                                }
+                            }
+                            VRow {
+                                id: crosshairHold
+                                objectName: "list-fg-crosshair-row"
+                                favoriteKey: "fg.crosshair"
+                                label: qsTr("准星保持")
+                                readonly property bool on: framedoubler.preferences.fdCrosshairHold === true
+                                readonly property bool methodOk: framedoubler.fgBackendName === "vfg" || framedoubler.fgBackendName === "dlss"
+                                hint: on && !methodOk ? qsTr("这种补帧方式暂不支持，请换一种补帧方式")
+                                    : on && framedoubler.crosshairHoldState === 2 ? qsTr("没能在这台电脑上启动，补帧照常运行（原因见日志）")
+                                    : on && framedoubler.crosshairHoldState === 1 ? (framedoubler.crosshairHoldPixels > 0
+                                        ? qsTr("正在运行：已找到准星，补出的每一帧里都原样放回")
+                                        : qsTr("正在运行：画面中央还没有找到准星（背后的画面动起来才会识别）"))
+                                    : on ? qsTr("已开启：有画面播放并且补帧开启后开始运行")
+                                    : qsTr("已关闭：画面移动时准星可能闪烁或出现重影")
+                                VSwitch {
+                                    objectName: "list-fg-crosshair"
+                                    checked: crosshairHold.on
+                                    onToggled: checked => framedoubler.setPreference("fdCrosshairHold", checked)
+                                }
+                            }
+                            HudProtectControl { objectName: "list-hud-protect"; favoriteKey: "fg.hud-protect" }
+                            // FrameDoubler: FrameDoubler's dynamic HUD protection ran in FrameDoubler's own HUD lock pass, which the graph
+                            // no longer uses (PushFPS's pass instead, user decision 2026-11-27).
+                            DynamicHudRow { backend: framedoubler; namePrefix: "list"; visible: false }
+                            VSubGroup {
+                                id: fgFlowGroup
+                                objectName: "list-fg-flow-group"
+                                instantExpansion: root.onboardingActive
+                                Layout.fillWidth: true
+                                Layout.topMargin: 6
+                                label: qsTr("光流 · 运动估算")
+                                count: 3
+                                expanded: false  // FrameDoubler: collapsed by default (user request 2026-11-27)
+                                VRow {
+                                    favoriteKey: "fg.flow"
+                                    label: qsTr("光流算法")
+                                    hint: qsTr("补帧与 NR 共用 · 输入后计算一次")
+                                    VSelect {
+                                        objectName: "list-flow-choice"
+                                        options: [Support.option(framedoubler,"0","NVIDIA NVOF","flow0")]
+                                        value: options[framedoubler.opticalFlowChoice]?.label ?? (framedoubler.opticalFlowChoice === 2 ? qsTr("GPU DIS 已移除，请重选") : qsTr("未知配置"))
+                                        onPicked: id => framedoubler.setOpticalFlowChoice(Number(id))
+                                    }
+                                }
+                                VRow {
+                                    favoriteKey: "fg.edge-aegis"
+                                    label: qsTr("边缘神盾")
+                                    hint: qsTr("减轻人物边缘的果冻抖动；用于 DLSS 补帧。")
+                                    VSwitch {
+                                        objectName: "list-edge-aegis"
+                                        checked: framedoubler.edgeAegis
+                                        onToggled: checked => framedoubler.edgeAegis = checked
+                                    }
+                                }
+                                VRow {
+                                    favoriteKey: "fg.flow-quality"
+                                    label: qsTr("运动估算质量")
+                                    VSeg {
+                                        objectName: "list-flow-quality"
+                                        options: [{ id: "0", label: qsTr("性能") }, { id: "1", label: qsTr("平衡") }, { id: "2", label: qsTr("质量") }]
+                                        current: String(framedoubler.flowQuality)
+                                        onPicked: id => framedoubler.flowQuality = Number(id)
+                                    }
+                                }
+                            }
+                            NvidiaLowLatencyEditor { namePrefix: "list"; favoriteKey: "fg.nvidia-low-latency" }
+                            VRow {
+                                visible: !framedoubler.nvidiaLowLatencyAvailable
+                                favoriteKey: "fg.low-queue"
+                                label: qsTr("低延迟队列")
+                                hint: qsTr("减少处理排队")
+                                VSwitch {
+                                    objectName: "list-low-queue"
+                                    checked: framedoubler.fgLowQueue
+                                    onToggled: checked => framedoubler.fgLowQueue = checked
+                                }
+                            }
+                        }
+                    }
+
+                    VEyebrow { objectName: "pro-favorites-quality"; visible: root.favBlock("quality"); text: qsTr("画质"); Layout.topMargin: 6 }
 
                     // --- 画质 -------------------------------------------------
                     ColumnLayout {
                         id: qualityCol
                         Layout.fillWidth: true
                         spacing: 6
-                        visible: root.tab === "quality"
+                        visible: root.tab === "quality" || root.favBlock("quality")
 
                         // The design builds the inspector from accordion cards, not
                         // flat rows: an icon, a title, a live summary line, a switch
                         // and a chevron, with nested groups inside.
                         VAccordion {
                             objectName: "list-video-denoise"
+                            favoriteKey: "quality.denoise"
                             Layout.fillWidth: true
                             glyph: "sparkles"
                             hue: "#62CDB7"
@@ -1542,6 +1865,7 @@ VPage {
                         // input conversion, in front of SR, so jaggies are never enlarged.
                         VAccordion {
                             objectName: "list-anti-alias"
+                            favoriteKey: "quality.anti-alias"
                             Layout.fillWidth: true
                             glyph: "type"
                             hue: "#7FD4FF"
@@ -1560,6 +1884,7 @@ VPage {
                         VAccordion {
                             id: srCard
                             objectName: "list-sr"
+                            favoriteKey: "quality.sr"
                             Layout.fillWidth: true
                             glyph: "sparkles"
                             hue: "#4F7BFF"
@@ -1618,6 +1943,7 @@ VPage {
                         VAccordion {
                             id: hdrCard
                             objectName: "list-video-hdr"
+                            favoriteKey: "quality.video-hdr"
                             Layout.fillWidth: true
                             glyph: "sun"
                             hue: "#E58BD9"
@@ -1665,6 +1991,7 @@ VPage {
                         VAccordion {
                             id: nrStage
                             objectName: "list-nr-stage"
+                            favoriteKey: "quality.nr"
                             Layout.fillWidth: true
                             glyph: "wand"
                             hue: Theme.accent
@@ -1892,6 +2219,7 @@ VPage {
 
                         VAccordion {
                             objectName: "list-effect-exclusion"
+                            favoriteKey: "quality.exclusion"
                             Layout.fillWidth: true
                             title: qsTr("全效果剔除")
                             glyph: "shield"; hue: Theme.accent
@@ -1916,6 +2244,7 @@ VPage {
                         VAccordion {
                             id: beautyStage
                             objectName: "list-beauty-stage"
+                            favoriteKey: "quality.beauty"
                             Layout.fillWidth: true
                             glyph: "heart"
                             hue: "#FF8FBF"
@@ -1966,7 +2295,7 @@ VPage {
                         // A refused edit explains itself here rather than in a modal.
                         Text {
                             Layout.fillWidth: true
-                            visible: !framedoubler.chainValid
+                            visible: !framedoubler.chainValid && root.tab !== "fav"
                             text: framedoubler.chainError
                             color: Theme.err
                             font.family: Theme.fontUi
@@ -1975,265 +2304,30 @@ VPage {
                         }
                     }
 
-                    // --- 补帧 -------------------------------------------------
-                    // pages-pro.js fg tab: one 补帧 card with its switch ("始终在所有
-                    // 画质效果之后"), the optical-flow and presentation groups nested
-                    // as sub-panels. Backend choices share the node editor's
-                    // bridge contract; FSR 4 requests never silently become 3.1.
-                    ColumnLayout {
-                        id: fgCol
-                        Layout.fillWidth: true
-                        spacing: 6
-                        visible: root.tab === "fg"
-                        objectName: "list-fg-group"
-
-                        VAccordion {
-                            id: fgCard
-                            objectName: "list-fg-card"
-                            readonly property var backendOption: framedoubler.fgBackendChoices.find(o => o.id === framedoubler.fgBackendName)
-                            instantExpansion: root.onboardingActive
-                            Layout.fillWidth: true
-                            glyph: "layers"
-                            hue: "#3DDC84"
-                            title: qsTr("补帧")
-                            summary: qsTr("始终在所有画质效果之后") + (framedoubler.fgEnabled
-                                     ? " · " + framedoubler.fgMultiplier + "X " + Support.fgBackendShortLabel(backendOption)
-                                     : qsTr(" · 已关闭"))
-                            switchObjectName: "list-fg-enabled"
-                            switchAvailable: Support.available(framedoubler, "frame-generation")
-                            on: framedoubler.fgEnabled
-                            onToggled: on => framedoubler.fgEnabled = on
-                            open: true
-
-                            VRow {
-                                label: qsTr("补帧方式")
-                                hint: framedoubler.fgProviderText
-                                VSelect {
-                                    id: fgBackendSelect
-                                    objectName: "list-fg-backend"
-                                    options: framedoubler.fgBackendChoices
-                                    value: (fgCard.backendOption || options[0] || {}).label || ""
-                                    displayValue: Support.fgBackendShortLabel(selectedOption) || value
-                                    onPicked: id => framedoubler.fgBackendName = id
-                                }
-                            }
-                            VRow {
-                                label: qsTr("补帧运动来源")
-                                visible: framedoubler.fgBackendName !== "vfg"
-                                VSeg { objectName: "list-fg-motion"; options: [{id:"0",label:qsTr("零运动")},{id:"1",label:qsTr("光流")}]; current: String(framedoubler.fgMotionSource); onPicked: id => framedoubler.fgMotionSource = Number(id) }
-                            }
-                            VRow {
-                                label: qsTr("倍率")
-                                // 档位与作者原版一致（只有数字档）；自动选择由下方独立开关控制。
-                                hint: framedoubler.fgDisplayHint.length > 0 ? framedoubler.fgDisplayHint : framedoubler.fgMaxMultiplier + qsTr("X 为上限")
-                                hintColor: framedoubler.fgDisplayHint.length > 0 ? Theme.warn : Theme.t3
-                                // 1X turns frame generation off.
-                                VSeg {
-                                    objectName: "list-fg-multiplier"
-                                    options: [{ id: "1", label: "1X" }].concat(framedoubler.fgMultiplierChoices)
-                                    current: String(framedoubler.fgMultiplier)
-                                    onPicked: id => framedoubler.fgMultiplier = parseInt(id)
-                                }
-                            }
-                            // FrameDoubler: duplicate-frame removal matters for every 30 fps console game, so it
-                            // sits right under the multiplier instead of inside the optical-flow group
-                            // (user request 2026-11-27).
-                            DedupModeRow { id: dedupRow; backend: framedoubler; namePrefix: "list" }
-                            VRow {
-                                label: qsTr("DLSS 性能模式")
-                                visible: framedoubler.fgBackendName === "dlss"
-                                enabled: framedoubler.dlssgLiteAvailable
-                                opacity: enabled ? 1 : 0.5
-                                hint: framedoubler.dlssgLiteHint
-                                VSwitch {
-                                    objectName: "list-dlssg-lite"
-                                    checked: framedoubler.dlssgLite
-                                    onToggled: checked => framedoubler.dlssgLite = checked
-                                }
-                            }
-                            VRow {
-                                label: qsTr("VFG 质量")
-                                visible: framedoubler.fgBackendName === "vfg"
-                                hint: qsTr("高质量更耗时；混合档：每对原帧的中间帧用前一档，其余用后一档")
-                                VSelect {
-                                    objectName: "list-vfg-quality"
-                                    options: [{id:"0",label:qsTr("低")},{id:"1",label:qsTr("中")},{id:"2",label:qsTr("高")},{id:"3",label:qsTr("高+中")},{id:"4",label:qsTr("高+低")},{id:"5",label:qsTr("中+低")}]
-                                    value: options[framedoubler.vfgQuality].label
-                                    onPicked: id => framedoubler.vfgQuality = Number(id)
-                                }
-                            }
-                            VRow {
-                                label: qsTr("VFG 自动调控")
-                                visible: framedoubler.fgBackendName === "vfg"
-                                enabled: framedoubler.vfgQuality !== 0 && framedoubler.fgMultiplier === 2
-                                opacity: enabled ? 1 : 0.5
-                                hint: qsTr("实时采集 2X 时，当前档来不及赶上屏幕刷新，这一对帧就改用下一档，不丢帧也不加延迟。多占约 2 GB 显存，显存不够时不生效")
-                                VSwitch {
-                                    objectName: "list-vfg-auto-regulate"
-                                    checked: framedoubler.vfgAutoRegulate
-                                    onToggled: checked => framedoubler.vfgAutoRegulate = checked
-                                }
-                            }
-                            VRow {
-                                label: qsTr("严格补帧节奏")
-                                hint: qsTr("帧同步 · 默认关闭")
-                                VSwitch {
-                                    checked: framedoubler.fgStrict
-                                    onToggled: checked => framedoubler.fgStrict = checked
-                                }
-                            }
-                            VRow {
-                                objectName: "list-fg-auto-multiplier"
-                                label: qsTr("自动选择倍率")
-                                visible: framedoubler.fgAutoMultiplierAvailable
-                                hint: framedoubler.fgAutoMultiplierEnabled
-                                      ? qsTr("按源帧率和输出上限自动选档；源帧率超过上限时关闭补帧")
-                                      : qsTr("关闭时按手动选的倍率 · 默认关闭")
-                                hintBelow: framedoubler.fgAutoMultiplierEnabled
-                                VSwitch {
-                                    checked: framedoubler.fgAutoMultiplierEnabled
-                                    onToggled: checked => framedoubler.fgAutoMultiplierEnabled = checked
-                                }
-                            }
-                            VRow {
-                                objectName: "list-fg-adaptive"
-                                label: qsTr("自适应倍率")
-                                visible: framedoubler.fgMultiplier > 2 && (framedoubler.fgBackendName === "dlss" || framedoubler.fgBackendName === "vfg")
-                                hint: qsTr("把所选倍率当上限，按游戏实时帧率逐对选用最接近目标帧率（输出上限或屏幕刷新率）的倍率，游戏掉帧时输出仍保持平稳；不重建补帧 · 默认关闭")
-                                VSwitch {
-                                    objectName: "list-fg-adaptive-switch"
-                                    checked: framedoubler.fgAdaptive
-                                    onToggled: checked => framedoubler.fgAdaptive = checked
-                                }
-                            }
-                            VRow {
-                                objectName: "list-pacing-repair"
-                                label: qsTr("帧节奏修复")
-                                hint: qsTr("锁 30 帧但送帧不均（17/50 ms 交替）的主机游戏，补帧前把真实帧排回均匀间隔；只处理能确认是不均匀送帧的情况，最多晚一个采集刷新 · 需自动去重 · 默认关闭")
-                                VSwitch {
-                                    objectName: "list-pacing-repair-switch"
-                                    checked: framedoubler.pacingRepair
-                                    onToggled: checked => framedoubler.pacingRepair = checked
-                                }
-                            }
-                            VRow {
-                                objectName: "list-hud-lock"
-                                label: qsTr("HUD 自动锁定")
-                                hint: qsTr("自动找出持续静止且有边缘的像素（文字、准星、血条、小地图），生成帧直接用真实帧的这些像素，减少 HUD 拖影和抖动，不需要画框 · 默认关闭")
-                                VSwitch {
-                                    objectName: "list-hud-lock-switch"
-                                    checked: framedoubler.hudLock
-                                    onToggled: checked => framedoubler.hudLock = checked
-                                }
-                            }
-                            // FrameDoubler (from PushFPS, todo P3-2): the still rule (preference fdHudStill, off unless
-                            // switched on), beside Live HUD Lock; both run in PushFPS's HUD lock pass.
-                            VRow {
-                                objectName: "list-fg-hudstill-row"
-                                label: qsTr("保持 HUD 清晰")
-                                hint: framedoubler.preferences.fdHudStill === true ? qsTr("已开启：镜头移动时画面可能变糊，物体边缘可能破碎；出现这种情况请关闭") : qsTr("已关闭：HUD 交给补帧处理")
-                                VSwitch {
-                                    objectName: "list-fg-hudstill"
-                                    checked: framedoubler.preferences.fdHudStill === true
-                                    onToggled: checked => framedoubler.setPreference("fdHudStill", checked)
-                                }
-                            }
-                            VRow {
-                                id: crosshairHold
-                                objectName: "list-fg-crosshair-row"
-                                label: qsTr("准星保持")
-                                readonly property bool on: framedoubler.preferences.fdCrosshairHold === true
-                                readonly property bool methodOk: framedoubler.fgBackendName === "vfg" || framedoubler.fgBackendName === "dlss"
-                                hint: on && !methodOk ? qsTr("这种补帧方式暂不支持，请换一种补帧方式")
-                                    : on && framedoubler.crosshairHoldState === 2 ? qsTr("没能在这台电脑上启动，补帧照常运行（原因见日志）")
-                                    : on && framedoubler.crosshairHoldState === 1 ? (framedoubler.crosshairHoldPixels > 0
-                                        ? qsTr("正在运行：已找到准星，补出的每一帧里都原样放回")
-                                        : qsTr("正在运行：画面中央还没有找到准星（背后的画面动起来才会识别）"))
-                                    : on ? qsTr("已开启：有画面播放并且补帧开启后开始运行")
-                                    : qsTr("已关闭：画面移动时准星可能闪烁或出现重影")
-                                VSwitch {
-                                    objectName: "list-fg-crosshair"
-                                    checked: crosshairHold.on
-                                    onToggled: checked => framedoubler.setPreference("fdCrosshairHold", checked)
-                                }
-                            }
-                            HudProtectControl { objectName: "list-hud-protect" }
-                            // FrameDoubler: FrameDoubler's dynamic HUD protection ran in FrameDoubler's own HUD lock pass, which the graph
-                            // no longer uses (PushFPS's pass instead, user decision 2026-11-27).
-                            DynamicHudRow { backend: framedoubler; namePrefix: "list"; visible: false }
-                            VSubGroup {
-                                id: fgFlowGroup
-                                objectName: "list-fg-flow-group"
-                                instantExpansion: root.onboardingActive
-                                Layout.fillWidth: true
-                                Layout.topMargin: 6
-                                label: qsTr("光流 · 运动估算")
-                                count: 3
-                                expanded: false  // FrameDoubler: collapsed by default (user request 2026-11-27)
-                                VRow {
-                                    label: qsTr("光流算法")
-                                    hint: qsTr("补帧与 NR 共用 · 输入后计算一次")
-                                    VSelect {
-                                        objectName: "list-flow-choice"
-                                        options: [Support.option(framedoubler,"0","NVIDIA NVOF","flow0")]
-                                        value: options[framedoubler.opticalFlowChoice]?.label ?? (framedoubler.opticalFlowChoice === 2 ? qsTr("GPU DIS 已移除，请重选") : qsTr("未知配置"))
-                                        onPicked: id => framedoubler.setOpticalFlowChoice(Number(id))
-                                    }
-                                }
-                                VRow {
-                                    label: qsTr("边缘神盾")
-                                    hint: qsTr("减轻人物边缘的果冻抖动；用于 DLSS 补帧。")
-                                    VSwitch {
-                                        objectName: "list-edge-aegis"
-                                        checked: framedoubler.edgeAegis
-                                        onToggled: checked => framedoubler.edgeAegis = checked
-                                    }
-                                }
-                                VRow {
-                                    label: qsTr("运动估算质量")
-                                    VSeg {
-                                        objectName: "list-flow-quality"
-                                        options: [{ id: "0", label: qsTr("性能") }, { id: "1", label: qsTr("平衡") }, { id: "2", label: qsTr("质量") }]
-                                        current: String(framedoubler.flowQuality)
-                                        onPicked: id => framedoubler.flowQuality = Number(id)
-                                    }
-                                }
-                            }
-                            NvidiaLowLatencyEditor { namePrefix: "list" }
-                            VRow {
-                                visible: !framedoubler.nvidiaLowLatencyAvailable
-                                label: qsTr("低延迟队列")
-                                hint: qsTr("减少处理排队")
-                                VSwitch {
-                                    objectName: "list-low-queue"
-                                    checked: framedoubler.fgLowQueue
-                                    onToggled: checked => framedoubler.fgLowQueue = checked
-                                }
-                            }
-                        }
-                    }
-
                     // --- 色彩 -------------------------------------------------
                     // The same real-instance editor is used by the node inspector.
+                    VEyebrow { objectName: "pro-favorites-color"; visible: root.favBlock("color"); text: qsTr("色彩"); Layout.topMargin: 6 }
                     ColourPanel {
                         id: colourPanel
                         Layout.fillWidth: true
-                        visible: root.tab === "color"
+                        visible: root.tab === "color" || root.favBlock("color")
                         api: framedoubler
                     }
 
                     // --- 声音 -------------------------------------------------
+                    VEyebrow { objectName: "pro-favorites-audio"; visible: root.favBlock("audio"); text: qsTr("声音"); Layout.topMargin: 6 }
                     ProAudioPanel {
                         id: audioCol
                         Layout.fillWidth: true
-                        visible: root.tab === "audio"
+                        visible: root.tab === "audio" || root.favBlock("audio")
                     }
 
                     // --- 显示 -------------------------------------------------
+                    VEyebrow { objectName: "pro-favorites-display"; visible: root.favBlock("display"); text: qsTr("显示"); Layout.topMargin: 6 }
                     ProDisplayPanel {
                         id: displayCol
                         Layout.fillWidth: true
-                        visible: root.tab === "display"
+                        visible: root.tab === "display" || root.favBlock("display")
                     }
 
                     Item { Layout.preferredHeight: 12 }

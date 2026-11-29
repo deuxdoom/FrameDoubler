@@ -11,6 +11,7 @@ ColumnLayout {
     spacing: 6
     VGroup {
         VRow {
+            favoriteKey: "audio.volume"
             label: qsTr("音量")
             value: Math.round(framedoubler.volume * 100) + "%"
             VSlider {
@@ -21,6 +22,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "audio.mute"
             label: qsTr("静音")
             VSwitch {
                 checked: framedoubler.muted
@@ -29,6 +31,7 @@ ColumnLayout {
         }
         VRow {
             visible: framedoubler.sourceKind === "capture"
+            favoriteKey: "audio.monitor"
             label: qsTr("本机音频监听")
             hint: qsTr("关闭后仍可录制和保存回放；本机不播放采集声音")
             VSwitch {
@@ -38,6 +41,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "audio.sync"
             label: qsTr("声音同步")
             hint: framedoubler.audioSyncMode === 0 ? (framedoubler.audioSyncLive ? qsTr("软件估算补偿 ") + framedoubler.audioCompensationMs.toFixed(0) + " ms" : qsTr("自动估算 · 采集卡 / PS5 实时输入时生效"))
                   : framedoubler.audioSyncMode === 1 ? qsTr("手动偏移 · 实时输入时生效") : qsTr("关闭补偿")
@@ -48,6 +52,7 @@ ColumnLayout {
             }
         }
         VRow {
+            favoriteKey: "audio.offset"
             label: qsTr("音频偏移")
             hint: qsTr("正值延后音频")
             value: framedoubler.audioOffsetMs + " ms"
@@ -63,9 +68,10 @@ ColumnLayout {
     VGroup {
         FdSoundProfile { Layout.fillWidth: true }
     }
-    VEyebrow { text: qsTr("音轨") }
+    // The track list stays in its own tab: it has no star.
+    VEyebrow { text: qsTr("音轨"); visible: !FdFavorites.filtering }
     Text {
-        visible: framedoubler.audioTracks.length === 0
+        visible: framedoubler.audioTracks.length === 0 && !FdFavorites.filtering
         text: qsTr("当前源没有可选音轨。")
         color: Theme.t3
         font.family: Theme.fontUi
@@ -76,6 +82,7 @@ ColumnLayout {
         delegate: Rectangle {
             required property var modelData
             Layout.fillWidth: true
+            visible: !FdFavorites.filtering
             implicitHeight: 44
             radius: 12
             color: Theme.card2

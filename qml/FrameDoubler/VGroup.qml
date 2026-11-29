@@ -18,6 +18,14 @@ Rectangle {
     property real motionDy: 0
     transform: Translate { y: group.motionDy }
     Layout.fillWidth: true
+    // Pro panel favourites (FdFavorites): hidden in the favourites tab unless it holds a starred row.
+    property string favoriteKey: ""
+    property bool favoriteScoped: false
+    property var favoriteAbove: []
+    property var favoriteBelow: []
+    Binding { target: group; property: "visible"; value: false; when: !FdFavorites.shows(group) }
+    Component.onCompleted: FdFavorites.attach(group)
+    onParentChanged: FdFavorites.attach(group)
     radius: 12
     color: Theme.card2
     border.width: 1

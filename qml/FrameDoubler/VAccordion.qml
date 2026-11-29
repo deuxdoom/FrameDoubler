@@ -23,6 +23,16 @@ Rectangle {
     property bool on: true
     property bool open: false
     property bool instantExpansion: false
+    // Pro panel favourites (FdFavorites): the star after the title, and the favourites
+    // tab opening a card that holds a starred row.
+    property string favoriteKey: ""
+    property bool favoriteScoped: false
+    property var favoriteAbove: []
+    property var favoriteBelow: []
+    readonly property bool starShown: favoriteScoped && favoriteKey.length > 0
+    readonly property bool shownOpen: open || FdFavorites.opens(acc)
+    Binding { target: acc; property: "visible"; value: false; when: !FdFavorites.shows(acc) }
+    onParentChanged: FdFavorites.attach(acc)
     // [{ label, count, open }] — nested groups, as the design draws them.
     property var groups: []
     signal toggled(bool on)
@@ -48,7 +58,10 @@ Rectangle {
         Scale { origin.x: acc.width / 2; origin.y: acc.height / 2; xScale: acc.motionS; yScale: acc.motionS },
         Translate { y: acc.motionDy }
     ]
-    Component.onCompleted: if (popIn && Theme.d(600) > 0) { motionS = 0.85; motionDy = -8; opacity = 0; popAnim.start() }
+    Component.onCompleted: {
+        FdFavorites.attach(acc)
+        if (popIn && Theme.d(600) > 0) { motionS = 0.85; motionDy = -8; opacity = 0; popAnim.start() }
+    }
     ParallelAnimation {
         id: popAnim
         NumberAnimation { target: acc; property: "motionS"; to: 1; duration: Theme.d(600); easing.bezierCurve: Theme.spring }
@@ -93,11 +106,11 @@ Rectangle {
     // starts with buttons or text (NR 层's 复制此层 row) sat on the line itself
     // (field report 2026-10-05).
     readonly property int bodyTopGap: 8
-    implicitHeight: headerHeight + (open ? body.implicitHeight + bodyTopGap + body.Layout.bottomMargin : 0)
+    implicitHeight: headerHeight + (shownOpen ? body.implicitHeight + bodyTopGap + body.Layout.bottomMargin : 0)
     radius: 12
     color: Theme.card2
     border.width: 1
-    border.color: open ? Theme.stroke2 : Theme.stroke
+    border.color: shownOpen ? Theme.stroke2 : Theme.stroke
     Behavior on border.color { ColorAnimation { duration: Theme.d(250) } }
     Behavior on implicitHeight {
         enabled: !acc.instantExpansion
@@ -150,6 +163,7 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: 2
                     Text {
+                        id: titleText
                         Layout.fillWidth: true
                         text: acc.title
                         color: acc.bypassed ? Theme.t3 : Theme.t1
@@ -159,6 +173,15 @@ Rectangle {
                         font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
                         Layout.minimumWidth: 0
                         wrapMode: Text.Wrap
+                        rightPadding: acc.starShown ? cardStar.width + 4 : 0
+                        FdFavoriteStar {
+                            id: cardStar
+                            visible: acc.starShown
+                            key: acc.favoriteKey
+                            x: parent.leftPadding + Math.min(parent.contentWidth, Math.max(0, parent.width - parent.rightPadding)) + 4
+                            y: parent.topPadding + Math.max(0, (titleMetrics.height - height) / 2)
+                        }
+                        FontMetrics { id: titleMetrics; font: titleText.font }
                     }
                     Text {
                         Layout.fillWidth: true
@@ -191,14 +214,14 @@ Rectangle {
                 VIcon {
                     name: "right"
                     color: Theme.t3
-                    rotation: acc.open ? 90 : 0
+                    rotation: acc.shownOpen ? 90 : 0
                     Behavior on rotation { NumberAnimation { duration: Theme.d(450); easing.bezierCurve: Theme.spring } }
                 }
             }
 
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: point => {
-                for (const tools of [leadingTools, headerTools]) {
+                for (const tools of [leadingTools, headerTools, cardStar]) {
                     const p = tools.mapFromItem(parent, point.position.x, point.position.y)
                     if (tools.visible && p.x >= 0 && p.x <= tools.width
                             && p.y >= 0 && p.y <= tools.height) return
@@ -216,17 +239,17 @@ Rectangle {
             Layout.topMargin: acc.bodyTopGap
             Layout.bottomMargin: 10
             spacing: 2
-            visible: acc.open || acc.height > acc.headerHeight
+            visible: acc.shownOpen || acc.height > acc.headerHeight
             // .acc-b .inner: opacity .2s and translateY(-6px) -> 0 over .45s --spring,
             // delayed .06s when opening; closing starts at once.
-            property real dy: acc.open ? 0 : -6
-            opacity: acc.open ? (acc.bypassed ? 0.45 : 1) : 0
+            property real dy: acc.shownOpen ? 0 : -6
+            opacity: acc.shownOpen ? (acc.bypassed ? 0.45 : 1) : 0
             transform: Translate { y: body.dy }
             Behavior on opacity { enabled: !acc.instantExpansion; SequentialAnimation {
-                PauseAnimation { duration: acc.open ? Theme.d(60) : 0 }
+                PauseAnimation { duration: acc.shownOpen ? Theme.d(60) : 0 }
                 NumberAnimation { duration: Theme.d(200) } } }
             Behavior on dy { enabled: !acc.instantExpansion; SequentialAnimation {
-                PauseAnimation { duration: acc.open ? Theme.d(60) : 0 }
+                PauseAnimation { duration: acc.shownOpen ? Theme.d(60) : 0 }
                 NumberAnimation { duration: Theme.d(450); easing.bezierCurve: Theme.spring } } }
 
             Repeater {
@@ -248,9 +271,9 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         y: acc.headerHeight
-        height: acc.open ? 1 : 0
+        height: acc.shownOpen ? 1 : 0
         color: Theme.stroke
-        opacity: acc.open ? 1 : 0
+        opacity: acc.shownOpen ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.d(200) } }
     }
 }

@@ -40,6 +40,7 @@ ColumnLayout {
 
     VRow {
         objectName: "fd-sound-row"
+        favoriteKey: "audio.profile"
         label: qsTr("声音配置")
         hint: sound.presets[sound.preset].hint + (sound.compact ? "" : qsTr("；录制也会保留。杜比 / DTS 直通不受影响"))
         VSelect {
@@ -101,6 +102,8 @@ ColumnLayout {
         delegate: VRow {
             required property int index
             objectName: "fd-eq-band-" + index
+            favoriteKey: "audio.profile"
+            favoriteStar: false
             label: sound.bandLabels[index]
             value: (sound.eq[index] > 0 ? "+" : "") + sound.eq[index].toFixed(1) + " dB"
             VSlider {
