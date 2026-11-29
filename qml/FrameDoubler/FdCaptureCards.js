@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
 // Ported from PushFPS 4.5.5 (qml/FrameDoubler/FdCaptureCards.js) on 2026-11-27;
-// the list matches PushFPS 4.5.7 (Magewell Pro Capture HDMI 4K Plus LT reported working).
+// the list matches PushFPS 4.5.9 (UGREEN 15389 and Benfei reported working).
 //
 // Capture cards and what is known about them in PushFPS. "tested" means a person
 // ran PushFPS (or FrameDoubler, said so) with this card and a real console; nothing here
@@ -36,6 +36,10 @@ var cards = [
       note: "Reported working by a user: PS5 Pro at 4K 30 FPS with an RTX 5080, 30 to 120 FPS (PushFPS 4.4.5)." },
     { name: "Monster Capture Card", match: ["monster"], status: "reported",
       note: "Reported working by a user: PS5 over USB 3.0 with an RTX 2080 SUPER (PushFPS 4.5.4)." },
+    { name: "UGREEN 15389 (CM629)", match: ["15389", "cm629"], status: "reported",
+      note: "Reported working by a user: PS5 at 1080p60 YUY2 over USB 3.2 with an RTX 4070 SUPER." },
+    { name: "Benfei Video/Audio Capture Card", match: ["benfei"], status: "reported",
+      note: "Reported working by a user: PS5 at 1080p60 YUY2 with an RTX 4060 (PushFPS 4.5.7). No HDR; the sound sometimes only came after switching the PS5's video resolution back and forth." },
     { name: "Elgato 4K Pro / 4K60 Pro", match: ["4k pro", "4k60 pro"], status: "untested", note: "" },
     { name: "AVerMedia Live Gamer 4K 2.1 (GC575)", match: ["gc575", "live gamer 4k"], status: "untested", note: "" },
     { name: "AVerMedia Live Gamer Ultra 2.1 (GC553G2)", match: ["gc553g2", "ultra 2.1"], status: "reported",

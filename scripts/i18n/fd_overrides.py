@@ -575,6 +575,10 @@ def main():
             if key not in OVERRIDES and key not in translated and key not in source and escaped not in source:
                 continue
         row = {k: e[k] for k in KEEP if k in e}
+        # Chinese shows the source itself, so a ported PushFPS name would reach the screen; the credit keeps it.
+        if "PushFPS" in row["zh"] and "DosukaSOL" not in row["zh"]:
+            row.setdefault("zh-CN", row["zh"])
+            row.setdefault("zh-TW", row["zh"])
         for lang in LANGS:
             if lang in row:
                 # The packaged program is FrameDoubler.exe (RTSS and NVIDIA control panel advice names it).

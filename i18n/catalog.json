@@ -57033,6 +57033,7 @@
   {
    "zh": "没有收到画面。请确认画面正在播放，并且 PushFPS 窗口没有最小化",
    "src": "qml/FrameDoubler/FdHudDialog.qml",
+   "zh-CN": "没有收到画面。请确认画面正在播放，并且 FrameDoubler 窗口没有最小化",
    "zh-TW": "沒有收到畫面。請確認畫面正在播放，並且 FrameDoubler 視窗沒有最小化",
    "en": "No picture arrived. Check that the picture is playing and the FrameDoubler window is not minimised",
    "ja": "映像が届きません。映像が再生中で、FrameDoubler のウィンドウが最小化されていないか確認してください",
@@ -57412,6 +57413,7 @@
   {
    "zh": "这不是有效的 PushFPS 预设代码",
    "src": "qml/FrameDoubler/FdGamePresetsDialog.qml",
+   "zh-CN": "这不是有效的 FrameDoubler 预设代码",
    "zh-TW": "這不是有效的 FrameDoubler 預設代碼",
    "en": "That isn't a valid FrameDoubler preset code",
    "ja": "有効な FrameDoubler プリセットコードではありません",
@@ -58441,6 +58443,7 @@
   {
    "zh": "屏幕显示不了更多，PushFPS 会按 %1 FPS 输出。可以在 Windows 显示设置里把刷新率调高，或换一个目标",
    "src": "qml/FrameDoubler/FdDiagnoseDialog.qml",
+   "zh-CN": "屏幕显示不了更多，FrameDoubler 会按 %1 FPS 输出。可以在 Windows 显示设置里把刷新率调高，或换一个目标",
    "zh-TW": "螢幕顯示不了更多，FrameDoubler 會以 %1 FPS 輸出。可以在 Windows 顯示設定裡把更新率調高，或換一個目標",
    "en": "The screen can't show more, so FrameDoubler puts out %1 FPS. Raise the refresh rate in Windows display settings, or choose another target",
    "ja": "画面はこれ以上表示できないため、FrameDoubler は %1 FPS で出力します。Windows のディスプレイ設定でリフレッシュレートを上げるか、別の目標を選んでください",
@@ -62520,6 +62523,7 @@
   {
    "zh": "准星静止而背后的画面在动时，补帧会把准星当成背景一起移动：它从原位消失，在两侧各出现一个较淡的重影。开启后，PushFPS 在屏幕中央找出准星，补帧前先把它从画面里取出，补帧后再原样放回。准星刚出现或其线条正在收放时，需要先静止片刻才会被识别。",
    "src": "qml/FrameDoubler/FdQuickSetup.qml",
+   "zh-CN": "准星静止而背后的画面在动时，补帧会把准星当成背景一起移动：它从原位消失，在两侧各出现一个较淡的重影。开启后，FrameDoubler 在屏幕中央找出准星，补帧前先把它从画面里取出，补帧后再原样放回。准星刚出现或其线条正在收放时，需要先静止片刻才会被识别。",
    "zh-TW": "準星靜止而背後的畫面在動時，補幀會把準星當成背景一起移動：它從原位消失，在兩側各出現一個較淡的殘影。開啟後，FrameDoubler 在螢幕中央找出準星，補幀前先把它從畫面裡取出，補幀後再原樣放回。準星剛出現或其線條正在收放時，需要先靜止片刻才會被辨識。",
    "en": "When the crosshair stands still while the picture behind it moves, frame generation moves the crosshair along with the background: it disappears from its place and a fainter copy appears on either side. With this on, FrameDoubler finds the crosshair in the middle of the screen, takes it out of the picture before frame generation and puts it back unchanged afterwards. A crosshair that has just appeared, or whose lines are still moving in or out, has to rest for a moment before it is recognised.",
    "ja": "クロスヘアが静止していて背後の映像が動いていると、フレーム生成はクロスヘアを背景と一緒に動かしてしまいます。元の位置から消え、左右に薄い残像が現れます。オンにすると、FrameDoubler は画面中央のクロスヘアを見つけ、フレーム生成の前に映像から取り除き、生成後にそのまま戻します。表示された直後や、線が開閉している最中のクロスヘアは、少し静止してから認識されます。",
@@ -63006,6 +63010,7 @@
   {
    "zh": "屏幕支持可变刷新，但驱动还没有确认对 PushFPS 生效，画面可能不如录像流畅。点「一键设置」为 PushFPS 允许窗口和全屏 G-SYNC，然后重启 PushFPS",
    "src": "qml/FrameDoubler/FdQuickSetup.qml",
+   "zh-CN": "屏幕支持可变刷新，但驱动还没有确认对 FrameDoubler 生效，画面可能不如录像流畅。点「一键设置」为 FrameDoubler 允许窗口和全屏 G-SYNC，然后重启 FrameDoubler",
    "zh-TW": "螢幕支援可變更新，但驅動程式還沒有確認對 FrameDoubler 生效，畫面可能不如錄影流暢。點「一鍵設定」為 FrameDoubler 允許視窗和全螢幕 G-SYNC，然後重新啟動 FrameDoubler",
    "en": "Your screen can do variable refresh, but the driver hasn't confirmed it for FrameDoubler, so live play can be less smooth than a recording. Click Set up to allow G-SYNC for FrameDoubler in a window and in full screen, then restart FrameDoubler",
    "ja": "画面は可変リフレッシュに対応していますが、ドライバーが FrameDoubler で有効になったことを確認していないため、ライブ映像が録画ほど滑らかでない場合があります。「設定する」をクリックして FrameDoubler のウィンドウとフルスクリーンの G-SYNC を許可し、FrameDoubler を再起動してください",
@@ -63204,6 +63209,7 @@
   {
    "zh": "很多主机游戏的帧率并不固定：30 FPS 的游戏会掉到 25，40 FPS 模式会在 35 到 45 之间波动。开启后 PushFPS 实时测量游戏帧率，每一对画面都选择最接近目标帧率的补帧倍率，类似 NVIDIA DLSS 4.5 的动态多帧生成",
    "src": "qml/FrameDoubler/FdQuickSetup.qml",
+   "zh-CN": "很多主机游戏的帧率并不固定：30 FPS 的游戏会掉到 25，40 FPS 模式会在 35 到 45 之间波动。开启后 FrameDoubler 实时测量游戏帧率，每一对画面都选择最接近目标帧率的补帧倍率，类似 NVIDIA DLSS 4.5 的动态多帧生成",
    "zh-TW": "很多主機遊戲的幀率並不固定：30 FPS 的遊戲會掉到 25，40 FPS 模式會在 35 到 45 之間波動。開啟後 FrameDoubler 即時測量遊戲幀率，每一對畫面都選擇最接近目標幀率的補幀倍率，類似 NVIDIA DLSS 4.5 的動態多幀生成",
    "en": "Many console games do not hold one frame rate: a 30 FPS game dips to 25, a 40 FPS mode wanders between 35 and 45. When on, FrameDoubler measures the game's frame rate live and, for every pair of pictures, picks the multiplier that lands closest to the target frame rate, much like NVIDIA DLSS 4.5 Dynamic Multi Frame Generation",
    "ja": "多くの家庭用ゲームはフレームレートが一定ではありません。30 FPS のゲームは 25 まで落ち、40 FPS モードは 35〜45 の間で揺れます。オンにすると FrameDoubler がゲームのフレームレートをリアルタイムで測り、画面のペアごとに目標フレームレートに最も近い倍率を選びます（NVIDIA DLSS 4.5 のダイナミック マルチフレーム生成に近い仕組み）",
@@ -63222,6 +63228,7 @@
   {
    "zh": "很多锁 30 FPS 的主机游戏出帧并不均匀：有的画面停留 17 毫秒，有的停留 50 毫秒，即使帧率没错，画面也会顿挫。PushFPS 把每一帧放回均匀的位置再补帧，主机自己做不到这一点。每帧最多晚一次刷新显示",
    "src": "qml/FrameDoubler/FdQuickSetup.qml",
+   "zh-CN": "很多锁 30 FPS 的主机游戏出帧并不均匀：有的画面停留 17 毫秒，有的停留 50 毫秒，即使帧率没错，画面也会顿挫。FrameDoubler 把每一帧放回均匀的位置再补帧，主机自己做不到这一点。每帧最多晚一次刷新显示",
    "zh-TW": "很多鎖 30 FPS 的主機遊戲出幀並不均勻：有的畫面停留 17 毫秒，有的停留 50 毫秒，即使幀率沒錯，畫面也會頓挫。FrameDoubler 把每一幀放回均勻的位置再補幀，主機自己做不到這一點。每幀最多晚一次刷新顯示",
    "en": "Many console games locked to 30 FPS don't deliver their frames evenly: some stay on screen for 17 ms, others for 50 ms, so the picture judders even though the frame rate is right. FrameDoubler puts every frame back in an even slot before generating frames, something the console can't do itself. A frame is shown at most one refresh later",
    "ja": "30 FPS 固定の家庭用ゲームの多くはフレームを均等に出していません。17 ミリ秒しか表示されない画面もあれば 50 ミリ秒の画面もあり、フレームレートが正しくてもカクつきます。FrameDoubler は各フレームを均等な位置に戻してからフレーム生成します。これはゲーム機自身にはできません。表示は最大 1 リフレッシュ遅れます",
@@ -63726,6 +63733,7 @@
   {
    "zh": "游戏自己每秒画出多少张新画面。主机输出固定的 60 Hz 或 120 Hz 信号，30 FPS 的游戏在 60 Hz 下每张画面重复一次。PushFPS 去掉重复的画面，再根据游戏帧率决定要生成几帧",
    "src": "qml/FrameDoubler/FdQuickSetup.qml",
+   "zh-CN": "游戏自己每秒画出多少张新画面。主机输出固定的 60 Hz 或 120 Hz 信号，30 FPS 的游戏在 60 Hz 下每张画面重复一次。FrameDoubler 去掉重复的画面，再根据游戏帧率决定要生成几帧",
    "zh-TW": "遊戲自己每秒畫出多少張新畫面。主機輸出固定的 60 Hz 或 120 Hz 訊號，30 FPS 的遊戲在 60 Hz 下每張畫面重複一次。FrameDoubler 去掉重複的畫面，再根據遊戲幀率決定要生成幾幀",
    "en": "How many new pictures the game itself draws each second. The console sends a fixed 60 Hz or 120 Hz signal; at 60 Hz a 30 FPS game repeats every picture once. FrameDoubler drops the repeats and decides from the game frame rate how many frames to generate",
    "ja": "ゲーム自体が 1 秒間に描く新しい画面の数です。本体は 60 Hz か 120 Hz の固定信号を出力し、60 Hz では 30 FPS のゲームの各画面が 1 回ずつ繰り返されます。FrameDoubler は繰り返しを取り除き、ゲームのフレームレートから生成するフレーム数を決めます",
@@ -63978,6 +63986,7 @@
   {
    "zh": "补出来的帧会把画面上静止的文字、准星和血条跟着背景一起拉动，看起来发糊或抖动。开启后 PushFPS 每一帧都会找出静止的 HUD 像素，补帧时直接用主机原来的像素，不需要画框",
    "src": "qml/FrameDoubler/FdQuickSetup.qml",
+   "zh-CN": "补出来的帧会把画面上静止的文字、准星和血条跟着背景一起拉动，看起来发糊或抖动。开启后 FrameDoubler 每一帧都会找出静止的 HUD 像素，补帧时直接用主机原来的像素，不需要画框",
    "zh-TW": "補出來的幀會把畫面上靜止的文字、準星和血條跟著背景一起拉動，看起來發糊或抖動。開啟後 FrameDoubler 每一幀都會找出靜止的 HUD 像素，補幀時直接用主機原來的像素，不需要畫框",
    "en": "Generated frames drag still text, crosshairs and health bars along with the moving background, so they smear or wobble. When on, FrameDoubler finds the still HUD pixels on every frame and uses the console's own pixels there when generating frames, with no boxes to draw",
    "ja": "生成フレームは静止した文字、照準、体力バーを動く背景と一緒に引きずるため、にじんだり揺れたりします。オンにすると FrameDoubler が毎フレーム静止した HUD ピクセルを見つけ、フレーム生成時にゲーム機本来のピクセルを使います。枠を描く必要はありません",
