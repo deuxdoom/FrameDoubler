@@ -923,10 +923,11 @@ VPage {
 
         // Card 1: signal chain. Reported values only.
         // A narrow picture column (wide inspector, small window) drops this card
-        // first, so the stage timings beside it keep room to read.
+        // first, so the stage timings beside it keep room to read. 1280x800, the
+        // first-run size, still shows all three (about 730px).
         Rectangle {
             id: meter1
-            visible: meters.width >= 850
+            visible: meters.width >= 700
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: 192
@@ -1045,6 +1046,7 @@ VPage {
             Layout.fillWidth: true
             Layout.fillHeight: true
             // Narrower than the frame rate card beside it (user request 2026-11-29).
+            Layout.minimumWidth: 220
             Layout.preferredWidth: 230
             Layout.horizontalStretchFactor: 2
             radius: Theme.rCard
@@ -1057,7 +1059,7 @@ VPage {
                 spacing: 5
                 RowLayout {
                     Layout.fillWidth: true
-                    VEyebrow { text: qsTr("GPU 阶段耗时 · 最近一秒平均"); Layout.fillWidth: true }
+                    VEyebrow { text: qsTr("GPU 阶段耗时 · 最近一秒平均"); Layout.fillWidth: true; horizontalAlignment: meter2.narrow ? Text.AlignHCenter : Text.AlignLeft }
                     Text {
                         visible: !meter2.narrow
                         text: qsTr("预算 ") + framedoubler.stageBudgetMs.toFixed(1) + qsTr(" ms / 源帧")
@@ -1081,7 +1083,9 @@ VPage {
                     FontMetrics { id: stageValueMetrics; font.family: Theme.fontMono; font.pixelSize: 11 }
                     FontMetrics { id: stageStatusMetrics; font.family: Theme.fontUi; font.pixelSize: 11 }
                     readonly property real stageValueWidth: Math.min(120, Math.ceil(Math.max(stageValueMetrics.advanceWidth("000.0 ms"), stageStatusMetrics.advanceWidth(qsTr("未测量")))) + 2)
-                    Layout.fillWidth: true
+                    // Without bars (narrow card) the label/value column sits in the middle of the card.
+                    Layout.fillWidth: !meter2.narrow
+                    Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
                     columns: meter2.width - 28 >= 2 * (stageLabelWidth + stageValueWidth + 16) + 16 ? 2 : 1
                     columnSpacing: 16
                     rowSpacing: 6
@@ -1097,7 +1101,8 @@ VPage {
                         required property int index
                         readonly property var modelData: framedoubler.stageTimings[index] || ({ label: "", ms: 0, fraction: 0, measured: false, color: "transparent" })
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
+                        // Narrow: the row is as wide as its label and value, so the column can be centred.
+                        Layout.preferredWidth: meter2.narrow ? stageGrid.stageLabelWidth + 8 + stageGrid.stageValueWidth : 1
                         spacing: 8
                         Text {
                             Layout.preferredWidth: stageGrid.stageLabelWidth
@@ -1162,6 +1167,7 @@ VPage {
             readonly property bool wide: width >= 380
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: 240
             Layout.preferredWidth: 300
             Layout.horizontalStretchFactor: 3
             radius: Theme.rCard
