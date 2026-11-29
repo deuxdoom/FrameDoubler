@@ -595,6 +595,8 @@ struct QmlPlayerBridge::Impl {
     int suggestedCaptureAudio() const {
         const auto video=std::find_if(captureVideo.begin(),captureVideo.end(),[this](const auto& d){return d.path==captureDevice;});
         if(video==captureVideo.end())return source::kCaptureAudioDisabled;
+        // Elgato: the audio filter on the same PCI instance, or the one input named for a unique model.
+        if(const auto elgato=source::CaptureCardSource::recommendElgatoCaptureAudio(video->path,captureVideo,captureAudio))return *elgato;
         std::vector<source::SuggestInput> inputs;
         inputs.reserve(captureAudio.size());
         for(const auto& audio:captureAudio)inputs.push_back({audio.name,audio.wasapi,audio.virtualSpeaker});
