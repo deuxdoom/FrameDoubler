@@ -17,6 +17,7 @@ const english = {
   "benchmarkOff": "Avg. latency · NR off (ms)",
   "benchmarkOn": "Avg. latency · NR on (ms)",
   "benchmarkFps": "Avg. submission rate (fps)",
+  "benchmarkPushVersion": "* PushFPS results were measured on 4.5.5.",
   "benchmarkSetup": "Tested on November 29, 2026 with an RTX 4080 SUPER and an AVerMedia GC553G2 using an in-game GTA TV scene (around 30 fps). All three apps used 4K60 NV12 capture, NVIDIA VFG 2× on High, and automatic duplicate frame removal.",
   "benchmarkMethod": "Each app ran twice with NR off and twice with it on. The table shows ranges after the first 10 seconds of capture. Latency runs from the capture callback to the return of Present. Submission rates are rounded to one decimal place.",
   "screens": "App tour",
