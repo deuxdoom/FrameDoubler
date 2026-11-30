@@ -203,7 +203,10 @@ kbd { display: inline-block; min-width: 30px; padding: 1px 4px; border: 1px soli
 footer { border-top: 1px solid var(--line); background: var(--dark); }
 .foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding-block: 19px; font-size: .875rem; color: var(--dim); }
 .foot a { text-underline-offset: 4px; }
-.foot > div:last-child { display: flex; gap: 14px; }
+.foot-icons { display: flex; align-items: center; gap: 4px; margin-block: -7px; }
+.foot-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: var(--dim); transition: color .16s, background-color .16s; }
+.foot-icon:hover, .foot-icon:focus-visible { color: var(--text); background: var(--raised); }
+.foot-icon svg { fill: currentColor; }
 @media (max-width: 900px) {
   .tour { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile-hero { grid-row: auto; }

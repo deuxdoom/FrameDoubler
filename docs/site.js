@@ -107,9 +107,9 @@ const english = {
   "placeProFg": "Pro mode · Frame Gen",
   "tileFgTitle": "1× to 4× frame generation",
   "tileFgBody": "Pick the multiplier with buttons, together with duplicate frame removal and VFG quality.",
-  "placeProQuality": "Pro mode · Quality",
-  "tileQualityTitle": "Processing order and NR",
-  "tileQualityBody": "See every stage from input to frame generation and stack NR layers to refine the picture.",
+  "placeProFav": "Pro mode · Favorites",
+  "tileFavTitle": "Favorites and processing order",
+  "tileFavBody": "Keep starred settings in one tab and see every stage from input to frame generation.",
   "placeMin": "Simple mode",
   "tileMinTitle": "Simple mode, just the game",
   "tileMinBody": "Show only the game without window chrome; open tools from the dock at the bottom.",
@@ -128,8 +128,7 @@ const english = {
   "placeSetComp": "Settings · Components",
   "tileCompTitle": "NVIDIA runtime management",
   "tileCompBody": "Check the runtime version and update it from Veyra GitHub or the backup source.",
-  "tourHint": "Select a card to see where it sits on the full screen.",
-  "top": "Back to top"
+  "tourHint": "Select a card to see where it sits on the full screen."
 };
 
 const labels = {
@@ -140,19 +139,21 @@ const labels = {
   tour: "App screen tour",
   close: "Close",
   prev: "Previous screen",
-  next: "Next screen"
+  next: "Next screen",
+  github: "GitHub repository",
+  top: "Back to top"
 };
 // Each card zooms into part of a full screen; [left, top, width, height] as fractions of that screen.
 const tourFocus = {
-  pro: ["pro-fg", null],
-  fg: ["pro-fg", [0.7367, 0.1663, 0.2461, 0.3337]],
-  quality: ["pro-quality", [0.7367, 0.1575, 0.2461, 0.4925]],
+  pro: ["pro-quality", null],
+  fg: ["pro-fg", {ko: [0.6889, 0.1748, 0.2963, 0.3363], en: [0.6889, 0.1748, 0.2963, 0.3585]}],
+  fav: ["pro-fav", [0.6889, 0.1111, 0.2963, 0.4]],
   min: ["min", null],
-  capture: ["capture", [0.2719, 0.1025, 0.4562, 0.795]],
-  exp: ["exp", [0.0563, 0.1087, 0.6898, 0.7625]],
-  rec: ["set-rec", [0.2344, 0.3187, 0.5, 0.3563]],
-  look: ["set-look", [0.2344, 0.2725, 0.5, 0.2025]],
-  comp: ["set-comp", [0.2344, 0.1338, 0.5, 0.2013]]
+  capture: ["capture", {ko: [0.2792, 0.4711, 0.4338, 0.3526], en: [0.2792, 0.4889, 0.4338, 0.3348]}],
+  exp: ["exp", [0.4236, 0.5637, 0.3208, 0.303]],
+  rec: ["set-rec", {ko: [0.2292, 0.3126, 0.5111, 0.6222], en: [0.2292, 0.3319, 0.5111, 0.6178]}],
+  look: ["set-look", [0.2292, 0.1644, 0.5111, 0.2148]],
+  comp: ["set-comp", [0.2292, 0.1244, 0.5111, 0.2207]]
 };
 const strings = [...document.querySelectorAll("[data-copy]")].map(element => ({
   element, ko: element.textContent, en: english[element.dataset.copy]
@@ -183,7 +184,8 @@ function updateTiles() {
 function showTile(index) {
   viewerIndex = (index + tiles.length) % tiles.length;
   const tile = tiles[viewerIndex];
-  const [screen, focus] = tourFocus[tile.dataset.tile];
+  const [screen, spot] = tourFocus[tile.dataset.tile];
+  const focus = spot && !Array.isArray(spot) ? spot[language] : spot;
   viewerImage.src = "img/" + language + "-" + screen + ".webp";
   viewerImage.alt = "FrameDoubler · " + tile.querySelector("strong").textContent;
   document.querySelector("#viewer-place").textContent = tile.querySelector(".tile-place").textContent;
@@ -231,6 +233,7 @@ function setLanguage(value) {
   for (const {element, ko, en} of strings) element.textContent = value === "en" ? en : ko;
   for (const {element, ko, en} of accessibleNames) {
     element.setAttribute("aria-label", value === "en" ? en : ko);
+    if (element.hasAttribute("title")) element.title = value === "en" ? en : ko;
   }
   for (const button of languageButtons) {
     button.setAttribute("aria-pressed", String(button.dataset.lang === value));
