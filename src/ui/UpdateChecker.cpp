@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QVersionNumber>
@@ -17,6 +18,23 @@
 namespace framedoubler::ui {
 namespace {
 constexpr qsizetype maxBody = 128 * 1024;
+
+qint64 rateLimitDelay(const QNetworkReply& reply, int status, const QByteArray& body, qint64 nowMs) {
+    if (status != 403 && status != 429) return 0;
+    const bool primary = reply.rawHeader("X-RateLimit-Remaining").trimmed() == "0";
+    const auto retryHeader = reply.rawHeader("Retry-After");
+    if (status == 403 && !primary && retryHeader.isEmpty() &&
+        !body.toLower().contains("secondary rate limit")) return 0;
+    qint64 seconds = retryHeader.toLongLong();
+    if (primary) {
+        const auto reset = reply.rawHeader("X-RateLimit-Reset").toLongLong();
+        if (reset > nowMs / 1000)
+            seconds = std::max(seconds, reset - nowMs / 1000 + 1);
+    }
+    if (seconds <= 0 || seconds > std::numeric_limits<int>::max() / 1000) seconds = 60;
+    return seconds * 1000;
+}
+
 QVersionNumber versionNumber(const QString& text, bool local) {
     static const QRegularExpression stable(QStringLiteral("^v?([0-9]+\\.[0-9]+\\.[0-9]+)$"));
     static const QRegularExpression installed(QStringLiteral("^v?([0-9]+\\.[0-9]+\\.[0-9]+)(?:\\.0)?(?:-[A-Za-z0-9.-]+)?$"));
@@ -33,8 +51,28 @@ UpdateChecker::UpdateChecker(QString currentVersion, QObject* parent, QUrl endpo
     rateLimitRetry_.setSingleShot(true);
     rateLimitRetry_.setTimerType(Qt::PreciseTimer);
     connect(&rateLimitRetry_, &QTimer::timeout, this, [this] {
-        if (!checking()) check(false);
+        const auto remaining = retryAtMs_ - QDateTime::currentMSecsSinceEpoch();
+        if (remaining > 0) {
+            rateLimitRetry_.start(int(std::min<qint64>(remaining, std::numeric_limits<int>::max())));
+            return;
+        }
+        const bool retry = retryWhenLimitEnds_;
+        clearRateLimit();
+        if (retry && !checking()) check(false);
     });
+}
+QString UpdateChecker::retryAtText() const {
+    if (!retryAtMs_) return {};
+    const auto at = QDateTime::fromMSecsSinceEpoch(retryAtMs_);
+    return QLocale().toString(at.date(), QLocale::ShortFormat) + QLatin1Char(' ')
+         + at.time().toString(QStringLiteral("HH:mm:ss"));
+}
+void UpdateChecker::clearRateLimit() {
+    if (!retryAtMs_) return;
+    rateLimitRetry_.stop();
+    retryAtMs_ = 0;
+    retryWhenLimitEnds_ = false;
+    emit rateLimitChanged();
 }
 UpdateChecker::~UpdateChecker() {
     deadline_.stop();
@@ -70,6 +108,8 @@ void UpdateChecker::startAutomaticCheck() {
 }
 void UpdateChecker::check(bool manual) {
     if (checking()) { manual_ = manual_ || manual; return; }
+    if (retryAtMs_ > QDateTime::currentMSecsSinceEpoch()) return;
+    clearRateLimit();
     manual_ = manual;
     request(endpoint_);
     emit checkingChanged();
@@ -101,18 +141,15 @@ void UpdateChecker::finish() {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (failure_.isEmpty() && (reply->error() != QNetworkReply::NoError || status != 200))
         failure_ = QStringLiteral("http-%1-network-%2").arg(status).arg(int(reply->error()));
-    if (!manual_ && !rateLimitRetryScheduled_ && (status == 403 || status == 429)) {
-        qint64 delaySeconds = reply->rawHeader("Retry-After").toInt();
-        if (reply->rawHeader("X-RateLimit-Remaining") == "0") {
-            const auto reset = reply->rawHeader("X-RateLimit-Reset").toLongLong();
-            if (reset > 0)
-                delaySeconds = std::max(delaySeconds, reset - QDateTime::currentSecsSinceEpoch() + 1);
-        }
-        if (delaySeconds > 0 && delaySeconds <= std::numeric_limits<int>::max() / 1000) {
-            rateLimitRetryScheduled_ = true;
-            rateLimitRetry_.start(int(delaySeconds * 1000));
-            qInfo().noquote() << "[update-check] retry after rate limit in" << delaySeconds << "seconds";
-        }
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (const auto delay = rateLimitDelay(*reply, status, body_, now); delay > 0) {
+        retryAtMs_ = now + delay;
+        retryWhenLimitEnds_ = !hasScheduledRateLimitRetry_;
+        hasScheduledRateLimitRetry_ = true;
+        rateLimitRetry_.start(int(delay));
+        qInfo().noquote() << "[update-check] rate limited until"
+                          << QDateTime::fromMSecsSinceEpoch(retryAtMs_).toString(Qt::ISODate);
+        emit rateLimitChanged();
     }
     reply_ = nullptr;
     reply->deleteLater();
@@ -164,10 +201,14 @@ void UpdateChecker::finish() {
         }
     }
     if (!failure_.isEmpty()) {
-        if (manual_) emit notice(tr("检查更新失败，请检查网络后重试"), true);
+        if (manual_) {
+            emit notice(retryAtMs_ ? tr("GitHub 请求受限，%1 后可再次检查。").arg(retryAtText())
+                                   : tr("检查更新失败，请检查网络后重试"), true);
+        }
         result = failure_;
     } else {
-        rateLimitRetry_.stop();
+        hasScheduledRateLimitRetry_ = false;
+        clearRateLimit();
     }
     body_.clear();
     qInfo().noquote() << "[update-check]" << result;
@@ -175,6 +216,9 @@ void UpdateChecker::finish() {
     emit completed(result);
 }
 void UpdateChecker::openRelease() {
-    if (!releaseUrl_.isEmpty()) QDesktopServices::openUrl(releaseUrl_);
+    const auto url = releaseUrl_.isEmpty()
+        ? QUrl(QString::fromLatin1(brand::kReleasesUrl) + QStringLiteral("/latest"))
+        : releaseUrl_;
+    QDesktopServices::openUrl(url);
 }
 }

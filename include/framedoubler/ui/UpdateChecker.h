@@ -17,6 +17,7 @@ class UpdateChecker final : public QObject {
     Q_PROPERTY(QUrl releaseUrl READ releaseUrl NOTIFY releaseChanged)
     // FrameDoubler (user request 2026-11-27): the popup's release notes and its own updater (FdAppUpdate.h).
     Q_PROPERTY(QString releaseNotes READ releaseNotes NOTIFY releaseChanged)
+    Q_PROPERTY(QString retryAtText READ retryAtText NOTIFY rateLimitChanged)
     Q_PROPERTY(framedoubler::ui::FdAppUpdate* app READ appUpdate CONSTANT)
 public:
     explicit UpdateChecker(QString currentVersion, QObject* parent = nullptr,
@@ -27,6 +28,7 @@ public:
     QString latestVersion() const { return latestVersion_; }
     QUrl releaseUrl() const { return releaseUrl_; }
     QString releaseNotes() const { return releaseNotes_; }
+    QString retryAtText() const;
     FdAppUpdate* appUpdate() { return &app_; }
     // Whether the last check was asked for (Settings), so a skipped version is still shown then.
     Q_INVOKABLE bool lastCheckManual() const { return manual_; }
@@ -36,6 +38,7 @@ public:
 signals:
     void checkingChanged();
     void releaseChanged();
+    void rateLimitChanged();
     void updateAvailable(const QString& version);
     void notice(const QString& message, bool isError);
     // Terminal diagnostic result (also used by deterministic/real HTTP tests).
@@ -43,6 +46,7 @@ signals:
 private:
     void request(const QUrl& url);
     void finish();
+    void clearRateLimit();
     QNetworkAccessManager network_;
     QTimer deadline_;
     QTimer rateLimitRetry_;
@@ -53,7 +57,8 @@ private:
     QString failure_;
     int timeoutMs_;
     bool automaticScheduled_ = false, manual_ = false;
-    bool rateLimitRetryScheduled_ = false;
+    qint64 retryAtMs_ = 0;
+    bool hasScheduledRateLimitRetry_ = false, retryWhenLimitEnds_ = false;
     QString releaseNotes_;
     FdAppUpdate app_;
 };

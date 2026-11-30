@@ -1,4 +1,20 @@
 {
+  "GitHub 请求受限，%1 后可再次检查。": {
+    "zh-TW": "GitHub 請求受限，%1 後可再次檢查。",
+    "en": "GitHub limited update checks. Try again after %1.",
+    "ja": "GitHub のリクエスト制限に達しました。%1 以降に再確認できます。",
+    "ko": "GitHub 요청이 제한되었습니다. %1부터 다시 확인할 수 있습니다.",
+    "nl": "GitHub heeft aanvragen beperkt. Controleer opnieuw na %1.",
+    "de": "GitHub hat die Anfragen begrenzt. Prüfen Sie nach %1 erneut.",
+    "es": "GitHub ha limitado las solicitudes. Vuelve a comprobar después de %1.",
+    "fr": "GitHub a limité les requêtes. Réessayez après le %1.",
+    "it": "GitHub ha limitato le richieste. Controlla di nuovo dopo il %1.",
+    "pt-BR": "O GitHub limitou as solicitações. Verifique novamente após %1.",
+    "tr": "GitHub istekleri sınırladı. %1 sonrasında tekrar denetleyin.",
+    "ar": "فرض GitHub حدًا على الطلبات. يمكنك التحقق مجددًا بعد %1.",
+    "pl": "GitHub ograniczył liczbę żądań. Sprawdź ponownie po %1.",
+    "ru": "GitHub ограничил число запросов. Повторите проверку после %1."
+  },
   "剩余约 %1": {
     "zh-TW": "剩餘約 %1",
     "en": "About %1 left",

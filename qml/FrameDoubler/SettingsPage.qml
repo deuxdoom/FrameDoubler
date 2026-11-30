@@ -1500,15 +1500,23 @@ VPage {
                         // A new version opens the update popup (FdUpdateDialog.qml); this row checks again or opens it.
                         VRow {
                             label: qsTr("检查更新")
-                            hint: framedoubler.updates.latestVersion.length > 0
-                                  ? qsTr("发现新版本 %1").arg(framedoubler.updates.latestVersion)
-                                  : qsTr("启动时自动检查，有更新时提示")
+                            hint: framedoubler.updates.retryAtText.length > 0
+                                  ? qsTr("GitHub 请求受限，%1 后可再次检查。").arg(framedoubler.updates.retryAtText)
+                                  : framedoubler.updates.latestVersion.length > 0
+                                    ? qsTr("发现新版本 %1").arg(framedoubler.updates.latestVersion)
+                                    : qsTr("启动时自动检查，有更新时提示")
                             Row {
                                 spacing: 6
                                 VButton {
                                     text: framedoubler.updates.checking ? qsTr("检查中…") : qsTr("检查")
-                                    enabled: !framedoubler.updates.checking
+                                    enabled: !framedoubler.updates.checking && framedoubler.updates.retryAtText.length === 0
                                     onClicked: framedoubler.updates.check(true)
+                                }
+                                VButton {
+                                    visible: framedoubler.updates.retryAtText.length > 0
+                                    text: "GitHub"
+                                    iconName: "external"
+                                    onClicked: framedoubler.updates.openRelease()
                                 }
                                 VButton {
                                     visible: framedoubler.updates.latestVersion.length > 0
