@@ -1,4 +1,36 @@
 {
+  "剩余约 %1": {
+    "zh-TW": "剩餘約 %1",
+    "en": "About %1 left",
+    "ja": "残り約 %1",
+    "ko": "약 %1 남음",
+    "nl": "Nog circa %1",
+    "de": "Noch ca. %1",
+    "es": "Quedan aprox. %1",
+    "fr": "Environ %1 restantes",
+    "it": "Restano circa %1",
+    "pt-BR": "Cerca de %1 restantes",
+    "tr": "Yaklaşık %1 kaldı",
+    "ar": "متبقٍ نحو %1",
+    "pl": "Pozostało ok. %1",
+    "ru": "Осталось около %1"
+  },
+  "磁盘空间不足，已停止录制": {
+    "zh-TW": "磁碟空間不足，已停止錄製",
+    "en": "The recording stopped because disk space is low.",
+    "ja": "ディスクの空き容量が少ないため、録画を停止しました。",
+    "ko": "저장 공간이 부족해 녹화를 종료했습니다.",
+    "nl": "De opname is gestopt vanwege weinig schijfruimte.",
+    "de": "Die Aufnahme wurde wegen zu wenig Speicherplatz beendet.",
+    "es": "La grabación se detuvo por falta de espacio en disco.",
+    "fr": "L’enregistrement s’est arrêté par manque d’espace disque.",
+    "it": "Registrazione interrotta per spazio su disco insufficiente.",
+    "pt-BR": "A gravação foi interrompida por falta de espaço em disco.",
+    "tr": "Disk alanı az olduğu için kayıt durduruldu.",
+    "ar": "توقف التسجيل بسبب انخفاض مساحة القرص.",
+    "pl": "Nagrywanie zatrzymano z powodu małej ilości miejsca na dysku.",
+    "ru": "Запись остановлена из-за нехватки места на диске."
+  },
   "截图保存格式": {
     "zh-TW": "螢幕擷取儲存格式",
     "en": "Screenshot format",

@@ -413,6 +413,9 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             state["active"]=live.active;
             state["failed"]=live.failed;
             state["finishing"]=live.finishing;
+            state["stoppedForDiskSpace"]=live.stoppedForDiskSpace;
+            state["remainingSeconds"]=live.active&&live.usableDiskBytes&&live.diskBytesPerSecond
+                ?double(*live.usableDiskBytes/live.diskBytesPerSecond):-1.0;
             state["path"]=QString::fromStdWString(live.path);
             state["savedPath"]=QString::fromStdWString(live.savedPath);
             state["saved"]=qulonglong(live.saved);
@@ -432,9 +435,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 // One notice per event: a failure, a finished file, a new file.
                 const QString error=state.value("error").toString(),note=state.value("note").toString();
                 if(live.failed&&!error.isEmpty()&&error!=previous.value("error").toString())emit notice(error,true);
+                if(live.stoppedForDiskSpace&&!previous.value("stoppedForDiskSpace").toBool()&&!note.isEmpty())
+                    emit notice(note,true);
                 if(live.saved!=impl_->recordingSaved){
                     impl_->recordingSaved=live.saved;
-                    if(!note.isEmpty())emit notice(note,false);
+                    if(!live.stoppedForDiskSpace&&!note.isEmpty())emit notice(note,false);
                 }else if(live.active&&!note.isEmpty()&&note!=previous.value("note").toString())emit notice(note,false);
             }
         }

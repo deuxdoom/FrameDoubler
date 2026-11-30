@@ -49,6 +49,7 @@ namespace {
 constexpr unsigned kSlots=6;
 constexpr size_t kBacklogSkipBytes=size_t(64)<<20;   // the disk is behind: skip frames
 constexpr size_t kBacklogFailBytes=size_t(512)<<20;  // far behind: stop with an error
+constexpr uint64_t kRecordingDiskReserve=uint64_t(512)<<20;
 constexpr int kAudioRate=48000;
 constexpr int64_t kAudioHardGap=kAudioRate*60/1000;  // beyond 60 ms: insert silence or drop
 constexpr double kAudioSoftGap=kAudioRate*5/1000.0;  // beyond 5 ms: resample it away
@@ -543,6 +544,10 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     mutable std::mutex textMutex;
     std::wstring error,encoderName,note,currentPath,savedPath;
     double currentFileSeconds=0;
+    uint64_t writtenPayloadBytes=0;
+    std::optional<uint64_t> usableDiskBytes;
+    uint64_t diskBytesPerSecond=0;
+    std::atomic<bool> lowDiskSpace{false};
 
     ~Segment() override {
         if(encoderThread.joinable())encoderThread.join();
@@ -567,9 +572,12 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         const auto& chosen=saved?savedPath:currentPath;
         return chosen.empty()?path:chosen;
     }
-    std::pair<std::wstring,double> fileProgress() const {
+    void readFileProgress(RecordingStatus& status) const {
         std::lock_guard lock(textMutex);
-        return {currentPath,currentFileSeconds};
+        status.path=currentPath;
+        status.fileSeconds=currentFileSeconds;
+        status.usableDiskBytes=usableDiskBytes;
+        status.diskBytesPerSecond=diskBytesPerSecond;
     }
     void setNote(std::wstring text){std::lock_guard lock(textMutex);note=std::move(text);}
     std::string name() const {return replay?std::string("replay buffer"):utf8(path);}
@@ -1102,6 +1110,7 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         if(rc<0){framedoubler::log::error("live-recorder",std::format("video write failed rc={}",rc));return false;}
         ++file.frames;
         file.payloadBytes+=packet.data.size();
+        writtenPayloadBytes+=packet.data.size();
         ++videoWritten;writtenUs=packet.ptsUs;
         {
             std::lock_guard lock(textMutex);
@@ -1123,8 +1132,11 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         if(packet->pts!=AV_NOPTS_VALUE)packet->pts-=origin;
         if(packet->dts!=AV_NOPTS_VALUE)packet->dts-=origin;
         av_packet_rescale_ts(packet,sampleBase,stream->time_base);
-        out.payloadBytes+=size_t(packet->size);
-        return av_interleaved_write_frame(out.mux,packet)>=0;
+        const auto bytes=size_t(packet->size);
+        if(av_interleaved_write_frame(out.mux,packet)<0)return false;
+        out.payloadBytes+=bytes;
+        writtenPayloadBytes+=bytes;
+        return true;
     }
     bool processAudio(bool final,int64_t endTimeUs){
         const int64_t t0=t0Us.load();
@@ -1160,6 +1172,14 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         const int64_t frameUs=1000000/std::max(1u,fps);
         const RecordingGrid grid(fps);
         const auto pictureEnd=[&](int64_t ptsUs){return grid.timeUs(grid.indexAt(ptsUs)+1);};
+        using Clock=std::chrono::steady_clock;
+        const auto storageStart=Clock::now();
+        auto storagePolledAt=storageStart-std::chrono::seconds(2);
+        const auto directory=replay?std::wstring{}:std::filesystem::path(path).parent_path().wstring();
+        uint64_t lastPayload=0, bytesPerSecond=bitrateMbps*125000ull+trackCount*24000ull;
+        wchar_t lowSpaceText[16]{};
+        const int lowSpaceTestMs=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_RECORD_DISK_LOW_AFTER_MS",lowSpaceText,16)
+            ?_wtoi(lowSpaceText):0;
         while(ok){
             std::deque<VideoPacket> batch;bool ended=false;
             {
@@ -1187,6 +1207,33 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
             }
             if(!ok){fail(replay?L"即时回放写入失败":L"写入录制文件失败（磁盘已满或没有写入权限？）");break;}
             if(ended)break;
+            if(!replay&&!lowDiskSpace.load()){
+                const auto now=Clock::now();
+                const auto interval=now-storagePolledAt;
+                if(interval>=std::chrono::seconds(2)){
+                    const auto newPayload=writtenPayloadBytes-lastPayload;
+                    if(newPayload&&lastPayload){
+                        const auto observed=uint64_t(newPayload/std::chrono::duration<double>(interval).count());
+                        bytesPerSecond=(bytesPerSecond*3+observed)/4;
+                    }
+                    storagePolledAt=now;
+                    lastPayload=writtenPayloadBytes;
+                    ULARGE_INTEGER available{};
+                    const bool simulated=lowSpaceTestMs>0&&now-storageStart>=std::chrono::milliseconds(lowSpaceTestMs);
+                    const bool known=simulated||GetDiskFreeSpaceExW(directory.c_str(),&available,nullptr,nullptr);
+                    const bool low=known&&available.QuadPart<=kRecordingDiskReserve;
+                    {
+                        std::lock_guard lock(textMutex);
+                        diskBytesPerSecond=bytesPerSecond;
+                        usableDiskBytes=known?std::optional<uint64_t>{low?0:available.QuadPart-kRecordingDiskReserve}:std::nullopt;
+                    }
+                    if(low){
+                        lowDiskSpace=true;
+                        framedoubler::log::warn("live-recorder",std::format("stopping recording to reserve disk space availableBytes={}",
+                            available.QuadPart));
+                    }
+                }
+            }
         }
         // Drop what can no longer be written.
         {std::lock_guard lock(outMutex);for(auto& packet:videoPackets)backlogBytes-=packet.data.size();videoPackets.clear();}
@@ -1240,7 +1287,7 @@ struct LiveRecorder::State {
     int64_t firstFrameUs=0,nextDueUs=0;
     double lastSeconds=0;
     std::atomic<double> presentFps{0};
-    bool failed=false;
+    bool failed=false,stoppedForDiskSpace=false;
     std::wstring path,error,encoder,note;
     uint64_t framesBase=0,droppedBase=0;
     uint32_t files=0;
@@ -1276,6 +1323,15 @@ struct LiveRecorder::State {
                 framedoubler::log::warn("live-recorder",std::format("recording stopped on error: {}",utf8(error)));
             }
             retire(current,{});current.reset();
+        }
+        if(current&&current->lowDiskSpace.load()){
+            stoppedForDiskSpace=true;
+            armed=false;
+            if(firstFrameUs)lastSeconds=double(sink::recordingClockUs()-firstFrameUs)/1e6;
+            note=L"磁盘空间不足，已停止录制";
+            current->setNote(note);
+            retire(current,{});
+            current.reset();
         }
         for(auto it=finishing.begin();it!=finishing.end();){
             auto& segment=*it;
@@ -1347,7 +1403,7 @@ bool LiveRecorder::start(const RecordingSettings& settings,std::wstring& error){
     if(GetDiskFreeSpaceExW(settings.directory.c_str(),&available,nullptr,nullptr)&&available.QuadPart<(uint64_t(1)<<30)){
         error=L"录制目录所在磁盘剩余空间不足 1 GB";return false;
     }
-    s.settings=settings;s.armed=true;s.failed=false;s.error.clear();s.note.clear();s.encoder.clear();
+    s.settings=settings;s.armed=true;s.failed=false;s.stoppedForDiskSpace=false;s.error.clear();s.note.clear();s.encoder.clear();
     s.framesBase=s.droppedBase=0;s.files=0;s.firstFrameUs=0;s.nextDueUs=0;s.lastSeconds=0;s.audioTrack=false;
     s.baseName=std::wstring(brand::kFilePrefixW)+(settings.compareLayout?L"-Compare-":settings.vertical?L"-Vertical-":L"-")+fileStamp();
     s.nextNumber=1;++s.started;
@@ -1381,12 +1437,12 @@ RecordingStatus LiveRecorder::status() const{
     RecordingStatus out;
     out.active=s.armed;out.failed=s.failed;out.finishing=!s.finishing.empty();
     out.verticalCopy=s.settings.verticalCopy;
+    out.stoppedForDiskSpace=s.stoppedForDiskSpace;
     out.error=s.error;out.note=s.note;out.files=s.files;out.started=s.started;out.saved=s.saved;
     out.frames=s.framesBase;out.dropped=s.droppedBase;out.path=s.path;out.savedPath=s.path;out.encoder=s.encoder;out.audio=s.audioTrack;
     if(s.current){
         if(!s.replayMode){
-            auto [path,seconds]=s.current->fileProgress();
-            out.path=std::move(path);out.fileSeconds=seconds;
+            s.current->readFileProgress(out);
             out.files+=s.current->extraFiles.load();
         }
         out.frames+=s.current->frames.load();out.dropped+=s.current->dropped.load();
@@ -1511,7 +1567,7 @@ bool LiveRecorder::record(ID3D12GraphicsCommandList* list,const Frame& frame){
     std::lock_guard lock(s.m);
     if(!s.armed||!list||!frame.texture)return false;
     if(s.pendingCapture){s.pendingCapture->discardPending();s.pendingCapture.reset();}
-    if(s.current&&s.current->failed.load())s.reap();
+    if(s.current&&(s.current->failed.load()||s.current->lowDiskSpace.load()))s.reap();
     if(!s.armed)return false;
     const int64_t now=sink::recordingClockUs();
     if(s.replayMode&&!s.current&&now<s.retryAfterUs)return false;

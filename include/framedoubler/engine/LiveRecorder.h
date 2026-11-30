@@ -82,6 +82,9 @@ struct RecordingStatus {
     uint64_t started=0;          // +1 per start
     uint64_t saved=0;            // +1 per finished file (replay: per saved clip); path is that file while not active
     std::wstring savedPath;     // latest finalized file, even if a new part is open
+    std::optional<uint64_t> usableDiskBytes;
+    uint64_t diskBytesPerSecond=0;
+    bool stoppedForDiskSpace=false;
     // Instant replay recorder only.
     double bufferedSeconds=0;    // what a save now would hold
     uint64_t bufferedBytes=0;    // memory the buffer holds

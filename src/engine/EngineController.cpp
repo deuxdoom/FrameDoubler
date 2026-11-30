@@ -273,6 +273,11 @@ RecordingStatus EngineController::recordingSnapshot()const{
     auto status=recorder_->status();
     const auto vertical=verticalRecording_->status();
     if(!status.active&&vertical.active)verticalRecording_->stop();
+    if(status.active&&vertical.active&&status.verticalCopy){
+        status.diskBytesPerSecond+=vertical.diskBytesPerSecond;
+        if(status.usableDiskBytes&&vertical.usableDiskBytes)
+            status.usableDiskBytes=std::min(*status.usableDiskBytes,*vertical.usableDiskBytes);
+    }
     status.finishing=status.finishing||vertical.finishing||(!status.active&&vertical.active);
     if(vertical.failed&&status.verticalCopy&&status.note.empty()&&status.active)status.note=L"竖屏副本录制失败，主录制继续";
     return status;

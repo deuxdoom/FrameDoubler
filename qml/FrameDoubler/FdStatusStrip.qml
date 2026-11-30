@@ -17,6 +17,7 @@ Rectangle {
     }
 
     readonly property int recordSeconds: Math.max(0, Math.floor((framedoubler.recordingState && framedoubler.recordingState.seconds) || 0))
+    readonly property real remainingSeconds: Number(framedoubler.recordingState?.remainingSeconds ?? -1)
     function clock(total) {
         const h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60, s = total % 60
         return (h > 0 ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
@@ -79,7 +80,8 @@ Rectangle {
             visible: framedoubler.recording
             icon: "camera"
             label: qsTr("녹화")
-            value: strip.clock(strip.recordSeconds)
+            value: strip.clock(strip.recordSeconds) + (strip.remainingSeconds < 0 ? ""
+                : " · " + qsTr("剩余约 %1").arg(strip.clock(Math.floor(strip.remainingSeconds))))
             tint: Theme.err
         }
     }
