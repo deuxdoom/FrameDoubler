@@ -202,8 +202,43 @@ QVariantList QmlPlayerBridge::presetChoices() const {
 }
 
 void QmlPlayerBridge::pauseExport(bool paused) {
+    // Resuming by hand while the export waits for play wins until the capture stops.
+    if (!paused && impl_->exportAutoPaused) { impl_->exportAutoPaused = false; impl_->exportPlayOverride = true; }
     impl_->exportJob.pause(paused);
     pollExport();
+}
+
+void QmlPlayerBridge::applyPlayPriority() {
+    auto& i = *impl_;
+    const bool running = exportRunning();
+    const bool playing = i.snapshot.running && i.snapshot.capture && i.snapshot.transport == engine::TransportState::Playing;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (playing) { if (!i.exportPlaySince) i.exportPlaySince = now; i.exportIdleSince = 0; }
+    else { if (!i.exportIdleSince) i.exportIdleSince = now; i.exportPlaySince = 0; i.exportPlayOverride = false; }
+    if (!running || !i.prefBool("exportPausesForPlay", false)) {
+        if (i.exportAutoPaused && running) i.exportJob.pause(false);
+        i.exportAutoPaused = false;
+        return;
+    }
+    // Hysteresis: a capture has to play 2 s to pause the export and stay stopped 5 s to resume it.
+    if (playing && !i.exportAutoPaused && !i.exportPlayOverride && !exportPaused() && now - i.exportPlaySince >= 2000) {
+        i.exportJob.pause(true);
+        i.exportAutoPaused = true;
+        i.exportPauseRequestAt = now;
+        framedoubler::log::info("export-play-first", "paused while the capture plays");
+        emit notice(tr("캡처를 우선하도록 파일 변환을 잠시 멈췄습니다."), false);
+        pollExport();
+    } else if (playing && i.exportAutoPaused && !exportPaused() && now - i.exportPauseRequestAt >= 1000) {
+        // A worker that was still starting (or the next file's worker) has not seen the request yet.
+        i.exportJob.pause(true);
+        i.exportPauseRequestAt = now;
+    } else if (!playing && i.exportAutoPaused && now - i.exportIdleSince >= 5000) {
+        i.exportJob.pause(false);
+        i.exportAutoPaused = false;
+        framedoubler::log::info("export-play-first", "resumed after the capture stopped");
+        emit notice(tr("캡처가 끝나 파일 변환을 이어서 진행합니다."), false);
+        pollExport();
+    }
 }
 
 QString QmlPlayerBridge::formatTime(double seconds) const { return mmss(seconds); }

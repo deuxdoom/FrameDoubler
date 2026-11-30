@@ -1548,6 +1548,7 @@ private:
     void pollExport();
     void loadExportRestore();
     void saveExportQueue();
+    void applyPlayPriority();
     // Pushes a stored preference to whatever consumes it (
     // audio endpoint). Called after load and after every accepted change.
     void applyPreference(const QString& key);

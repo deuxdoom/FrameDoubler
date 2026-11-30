@@ -294,6 +294,9 @@ struct QmlPlayerBridge::Impl {
     QJsonArray exportRestore;
     QByteArray savedExportQueue;
     QTimer* exportSaveTimer=nullptr;
+    // Play first (exportPausesForPlay): the export pauses while a capture plays and resumes after it stops.
+    bool exportAutoPaused=false, exportPlayOverride=false;
+    qint64 exportPlaySince=0, exportIdleSince=0, exportPauseRequestAt=0;
     engine::ExportJobSnapshot exportSnapshot;
     engine::ExportOutputPreset exportOutputPreset = engine::ExportOutputPreset::Source;
     bool exportDlssFg = false;

@@ -756,8 +756,18 @@ VPage {
                     VButton { objectName: "export-target"; Layout.fillWidth: true; iconName: "folder"; text: qsTr("选择保存目录…"); onClicked: framedoubler.chooseExportPath() }
                     Note { text: framedoubler.exportTarget; wrapMode: Text.WrapAnywhere }
                     VRow { label: qsTr("完成提示音"); VSwitch { objectName: "export-sound"; checked: framedoubler.exportCompletionSound; onToggled: v => framedoubler.exportCompletionSound = v } }
-                    VRow { label: qsTr("변환할 때 캡처 화면 닫기"); VSwitch { objectName: "export-stop-playback"; checked: framedoubler.preferences.exportStopsPlayback === true; onToggled: v => framedoubler.setPreference("exportStopsPlayback", v) } }
-                    Note { text: qsTr("点击开始时冻结本批设置。") + (framedoubler.preferences.exportStopsPlayback === true ? qsTr("변환을 시작하면 캡처 화면을 닫고 GPU를 변환에만 씁니다.") : qsTr("변환 중에도 캡처 화면은 계속되며 GPU를 함께 씁니다.")) }
+                    VRow {
+                        label: qsTr("캡처 중 변환")
+                        VSeg {
+                            objectName: "export-gpu-priority"
+                            readonly property string mode: framedoubler.preferences.exportStopsPlayback === true ? "convert" : framedoubler.preferences.exportPausesForPlay === true ? "play" : "share"
+                            options: [{ id: "share", label: qsTr("함께 실행") }, { id: "convert", label: qsTr("변환 우선") }, { id: "play", label: qsTr("플레이 우선") }]
+                            current: mode
+                            onPicked: id => { framedoubler.setPreference("exportStopsPlayback", id === "convert"); framedoubler.setPreference("exportPausesForPlay", id === "play") }
+                        }
+                    }
+                    Note { text: qsTr("点击开始时冻结本批设置。") + (framedoubler.preferences.exportStopsPlayback === true ? qsTr("변환을 시작하면 캡처 화면을 닫고 GPU를 변환에만 씁니다.")
+                        : framedoubler.preferences.exportPausesForPlay === true ? qsTr("캡처 중에는 변환을 멈추고, 캡처가 끝나면 이어서 진행합니다.") : qsTr("변환 중에도 캡처 화면은 계속되며 GPU를 함께 씁니다.")) }
                 }
             }
         }
