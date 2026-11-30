@@ -1,6 +1,42 @@
 {
  "entries": [
   {
+   "zh": "截图保存格式",
+   "src": "qml/FrameDoubler/SettingsPage.qml",
+   "zh-TW": "螢幕擷取儲存格式",
+   "en": "Screenshot format",
+   "ja": "スクリーンショット形式",
+   "ko": "스크린샷 저장 형식",
+   "nl": "Schermafbeeldingsformaat",
+   "de": "Screenshot-Format",
+   "es": "Formato de captura de pantalla",
+   "fr": "Format des captures d’écran",
+   "it": "Formato degli screenshot",
+   "pt-BR": "Formato da captura de tela",
+   "tr": "Ekran görüntüsü biçimi",
+   "ar": "تنسيق لقطة الشاشة",
+   "pl": "Format zrzutu ekranu",
+   "ru": "Формат снимка экрана"
+  },
+  {
+   "zh": "HDR 截图会转换为 SDR 后保存。",
+   "src": "qml/FrameDoubler/SettingsPage.qml",
+   "zh-TW": "HDR 螢幕擷取會轉換為 SDR 後儲存。",
+   "en": "HDR screenshots are tone-mapped to SDR before saving.",
+   "ja": "HDR スクリーンショットは SDR に変換して保存します。",
+   "ko": "HDR 스크린샷은 SDR로 변환해 저장합니다.",
+   "nl": "HDR-schermafbeeldingen worden vóór het opslaan omgezet naar SDR.",
+   "de": "HDR-Screenshots werden vor dem Speichern in SDR umgewandelt.",
+   "es": "Las capturas HDR se convierten a SDR antes de guardarse.",
+   "fr": "Les captures d’écran HDR sont converties en SDR avant l’enregistrement.",
+   "it": "Gli screenshot HDR vengono convertiti in SDR prima del salvataggio.",
+   "pt-BR": "As capturas de tela HDR são convertidas em SDR antes de serem salvas.",
+   "tr": "HDR ekran görüntüleri kaydedilmeden önce SDR’ye dönüştürülür.",
+   "ar": "تُحوَّل لقطات الشاشة بتقنية HDR إلى SDR قبل حفظها.",
+   "pl": "Zrzuty ekranu HDR są konwertowane na SDR przed zapisaniem.",
+   "ru": "Снимки экрана HDR перед сохранением преобразуются в SDR."
+  },
+  {
    "zh": "\n仅观看：电脑输入已关闭，手柄由 PS5 处理。",
    "src": "src/ui/bridge/RemotePlay.cpp",
    "zh-TW": "\n僅觀看：電腦輸入已關閉，手把由 PS5 處理。",

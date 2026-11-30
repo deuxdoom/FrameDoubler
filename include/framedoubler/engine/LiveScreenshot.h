@@ -14,7 +14,6 @@ class LiveScreenshot final : public PresentCapture {
 public:
     struct Result {
         std::wstring path;
-        bool hdr = false;
         bool saved = false;
     };
 

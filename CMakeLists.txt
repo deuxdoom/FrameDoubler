@@ -640,6 +640,19 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
   # framedoubler_sinks: product output sinks (Playbook R3). First member is the
   # WASAPI audio sink extracted verbatim from player_probe; D3D12PresentSink
   # currently lives in framedoubler_gfx and moves here when the migration completes.
+  include(FetchContent)
+  FetchContent_Declare(libwebp
+    URL https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+    URL_HASH SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  block()
+    set(BUILD_SHARED_LIBS OFF)
+    foreach(component ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO LIBWEBPMUX WEBPMUX EXTRAS)
+      set(WEBP_BUILD_${component} OFF)
+    endforeach()
+    FetchContent_MakeAvailable(libwebp)
+  endblock()
+
   add_library(framedoubler_sinks STATIC
     src/sink/WasapiAudioSink.cpp
     src/sink/SoundProfile.cpp
@@ -650,6 +663,7 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
     src/sink/HdmiBitstreamOutput.cpp
     src/sink/Iec61937Burst.cpp
     src/sink/ImageExportSink.cpp
+    src/sink/ScreenshotExport.cpp
     src/sink/NvencD3D12Encoder.cpp
     src/sink/NvencLiveEncoder.cpp
     src/sink/MfVideoEncoder.cpp
@@ -674,7 +688,7 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
   # framedoubler_media: AudioPipeline reads packets from the shared network demux session (#48).
   target_link_libraries(framedoubler_sinks PUBLIC framedoubler_base framedoubler_gfx framedoubler_media ole32 windowscodecs mmdevapi avrt mfplat mfuuid mf)
   add_subdirectory(third_party/soundtouch EXCLUDE_FROM_ALL)
-  target_link_libraries(framedoubler_sinks PRIVATE ${FFMPEG_LIBRARIES} framedoubler_soundtouch)
+  target_link_libraries(framedoubler_sinks PRIVATE ${FFMPEG_LIBRARIES} framedoubler_soundtouch webp)
   if(FFMPEG_INCLUDE_DIRS)
     target_include_directories(framedoubler_sinks PRIVATE ${FFMPEG_INCLUDE_DIRS})
   endif()

@@ -3,7 +3,6 @@
 #include "framedoubler/Log.h"
 
 #include <chrono>
-#include <filesystem>
 #include <format>
 #include <objbase.h>
 #include <utility>
@@ -11,26 +10,23 @@
 namespace framedoubler::engine {
 namespace {
 LiveScreenshot::Result writeScreenshot(std::wstring path, sink::ImageReadback readback) {
-    const bool hdr = readback.format != DXGI_FORMAT_R8G8B8A8_UNORM;
     const auto result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(result)) {
         log::warn("image-save", std::format("live screenshot COM initialization failed hr=0x{:08X}", unsigned(result)));
-        return {std::move(path), hdr, false};
+        return {std::move(path), false};
     }
     struct ComScope { ~ComScope() { CoUninitialize(); } } com;
     try {
-        if (hdr) path = std::filesystem::path(path).replace_extension(L".jxr").wstring();
         sink::RgbaImage raw;
-        if (!sink::readImagePixels(readback, raw)) return {std::move(path), hdr, false};
+        if (!sink::readImagePixels(readback, raw)) return {std::move(path), false};
         readback.buffer.Reset();
-        const auto extension = std::filesystem::path(path).extension();
-        const bool saved = hdr ? sink::saveHdrScreenshot(path, raw, readback.format) :
-            sink::saveImage(path, raw, extension == L".jpg" || extension == L".jpeg", sink::ImageAlpha::Opaque);
-        if (saved) log::info("image-save", std::format("live screenshot saved extent={}x{} hdr={}", raw.width, raw.height, hdr));
-        return {std::move(path), hdr, saved};
+        const bool saved = sink::saveScreenshot(path, raw, readback.format);
+        if (saved) log::info("image-save", std::format("live screenshot saved extent={}x{} toneMapped={}",
+            raw.width, raw.height, readback.format != DXGI_FORMAT_R8G8B8A8_UNORM));
+        return {std::move(path), saved};
     } catch (const std::exception& e) {
         log::warn("image-save", std::format("live screenshot write error: {}", e.what()));
-        return {std::move(path), hdr, false};
+        return {std::move(path), false};
     }
 }
 }
@@ -52,7 +48,7 @@ bool LiveScreenshot::record(ID3D12GraphicsCommandList* list, const Frame& frame)
     Microsoft::WRL::ComPtr<ID3D12Device> device;
     if (!frame.texture || FAILED(frame.texture->GetDevice(IID_PPV_ARGS(&device))) ||
         !sink::prepareImageReadback(device.Get(), frame.texture, readback_)) {
-        failed_ = Result{std::exchange(path_, {}), frame.hdrMode != 0, false};
+        failed_ = Result{std::exchange(path_, {}), false};
         return false;
     }
     sink::recordImageReadback(list, frame.texture, readback_);
@@ -75,21 +71,19 @@ std::optional<LiveScreenshot::Result> LiveScreenshot::poll() {
     if (fence_) {
         const auto completed = fence_->GetCompletedValue();
         if (completed == UINT64_MAX) {
-            const bool hdr = readback_.format != DXGI_FORMAT_R8G8B8A8_UNORM;
             readback_ = {};
             fence_.Reset();
-            return Result{std::exchange(path_, {}), hdr, false};
+            return Result{std::exchange(path_, {}), false};
         }
         if (completed >= fenceValue_) {
             fence_.Reset();
-            const bool hdr = readback_.format != DXGI_FORMAT_R8G8B8A8_UNORM;
             auto captured = std::exchange(readback_, {});
             auto path = std::exchange(path_, {});
             try {
                 writer_ = std::async(std::launch::async, writeScreenshot, std::move(path), std::move(captured));
             } catch (const std::exception& e) {
                 log::warn("image-save", std::format("live screenshot writer start failed: {}", e.what()));
-                return Result{{}, hdr, false};
+                return Result{{}, false};
             }
         }
     }

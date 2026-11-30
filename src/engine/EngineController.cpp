@@ -424,8 +424,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
         if (snapshot_.sessionId != screenshotSessionId) return;
         if (result.saved) snapshot_.savedFramePath = result.path;
         if (snapshot_.failed) return;
-        if (result.saved) snapshot_.status = (result.hdr ? L"HDR截图已保存：" : L"图片已保存：") + result.path;
-        else snapshot_.status = result.hdr ? L"HDR截图保存失败，请查看日志" : L"保存失败（目标文件可能已存在），播放已保留";
+        if (result.saved) snapshot_.status = L"图片已保存：" + result.path;
+        else snapshot_.status = L"保存失败（目标文件可能已存在），播放已保留";
     };
     auto presenter=std::make_unique<VideoPresenter>();
     presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
@@ -2011,14 +2011,29 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 if (!save.empty() && isCapture) {
                     liveScreenshot.request(std::move(save));
                     presenter->setCapture(&capturesWithScreenshot);
-                } else if(!save.empty()){try{sink::RgbaImage result;const auto e=std::filesystem::path(save).extension().wstring();
-                    const auto saved=[this](const std::wstring& path,const std::wstring& message){
-                        {std::lock_guard lock(mutex_);snapshot_.savedFramePath=path;}
-                        status(message);
-                    };
-                    drainLivePresentation();
-                    if(graph->hdrOutput()){auto hdrPath=std::filesystem::path(save);hdrPath.replace_extension(L".jxr");if(sink::saveHdrScreenshot(hdrPath.wstring(),ctx,ring,graph->videoFrameResource(out.videoSlot)))saved(hdrPath.wstring(),L"HDR截图已保存："+hdrPath.wstring());else status(L"HDR截图保存失败，请查看日志",false);}else if(!sink::readRgba8(ctx,ring,graph->videoFrameResource(out.videoSlot),result)||!sink::saveImage(save,result,e==L".jpg"||e==L".jpeg",isImage?sink::ImageAlpha::Preserve:sink::ImageAlpha::Opaque))status(L"保存失败（目标文件可能已存在），播放已保留",false);else{saved(save,L"图片已保存："+save);framedoubler::log::info("image-save",std::format("saved extent={}x{} revision={}",gd.workWidth,gd.workHeight,options.settings.revision));}}
-                    catch(const std::exception& e){framedoubler::log::warn("image-save",std::format("save exception; retaining session: {}",e.what()));status(L"保存异常，播放已保留；可再次保存",false);}}
+                } else if (!save.empty()) {
+                    try {
+                        drainLivePresentation();
+                        auto* texture = graph->videoFrameResource(out.videoSlot);
+                        const auto extension = std::filesystem::path(save).extension();
+                        sink::RgbaImage still;
+                        const bool saved = isImage && !graph->hdrOutput() && extension != L".webp"
+                            ? sink::readRgba8(ctx, ring, texture, still) &&
+                              sink::saveImage(save, still, extension == L".jpg" || extension == L".jpeg")
+                            : sink::saveScreenshot(save, ctx, ring, texture);
+                        if (saved) {
+                            { std::lock_guard lock(mutex_); snapshot_.savedFramePath = save; }
+                            status(L"图片已保存：" + save);
+                            framedoubler::log::info("image-save", std::format("saved extent={}x{} revision={}",
+                                gd.workWidth, gd.workHeight, options.settings.revision));
+                        } else {
+                            status(L"保存失败（目标文件可能已存在），播放已保留", false);
+                        }
+                    } catch (const std::exception& e) {
+                        framedoubler::log::warn("image-save", std::format("save exception; retaining session: {}", e.what()));
+                        status(L"保存异常，播放已保留；可再次保存", false);
+                    }
+                }
                 if(captureStarting||capturePreparation.pending()){
                     // Audio settings may be edited while the model is loading.
                     // Route the video request to the background graph below,

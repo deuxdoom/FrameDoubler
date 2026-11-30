@@ -6,8 +6,7 @@ void QmlPlayerBridge::pollScreenshot() {
     auto& i = *impl_;
     if(!i.pendingScreenshot.isEmpty()){
         const QString written=QDir::fromNativeSeparators(QString::fromStdWString(i.snapshot.savedFramePath));
-        const QString hdr=QFileInfo(i.pendingScreenshot).path()+QLatin1Char('/')+QFileInfo(i.pendingScreenshot).completeBaseName()+QStringLiteral(".jxr");
-        if(written==i.pendingScreenshot||written==hdr){
+        if(written==i.pendingScreenshot){
             i.lastScreenshot=written;i.pendingScreenshot.clear();
             framedoubler::log::info("ui-screenshot","saved path="+written.toStdString());
             emit preferencesChanged();

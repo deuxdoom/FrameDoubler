@@ -382,8 +382,10 @@ void QmlPlayerBridge::takeScreenshot() {
     if(!impl_->pendingScreenshot.isEmpty()){emit notice(tr("请等待当前图片导出完成"),true);return;}
     const QString folder = screenshotDirectory();
     if (!QDir().mkpath(folder)) { emit notice(tr("截图目录不可用：%1").arg(folder), true); return; }
-    const QString name = QStringLiteral("FrameDoubler-%1.png")
-                             .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")));
+    QString format = impl_->prefString("screenshotFormat");
+    if (format != QLatin1String("jpg") && format != QLatin1String("webp")) format = QStringLiteral("png");
+    const QString name = QStringLiteral("FrameDoubler-%1.%2")
+                             .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")), format);
     const QString path = QDir(folder).filePath(name);
     impl_->engine.saveFrame(wideOf(QDir::toNativeSeparators(path)));
     impl_->pendingScreenshot=path;

@@ -680,11 +680,21 @@ VPage {
                         }
                         VRow {
                             label: qsTr("截图保存位置")
-                            hint: framedoubler.screenshotDirectory + qsTr("（SDR 存 PNG，HDR 存 JPEG XR）")
+                            hint: framedoubler.screenshotDirectory
                             RowLayout {
                                 spacing: 6
                                 VButton { text: qsTr("打开"); ghost: true; onClicked: framedoubler.openScreenshotDirectory() }
                                 VButton { objectName: "set-shotdir"; text: qsTr("更改…"); onClicked: framedoubler.chooseScreenshotDirectory() }
+                            }
+                        }
+                        VRow {
+                            label: qsTr("截图保存格式")
+                            hint: qsTr("HDR 截图会转换为 SDR 后保存。")
+                            VSeg {
+                                objectName: "set-screenshot-format"
+                                options: [{id: "png", label: "PNG"}, {id: "jpg", label: "JPG"}, {id: "webp", label: "WebP"}]
+                                current: framedoubler.preferences.screenshotFormat || "png"
+                                onPicked: id => framedoubler.setPreference("screenshotFormat", id)
                             }
                         }
                     }

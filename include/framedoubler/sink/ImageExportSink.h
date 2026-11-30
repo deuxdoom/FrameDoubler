@@ -19,6 +19,10 @@ struct ImageReadback {
 bool prepareImageReadback(ID3D12Device*, ID3D12Resource*, ImageReadback&);
 void recordImageReadback(ID3D12GraphicsCommandList*, ID3D12Resource*, const ImageReadback&);
 bool readImagePixels(const ImageReadback&, RgbaImage&);
+bool readImagePixels(gfx::D3D12DeviceContext&, gfx::CommandSlotRing&, ID3D12Resource*, RgbaImage&);
+bool toneMapScreenshot(const RgbaImage&, DXGI_FORMAT, RgbaImage&);
+bool saveScreenshot(const std::wstring& path, const RgbaImage&, DXGI_FORMAT);
+bool saveScreenshot(const std::wstring& path, gfx::D3D12DeviceContext&, gfx::CommandSlotRing&, ID3D12Resource*);
 // Image export / explicit diagnostics only. Never used by playback or video export.
 bool readRgba8(gfx::D3D12DeviceContext&, gfx::CommandSlotRing&, ID3D12Resource*, RgbaImage&);
 // Straight RGBA input. Video screenshots are opaque even if an intermediate

@@ -4,6 +4,7 @@
 #include "framedoubler/Log.h"
 #include <wincodec.h>
 #include <wrl/client.h>
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <filesystem>
@@ -23,6 +24,87 @@ unsigned imageBytesPerPixel(DXGI_FORMAT format) {
     default: return 0;
     }
 }
+constexpr double kRec2020ToRec709[3][3] = {
+    {1.660491, -.587641, -.072850},
+    {-.124550, 1.132900, -.008349},
+    {-.018151, -.100579, 1.118730}
+};
+
+double pqToNits(double code) {
+    const double p = std::pow(code, 32.0 / 2523);
+    return 10000 * std::pow(std::max(p - 3424.0 / 4096, 0.0) /
+        (2413.0 / 128 - 2392.0 / 128 * p), 16384.0 / 2610);
+}
+
+const auto& pq10ToNits() {
+    static const auto values = [] {
+        std::array<double, 1024> table{};
+        for (size_t i = 0; i < table.size(); ++i) table[i] = pqToNits(double(i) / 1023);
+        return table;
+    }();
+    return values;
+}
+
+std::array<double, 3> decodePqRgb(const uint8_t* source) {
+    uint32_t packed;
+    std::memcpy(&packed, source, sizeof(packed));
+    const auto& nits = pq10ToNits();
+    const double red = nits[packed & 1023u], green = nits[(packed >> 10) & 1023u], blue = nits[(packed >> 20) & 1023u];
+    std::array<double, 3> rgb{};
+    for (size_t i = 0; i < rgb.size(); ++i) {
+        const auto& row = kRec2020ToRec709[i];
+        rgb[i] = row[0] * red + row[1] * green + row[2] * blue;
+    }
+    return rgb;
+}
+
+double nitsToPq(double nits) {
+    const double p = std::pow(nits / 10000, 2610.0 / 16384);
+    return std::pow((3424.0 / 4096 + 2413.0 / 128 * p) /
+        (1 + 2392.0 / 128 * p), 2523.0 / 32);
+}
+
+// Same luminance shoulder as HdrToSdr.hlsli. The screenshot readback has no
+// mastering metadata, so use the capture graph's 1000-nit fallback.
+constexpr double kSourcePeak = 1000, kSdrWhite = 203;
+constexpr size_t kToneSamples = 4096;
+double mapLuminance(double nits) {
+    static const auto values = [] {
+        std::array<double, kToneSamples + 1> table{};
+        const double black = nitsToPq(0);
+        const double span = nitsToPq(kSourcePeak) - black;
+        const double top = (nitsToPq(kSdrWhite) - black) / span;
+        const double knee = 1.5 * top - .5;
+        for (size_t i = 1; i < table.size(); ++i) {
+            double x = (nitsToPq(kSourcePeak * i / kToneSamples) - black) / span;
+            if (x >= knee) {
+                const double t = (x - knee) / (1 - knee), t2 = t * t, t3 = t2 * t;
+                x = (2 * t3 - 3 * t2 + 1) * knee + (t3 - 2 * t2 + t) * (1 - knee)
+                    + (-2 * t3 + 3 * t2) * top;
+            }
+            table[i] = std::clamp(pqToNits(x * span + black) / kSdrWhite, 0.0, 1.0);
+        }
+        table.back() = 1;
+        return table;
+    }();
+    const double sample = std::min(nits, kSourcePeak) * kToneSamples / kSourcePeak;
+    const size_t index = std::min(size_t(sample), kToneSamples - 1);
+    return std::lerp(values[index], values[index + 1], sample - index);
+}
+
+uint8_t encodeSrgb(double linear) {
+    static const auto codes = [] {
+        std::array<uint8_t, 65536> table{};
+        for (size_t i = 0; i < table.size(); ++i) {
+            const double value = double(i) / (table.size() - 1);
+            const double encoded = value <= .0031308 ? 12.92 * value : 1.055 * std::pow(value, 1.0 / 2.4) - .055;
+            table[i] = uint8_t(encoded * 255 + .5);
+        }
+        return table;
+    }();
+    return codes[size_t(std::clamp(linear, 0.0, 1.0) * (codes.size() - 1) + .5)];
+}
+
 bool checkHdrScreenshot(HRESULT hr, const char* stage) {
     if (SUCCEEDED(hr)) return true;
     log::error("hdr-screenshot", std::format("stage={} hr=0x{:08X}", stage, unsigned(hr)));
@@ -86,7 +168,7 @@ bool readImagePixels(const ImageReadback& readback, RgbaImage& image) {
     readback.buffer->Unmap(0, &empty);
     return true;
 }
-static bool readPixels(gfx::D3D12DeviceContext& ctx, gfx::CommandSlotRing& ring, ID3D12Resource* texture, RgbaImage& image) {
+bool readImagePixels(gfx::D3D12DeviceContext& ctx, gfx::CommandSlotRing& ring, ID3D12Resource* texture, RgbaImage& image) {
     ImageReadback readback;
     if (!texture || !prepareImageReadback(ctx.device(), texture, readback)) return false;
     Status status = Status::Ok;
@@ -97,7 +179,7 @@ static bool readPixels(gfx::D3D12DeviceContext& ctx, gfx::CommandSlotRing& ring,
     return ring.submitAndSignal(slot) && ring.waitIdle() && readImagePixels(readback, image);
 }
 bool readRgba8(gfx::D3D12DeviceContext& ctx, gfx::CommandSlotRing& ring, ID3D12Resource* texture, RgbaImage& image) {
-    return texture && texture->GetDesc().Format == DXGI_FORMAT_R8G8B8A8_UNORM && readPixels(ctx, ring, texture, image);
+    return texture && texture->GetDesc().Format == DXGI_FORMAT_R8G8B8A8_UNORM && readImagePixels(ctx, ring, texture, image);
 }
 bool saveHdrScreenshot(const std::wstring& path, gfx::D3D12DeviceContext& ctx, gfx::CommandSlotRing& ring, ID3D12Resource* texture) {
     if (!texture) return checkHdrScreenshot(E_POINTER, "source-texture");
@@ -106,9 +188,52 @@ bool saveHdrScreenshot(const std::wstring& path, gfx::D3D12DeviceContext& ctx, g
     if (format != DXGI_FORMAT_R10G10B10A2_UNORM && format != DXGI_FORMAT_R16G16B16A16_FLOAT)
         return checkHdrScreenshot(E_INVALIDARG, "source-format");
     RgbaImage raw;
-    if (!readPixels(ctx, ring, texture, raw)) return checkHdrScreenshot(E_FAIL, "gpu-readback");
+    if (!readImagePixels(ctx, ring, texture, raw)) return checkHdrScreenshot(E_FAIL, "gpu-readback");
     return saveHdrScreenshot(path, raw, format);
 }
+bool toneMapScreenshot(const RgbaImage& raw, DXGI_FORMAT format, RgbaImage& image) {
+    const bool pq = format == DXGI_FORMAT_R10G10B10A2_UNORM;
+    if (!pq && format != DXGI_FORMAT_R16G16B16A16_FLOAT) return false;
+    const uint64_t count = uint64_t(raw.width) * raw.height;
+    const size_t stride = pq ? 4 : 8;
+    if (!count || count > SIZE_MAX / stride || raw.pixels.size() != count * stride) return false;
+
+    RgbaImage sdr{raw.width, raw.height, std::vector<uint8_t>(size_t(count) * 4, 255)};
+    for (size_t i = 0; i < count; ++i) {
+        const auto* source = raw.pixels.data() + i * stride;
+        std::array<double, 3> rgb{};
+        if (pq) {
+            rgb = decodePqRgb(source);
+        } else {
+            for (size_t channel = 0; channel < rgb.size(); ++channel) {
+                uint16_t component;
+                std::memcpy(&component, source + sizeof(component) * channel, sizeof(component));
+                rgb[channel] = DirectX::PackedVector::XMConvertHalfToFloat(component) * 80.0;
+            }
+        }
+        const double luminance = .212639 * rgb[0] + .715169 * rgb[1] + .072192 * rgb[2];
+        auto* out = sdr.pixels.data() + i * 4;
+        if (!std::isfinite(luminance) || luminance <= 0) {
+            out[0] = out[1] = out[2] = 0;
+            continue;
+        }
+        const double mapped = mapLuminance(luminance);
+        if (mapped >= 1) continue;
+        double extent = 0;
+        for (auto& channel : rgb) {
+            channel = (channel - luminance) * (mapped / luminance);
+            const double occupancy = channel >= 0 ? channel / (1 - mapped) : -channel / std::max(mapped, 1e-7);
+            extent = std::max(extent, occupancy);
+        }
+        // Compress the chroma ray to preserve hue and luminance.
+        const double scale = extent > .9 ? (.9 + .1 * (1 - std::exp(-(extent - .9) / .1))) / extent : 1;
+        for (size_t channel = 0; channel < rgb.size(); ++channel)
+            out[channel] = encodeSrgb(mapped + rgb[channel] * scale);
+    }
+    image = std::move(sdr);
+    return true;
+}
+
 bool saveHdrScreenshot(const std::wstring& path, const RgbaImage& raw, DXGI_FORMAT format) {
     const auto check = checkHdrScreenshot;
     const bool pq = format == DXGI_FORMAT_R10G10B10A2_UNORM;
@@ -122,33 +247,11 @@ bool saveHdrScreenshot(const std::wstring& path, const RgbaImage& raw, DXGI_FORM
     if (!pq) {
         std::memcpy(pixels.data(), raw.pixels.data(), count * 8);
     } else {
-        // RGB10 is already quantized. Evaluate the same PQ curve once per
-        // possible code and keep the original double-precision color matrix.
-        static const auto linearByCode = [] {
-            std::array<double, 1024> values{};
-            for (size_t code = 0; code < values.size(); ++code) {
-                const double p = std::pow(double(code) / 1023, 32.0 / 2523);
-                values[code] = 125 * std::pow(std::max(p - 3424.0 / 4096, 0.0) /
-                    (2413.0 / 128 - 2392.0 / 128 * p), 16384.0 / 2610);
-            }
-            return values;
-        }();
-        constexpr double matrix[3][3] = {
-            {1.660491, -.587641, -.072850},
-            {-.124550, 1.132900, -.008349},
-            {-.018151, -.100579, 1.118730}
-        };
         const auto opaque = DirectX::PackedVector::XMConvertFloatToHalf(1.0f);
         for (size_t i = 0; i < count; ++i) {
-            uint32_t packed;
-            std::memcpy(&packed, raw.pixels.data() + i * 4, sizeof(packed));
-            const double r = linearByCode[packed & 1023u];
-            const double g = linearByCode[(packed >> 10) & 1023u];
-            const double b = linearByCode[(packed >> 20) & 1023u];
-            for (unsigned c = 0; c < 3; ++c) {
-                pixels[i * 4 + c] = DirectX::PackedVector::XMConvertFloatToHalf(
-                    float(matrix[c][0] * r + matrix[c][1] * g + matrix[c][2] * b));
-            }
+            const auto rgb = decodePqRgb(raw.pixels.data() + i * 4);
+            for (size_t c = 0; c < rgb.size(); ++c)
+                pixels[i * 4 + c] = DirectX::PackedVector::XMConvertFloatToHalf(float(rgb[c] / 80));
             pixels[i * 4 + 3] = opaque;
         }
     }
