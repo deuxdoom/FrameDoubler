@@ -21,6 +21,15 @@ void recordImageReadback(ID3D12GraphicsCommandList*, ID3D12Resource*, const Imag
 bool readImagePixels(const ImageReadback&, RgbaImage&);
 bool readImagePixels(gfx::D3D12DeviceContext&, gfx::CommandSlotRing&, ID3D12Resource*, RgbaImage&);
 bool toneMapScreenshot(const RgbaImage&, DXGI_FORMAT, RgbaImage&);
+// The graph's source reference (FP16 linear BT.709, 1 = 80 nits, SDR white at 1) as an 8-bit picture
+// encoded the way the presented output is: sRGB in SDR, the screenshot tone mapping in HDR.
+bool encodeSourceReference(const RgbaImage& linear, bool hdrOutput, bool sdrInHdr, RgbaImage& image);
+// Separable triangle-filter resample of an RGBA8 picture.
+RgbaImage resizeRgba(const RgbaImage&, uint32_t width, uint32_t height);
+// Saves the presented picture at `path`, the source reference beside it (`-original`) and both side by side
+// (`-compare`, each half at most 1920 wide). Returns false only when the presented picture was not saved.
+bool savePairScreenshot(const std::wstring& path, const RgbaImage& presented, DXGI_FORMAT format,
+                        const RgbaImage& source, bool hdrOutput, bool sdrInHdr);
 bool saveScreenshot(const std::wstring& path, const RgbaImage&, DXGI_FORMAT);
 bool saveScreenshot(const std::wstring& path, gfx::D3D12DeviceContext&, gfx::CommandSlotRing&, ID3D12Resource*);
 // Image export / explicit diagnostics only. Never used by playback or video export.

@@ -67791,6 +67791,44 @@
    "ar": "تطبيق الاقتراح",
    "pl": "Zastosuj sugestię",
    "ru": "Применить совет"
+  },
+  {
+   "zh": "원본과 비교 이미지도 저장",
+   "src": "FrameDoubler",
+   "zh-CN": "同时保存原图和对比图",
+   "zh-TW": "同時儲存原圖和對比圖",
+   "en": "Also save the original and a comparison",
+   "ja": "元画像と比較画像も保存",
+   "ko": "원본과 비교 이미지도 저장",
+   "nl": "Ook origineel en vergelijking opslaan",
+   "de": "Original und Vergleich mitspeichern",
+   "es": "Guardar también el original y una comparación",
+   "fr": "Enregistrer aussi l'original et une comparaison",
+   "it": "Salva anche l'originale e un confronto",
+   "pt-BR": "Salvar também o original e uma comparação",
+   "tr": "Orijinali ve karşılaştırmayı da kaydet",
+   "ar": "حفظ الأصل وصورة مقارنة أيضًا",
+   "pl": "Zapisz też oryginał i porównanie",
+   "ru": "Сохранять также оригинал и сравнение"
+  },
+  {
+   "zh": "캡처 중 F7을 누르면 같은 입력 프레임의 원본과 나란히 보기 이미지를 함께 저장합니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "采集时按 F7，会同时保存同一输入帧的原图和并排对比图。",
+   "zh-TW": "擷取時按 F7，會同時儲存同一輸入影格的原圖和並排對比圖。",
+   "en": "While capturing, F7 also saves the original of the same input frame and a side-by-side image.",
+   "ja": "キャプチャ中に F7 を押すと、同じ入力フレームの元画像と並べた比較画像も保存します。",
+   "ko": "캡처 중 F7을 누르면 같은 입력 프레임의 원본과 나란히 보기 이미지를 함께 저장합니다.",
+   "nl": "Tijdens het opnemen slaat F7 ook het origineel van hetzelfde invoerframe en een naast-elkaarbeeld op.",
+   "de": "Während der Aufnahme speichert F7 zusätzlich das Original desselben Eingangsbilds und ein Nebeneinander-Bild.",
+   "es": "Durante la captura, F7 guarda también el original del mismo fotograma de entrada y una imagen lado a lado.",
+   "fr": "Pendant la capture, F7 enregistre aussi l'original de la même image d'entrée et une image côte à côte.",
+   "it": "Durante la cattura, F7 salva anche l'originale dello stesso fotogramma in ingresso e un'immagine affiancata.",
+   "pt-BR": "Durante a captura, F7 também salva o original do mesmo quadro de entrada e uma imagem lado a lado.",
+   "tr": "Yakalama sırasında F7, aynı giriş karesinin orijinalini ve yan yana bir görüntüyü de kaydeder.",
+   "ar": "أثناء الالتقاط يحفظ F7 أيضًا أصل إطار الإدخال نفسه وصورة جنبًا إلى جنب.",
+   "pl": "Podczas przechwytywania F7 zapisuje też oryginał tej samej klatki wejściowej i obraz obok siebie.",
+   "ru": "Во время захвата F7 также сохраняет оригинал того же входного кадра и изображение «рядом»."
   }
  ]
 }

@@ -239,7 +239,8 @@ public:
     void setCaptureAudioMonitoring(bool enabled);
     bool selectAudioTrack(uint64_t sessionId,int streamIndex);
     void seek(double seconds){if(!std::isfinite(seconds)||seconds<0)return;std::lock_guard lock(mutex_);snapshot_.seekTarget=seconds;++snapshot_.seekRequested;seekSeconds_.store(seconds);}
-    void saveFrame(const std::wstring& path);
+    // pair: a live capture also saves the source reference of the same real frame and both side by side.
+    void saveFrame(const std::wstring& path, bool pair = false);
     void startExport(const std::wstring& input,const std::wstring& output,PlayerOptions,bool hevc);
     PlayerSnapshot snapshot()const;
     // Live recording of the processed picture and the played sound
@@ -281,6 +282,7 @@ private:
     std::shared_ptr<FrameFlowWindow> activeFlow_;
     PreviewView previewView_;
     std::wstring savePath_;
+    bool savePair_ = false;
     // Live recorder: every session's presenter records into it; it owns its
     // encoder and writer threads. Created before the engine thread starts.
     std::unique_ptr<LiveRecorder> recorder_=std::make_unique<LiveRecorder>();

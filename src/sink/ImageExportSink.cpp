@@ -234,6 +234,35 @@ bool toneMapScreenshot(const RgbaImage& raw, DXGI_FORMAT format, RgbaImage& imag
     return true;
 }
 
+bool encodeSourceReference(const RgbaImage& linear, bool hdrOutput, bool sdrInHdr, RgbaImage& image) {
+    using DirectX::PackedVector::XMConvertHalfToFloat;
+    const uint64_t count = uint64_t(linear.width) * linear.height;
+    if (!count || count > SIZE_MAX / 8 || linear.pixels.size() != count * 8) return false;
+    if (hdrOutput) {
+        if (!sdrInHdr) return toneMapScreenshot(linear, DXGI_FORMAT_R16G16B16A16_FLOAT, image);
+        // An SDR source shown in HDR has its white at 203 nits, as the presenter's comparison view.
+        RgbaImage scaled = linear;
+        for (size_t i = 0; i < size_t(count) * 4; ++i) {
+            if (i % 4 == 3) continue;
+            uint16_t half;
+            std::memcpy(&half, scaled.pixels.data() + i * 2, 2);
+            half = DirectX::PackedVector::XMConvertFloatToHalf(XMConvertHalfToFloat(half) * (203.0f / 80.0f));
+            std::memcpy(scaled.pixels.data() + i * 2, &half, 2);
+        }
+        return toneMapScreenshot(scaled, DXGI_FORMAT_R16G16B16A16_FLOAT, image);
+    }
+    RgbaImage sdr{linear.width, linear.height, std::vector<uint8_t>(size_t(count) * 4, 255)};
+    for (size_t i = 0; i < count; ++i)
+        for (size_t channel = 0; channel < 3; ++channel) {
+            uint16_t half;
+            std::memcpy(&half, linear.pixels.data() + i * 8 + channel * 2, 2);
+            const float value = XMConvertHalfToFloat(half);
+            sdr.pixels[i * 4 + channel] = encodeSrgb(std::isfinite(value) ? value : 0.0);
+        }
+    image = std::move(sdr);
+    return true;
+}
+
 bool saveHdrScreenshot(const std::wstring& path, const RgbaImage& raw, DXGI_FORMAT format) {
     const auto check = checkHdrScreenshot;
     const bool pq = format == DXGI_FORMAT_R10G10B10A2_UNORM;

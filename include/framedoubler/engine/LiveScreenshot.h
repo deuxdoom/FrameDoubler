@@ -15,11 +15,15 @@ public:
     struct Result {
         std::wstring path;
         bool saved = false;
+        bool pair = false;
     };
 
-    void request(std::wstring path);
+    // pair: also save the source reference of the same real frame and both side by side.
+    void request(std::wstring path, bool pair = false);
     bool active() const;
     bool needsFrame() const override;
+    // The graph keeps its source reference while a pair waits for its frame.
+    bool wantsSourceReference() const { return pair_ && needsFrame(); }
     bool record(ID3D12GraphicsCommandList* list, const Frame& frame) override;
     void submitted(ID3D12Fence* fence, uint64_t value) override;
     void discarded() override;
@@ -28,7 +32,12 @@ public:
 
 private:
     std::wstring path_;
+    bool pair_ = false;
+    unsigned rawMisses_ = 0;
+    uint32_t hdrMode_ = 0;
+    bool rawSdrInHdr_ = false;
     sink::ImageReadback readback_;
+    sink::ImageReadback rawReadback_;
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
     uint64_t fenceValue_ = 0;
     std::future<Result> writer_;

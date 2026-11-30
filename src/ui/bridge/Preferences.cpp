@@ -423,7 +423,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "recordAsk", "recordVertical", "recordVerticalFill", "recordVerticalCopy", "captureCrop", "fdAmbientFill",
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
                                    "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
-                                   "runtimeUpdatePending", "alwaysOnTop"};
+                                   "runtimeUpdatePending", "alwaysOnTop", "screenshotPair"};
     QVariant stored;
     if (ranges.contains(key)) {
         bool ok = false; const int n = value.toInt(&ok);

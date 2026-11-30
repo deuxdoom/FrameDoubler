@@ -256,7 +256,7 @@ void EngineController::refreshGraph(){
     std::lock_guard lock(mutex_);
     desired_.revision=++nextRevision_;snapshot_.desired=desired_;snapshot_.applying=snapshot_.applied!=desired_;
 }
-void EngineController::saveFrame(const std::wstring& path){std::lock_guard lock(mutex_);savePath_=path;snapshot_.savedFramePath.clear();}
+void EngineController::saveFrame(const std::wstring& path,bool pair){std::lock_guard lock(mutex_);savePath_=path;savePair_=pair;snapshot_.savedFramePath.clear();}
 bool EngineController::requestRecording(const RecordingSettings& options,std::wstring& error){
     quality_->cancel();
     if(!recorder_->start(options,error))return false;
@@ -2011,11 +2011,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 }
                 // A live shot copies the next real presented frame with the same
                 // command list and frame lease as recording and replay.
-                std::wstring save;EnhancementSettings requested;std::optional<ChainRuntimeOrder> requestedOrder;
+                std::wstring save;bool savePair=false;EnhancementSettings requested;std::optional<ChainRuntimeOrder> requestedOrder;
                 {std::lock_guard lock(mutex_);requested=desired_;requestedOrder=desiredNodeOrder_;
-                 if(hasOutput&&!liveScreenshot.active())save.swap(savePath_);}
+                 if(hasOutput&&!liveScreenshot.active()){save.swap(savePath_);savePair=std::exchange(savePair_,false);}}
                 if (!save.empty() && isCapture) {
-                    liveScreenshot.request(std::move(save));
+                    liveScreenshot.request(std::move(save),savePair);
                     presenter->setCapture(&capturesWithScreenshot);
                 } else if (!save.empty()) {
                     try {
@@ -3154,7 +3154,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // The first checkpoint: a frame due before the graph's first one.
                     if(!historyReset)presentDuringProcess();
                     processed=!injectedReject&&graph->process(frame,pts,historyReset,out,pkt.sequence,&pkt.colorInfo,&pkt.hardwareSurface,
-                        comparisonMode_!=0||recorder_->comparisonActive(),admitFg,previewFgMultiplier,(paused_||isImage)&&transaction,presentDuringProcess,pkt.doviEl,&pkt.doviP7);}
+                        comparisonMode_!=0||recorder_->comparisonActive()||liveScreenshot.wantsSourceReference(),admitFg,previewFgMultiplier,(paused_||isImage)&&transaction,presentDuringProcess,pkt.doviEl,&pkt.doviP7);}
                     presenter->endReflex(currentReflexFrame);
                     processSlotWaitMs=ring.cpuWaitMilliseconds()-processWaitMsBase;
                 }

@@ -387,7 +387,7 @@ void QmlPlayerBridge::takeScreenshot() {
     const QString name = QStringLiteral("FrameDoubler-%1.%2")
                              .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")), format);
     const QString path = QDir(folder).filePath(name);
-    impl_->engine.saveFrame(wideOf(QDir::toNativeSeparators(path)));
+    impl_->engine.saveFrame(wideOf(QDir::toNativeSeparators(path)), impl_->prefBool("screenshotPair", false));
     impl_->pendingScreenshot=path;
     impl_->pendingScreenshotDeadline=QDateTime::currentMSecsSinceEpoch()+30000;
     impl_->lastScreenshot.clear();

@@ -697,6 +697,15 @@ VPage {
                                 onPicked: id => framedoubler.setPreference("screenshotFormat", id)
                             }
                         }
+                        VRow {
+                            label: qsTr("원본과 비교 이미지도 저장")
+                            hint: qsTr("캡처 중 F7을 누르면 같은 입력 프레임의 원본과 나란히 보기 이미지를 함께 저장합니다.")
+                            VSwitch {
+                                objectName: "set-screenshot-pair"
+                                checked: framedoubler.preferences.screenshotPair === true
+                                onToggled: checked => framedoubler.setPreference("screenshotPair", checked)
+                            }
+                        }
                     }
                     VGroup {
                         objectName: "set-smooth-motion"
