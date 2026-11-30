@@ -108,3 +108,4 @@ VHelp 1.0 VHelp.qml
 FdQuickSetup 1.0 FdQuickSetup.qml
 FdQuickSetupDialog 1.0 FdQuickSetupDialog.qml
 FdUpdateDialog 1.0 FdUpdateDialog.qml
+FdSignalAdvice 1.0 FdSignalAdvice.qml

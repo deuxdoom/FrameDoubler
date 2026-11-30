@@ -277,6 +277,11 @@ DialogLayer {
     }
 
     // --- what is shown -------------------------------------------------------------------
+    FdSignalAdvice {
+        Layout.fillWidth: true
+        Layout.bottomMargin: 10
+        active: diag.shown
+    }
     Text {
         objectName: "fd-diagnose-state"
         Layout.fillWidth: true

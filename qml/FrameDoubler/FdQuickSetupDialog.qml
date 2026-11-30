@@ -13,6 +13,11 @@ DialogLayer {
     sub: qsTr("为主机游戏选好帧率和画面，其他细节在专业模式里")
     dialogWidth: 640
 
+    FdSignalAdvice {
+        Layout.fillWidth: true
+        Layout.bottomMargin: 10
+        active: quickDialog.shown
+    }
     FdQuickSetup {
         Layout.fillWidth: true
         showHeader: false

@@ -580,11 +580,12 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const QString goal = value.toString();
         if (goal != u"balanced" && goal != u"latency" && goal != u"smooth" && goal != u"picture") return false;
         stored = goal;
-    } else if (key == u"fdOptimizeRestore" || key == u"fdOptimizeSkip" || key == u"fdLowestLatency") {
+    } else if (key == u"fdOptimizeRestore" || key == u"fdOptimizeSkip" || key == u"fdLowestLatency" || key == u"fdSignalAdviceUndo") {
         const QString json = value.toString();
         if (json.size() > 4096) return false;
         const auto valueDoc = QJsonDocument::fromJson(json.toUtf8());
-        if (key == u"fdOptimizeSkip" ? !valueDoc.isArray() : !valueDoc.isObject()) return false;
+        const bool cleared = key == u"fdSignalAdviceUndo" && json.isEmpty();
+        if (!cleared && (key == u"fdOptimizeSkip" ? !valueDoc.isArray() : !valueDoc.isObject())) return false;
         stored = json;
     } else if (key == QLatin1String("fdGamePresets")) {
         // FrameDoubler (from PushFPS): the user's own game presets, JSON written by the interface, size-capped and parsed.
