@@ -34,6 +34,7 @@
         <summary data-copy="features">기능</summary>
         <div class="submenu">
           <a href="#how"><strong data-copy="pipeline">작동 방식</strong><span data-copy="pipelineMenu">중복 제거와 프레임 생성</span></a>
+          <a href="#benchmark"><strong data-copy="benchmarkMenu">성능 비교</strong><span data-copy="benchmarkMenuNote">4K60 캡처 지연과 제출 프레임률</span></a>
           <a href="#features"><strong data-copy="featureMenu">프레임 생성과 화질</strong><span data-copy="featureMenuNote">NVIDIA VFG, DLSS, HUD 보호</span></a>
           <a href="#recording"><strong data-copy="recTitle">녹화와 파일 변환</strong><span data-copy="recMenu">CFR 녹화, 리플레이, 일괄 변환</span></a>
         </div>
@@ -118,6 +119,33 @@
           <p data-copy="outputNote">원본 사이에 새 프레임을 생성합니다.</p>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="section" id="benchmark" aria-labelledby="benchmark-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="benchmark-title" data-copy="benchmarkTitle">4K60 캡처 성능 비교</h2>
+        <p data-copy="benchmarkLead">세 앱 모두 약 60fps를 제출했습니다. FrameDoubler의 평균 지연은 Veyra보다 약 12~15ms 짧았고, NR 화질 개선을 켰을 때는 PushFPS와 1ms 이내였습니다.</p>
+      </div>
+      <div class="benchmark-scroll" tabindex="0" role="region" aria-labelledby="benchmark-title">
+        <table class="benchmark-table" aria-labelledby="benchmark-title">
+          <thead>
+            <tr>
+              <th scope="col" data-copy="benchmarkMetric">지표</th>
+              <th scope="col">FrameDoubler <small data-copy="benchmarkBuild">3.1.2 측정 빌드</small></th>
+              <th scope="col">Veyra <small>2.2.2</small></th>
+              <th scope="col">PushFPS <small>4.5.5</small></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row" data-copy="benchmarkOff">평균 지연 · NR 끔 (ms)</th><td>24.47–24.60</td><td>36.33–38.65</td><td>24.38–36.34</td></tr>
+            <tr><th scope="row" data-copy="benchmarkOn">평균 지연 · NR 켬 (ms)</th><td>30.06–30.22</td><td>43.89–44.95</td><td>29.49–29.62</td></tr>
+            <tr><th scope="row" data-copy="benchmarkFps">평균 제출 프레임률 (fps)</th><td>59.9</td><td>59.9</td><td>59.9</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="benchmark-note"><span data-copy="benchmarkSetup">2026년 11월 29일, RTX 4080 SUPER와 AVerMedia GC553G2로 GTA 게임 내 TV 장면(약 30fps)을 측정했습니다. 세 앱 모두 4K60 NV12 캡처에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했습니다.</span> <span data-copy="benchmarkMethod">앱마다 NR 끔·켬을 각각 2회 실행했습니다. 표는 첫 캡처 10초 이후의 측정 범위이며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 소수 첫째 자리까지 표시했습니다.</span></p>
     </div>
   </section>
 

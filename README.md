@@ -39,6 +39,7 @@
 <p align="center">
   <a href="#introduction"><img src="https://img.shields.io/badge/%EC%86%8C%EA%B0%9C-2f353a?style=for-the-badge" alt="소개"></a>
   <a href="#how-it-works"><img src="https://img.shields.io/badge/%EC%9E%91%EB%8F%99_%EB%B0%A9%EC%8B%9D-2f353a?style=for-the-badge" alt="작동 방식"></a>
+  <a href="#benchmark"><img src="https://img.shields.io/badge/%EC%84%B1%EB%8A%A5_%EB%B9%84%EA%B5%90-2f353a?style=for-the-badge" alt="성능 비교"></a>
   <a href="#usage"><img src="https://img.shields.io/badge/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C_%EB%B0%8F_%EC%8B%A4%ED%96%89-2f353a?style=for-the-badge" alt="다운로드 및 실행"></a>
   <a href="#features"><img src="https://img.shields.io/badge/%ED%99%94%EB%A9%B4%EB%B3%84_%EA%B8%B0%EB%8A%A5-2f353a?style=for-the-badge" alt="화면별 기능"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/%EC%8B%9C%EC%8A%A4%ED%85%9C_%EC%9A%94%EA%B5%AC_%EC%82%AC%ED%95%AD-2f353a?style=for-the-badge" alt="시스템 요구 사항"></a>
@@ -78,6 +79,22 @@ flowchart LR
 - **중복 프레임 제거**는 화면을 비교해 반복된 장면을 건너뜁니다. 자동 모드는 게임이 30fps인지 60fps인지 스스로 판단합니다.
 - **프레임 생성**은 NVIDIA VFG와 DLSS 프레임 생성 중에서 고르고, 배율은 1X·2X·3X·4X 버튼으로 정합니다. 새 프로필은 VFG를 기본으로 고르며, 프레임 생성 자체는 꺼진 상태로 시작합니다.
 - **HUD 잠금·크로스헤어 유지**는 점수판이나 조준점처럼 움직이지 않는 화면 요소가 보간되면서 흔들리지 않도록 원래 모양을 유지합니다.
+
+---
+
+<a id="benchmark"></a>
+
+## 📊 4K60 캡처 성능 비교
+
+세 앱 모두 약 60fps를 제출했습니다. FrameDoubler의 평균 지연은 Veyra보다 약 12~15ms 짧았고, NR 화질 개선을 켰을 때는 PushFPS와 1ms 이내였습니다.
+
+| 지표 | FrameDoubler 3.1.2 측정 빌드 | Veyra 2.2.2 | PushFPS 4.5.5 |
+| --- | ---: | ---: | ---: |
+| 평균 지연 · NR 끔 (ms) | 24.47–24.60 | 36.33–38.65 | 24.38–36.34 |
+| 평균 지연 · NR 켬 (ms) | 30.06–30.22 | 43.89–44.95 | 29.49–29.62 |
+| 평균 제출 프레임률 (fps) | 59.9 | 59.9 | 59.9 |
+
+2026년 11월 29일, RTX 4080 SUPER와 AVerMedia GC553G2로 GTA 게임 내 TV 장면(약 30fps)을 측정했습니다. 세 앱 모두 4K60 NV12 캡처에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했습니다. 앱마다 NR 끔·켬을 각각 2회 실행했습니다. 표는 첫 캡처 10초 이후의 측정 범위이며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 소수 첫째 자리까지 표시했습니다.
 
 ---
 
