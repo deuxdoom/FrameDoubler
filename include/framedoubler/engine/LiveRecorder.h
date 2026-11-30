@@ -36,6 +36,7 @@ namespace framedoubler::engine {
 
 struct RecordingSettings {
     std::wstring directory;      // output folder (created when missing)
+    std::wstring gameTag;        // saved game preset name for file names; empty: none
     uint32_t bitrateMbps=0;      // 0: automatic from the picture size and frame rate
     bool hevc=false;             // H.264 unless chosen; HDR always records HEVC 10-bit
     uint32_t fpsLimit=0;         // VFR limit or CFR target; 0: follow presentation
@@ -107,7 +108,7 @@ public:
     // Replay recorder, any thread: writes what the buffer holds now to a new
     // file in `directory`, in the background; false with a reason when
     // nothing can be saved. status().saved counts the finished clips.
-    bool saveReplay(const std::wstring& directory,std::wstring& error);
+    bool saveReplay(const std::wstring& directory,std::wstring& error,const std::wstring& gameTag={});
     bool active() const;
     bool comparisonActive() const;
     RecordingStatus status() const;

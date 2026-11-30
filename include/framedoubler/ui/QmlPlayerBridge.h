@@ -1330,6 +1330,11 @@ public:
     Q_INVOKABLE void startCompareRecording(int layout);
     Q_INVOKABLE bool addRecordingMarker();
     Q_INVOKABLE QVariantList captureArchive() const;
+    // The saved game preset of the capture, ready for file names ("" when none).
+    Q_INVOKABLE QString captureGameTag() const;
+    Q_INVOKABLE double captureClipDuration(const QString& path) const;
+    // Saves start..end of a recording as a new file without re-encoding; the result is a notice.
+    Q_INVOKABLE bool trimCaptureClip(const QString& path, double start, double end);
     Q_INVOKABLE void openCaptureArtifact(const QString& path);
     Q_INVOKABLE void stopRecording(const QString& source = QString());
     Q_INVOKABLE void toggleRecording(const QString& source = QString());

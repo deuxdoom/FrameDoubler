@@ -76,6 +76,7 @@ std::wstring wide(const std::string& text){
     return out;
 }
 std::wstring avError(int code){char buffer[AV_ERROR_MAX_STRING_SIZE]{};av_strerror(code,buffer,sizeof(buffer));return wide(buffer);}
+std::wstring tagPart(const std::wstring& tag){return tag.empty()?std::wstring():L"-"+tag;}
 std::wstring fileStamp(){
     const std::time_t now=std::time(nullptr);std::tm local{};localtime_s(&local,&now);
     wchar_t buffer[32]{};
@@ -1405,7 +1406,7 @@ bool LiveRecorder::start(const RecordingSettings& settings,std::wstring& error){
     }
     s.settings=settings;s.armed=true;s.failed=false;s.stoppedForDiskSpace=false;s.error.clear();s.note.clear();s.encoder.clear();
     s.framesBase=s.droppedBase=0;s.files=0;s.firstFrameUs=0;s.nextDueUs=0;s.lastSeconds=0;s.audioTrack=false;
-    s.baseName=std::wstring(brand::kFilePrefixW)+(settings.compareLayout?L"-Compare-":settings.vertical?L"-Vertical-":L"-")+fileStamp();
+    s.baseName=std::wstring(brand::kFilePrefixW)+tagPart(settings.gameTag)+(settings.compareLayout?L"-Compare-":settings.vertical?L"-Vertical-":L"-")+fileStamp();
     s.nextNumber=1;++s.started;
     framedoubler::log::info("live-recorder",std::format("armed directory={} bitrateMbps={} hevc={} fpsLimit={} audio={} microphone={}",
         utf8(settings.directory),settings.bitrateMbps,settings.hevc,settings.fpsLimit,settings.audio,
@@ -1472,7 +1473,7 @@ RecordingStatus LiveRecorder::status() const{
     return out;
 }
 
-bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error){
+bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error,const std::wstring& gameTag){
     error.clear();
     auto& s=*s_;
     std::lock_guard lock(s.m);
@@ -1490,7 +1491,7 @@ bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error)
         error=L"录制目录所在磁盘剩余空间不足，无法保存回放";return false;
     }
     auto job=std::make_shared<ReplaySave>();
-    job->path=uniqueFile(directory,std::wstring(brand::kFilePrefixW)+L"-Replay-"+fileStamp());
+    job->path=uniqueFile(directory,std::wstring(brand::kFilePrefixW)+tagPart(gameTag)+L"-Replay-"+fileStamp());
     const int64_t request=sink::recordingClockUs();
     framedoubler::log::info("live-recorder",std::format("replay save requested path={} buffered={:.2f}s bytes={}",utf8(job->path),buffer->coverage().seconds,buffer->coverage().bytes));
     try{

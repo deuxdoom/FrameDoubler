@@ -287,7 +287,7 @@ bool EngineController::setReplay(bool enabled,const RecordingSettings& options,s
     if(!enabled){replay_->stop();return true;}
     return replay_->start(options,error);
 }
-bool EngineController::saveReplay(const std::wstring& directory,std::wstring& error){return replay_->saveReplay(directory,error);}
+bool EngineController::saveReplay(const std::wstring& directory,std::wstring& error,const std::wstring& gameTag){return replay_->saveReplay(directory,error,gameTag);}
 RecordingStatus EngineController::replaySnapshot()const{return replay_->status();}
 void EngineController::startExport(const std::wstring& input,const std::wstring& output,PlayerOptions opts,bool hevc){
     if(opts.nodeOrder){

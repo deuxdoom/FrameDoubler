@@ -2,6 +2,9 @@
 #include "framedoubler/Brand.h"
 #include "../QmlPlayerBridge_p.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
+#include "framedoubler/engine/ClipTrim.h"
+#include <QPointer>
+#include <thread>
 
 namespace framedoubler::ui {
 // --- live recording of the processed picture --------------------------------
@@ -34,6 +37,7 @@ QVariantMap QmlPlayerBridge::replayState() const { return impl_->replayState; }
 engine::RecordingSettings QmlPlayerBridge::recordingOptions() const {
     engine::RecordingSettings options;
     options.directory = wideOf(recordingDirectory());
+    options.gameTag = captureGameTag().toStdWString();
     options.bitrateMbps = uint32_t(recordingBitrateMbps());
     options.hevc = recordingHevc();
     options.fpsLimit = uint32_t(std::max(0, recordingFpsLimit()));
@@ -156,12 +160,57 @@ QVariantList QmlPlayerBridge::captureArchive() const {
         const auto path = file.absoluteFilePath();
         if (QDir::fromNativeSeparators(active).compare(path, Qt::CaseInsensitive) == 0) continue;
         entries.emplaceBack(QVariantMap{{"name", file.fileName()}, {"path", path},
+                                         {"video", file.suffix().compare(QStringLiteral("mp4"), Qt::CaseInsensitive) == 0},
                                          {"date", QLocale().toString(file.lastModified(), QLocale::ShortFormat)},
                                          {"size", QLocale().formattedDataSize(file.size())}});
     }
     return entries;
 }
 
+QString QmlPlayerBridge::captureGameTag() const {
+    if (!isCapture()) return {};
+    const QString name = currentPresetName();
+    bool saved = false;
+    for (const auto& value : presets()) {
+        const auto preset = value.toMap();
+        if (!preset.value("builtin").toBool() && preset.value("name").toString() == name) { saved = true; break; }
+    }
+    if (!saved) return {};
+    QString clean;
+    for (const QChar c : name) clean += c.unicode() < 32 || QStringLiteral("<>:\"/\|?*").contains(c) ? QChar(u' ') : c;
+    clean = clean.simplified();
+    while (clean.endsWith(u'.')) clean.chop(1);
+    return clean.left(40).trimmed();
+}
+double QmlPlayerBridge::captureClipDuration(const QString& path) const {
+    const QFileInfo file(path);
+    if (!file.isFile() || file.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath()) return 0;
+    return engine::clipDuration(file.absoluteFilePath().toStdWString());
+}
+bool QmlPlayerBridge::trimCaptureClip(const QString& path, double start, double end) {
+    const QFileInfo file(path);
+    if (!file.isFile() || file.isSymLink() || file.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath() ||
+        !QDir::match(captureArtifactPatterns(true), file.fileName()) || !(end - start >= 1)) {
+        emit notice(tr("구간을 저장할 수 없습니다. 1초 이상 고르세요."), true);
+        return false;
+    }
+    const auto stamp = [](double s) { return QStringLiteral("%1m%2s").arg(int(s) / 60).arg(int(s) % 60, 2, 10, QChar(u'0')); };
+    QString target = file.dir().filePath(QStringLiteral("%1-Clip-%2-%3.mp4").arg(file.completeBaseName(), stamp(start), stamp(end)));
+    for (int n = 2; QFileInfo::exists(target) && n < 100; ++n)
+        target = file.dir().filePath(QStringLiteral("%1-Clip-%2-%3-%4.mp4").arg(file.completeBaseName(), stamp(start), stamp(end)).arg(n));
+    framedoubler::log::info("clip-trim", std::format("requested start={:.2f} end={:.2f} file={}", start, end, file.fileName().toStdString()));
+    QPointer<QmlPlayerBridge> self(this);
+    std::thread([self, input = file.absoluteFilePath().toStdWString(), target, start, end] {
+        const auto result = engine::trimClip(input, target.toStdWString(), start, end);
+        QMetaObject::invokeMethod(qApp, [self, result, target] {
+            if (!self) return;
+            if (result.ok) emit self->notice(self->tr("구간을 저장했습니다: %1 (%2–%3초, 시작은 키프레임에 맞춤)")
+                .arg(QFileInfo(target).fileName()).arg(result.start, 0, 'f', 1).arg(result.end, 0, 'f', 1), false);
+            else emit self->notice(self->tr("구간을 저장하지 못했습니다."), true);
+        }, Qt::QueuedConnection);
+    }).detach();
+    return true;
+}
 void QmlPlayerBridge::openCaptureArtifact(const QString& path) {
     const QFileInfo file(path);
     if (!file.isFile() || file.isSymLink()) return;
@@ -201,7 +250,7 @@ void QmlPlayerBridge::saveReplay(const QString& source) {
         return;
     }
     std::wstring error;
-    if (!impl_->engine.saveReplay(wideOf(recordingDirectory()), error)) {
+    if (!impl_->engine.saveReplay(wideOf(recordingDirectory()), error, captureGameTag().toStdWString())) {
         logRecordingRequest("replay-save", source, binding, impl_->lastShortcutKey, "refused");
         emit notice(uiText(error), true);
         return;
