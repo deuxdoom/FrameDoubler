@@ -449,12 +449,12 @@ VPage {
                         VRow {
                             label: qsTr("창 크기")
                             hint: qsTr("캡처 화면에 맞춘 크기입니다. 선택하면 바로 적용됩니다.")
-                            VSelect {
+                            VSeg {
                                 objectName: "set-window-size"
                                 options: Theme.windowSizePresets.map(preset => ({
                                     id: preset.id, label: String(preset.width)
-                                })).concat([{ id: "last", label: qsTr("记住上次大小") }])
-                                value: (options.find(o => o.id === framedoubler.preferences.windowSize) || options[0]).label
+                                })).concat([{ id: "last", label: qsTr("上次") }])
+                                current: (options.find(o => o.id === framedoubler.preferences.windowSize) || options[0]).id
                                 onPicked: id => {
                                     if (framedoubler.setPreference("windowSize", id)) root.windowSizePicked()
                                 }
