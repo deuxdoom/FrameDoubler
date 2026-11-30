@@ -290,6 +290,10 @@ struct QmlPlayerBridge::Impl {
     FilePreviewPlayer filePreview;
     int exportContainer=0;
     uint64_t exportNotifiedBatch=0;
+    // Unfinished conversions of the last session, offered back on the conversion page.
+    QJsonArray exportRestore;
+    QByteArray savedExportQueue;
+    QTimer* exportSaveTimer=nullptr;
     engine::ExportJobSnapshot exportSnapshot;
     engine::ExportOutputPreset exportOutputPreset = engine::ExportOutputPreset::Source;
     bool exportDlssFg = false;

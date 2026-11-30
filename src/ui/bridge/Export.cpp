@@ -234,4 +234,97 @@ QString QmlPlayerBridge::diagnosticsReport() const {
 }
 
 
+// --- unfinished conversions across sessions -------------------------------------------
+namespace {
+QString exportQueueFile(const std::filesystem::path& dataDir) {
+    return QString::fromStdWString((dataDir / L"export-queue.v1.json").wstring());
+}
+QJsonObject trackJson(const engine::ExportTrackSelection& selection) {
+    QJsonArray indices;
+    for (uint32_t i = 0; i < selection.count; ++i) indices.append(selection.indices[i]);
+    return QJsonObject{{"policy", int(selection.policy)}, {"indices", indices}};
+}
+bool trackFrom(const QJsonValue& value, engine::ExportTrackSelection& selection) {
+    const auto object = value.toObject();
+    selection = {};
+    selection.policy = static_cast<engine::ExportTrackPolicy>(object.value("policy").toInt(int(engine::ExportTrackPolicy::All)));
+    for (const auto& index : object.value("indices").toArray()) {
+        if (selection.count >= selection.indices.size()) return false;
+        selection.indices[selection.count++] = index.toInt(-1);
+    }
+    return selection.valid();
+}
+}
+void QmlPlayerBridge::loadExportRestore() {
+    QFile file(exportQueueFile(impl_->dataDir));
+    if (!file.open(QIODevice::ReadOnly)) return;
+    const auto data = file.readAll();
+    impl_->savedExportQueue = data;
+    impl_->exportRestore = QJsonDocument::fromJson(data).object().value("items").toArray();
+    if (!impl_->exportRestore.isEmpty())
+        framedoubler::log::info("export-restore", std::format("unfinished conversions offered={}", impl_->exportRestore.size()));
+}
+void QmlPlayerBridge::saveExportQueue() {
+    QJsonArray items;
+    for (const auto& item : impl_->exportQueue.queue().items()) {
+        if (item.state == engine::ExportItemState::Done) continue;
+        const QString input = QString::fromStdWString(item.input);
+        const QFileInfo source(input);
+        items.append(QJsonObject{{"input", input}, {"output", item.explicitOutput ? QString::fromStdWString(item.output) : QString()},
+                                 {"start", item.start}, {"end", item.end}, {"audio", trackJson(item.media.audio)},
+                                 {"subtitles", trackJson(item.media.subtitles)}, {"size", double(source.size())},
+                                 {"modified", double(source.lastModified().toMSecsSinceEpoch())}});
+    }
+    // Entries not restored yet stay offered until the user restores or discards them.
+    for (const auto& pending : impl_->exportRestore) items.append(pending);
+    const auto data = QJsonDocument(QJsonObject{{"items", items}}).toJson(QJsonDocument::Compact);
+    if (data == impl_->savedExportQueue) return;
+    QSaveFile file(exportQueueFile(impl_->dataDir));
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+        framedoubler::log::warn("export-restore", "unfinished conversions not saved");
+        return;
+    }
+    impl_->savedExportQueue = data;
+}
+int QmlPlayerBridge::exportRestoreCount() const { return int(impl_->exportRestore.size()); }
+void QmlPlayerBridge::discardExportRestore() {
+    impl_->exportRestore = {};
+    saveExportQueue();
+    emit exportChanged();
+}
+void QmlPlayerBridge::restoreExportQueue() {
+    auto& queue = impl_->exportQueue.queue();
+    int restored = 0, missing = 0, changed = 0, duplicate = 0;
+    const auto pending = std::exchange(impl_->exportRestore, {});
+    for (const auto& value : pending) {
+        const auto entry = value.toObject();
+        const QString input = entry.value("input").toString();
+        const QFileInfo source(input);
+        if (input.isEmpty() || !source.isFile()) { ++missing; continue; }
+        const bool queued = std::any_of(queue.items().begin(), queue.items().end(), [&](const auto& item) {
+            return item.state != engine::ExportItemState::Done && QString::fromStdWString(item.input).compare(source.absoluteFilePath(), Qt::CaseInsensitive) == 0;
+        });
+        if (queued) { ++duplicate; continue; }
+        const qulonglong id = impl_->exportQueue.addFile(source.absoluteFilePath(), entry.value("output").toString());
+        if (!id) { ++missing; continue; }
+        const bool same = qint64(entry.value("size").toDouble()) == source.size() &&
+                          qint64(entry.value("modified").toDouble()) == source.lastModified().toMSecsSinceEpoch();
+        if (!same) { ++changed; ++restored; continue; }
+        queue.setTrim(id, entry.value("start").toDouble(), entry.value("end").toDouble());
+        engine::ExportTrackSelection audio, subtitles;
+        if (trackFrom(entry.value("audio"), audio)) queue.setTracks(id, true, audio);
+        if (trackFrom(entry.value("subtitles"), subtitles)) queue.setTracks(id, false, subtitles);
+        ++restored;
+    }
+    impl_->exportQueue.refresh();
+    framedoubler::log::info("export-restore", std::format("restored={} missing={} changed={} duplicate={}", restored, missing, changed, duplicate));
+    QString text = tr("변환 대기열 %1개를 복원했습니다.").arg(restored);
+    if (missing) text += QLatin1Char(' ') + tr("원본을 찾지 못한 %1개는 뺐습니다.").arg(missing);
+    if (changed) text += QLatin1Char(' ') + tr("원본이 바뀐 %1개는 구간과 트랙을 처음 값으로 두었습니다.").arg(changed);
+    if (duplicate) text += QLatin1Char(' ') + tr("이미 대기열에 있는 %1개는 다시 넣지 않았습니다.").arg(duplicate);
+    emit notice(text, missing > 0);
+    saveExportQueue();
+    emit exportChanged();
+}
+
 } // namespace framedoubler::ui

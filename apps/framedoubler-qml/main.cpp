@@ -1051,6 +1051,10 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
             // Test switch: presses Settings → Components → Update after N ms.
             const int ms = args.at(++i).toInt();
             QTimer::singleShot(ms, &bridge, [&bridge] { emit bridge.navigate(QStringLiteral("runtime-update")); });
+        } else if (a == QLatin1String("--export-restore-at") && hasValue) {
+            // Test switch: presses the conversion page's Restore after N ms.
+            const int ms = args.at(++i).toInt();
+            QTimer::singleShot(ms, &bridge, [&bridge] { bridge.restoreExportQueue(); });
         } else if (a == QLatin1String("--output-cap") && hasValue) {
             // Test switch: set the output cap so the automatic multiplier has a target.
             // `<fps>` = custom cap, `display` = follow the monitor, `off` = disabled.

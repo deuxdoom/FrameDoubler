@@ -501,6 +501,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantMap exportSelectedInfo READ exportSelectedInfo NOTIFY exportChanged)
     Q_PROPERTY(int exportContainer READ exportContainer WRITE setExportContainer NOTIFY exportChanged)
     Q_PROPERTY(int exportReadyCount READ exportReadyCount NOTIFY exportChanged)
+    Q_PROPERTY(int exportRestoreCount READ exportRestoreCount NOTIFY exportChanged)
     Q_PROPERTY(QVariantList exportTracks READ exportTracks NOTIFY exportChanged)
     Q_PROPERTY(int exportAudioPolicy READ exportAudioPolicy NOTIFY exportChanged)
     Q_PROPERTY(int exportSubtitlePolicy READ exportSubtitlePolicy NOTIFY exportChanged)
@@ -1160,6 +1161,9 @@ public:
     QVariantMap exportSelectedInfo() const;
     int exportContainer() const;void setExportContainer(int value);
     int exportReadyCount() const;
+    int exportRestoreCount() const;
+    Q_INVOKABLE void restoreExportQueue();
+    Q_INVOKABLE void discardExportRestore();
     QVariantList exportTracks() const;
     int exportAudioPolicy() const;int exportSubtitlePolicy() const;
     bool exportSelectionEditable() const;
@@ -1542,6 +1546,8 @@ private:
     bool commitColour(const engine::ColorSettings& colour);
     // Reads the export job's snapshot and emits exportChanged.
     void pollExport();
+    void loadExportRestore();
+    void saveExportQueue();
     // Pushes a stored preference to whatever consumes it (
     // audio endpoint). Called after load and after every accepted change.
     void applyPreference(const QString& key);

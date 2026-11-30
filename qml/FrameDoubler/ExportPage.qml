@@ -218,10 +218,30 @@ VPage {
             VButton { objectName: "export-add-files"; text: qsTr("添加"); iconName: "plus"; onClicked: framedoubler.addExportFilesDialog() }
             VButton { objectName: "export-clear-queue"; ghost: true; text: framedoubler.exportRunning ? qsTr("清空等待") : qsTr("清空"); onClicked: framedoubler.exportQueueModel.clearWaiting() }
         }
+        Rectangle {
+            id: restoreBar
+            objectName: "export-restore-bar"
+            visible: framedoubler.exportRestoreCount > 0
+            x: 8; y: queueHead.y + queueHead.height + 6; width: parent.width - 16
+            height: visible ? restoreRow.implicitHeight + 16 : 0
+            radius: 8; color: Theme.accentSoft
+            RowLayout {
+                id: restoreRow
+                anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
+                Text {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: qsTr("지난번에 끝내지 못한 변환 %1개가 있습니다.").arg(framedoubler.exportRestoreCount)
+                    color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
+                }
+                VButton { objectName: "export-restore"; primary: true; text: qsTr("복원"); onClicked: framedoubler.restoreExportQueue() }
+                VButton { objectName: "export-restore-discard"; ghost: true; text: qsTr("버리기"); onClicked: framedoubler.discardExportRestore() }
+            }
+        }
         ListView {
             id: queueList
             objectName: "export-queue-list"
-            anchors { top: queueHead.bottom; topMargin: 6; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
+            anchors { top: restoreBar.visible ? restoreBar.bottom : queueHead.bottom; topMargin: 6; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
             clip: true
             spacing: 4
             model: framedoubler.exportQueueModel

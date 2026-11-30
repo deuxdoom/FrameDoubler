@@ -131,6 +131,10 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     impl_->engine.setFullscreenMemoryProtection(impl_->prefBool("fullscreenMemoryProtection",false));
     applyPreference(QStringLiteral("fullscreenFrameStats"));
     connect(&impl_->exportQueue,&QmlExportQueueModel::changed,this,&QmlPlayerBridge::exportChanged);
+    loadExportRestore();
+    impl_->exportSaveTimer=new QTimer(this);impl_->exportSaveTimer->setSingleShot(true);impl_->exportSaveTimer->setInterval(500);
+    connect(impl_->exportSaveTimer,&QTimer::timeout,this,&QmlPlayerBridge::saveExportQueue);
+    connect(this,&QmlPlayerBridge::exportChanged,impl_->exportSaveTimer,qOverload<>(&QTimer::start));
     connect(&impl_->exportQueue,&QmlExportQueueModel::changed,this,[this]{
         const QString previewed=impl_->filePreview.path();if(previewed.isEmpty())return;
         for(const auto& item:impl_->exportQueue.queue().items())if(utf8Of(item.input)==previewed)return;
@@ -743,6 +747,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
 }
 
 QmlPlayerBridge::~QmlPlayerBridge() {
+    saveExportQueue();
     // Before anything is torn down: this reads the playback position.
     // The overlay is a child window: it has to go before the video window does.
     flushHdrMemory();
