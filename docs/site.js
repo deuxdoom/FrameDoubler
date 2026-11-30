@@ -20,6 +20,9 @@ const english = {
   "benchmarkFpsOn": "Avg. submission rate · NR on (fps)",
   "benchmarkSetup": "All three apps used 4K60 NV12 capture, NVIDIA VFG 2× on High, and automatic duplicate frame removal.",
   "benchmarkMethod": "Each app ran five times with NR off and five times with it on. Latency is the five-run average, with the shortest and longest run below it. Measurements start 10 seconds after capture begins, and latency runs from the capture callback to the return of Present. Submission rates are five-run averages rounded to one decimal place.",
+  "benchmarkMore": "The report covers the method, measurement error, aggregation rules, statistics and all 30 runs. The raw data and analysis script let you recompute every number yourself.",
+  "benchmarkReport": "Measurement report (PDF)",
+  "benchmarkData": "Raw data and scripts (ZIP, 8.8 MB)",
   "screens": "App tour",
   "guide": "Setup",
   "setup": "Installation and setup",
@@ -162,6 +165,9 @@ const strings = [...document.querySelectorAll("[data-copy]")].map(element => ({
 const accessibleNames = [...document.querySelectorAll("[data-label]")].map(element => ({
   element, ko: element.getAttribute("aria-label"), en: labels[element.dataset.label]
 }));
+const localizedLinks = [...document.querySelectorAll("[data-href-en]")].map(element => ({
+  element, ko: element.getAttribute("href"), en: element.dataset.hrefEn
+}));
 const languageButtons = [...document.querySelectorAll("[data-lang]")];
 const tiles = [...document.querySelectorAll(".tile")];
 const viewer = document.querySelector("#viewer");
@@ -232,6 +238,7 @@ function setLanguage(value) {
     ? "FrameDoubler · 콘솔 게임을 위한 실시간 프레임 생성"
     : "FrameDoubler · Real-time frame generation for console play";
   for (const {element, ko, en} of strings) element.textContent = value === "en" ? en : ko;
+  for (const {element, ko, en} of localizedLinks) element.setAttribute("href", value === "en" ? en : ko);
   for (const {element, ko, en} of accessibleNames) {
     element.setAttribute("aria-label", value === "en" ? en : ko);
     if (element.hasAttribute("title")) element.title = value === "en" ? en : ko;

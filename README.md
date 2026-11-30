@@ -97,6 +97,8 @@ FrameDoubler의 평균 지연은 Veyra보다 약 14~16ms 짧았습니다. NR 화
 
 세 앱 모두 4K60 NV12 캡처에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했습니다. 앱마다 NR 끔·켬을 각각 5회 실행했습니다. 지연은 5회 평균이고 괄호 안은 가장 짧은 회차와 가장 긴 회차입니다. 첫 캡처 10초 이후를 측정했으며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 5회 평균을 소수 첫째 자리까지 표시했습니다.
 
+측정 방법, 오차, 집계 기준, 통계 분석과 30회 전체 결과는 [측정 보고서(PDF)](docs/benchmark/FrameDoubler-3.1.3-4K60-benchmark-ko.pdf)에 정리했습니다([영어판](docs/benchmark/FrameDoubler-3.1.3-4K60-benchmark-en.pdf)). [원자료와 계산 스크립트(ZIP, 8.8MB)](docs/benchmark/FrameDoubler-3.1.3-4K60-benchmark-data.zip)로 같은 숫자를 직접 다시 계산할 수 있습니다.
+
 ---
 
 <a id="usage"></a>

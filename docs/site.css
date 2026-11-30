@@ -135,6 +135,9 @@ h1 em { color: var(--light-accent); font-style: normal; }
 .benchmark-table td { white-space: nowrap; }
 .benchmark-table :is(th, td):nth-child(2) { color: var(--light-accent); }
 .benchmark-note { margin-top: 14px; max-width: 100ch; font-size: .875rem; }
+.benchmark-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.button.compact.quiet { color: var(--text); border-color: #3b464d; }
+.button.compact.quiet:hover { background: var(--raised); border-color: var(--dim); }
 .tour { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: auto; gap: 12px; }
 .tile { position: relative; display: grid; grid-template-rows: auto 1fr; min-width: 0; padding: 0; overflow: hidden; text-align: left; color: var(--text); font: inherit; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: zoom-in; transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
 .tile:hover, .tile:focus-visible { border-color: #b06648; box-shadow: 0 14px 34px #0008, 0 0 26px #ff754826; transform: translateY(-2px); }
