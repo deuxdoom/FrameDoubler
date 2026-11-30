@@ -1763,7 +1763,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 const auto code=testRemoval?HRESULT_FROM_WIN32(ERROR_NO_SUCH_DEVICE):captureSource.lastFailureCode();
                 const auto detail=testRemoval?source::captureFailureAdvice(code):captureSource.errorMessage();
                 if(source::isCaptureDisconnect(code))captureDisconnectReason=detail;
-                const auto decision=captureRetries.afterFailure(now,testRemoval||captureSource.deviceRemoved(),testCaptureRelease||captureSource.noVideoAfterRun());
+                const bool noVideoAfterRun=testCaptureRelease||captureSource.noVideoAfterRun();
+                const auto decision=captureRetries.afterFailure(now,testRemoval||captureSource.deviceRemoved(),noVideoAfterRun);
                 const bool exhausted=decision.limit!=CaptureReconnectBudget::Limit::None;
                 const char* limit=decision.limit==CaptureReconnectBudget::Limit::DeviceRemovals?"device-removals":
                     decision.limit==CaptureReconnectBudget::Limit::NoVideoAfterRelease?"no-video-after-release":
@@ -1779,7 +1780,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 }
                 if(exhausted){
                     const auto& reason=captureDisconnectReason.empty()?detail:captureDisconnectReason;
-                    std::wstring message=decision.limit==CaptureReconnectBudget::Limit::NoVideoAfterRelease
+                    std::wstring message=decision.limit==CaptureReconnectBudget::Limit::NoVideoAfterRelease&&noVideoAfterRun
                         ?L"重新打开采集设备后仍没有画面。请重新插拔采集卡或重启 FrameDoubler 后重试。"
                         :L"自动重连已停止。请检查采集设备和输入信号，然后手动重试。";
                     if(!reason.empty())message+=L"\n"+reason;
@@ -2444,11 +2445,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         }
                         status(isCapture?L"采集信号中断，请检查设备连接或格式":source.errorMessage().empty()?L"视频解码或时间戳错误":source.errorMessage(),true);break;}
                     if(physicalCapture&&captureRetries.attempts()&&frame&&frame!=cachedFrame){
-                        log::info("capture-reconnect",std::format("first valid frame after attempt={}",captureRetries.attempts()));
-                        captureRetries.frameDelivered();
-                        captureDisconnectReason.clear();
-                        {std::lock_guard lock(mutex_);snapshot_.captureRecovering=false;snapshot_.captureReconnectAttempts=0;}
-                        status(L"采集卡已自动重连，画面已恢复");
+                        const auto attempt=captureRetries.attempts();
+                        const auto recovery=captureRetries.frameDelivered(Clock::now());
+                        if(recovery==CaptureReconnectBudget::FrameRecovery::FirstFrame){
+                            log::info("capture-reconnect",std::format("first valid frame after attempt={}",attempt));
+                            {std::lock_guard lock(mutex_);snapshot_.captureRecovering=false;}
+                            status(L"采集卡已自动重连，画面已恢复");
+                        }else if(recovery==CaptureReconnectBudget::FrameRecovery::Stable){
+                            captureDisconnectReason.clear();
+                            {std::lock_guard lock(mutex_);snapshot_.captureReconnectAttempts=0;}
+                            log::info("capture-reconnect",std::format("video stable after attempt={}",attempt));
+                        }
                     }
                 }
                 const bool nativeCapture=physicalCapture&&activeSource->info().videoDecodePath=="decklink";
