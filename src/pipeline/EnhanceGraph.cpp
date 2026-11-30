@@ -190,6 +190,12 @@ bool EnhanceGraph::warmCapture()
     const auto initialEpoch=epoch_;
     const bool evaluated=process(nullptr,0,true,scratch);
     if(!ring_->waitIdle()||!evaluated)return false;
+    // The reset pass does not expose a generated lease to resolveFrame.
+    if(vfgBackend_&&scratch.fgEvaluated&&
+       vfgBackend_->submissionState(scratch.genSlot)==VfgBackend::SubmissionState::Failed){
+        failedBackend_=engine::FailedBackend::Fg;
+        return false;
+    }
     // The synthetic input activates lazy SDK work. Reset every temporal stage
     // again on the real input, and start its timeline from the first frame.
     realFrameIndex_=0;epoch_=initialEpoch;prevValid_=false;prevPtsMs_=0;

@@ -127,13 +127,15 @@ bool NgxCoreHost::initialize(ID3D12Device* device,
         common.LoggingInfo.DisableOtherLoggingSinks = true;
     }
 
+    const auto started = std::chrono::steady_clock::now();
     uint32_t sehCode = 0;
     const NVSDK_NGX_Result result = CallInitWithProjectId(projectId, NVSDK_NGX_ENGINE_TYPE_CUSTOM,
         engineVersion, runtimeDir.c_str(), device, &common, NVSDK_NGX_Version_API, sehCode);
     initResult_ = static_cast<uint64_t>(result);
 
-    framedoubler::log::info("ngx", std::format("core-host: Init_with_ProjectID result={} seh={} runtimeDirLen={} projectId={} priorityDirLen={}",
-        framedoubler::ngxResultString(initResult_), sehCode, runtimeDir.size(), projectId, priorityDirectory.size()));
+    framedoubler::log::info("ngx", std::format("core-host: Init_with_ProjectID result={} seh={} runtimeDirLen={} projectId={} priorityDirLen={} elapsedMs={:.3f}",
+        framedoubler::ngxResultString(initResult_), sehCode, runtimeDir.size(), projectId, priorityDirectory.size(),
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()));
 
     if (result != NVSDK_NGX_Result_Success) {
         status = Status::DeviceFailure;
