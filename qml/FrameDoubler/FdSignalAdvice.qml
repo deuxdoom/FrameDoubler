@@ -124,7 +124,7 @@ Rectangle {
     function proposalText(p) {
         const parts = []
         if (p.dedup) parts.push(qsTr("중복 프레임 제거를 자동으로 켭니다."))
-        if (p.setGame) parts.push(qsTr("게임 프레임률을 %1 FPS로 맞춥니다.").arg(p.gameFps))
+        if (p.setGame) parts.push(qsTr("게임 프레임률 설정을 %1 FPS로 바꿉니다.").arg(p.gameFps))
         if (p.changes.indexOf("target") >= 0) {
             if (p.target === "off") parts.push(qsTr("帧生成") + " → " + qsTr("꺼짐"))
             else if (advice.adaptive || p.multiplier < 2)

@@ -129,7 +129,8 @@ QString translateWhole(const CatalogTranslator& t, const QString& s) {
         for (int i = 1; i < p.pieces.size(); ++i) {
             const QString filled = m.captured(i);
             // A slot holding Chinese text of its own (a nested message) is translated too.
-            out += hasHan(filled) ? translateWhole(t, filled) : filled;
+            const QString translated = filled != s && hasHan(filled) ? translateWhole(t, filled) : QString();
+            out += translated.isEmpty() ? filled : translated;
             out += p.pieces[i];
         }
         return out;

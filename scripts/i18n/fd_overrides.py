@@ -637,6 +637,22 @@ OVERRIDES.update({
 KEEP_OTHER_LANGUAGES |= {"人脸识别 · 全部美颜节点共用", "没有调色节点"}
 KEEP_OTHER_LANGUAGES |= set(CONVERSION_TERMS)
 
+OVERRIDES.update({
+    "采集卡驱动仍在释放上一会话，请稍后手动重试": ("캡처 카드 드라이버가 이전 연결을 정리 중입니다. 잠시 뒤 다시 연결하세요.", "The capture driver is releasing the previous session. Reconnect in a moment."),
+    "当前非 NVIDIA 适配器：NR、NVIDIA 超分与 DLSS 已禁用": ("현재 GPU에서는 NR, NVIDIA 초해상도, DLSS를 사용할 수 없습니다.", "NR, NVIDIA super resolution, and DLSS are unavailable on the current GPU."),
+    "当前画面格式不支持自动识别 HUD": ("이 영상 형식에서는 HUD를 자동으로 감지할 수 없습니다.", "Automatic HUD detection is unavailable for this video format."),
+    "显存不足，无法识别 HUD": ("GPU 메모리가 부족해 HUD를 감지할 수 없습니다.", "There is not enough GPU memory to detect the HUD."),
+    "无法读取画面，HUD 识别已停止": ("영상을 읽지 못해 HUD 감지를 중단했습니다.", "Could not read the picture. HUD detection stopped."),
+    "无法读取画面，画质测试已停止": ("영상을 읽지 못해 화질 시험을 중단했습니다.", "Could not read the picture. The quality test stopped."),
+    "画质测试需要 SDR 画面：请先关闭 HDR 输出": ("화질 시험에는 SDR 영상이 필요합니다. HDR 출력을 끄세요.", "The quality test requires SDR. Turn off HDR output."),
+    "当前画面格式不支持画质测试": ("이 영상 형식에서는 화질을 시험할 수 없습니다.", "The quality test is unavailable for this video format."),
+    "显存不足，画质测试已停止": ("GPU 메모리가 부족해 화질 시험을 중단했습니다.", "The quality test stopped because GPU memory ran out."),
+    "没有收到画面，无法测试画质": ("입력 영상이 없어 화질을 시험할 수 없습니다.", "No incoming picture is available for the quality test."),
+    "没有生成的帧可以比较：请先打开补帧（2 倍或以上）": ("비교할 생성 프레임이 없습니다. 프레임 생성을 2X 이상으로 켜세요.", "No generated frames to compare. Turn on frame generation at 2X or higher."),
+    "对比片段着色器加载失败": ("비교 영상용 셰이더를 불러오지 못했습니다.", "Could not load the comparison clip shader."),
+    "无法保留解码帧": ("디코딩한 프레임을 보관하지 못했습니다.", "Could not retain the decoded frame."),
+})
+
 
 # Short right-panel descriptions in every language (2026-11-28).
 for _key, _texts in json.loads(Path(__file__).with_name("fd_short_hints.json").read_text(encoding="utf-8")).items():

@@ -95,7 +95,7 @@ void QmlPlayerBridge::setExportRateControl(int value) {
 }
 
 QString QmlPlayerBridge::exportPresetName() const {
-    return impl_->exportPresetName.empty() ? tr("当前播放设置") : utf8Of(impl_->exportPresetName);
+    return impl_->exportPresetName.empty() ? tr("현재 효과 설정") : utf8Of(impl_->exportPresetName);
 }
 
 int QmlPlayerBridge::exportSrTargetIndex() const {
@@ -189,7 +189,7 @@ QVariantList QmlPlayerBridge::presetChoices() const {
     // One list for both kinds; the label carries the distinction so the export page
     // can offer "any preset" without a second control.
     QVariantList out;
-    out << QVariantMap{{"id", QStringLiteral("-1")}, {"label", tr("当前播放设置")}};
+    out << QVariantMap{{"id", QStringLiteral("-1")}, {"label", tr("현재 효과 설정")}};
     const auto& entries = impl_->facade.presets().entries();
     for (size_t i = 0; i < entries.size(); ++i) {
         QVariantMap item;

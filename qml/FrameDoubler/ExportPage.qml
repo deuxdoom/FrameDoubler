@@ -24,7 +24,7 @@ VPage {
     function stateText(state, progress, inspecting) {
         if (state === "ready") return inspecting ? qsTr("正在读取轨道…") : qsTr("待导出")
         if (state === "queued") return qsTr("等待导出")
-        if (state === "running") return qsTr("导出中 ") + (progress * 100).toFixed(0) + "%"
+        if (state === "running") return qsTr("변환 중 %1%").arg((progress * 100).toFixed(0))
         return ({done: qsTr("已完成"), failed: qsTr("失败 · 点击重试"), cancelled: qsTr("已取消 · 可重新开始")})[state] || state
     }
     function preview(id) {
@@ -75,7 +75,7 @@ VPage {
     }
     readonly property var infoRows: {
         const i = framedoubler.exportSelectedInfo
-        const rows = i && i.error ? [[qsTr("失败"), i.error]] : []
+        const rows = i && i.error ? [[qsTr("错误"), i.error]] : []
         if (!i || !i.codec) return rows
         rows.push(
             [qsTr("文件"), i.name],
@@ -833,7 +833,14 @@ VPage {
                     objectName: "export-eta"
                     visible: !root.compact
                     Layout.maximumWidth: root.geometry.footer.width * 0.45
-                    text: framedoubler.exportRunning ? qsTr("已编码 ") + framedoubler.exportEncoded + qsTr(" 帧") + (framedoubler.exportPaused ? qsTr(" · 已暂停") : framedoubler.exportEtaSeconds > 0 ? qsTr(" · 当前文件剩余约 ") + framedoubler.formatTime(framedoubler.exportEtaSeconds) : "") + qsTr(" · 等待 ") + framedoubler.exportQueueCount + qsTr(" 项") : qsTr("取消后可重新开始；已完成文件会跳过。")
+                    text: {
+                        if (!framedoubler.exportRunning) return qsTr("取消后可重新开始；已完成文件会跳过。")
+                        const steps = [qsTr("인코딩 %1프레임 · 대기 %2개").arg(framedoubler.exportEncoded).arg(framedoubler.exportQueueCount)]
+                        if (framedoubler.exportPaused) steps.push(qsTr("已暂停"))
+                        else if (framedoubler.exportEtaSeconds > 0)
+                            steps.push(qsTr("현재 파일 남은 시간 약 %1").arg(framedoubler.formatTime(framedoubler.exportEtaSeconds)))
+                        return steps.join(" · ")
+                    }
                     color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11; elide: Text.ElideRight
                 }
                 Rectangle {

@@ -629,7 +629,7 @@ bool QmlPlayerBridge::startCaptureSession() {
     }
     if(device<0){emit notice(tr("请先选择采集设备和格式"),true);return false;}
     if(!format){emit notice(i.captureFormatKey.empty()&&i.capturePrefs.formatKey.empty()?tr("请先选择分辨率和像素格式"):tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"),true);return false;}
-    if(!format->supported){emit notice(tr("设备提供此格式，但当前播放器不支持其尺寸或像素布局，请选择其他格式"),true);return false;}
+    if(!format->supported){emit notice(tr("이 앱에서 처리할 수 없는 캡처 형식입니다. 다른 해상도나 픽셀 형식을 고르세요."),true);return false;}
     const int audio = i.captureAudioMissing ? source::kCaptureAudioDisabled : i.captureAudioChoice;
     const unsigned audioChannels = i.captureAudioMissing ? 0u : i.captureAudioChannels;
     const source::CaptureDevice* audioDevice =

@@ -1,4 +1,4 @@
-"""Collect every Chinese source string into i18n/catalog.json, keeping existing translations.
+"""Collect Chinese and Korean source strings into i18n/catalog.json, keeping existing translations.
 
 usage: python -B scripts/i18n/extract.py [--check]
 
@@ -20,8 +20,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / 'i18n/catalog.json'
-LANGS = ('zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'pt-BR', 'ru')
-HAN = re.compile('[一-鿿]')
+LANGS = ('zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'nl', 'de', 'es', 'fr', 'it', 'pt-BR', 'tr', 'ar', 'pl', 'ru')
+HAN = re.compile('[\u3400-\u9fff]')
+HANGUL = re.compile('[\uac00-\ud7a3]')
+QT_ARGUMENT = re.compile(r'%(?:L)?[1-9][0-9]?(?![0-9])')
+PERCENT_VALUE = re.compile(r'(?<![%0-9])([0-9]+)\s*%(?![0-9])')
 ESC = {'n': '\n', 't': '\t', '"': '"', "'": "'", '\\': '\\', '0': '\0'}
 
 
@@ -113,7 +116,7 @@ def collect():
     found = {}
 
     def add(s, where, ctx=''):
-        if s and HAN.search(s):
+        if s and (HAN.search(s) or HANGUL.search(s)):
             found.setdefault((s, ctx), where)
 
     for f in sorted((ROOT / 'qml/FrameDoubler').glob('*.qml')):
@@ -144,7 +147,7 @@ def collect():
 
 
 def placeholders(s):
-    return (len(re.findall(r'\{[^{}]*\}', s)), sorted(set(re.findall(r'%\d', s))))
+    return len(re.findall(r'\{[^{}]*\}', s)), set(QT_ARGUMENT.findall(s))
 
 
 def main():
@@ -168,13 +171,18 @@ def main():
     problems = 0
     missing = {lang: 0 for lang in LANGS}
     for e in entries:
-        want = placeholders(e['zh'])
+        source = e['zh']
+        braces, args = placeholders(source)
         for lang in LANGS:
             t = e[lang]
             if not t:
-                missing[lang] += 1
+                if not (lang.startswith('zh') and HAN.search(source)) and not e['en']:
+                    missing[lang] += 1
                 continue
-            if placeholders(t) != want:
+            translated_braces, translated_args = placeholders(t)
+            if lang == 'tr':
+                translated_args -= {'%' + n for n in PERCENT_VALUE.findall(source)} - args
+            if translated_braces != braces or translated_args != args:
                 problems += 1
                 print(f'placeholder mismatch [{lang}] {e["zh"]!r} -> {t!r}')
     print(f'entries={len(entries)} dropped={sorted(set(old) - set(found))[:8]} missing={missing} placeholder problems={problems}')
