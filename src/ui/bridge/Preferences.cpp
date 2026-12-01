@@ -608,6 +608,11 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         return false;
     }
     if (impl_->prefs.value(key) == stored) return true;
+    if (key == u"fdSignalAdviceUndo") {
+        impl_->prefs[key] = stored;
+        emit preferencesChanged();
+        return true;
+    }
     const auto previous = impl_->prefs;
     impl_->prefs[key] = stored;
     if (!impl_->savePrefs()) {

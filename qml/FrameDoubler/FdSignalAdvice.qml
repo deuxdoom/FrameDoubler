@@ -50,9 +50,10 @@ Rectangle {
 
     function sample() {
         const rate = Number(framedoubler.contentRate)
-        const list = rate === advice.sampledRate ? advice.samples.slice(-5) : []
+        const sample = framedoubler.fdLiveStats() || ({})
+        const list = rate === advice.sampledRate && sample.sessionId === advice.last.sessionId ? advice.samples.slice(-5) : []
         advice.sampledRate = rate
-        list.push(framedoubler.fdLiveStats() || ({}))
+        list.push(sample)
         advice.samples = list
     }
     Timer {
@@ -74,9 +75,9 @@ Rectangle {
     }
     function apply() {
         const p = advice.proposal
-        if (!p || p.changes.length === 0) return
-        framedoubler.setPreference("fdSignalAdviceUndo", JSON.stringify({
-            session: Number(advice.last.sessionId || -1), contentRate: Number(framedoubler.contentRate),
+        if (!p || p.changes.length === 0 || !advice.last.sessionId) return
+        if (!advice.undoState) framedoubler.setPreference("fdSignalAdviceUndo", JSON.stringify({
+            session: Number(advice.last.sessionId), contentRate: Number(framedoubler.contentRate),
             gameFps: Number(framedoubler.preferences.fdGameFps || 30), fgOn: framedoubler.fgEnabled === true,
             multiplier: Number(framedoubler.fgMultiplier || 1), rateMode: Number(framedoubler.outputRateMode),
             customFps: Number(framedoubler.outputCustomFps) }))
@@ -125,7 +126,7 @@ Rectangle {
         if (p.dedup) parts.push(qsTr("중복 프레임 제거를 자동으로 켭니다."))
         if (p.setGame) parts.push(qsTr("게임 프레임률을 %1 FPS로 맞춥니다.").arg(p.gameFps))
         if (p.changes.indexOf("target") >= 0) {
-            if (p.target === "off") parts.push(qsTr("게임이 이미 %1 FPS라서 프레임 생성을 끕니다.").arg(p.gameFps))
+            if (p.target === "off") parts.push(qsTr("帧生成") + " → " + qsTr("꺼짐"))
             else if (advice.adaptive || p.multiplier < 2)
                 parts.push(qsTr("프레임 생성으로 %1 FPS를 출력합니다.").arg(Math.round(Advice.targetFps(p.target, advice.refreshHz))))
             else parts.push(qsTr("프레임 생성 %1X로 %2 FPS를 출력합니다.").arg(p.multiplier)

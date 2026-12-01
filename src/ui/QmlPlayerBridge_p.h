@@ -577,6 +577,7 @@ struct QmlPlayerBridge::Impl {
             return;
         }
         prefs = doc.object().toVariantMap();
+        prefs.remove(QStringLiteral("fdSignalAdviceUndo"));
         // Keys saved by 3.0.0 carry PushFPS's "push" prefix.
         for (const auto& key : prefs.keys()) {
             if (key.size() < 5 || !key.startsWith(u"push") || !key.at(4).isUpper()) continue;
@@ -598,7 +599,9 @@ struct QmlPlayerBridge::Impl {
         if(ec)return false;
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly)) return false;
-        const auto bytes = QJsonDocument(QJsonObject::fromVariantMap(prefs)).toJson(QJsonDocument::Indented);
+        auto saved = QJsonObject::fromVariantMap(prefs);
+        saved.remove(QStringLiteral("fdSignalAdviceUndo"));
+        const auto bytes = QJsonDocument(saved).toJson(QJsonDocument::Indented);
         if (file.write(bytes) != bytes.size()) return false;
         return file.commit();
     }

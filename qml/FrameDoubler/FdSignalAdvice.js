@@ -24,7 +24,7 @@ function read(samples, dedupOn, need) {
     var first = list[0], lo = 1e9, hi = 0, content = []
     for (i = 0; i < list.length; ++i) {
         var s = list[i], c = num(s.captureFps)
-        if (num(s.sourceWidth) !== num(first.sourceWidth) || num(s.sourceHeight) !== num(first.sourceHeight)
+        if (s.sessionId !== first.sessionId || num(s.sourceWidth) !== num(first.sourceWidth) || num(s.sourceHeight) !== num(first.sourceHeight)
                 || (s.hdr === true) !== (first.hdr === true)) return { state: "changing" }
         lo = Math.min(lo, c); hi = Math.max(hi, c)
         content.push(num(s.contentFps))
@@ -61,9 +61,10 @@ function recommend(r, s) {
     if ((g === 30 || g === 40 || g === 60) && g !== num(s.gameFpsPref)) { out.setGame = true; out.changes.push("game") }
     if (s.fgPossible !== true || s.target === "") return out
     var hz = num(s.refreshHz)
+    if (hz <= 0) return out
     function fits(id) {
         var fps = targetFps(id, hz)
-        return fps > g + 0.5 && !(id === "90" && g >= 60) && multiplierFor(fps, g, s.offered) >= 2
+        return fps <= hz + 0.5 && fps > g + 0.5 && !(id === "90" && g >= 60) && multiplierFor(fps, g, s.offered) >= 2
     }
     var want = s.target
     if (want === "off" || !fits(want)) {
