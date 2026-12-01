@@ -68551,6 +68551,25 @@
    "ar": "Dolby %1",
    "pl": "Dolby %1",
    "ru": "Dolby %1"
+  },
+  {
+   "zh": "녹화, 리플레이 저장 또는 파일 변환이 끝나면 업데이트합니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "录制、回放保存或文件转换完成后继续更新。",
+   "zh-TW": "錄製、重播儲存或檔案轉換完成後繼續更新。",
+   "en": "The update will resume when recording, replay saving, or conversion finishes.",
+   "ja": "録画、リプレイの保存、ファイル変換が終わると更新を続けます。",
+   "ko": "녹화, 리플레이 저장 또는 파일 변환이 끝나면 업데이트합니다.",
+   "nl": "De update gaat verder zodra de opname, het opslaan van de replay of de conversie klaar is.",
+   "de": "Das Update wird fortgesetzt, sobald Aufnahme, Replay-Speicherung oder Konvertierung beendet ist.",
+   "es": "La actualización continuará cuando termine la grabación, el guardado de la repetición o la conversión.",
+   "fr": "La mise à jour reprendra après l’enregistrement, la sauvegarde du replay ou la conversion.",
+   "it": "L’aggiornamento riprenderà al termine della registrazione, del salvataggio del replay o della conversione.",
+   "pt-BR": "A atualização continuará quando a gravação, o salvamento do replay ou a conversão terminar.",
+   "tr": "Kayıt, tekrar kaydetme veya dönüştürme tamamlanınca güncelleme devam edecek.",
+   "ar": "سيُستأنف التحديث عند انتهاء التسجيل أو حفظ الإعادة أو التحويل.",
+   "pl": "Aktualizacja zostanie wznowiona po zakończeniu nagrywania, zapisu powtórki lub konwersji.",
+   "ru": "Обновление продолжится после завершения записи, сохранения повтора или конвертации."
   }
  ]
 }

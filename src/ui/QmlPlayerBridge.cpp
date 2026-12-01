@@ -76,6 +76,10 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     auto* checker = new UpdateChecker(qEnvironmentVariableIsSet("FRAMEDOUBLER_TEST_VERSION")
         ? qEnvironmentVariable("FRAMEDOUBLER_TEST_VERSION") : version(), this);
     updates_ = checker;
+    checker->appUpdate()->setWorkPendingCheck([this] {
+        const auto recording = impl_->engine.recordingSnapshot();
+        return recording.active || recording.finishing || impl_->engine.replaySnapshot().saving || exportRunning();
+    });
     connect(checker, &UpdateChecker::notice, this, &QmlPlayerBridge::notice);
     impl_->playlist = new PlaylistModel(utf8Of((impl_->dataDir / L"playlist.v1.json").wstring()), this);
     connect(impl_->playlist, &PlaylistModel::playRequested, this, [this](const QString& path) {

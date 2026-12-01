@@ -10,11 +10,11 @@ DialogLayer {
     readonly property var updates: framedoubler.updates
     readonly property var app: updates.app
     readonly property string phase: app.state
-    readonly property bool busy: phase === "downloading" || phase === "verifying" || phase === "extracting" || phase === "restarting"
+    readonly property bool busy: phase === "downloading" || phase === "verifying" || phase === "extracting" || phase === "waiting" || phase === "restarting"
     // 0 download (with the check), 1 unpack, 2 replace (after this window closes), 3 done (after the restart).
-    readonly property int step: phase === "extracting" ? 1 : phase === "restarting" ? 2 : 0
+    readonly property int step: phase === "extracting" || (phase === "waiting" && app.progress >= 100) ? 1 : phase === "restarting" ? 2 : 0
     readonly property int overall: phase === "downloading" ? Math.round(app.progress * 0.8)
-                                 : phase === "verifying" ? 85 : phase === "extracting" ? 92 : phase === "restarting" ? 100 : 0
+                                 : phase === "verifying" ? 85 : step === 1 ? 92 : phase === "restarting" ? 100 : 0
     title: qsTr("새 버전이 있습니다")
     sub: "FrameDoubler " + framedoubler.version + " → " + updates.latestVersion
     // 560 x 420 overall (4:3): the body keeps a fixed height whatever the state; the notes scroll inside it.
@@ -148,6 +148,7 @@ DialogLayer {
                         + (updateDialog.app.speedMBps > 0 ? " · " + updateDialog.app.speedMBps.toFixed(1) + " MB/s" : "")
                       : updateDialog.phase === "verifying" ? qsTr("파일을 검증하는 중…")
                       : updateDialog.phase === "extracting" ? qsTr("압축을 푸는 중…")
+                      : updateDialog.phase === "waiting" ? qsTr("녹화, 리플레이 저장 또는 파일 변환이 끝나면 업데이트합니다.")
                       : updateDialog.phase === "restarting" ? qsTr("FrameDoubler를 닫고 새 버전으로 바꾼 뒤 다시 실행합니다")
                       : updateDialog.phase === "failed" ? updateDialog.app.error
                       : updateDialog.app.installable
@@ -211,7 +212,7 @@ DialogLayer {
     }
 
     actions: updateDialog.busy
-             ? [{ label: qsTr("取消"), enabled: updateDialog.phase === "downloading" }]
+             ? [{ label: qsTr("取消"), enabled: updateDialog.phase === "downloading" || updateDialog.phase === "waiting" }]
              : [{ label: qsTr("건너뛰기") }, { label: updateDialog.phase === "failed" ? qsTr("다시 시도") : qsTr("업데이트"), primary: true }]
     onActionTriggered: label => {
         if (label === qsTr("取消")) { updateDialog.app.cancel(); return }

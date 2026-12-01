@@ -9,8 +9,11 @@
 #include <QNetworkReply>
 #include <QObject>
 #include <QProcess>
+#include <QTimer>
 #include <QUrl>
+#include <functional>
 #include <memory>
+#include <utility>
 
 namespace framedoubler::ui {
 class FdAppUpdate final : public QObject {
@@ -31,9 +34,10 @@ public:
     ~FdAppUpdate() override;
     // An empty version clears the offer (no newer release).
     void setRelease(const QString& version, const QUrl& url, qint64 bytes, const QByteArray& sha256);
+    void setWorkPendingCheck(std::function<bool()> check) { workPending_ = std::move(check); }
     bool packaged() const { return packaged_; }
     bool installable() const { return packaged_ && !version_.isEmpty() && url_.isValid() && sha_.size() == 32 && bytes_ > 0; }
-    // idle, downloading, verifying, extracting, restarting, failed
+    // idle, downloading, verifying, extracting, waiting, restarting, failed
     QString state() const { return state_; }
     int progress() const { return bytes_ > 0 ? int(received_ * 100 / bytes_) : 0; }
     QString error() const { return error_; }
@@ -55,6 +59,8 @@ private:
     void fail(const QString& reason, const std::string& detail);
     void finishDownload();
     void finishExtract(int code, QProcess::ExitStatus status);
+    bool waitForWork();
+    void startReplacement();
     bool launchHelper(const QString& packageRoot);
     QString workDirectory() const;
     void cleanStaleWork();
@@ -64,6 +70,9 @@ private:
     QFile file_;
     QCryptographicHash hash_{QCryptographicHash::Sha256};
     QProcess tar_;
+    QTimer workRetry_;
+    std::function<bool()> workPending_;
+    QString stagedPackage_;
     QString version_, state_ = QStringLiteral("idle"), error_;
     QUrl url_;
     QByteArray sha_;

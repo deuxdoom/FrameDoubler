@@ -122,6 +122,15 @@ bool packagedCopy() {
 }
 
 FdAppUpdate::FdAppUpdate(QObject* parent) : QObject(parent), packaged_(packagedCopy()) {
+    workRetry_.setInterval(250);
+    connect(&workRetry_, &QTimer::timeout, this, [this] {
+        if (workPending_ && workPending_()) return;
+        workRetry_.stop();
+        if (stagedPackage_.isEmpty()) {
+            state_ = QStringLiteral("idle");
+            install();
+        } else startReplacement();
+    });
     connect(&tar_, &QProcess::finished, this, &FdAppUpdate::finishExtract);
     connect(&tar_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) fail(tr("업데이트 파일의 압축을 풀지 못했습니다"), "tar.exe did not start");
@@ -190,6 +199,8 @@ void FdAppUpdate::fail(const QString& reason, const std::string& detail) {
     if (reply_) { reply_->disconnect(this); reply_->abort(); reply_->deleteLater(); reply_ = nullptr; }
     if (file_.isOpen()) file_.close();
     lock_.reset();
+    workRetry_.stop();
+    stagedPackage_.clear();
     speed_ = 0;
     error_ = reason;
     qWarning().noquote() << "[app-update]" << QString::fromStdString(std::format("failed: {}", detail));
@@ -198,7 +209,9 @@ void FdAppUpdate::fail(const QString& reason, const std::string& detail) {
 
 void FdAppUpdate::install() {
     if (!installable() || state_ == QStringLiteral("downloading") || state_ == QStringLiteral("verifying")
-        || state_ == QStringLiteral("extracting") || state_ == QStringLiteral("restarting")) return;
+        || state_ == QStringLiteral("extracting") || state_ == QStringLiteral("waiting") || state_ == QStringLiteral("restarting")) return;
+    received_ = 0;
+    if (waitForWork()) return;
     // One update at a time, also across two FrameDoubler windows or copies.
     lock_ = std::make_unique<QLockFile>(QDir(QDir::tempPath()).filePath(QStringLiteral("FrameDoubler-update.lock")));
     lock_->setStaleLockTime(0);
@@ -240,7 +253,10 @@ void FdAppUpdate::install() {
 }
 
 void FdAppUpdate::cancel() {
-    if (state_ == QStringLiteral("downloading")) { fail(tr("업데이트를 취소했습니다"), "cancelled"); return; }
+    if (state_ == QStringLiteral("downloading") || state_ == QStringLiteral("waiting")) {
+        fail(tr("업데이트를 취소했습니다"), "cancelled");
+        return;
+    }
     if (state_ == QStringLiteral("extracting") && tar_.state() != QProcess::NotRunning) { tar_.kill(); return; }
 }
 
@@ -289,7 +305,24 @@ void FdAppUpdate::finishExtract(int code, QProcess::ExitStatus status) {
         if (dirs.size() == 1 && holdsCopy(QDir(stage.filePath(dirs.front())))) root = stage.filePath(dirs.front());
     }
     if (root.isEmpty()) { fail(tr("업데이트 파일에 FrameDoubler가 들어 있지 않습니다"), "no FrameDoubler.exe in the package"); return; }
-    if (!launchHelper(root)) { fail(tr("업데이트를 설치하지 못했습니다"), "helper did not start"); return; }
+    stagedPackage_ = root;
+    startReplacement();
+}
+
+bool FdAppUpdate::waitForWork() {
+    if (!workPending_ || !workPending_()) return false;
+    if (state_ != QStringLiteral("waiting")) {
+        qInfo().noquote() << "[app-update] waiting for active recording, replay save or conversion; staged=" << !stagedPackage_.isEmpty();
+        setState(QStringLiteral("waiting"));
+    }
+    if (!workRetry_.isActive()) workRetry_.start();
+    return true;
+}
+
+void FdAppUpdate::startReplacement() {
+    if (waitForWork()) return;
+    if (!launchHelper(stagedPackage_)) { fail(tr("업데이트를 설치하지 못했습니다"), "helper did not start"); return; }
+    stagedPackage_.clear();
     setState(QStringLiteral("restarting"));
     emit restartRequested();
 }
