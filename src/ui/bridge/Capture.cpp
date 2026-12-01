@@ -630,18 +630,18 @@ bool QmlPlayerBridge::startCaptureSession() {
     if(device<0){emit notice(tr("请先选择采集设备和格式"),true);return false;}
     if(!format){emit notice(i.captureFormatKey.empty()&&i.capturePrefs.formatKey.empty()?tr("请先选择分辨率和像素格式"):tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"),true);return false;}
     if(!format->supported){emit notice(tr("设备提供此格式，但当前播放器不支持其尺寸或像素布局，请选择其他格式"),true);return false;}
-    if(i.captureAudioMissing&&!i.captureAudioChannels){emit notice(tr("上次的音频输入未连接，请插回设备或重新选择音频输入"),true);return false;}
-    const int audio = i.captureAudioMissing?0:i.captureAudioChoice;
-    const source::CaptureDevice rememberedAudio{L"",i.capturePrefs.audioPath};
-    const source::CaptureDevice* audioDevice = i.captureAudioMissing?&rememberedAudio:
+    const int audio = i.captureAudioMissing ? source::kCaptureAudioDisabled : i.captureAudioChoice;
+    const unsigned audioChannels = i.captureAudioMissing ? 0u : i.captureAudioChannels;
+    const source::CaptureDevice* audioDevice =
         audio >= 0 && size_t(audio) < i.captureAudio.size() ? &i.captureAudio[size_t(audio)] : nullptr;
     const auto path = source::CaptureCardSource::makeCapturePath(unsigned(device), i.captureVideo[size_t(device)], format->index, audio,
-                                                                 audioDevice, i.captureColor, i.captureFps, format->key, i.captureAudioChannels);
+                                                                 audioDevice, i.captureColor, i.captureFps, format->key, audioChannels);
     if (path.empty()) { emit notice(tr("无法生成采集连接参数"), true); return false; }
     if(!i.persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
+    if (i.captureAudioMissing) emit warningNotice(tr("上次的音频输入未连接，请插回设备或重新选择音频输入"));
     i.facade.noteCaptureSession({i.captureDevice, format->key, i.facade.presets().entries().empty() ? std::wstring{} : wideOf(currentPresetName()),
                                  i.captureFps > 0 ? i.captureFps : format->fps, true});
-    framedoubler::log::info("capture-ui", std::format("connect format={} audio={} color={} fps={} pcmChannels={}", QString::fromStdWString(format->label).toStdString(), audio, i.captureColor, i.captureFps, i.captureAudioChannels));
+    framedoubler::log::info("capture-ui", std::format("connect format={} audio={} color={} fps={} pcmChannels={} savedAudioMissing={}", QString::fromStdWString(format->label).toStdString(), audio, i.captureColor, i.captureFps, audioChannels, i.captureAudioMissing));
     i.prefs["captureDeviceName"] = utf8Of(i.captureVideo[size_t(device)].name);
     if(captureBlackmagicDevice())i.prefs[source::decklink::isPath(i.captureDevice)?"blackmagicNativeLastDevice":"blackmagicDirectShowLastDevice"]=utf8Of(i.captureDevice);
     rememberSource(QStringLiteral("capture"), utf8Of(i.captureVideo[size_t(device)].name));
