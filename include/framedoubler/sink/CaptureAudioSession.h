@@ -15,6 +15,9 @@ struct CaptureAudioState {
     // Non-empty when the input is a compressed bitstream (Dolby/DTS) that was
     // decoded to PCM before this session saw it, e.g. "E-AC-3/DD+".
     std::wstring inputBitstream;
+    // Card-side bitstream state when the source reports it (-1 unknown, 0x14 Dolby).
+    int sourceAudioFormat=-1;bool passthroughArmed=false;
+    std::wstring notice; // What the user can fix when the input cannot deliver.
     double compensationMs=0,bufferedMs=0,bufferHighWaterMs=0,endpointBufferedMs=0;
     double driftCorrectionPpm=0;
     uint64_t recoveryDiscardedFrames=0;

@@ -1,4 +1,5 @@
 // QML bridge: Capture responsibilities.
+#include "framedoubler/source/AverMediaDolby.h"
 #include "framedoubler/source/FdCaptureDevicePick.h"
 #include "framedoubler/source/FdCaptureSharper.h"
 #include "../QmlPlayerBridge_p.h"
@@ -326,6 +327,41 @@ QString QmlPlayerBridge::captureMagewellStatus() const {
         return tr("找不到美乐威运行库 LibMWCapture.dll（应在软件的 runtime\\magewell 文件夹里，或装美乐威驱动/SDK）");
     return framedoubler::ui::i18n::text(source::magewell::statusText());
 }
+QString QmlPlayerBridge::captureBitstreamHint() const {
+    auto& i = *impl_;
+    if (i.dolbyCheckedDevice != i.captureDevice) {
+        i.dolbyCheckedDevice = i.captureDevice;
+        const auto card = i.captureDevice.empty() ? std::nullopt : source::avermedia::findDolbyCard(i.captureDevice);
+        i.dolbyCard = card.has_value();
+        i.dolbySdk = i.dolbyCard && !source::avermedia::locateRealtekSdk().empty();
+        // The first candidate is the card's carrier input when it keeps AVerMedia's name.
+        i.dolbyInputOff = i.dolbyCard && !card->endpoints.front().enabled;
+    }
+    const auto& s = i.snapshot;
+    const auto& audio = s.captureAudio;
+    const bool live = s.capture && s.running;
+    if (live && !audio.notice.empty()) return framedoubler::ui::i18n::text(audio.notice);
+    if (live && !audio.inputBitstream.empty())
+        return tr("돌비 수신 중 · %1 %2채널").arg(QString::fromStdWString(audio.inputBitstream)).arg(audio.inputChannels);
+    if (!i.dolbyCard) return tr("돌비 5.1을 받으려면 캡처 카드 제조사 프로그램에서 설정한 뒤 PS5 오디오 포맷을 Dolby Audio로 두세요");
+    if (!i.dolbySdk) return tr("Assist Central Pro를 설치해야 돌비 5.1을 받을 수 있습니다");
+    if (live && audio.sourceAudioFormat == source::avermedia::kChipFormatNonPcm) return tr("돌비 신호를 기다리는 중입니다");
+    if (i.dolbyInputOff) return framedoubler::ui::i18n::text(std::wstring(L"소리 제어판의 녹음 탭에서 꺼진 캡처 카드 입력을 사용으로 바꿔 주세요"));
+    return tr("Assist Central Pro에서 다중 채널을 켜고 PS5 오디오 포맷을 Dolby Audio로 두세요");
+}
+// What the capture audio is now: "돌비 5.1 · AC-3", "LPCM 2.0"; empty without audio.
+QString QmlPlayerBridge::captureAudioFormatText() const {
+    const auto& s = impl_->snapshot;
+    const auto& audio = s.captureAudio;
+    if (!s.capture || !audio.available || !audio.inputChannels) return {};
+    const unsigned n = audio.inputChannels;
+    const QString layout = n == 1 ? QStringLiteral("1.0") : n == 2 ? QStringLiteral("2.0") : n == 6 ? QStringLiteral("5.1")
+        : n == 8 ? QStringLiteral("7.1") : QStringLiteral("%1ch").arg(n);
+    if (audio.inputBitstream.empty()) return QStringLiteral("LPCM ") + layout;
+    const auto codec = QString::fromStdWString(audio.inputBitstream);
+    if (codec.startsWith(QStringLiteral("DTS"))) return QStringLiteral("DTS %1").arg(layout);
+    return tr("돌비 %1").arg(layout) + QStringLiteral(" · ") + codec;
+}
 bool QmlPlayerBridge::captureVirtualAudioInstalled() const { return impl_->captureVirtualAudioInstalled; }
 static bool captureVirtualAudioRemovalBlockedBy(const engine::PlayerSnapshot& snapshot) {
     return snapshot.transport == engine::TransportState::Opening ||
@@ -453,6 +489,7 @@ void QmlPlayerBridge::tickCapture() {
     // The remembered rate and audio input, matched against the inputs listed now. Both the
     // panel (kind 0) and 继续上次 (kind 2) need it: the resume path skipped it and connected
     // without sound until the panel was opened once (field report 2026-10-02).
+    i.dolbyCheckedDevice.clear();  // An input may have been switched on or off meanwhile.
     const auto restoreRememberedAudio = [&i] {
         i.restoreCaptureForm();
     };

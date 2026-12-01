@@ -1,5 +1,6 @@
 #include "framedoubler/source/AverMediaAudioCarrier.h"
 #include "framedoubler/Log.h"
+#include "framedoubler/sink/CaptureAudioSession.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -155,8 +156,9 @@ PcmCarrierRouter::Result PcmCarrierRouter::feed(std::span<const uint8_t> bytes,d
         const bool rejectedCarrier=carrier_.compressed();
         if(!rejectedCarrier||now>=rejectedCarrierUntil_)
             log::warn("capture-audio-carrier",std::format("carrier reset: {} withheld={}",carrier_.state().error,rejectedCarrier));
-        if(rejectedCarrier)
-            rejectedCarrierUntil_=now+kConfirmSeconds;
+        if(rejectedCarrier){
+            rejectedCarrierUntil_=now+kConfirmSeconds;++carrierFailures_;
+        }
         carrier_.reset();compressedSince_=-1;
     }
     if(carrier_.compressed()){
@@ -170,5 +172,28 @@ PcmCarrierRouter::Result PcmCarrierRouter::feed(std::span<const uint8_t> bytes,d
     if(now<rejectedCarrierUntil_){result.route=Route::Withheld;return result;}
     if(decoding_){decoding_=false;result.restorePcm=true;}
     return result;
+}
+bool DecodedCarrierFeed::push(const VendorPcmBlock& block,double arrivalMs){
+    const bool changed=channels_!=block.channels||rate_!=block.rate||mask_!=block.mask;
+    if(changed){
+        session_->stop();
+        WAVEFORMATEXTENSIBLE wfx{};
+        wfx.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;wfx.Format.nChannels=WORD(block.channels);
+        wfx.Format.nSamplesPerSec=block.rate;wfx.Format.wBitsPerSample=32;
+        wfx.Format.nBlockAlign=WORD(block.channels*sizeof(float));
+        wfx.Format.nAvgBytesPerSec=block.rate*wfx.Format.nBlockAlign;
+        wfx.Format.cbSize=sizeof(wfx)-sizeof(WAVEFORMATEX);wfx.Samples.wValidBitsPerSample=32;
+        wfx.dwChannelMask=block.mask;wfx.SubFormat=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        const bool ok=session_->configure(wfx.Format,sizeof(wfx))&&session_->start(excluded_);
+        log::info(tag_,std::format("decoding {} carried in PCM: channels={} mask=0x{:X} rate={} ok={}",block.codec,block.channels,block.mask,block.rate,ok));
+        if(!ok){channels_=0;return false;}
+        channels_=block.channels;rate_=block.rate;mask_=block.mask;
+    }
+    session_->setInputBitstream(std::wstring(block.codec.begin(),block.codec.end()));
+    const bool discontinuity=changed||block.discontinuity;
+    const double pts=clock_.observe(std::nullopt,arrivalMs,1000.0*double(block.frames)/block.rate,discontinuity);
+    if(session_->push(block.samples,block.frames*block.channels*sizeof(float),pts,discontinuity))return true;
+    if((++rejected_&(rejected_-1))==0)log::warn(tag_,std::format("audio session rejected decoded block channels={} rejected={}",block.channels,rejected_));
+    return false;
 }
 } // namespace framedoubler::source

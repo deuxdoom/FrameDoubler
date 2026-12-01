@@ -1,7 +1,8 @@
 // FrameDoubler status strip (assets/ui/ui-direction.md 7): capture input, output frame rate and
-// 1% low, GPU use, recording time (coral) and the output summary. Reported values only; "—" when
+// 1% low, GPU use, capture audio format, recording time (coral) and the output summary. Reported values only; "—" when
 // the engine has not measured a value.
 import QtQuick
+import QtQuick.Layouts
 
 Rectangle {
     id: strip
@@ -29,71 +30,88 @@ Rectangle {
         property string label
         property string value
         property color tint: Theme.t3
+        readonly property bool known: value !== "" && value !== "—"
         spacing: 6
-        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        VIcon { name: cell.icon; size: 13; color: cell.tint; anchors.verticalCenter: parent.verticalCenter }
+        VIcon { name: cell.icon; size: 13; color: cell.known ? cell.tint : Theme.t3; anchors.verticalCenter: parent.verticalCenter }
         Text {
             text: cell.label
-            color: cell.tint
+            color: Theme.t3
             font.family: Theme.fontUi
             font.pixelSize: 12
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
-            text: cell.value
-            color: cell.tint === Theme.t3 ? Theme.t2 : cell.tint
+            text: cell.known ? cell.value : "—"
+            color: cell.known ? Theme.t1 : Theme.t3
             font.family: Theme.fontMono
             font.pixelSize: 12
             anchors.verticalCenter: parent.verticalCenter
         }
     }
+    component Gap: Item { Layout.fillWidth: true; Layout.minimumWidth: 14 }
 
-    Row {
-        anchors.left: parent.left
+    // Spread like the reference strip; the icon colour says what kind of figure it is.
+    RowLayout {
+        anchors.fill: parent
         anchors.leftMargin: 16
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 22
+        anchors.rightMargin: 16
+        spacing: 0
         Item2 {
             objectName: "fd-status-input"
             icon: "video"
+            tint: "#8CDBD9"
             label: qsTr("캡처")
             value: framedoubler.hasSource ? (framedoubler.sourceFormatText.length > 0 ? framedoubler.sourceFormatText : framedoubler.sourceSummary) : "—"
         }
+        Gap {}
         Item2 {
             objectName: "fd-status-output"
             icon: "activity"
+            tint: Theme.accent
             label: qsTr("출력")
             value: framedoubler.hasSource && framedoubler.submitFpsKnown ? framedoubler.submitFps.toFixed(1) + " fps" : "—"
         }
+        Gap {}
         Item2 {
             icon: "gauge"
+            tint: Theme.ok
             label: qsTr("1% low")
             value: framedoubler.hasSource && framedoubler.submitLowFpsKnown ? framedoubler.submitLowFps.toFixed(1) : "—"
         }
+        Gap {}
         Item2 {
             icon: "cpu"
+            tint: "#C7AEF8"
             label: "GPU"
             value: framedoubler.gpuUtilizationKnown ? Math.round(framedoubler.gpuUtilization) + " %" : "—"
         }
+        Gap {}
+        Item2 {
+            objectName: "fd-status-audio"
+            icon: "vol"
+            tint: "#97C6FF"
+            label: qsTr("音频")
+            value: framedoubler.hasSource ? framedoubler.captureAudioFormatText : "—"
+        }
+        Gap { visible: framedoubler.recording }
         Item2 {
             objectName: "fd-status-recording"
             visible: framedoubler.recording
             icon: "camera"
+            tint: Theme.err
             label: qsTr("녹화")
             value: strip.clock(strip.recordSeconds) + (strip.remainingSeconds < 0 ? ""
                 : " · " + qsTr("剩余约 %1").arg(strip.clock(Math.floor(strip.remainingSeconds))))
-            tint: Theme.err
         }
-    }
-    Text {
-        anchors.right: parent.right
-        anchors.rightMargin: 16
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, strip.width * 0.35)
-        elide: Text.ElideLeft
-        text: framedoubler.hasSource ? framedoubler.outputSummary : ""
-        color: Theme.t3
-        font.family: Theme.fontMono
-        font.pixelSize: 12
+        Gap { visible: summary.text !== "" }
+        Text {
+            id: summary
+            Layout.maximumWidth: strip.width * 0.3
+            elide: Text.ElideLeft
+            text: framedoubler.hasSource ? framedoubler.outputSummary : ""
+            color: Theme.t3
+            font.family: Theme.fontMono
+            font.pixelSize: 12
+        }
     }
 }

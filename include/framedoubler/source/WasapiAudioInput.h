@@ -2,6 +2,7 @@
 #include "framedoubler/sink/CaptureAudioSession.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -86,6 +87,9 @@ public:
     WasapiAudioInput();~WasapiAudioInput();
     static std::vector<WasapiInputDevice> devices(bool virtualSpeaker=false, bool includeDisabled=false); // enumerate only, never capture
     bool configure(std::wstring endpointId, bool virtualSpeaker=false);
+    // Dolby/DTS carried in 16-bit stereo, decoded. Tries the endpoints in order
+    // while carrierExpected() says the source sends a bitstream that has not arrived.
+    bool configureBitstream(std::vector<std::wstring> endpoints, std::function<bool()> carrierExpected);
     bool start();void stop();
     void setGain(float);void setSync(unsigned,int);
     void videoPresented(double hostAxisPtsMs,int64_t host100ns,std::optional<int64_t> arrival100ns={});

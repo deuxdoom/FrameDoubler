@@ -383,6 +383,7 @@ DialogLayer {
         }
         VRow {
             label: qsTr("Dolby / DTS 位流")
+            hint: framedoubler.captureBitstreamHint
             VSeg {
                 objectName: "capture-audio-ingress"
                 enabled: framedoubler.captureAudioChannels === 0

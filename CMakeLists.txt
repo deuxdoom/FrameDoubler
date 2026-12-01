@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(framedoubler VERSION 3.1.3 LANGUAGES C CXX)
+project(framedoubler VERSION 3.1.4 LANGUAGES C CXX)
 
 # The Windows runtime needs the resource compiler; Linux does not have one.
 if(WIN32)
@@ -707,6 +707,7 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
     src/source/AverMediaAudioSwitch.cpp
     src/source/AverMediaVendorAudio.cpp
     src/source/AverMediaAudioCarrier.cpp
+    src/source/AverMediaDolby.cpp
     src/source/CaptureCompressedDecoder.cpp
     src/source/WasapiAudioInput.cpp
     src/source/MagewellCapture.cpp
@@ -934,6 +935,13 @@ include_directories(${FFMPEG_INCLUDE_DIRS})
   target_compile_definitions(framedoubler_avermedia_carrier_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   target_include_directories(framedoubler_avermedia_carrier_tests PRIVATE ${FFMPEG_INCLUDE_DIRS})
   add_test(NAME framedoubler_avermedia_carrier COMMAND framedoubler_avermedia_carrier_tests)
+  add_executable(framedoubler_avermedia_dolby_tests tests/unit/AverMediaDolbyTests.cpp)
+  target_compile_features(framedoubler_avermedia_dolby_tests PRIVATE cxx_std_20)
+  target_compile_options(framedoubler_avermedia_dolby_tests PRIVATE /utf-8)
+  target_compile_definitions(framedoubler_avermedia_dolby_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  target_include_directories(framedoubler_avermedia_dolby_tests PRIVATE ${FFMPEG_INCLUDE_DIRS})
+  target_link_libraries(framedoubler_avermedia_dolby_tests PRIVATE framedoubler_sources ${FFMPEG_LIBRARIES})
+  add_test(NAME framedoubler_avermedia_dolby COMMAND framedoubler_avermedia_dolby_tests)
   target_link_libraries(framedoubler_avermedia_carrier_tests PRIVATE framedoubler_sources ${FFMPEG_LIBRARIES})
   add_library(framedoubler_avermedia_fake_vendor SHARED tests/fixtures/FakeAverMediaVendor.cpp tests/fixtures/FakeAverMediaVendor.def)
   target_compile_features(framedoubler_avermedia_fake_vendor PRIVATE cxx_std_20)

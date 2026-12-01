@@ -77,6 +77,7 @@
 #include "framedoubler/source/CaptureColorOverride.h"
 #include "framedoubler/source/CaptureFrameRate.h"
 #include "framedoubler/source/MagewellCapture.h"
+#include "framedoubler/source/AverMediaDolby.h"
 #include "CapturePreferenceStore.h"
 #include <future>
 #include <functional>
@@ -430,6 +431,8 @@ struct QmlPlayerBridge::Impl {
     double captureFps = 0;
     QString captureStatus;
     ui::CapturePreferences capturePrefs;
+    mutable std::wstring dolbyCheckedDevice;
+    mutable bool dolbyCard = false, dolbySdk = false, dolbyInputOff = false;
     // --- screen capture ---
     QSize screenFitClient, screenFitImage;
     double screenFitAspect = -1;
@@ -607,6 +610,16 @@ struct QmlPlayerBridge::Impl {
         if(video==captureVideo.end())return source::kCaptureAudioDisabled;
         // Elgato: the audio filter on the same PCI instance, or the one input named for a unique model.
         if(const auto elgato=source::CaptureCardSource::recommendElgatoCaptureAudio(video->path,captureVideo,captureAudio))return *elgato;
+        // AVerMedia: the card's own inputs by device tree, whatever they are named.
+        if(const auto card=source::avermedia::findDolbyCard(video->path)){
+            int pick=source::kCaptureAudioDisabled;
+            for(size_t k=0;k<captureAudio.size();++k){
+                const auto& input=captureAudio[k];
+                if(input.wasapi||input.virtualSpeaker||!source::avermedia::ownsAudioInput(*card,input.path))continue;
+                if(pick<0||source::avermedia::isIecEndpointName(captureAudio[size_t(pick)].name))pick=int(k);
+            }
+            if(pick>=0)return pick;
+        }
         std::vector<source::SuggestInput> inputs;
         inputs.reserve(captureAudio.size());
         for(const auto& audio:captureAudio)inputs.push_back({audio.name,audio.wasapi,audio.virtualSpeaker});
@@ -633,6 +646,14 @@ struct QmlPlayerBridge::Impl {
                 if(captureAudio[k].path==capturePrefs.audioPath&&captureAudio[k].audioMode()==capturePrefs.audioMode){
                     captureAudioChoice=int(k);captureAudioMissing=false;break;
                 }
+            // Windows can re-create an input under a new id (AVerMedia multichannel toggle).
+            const auto name=prefString("captureAudioName").toStdWString();
+            if(captureAudioMissing&&!name.empty()){
+                int match=-1;
+                for(size_t k=0;k<captureAudio.size();++k)
+                    if(captureAudio[k].name==name&&captureAudio[k].audioMode()==capturePrefs.audioMode)match=match<0?int(k):-2;
+                if(match>=0){captureAudioChoice=match;captureAudioMissing=false;framedoubler::log::info("capture-ui","saved audio input found by name under a new id");}
+            }
         }
     }
     unsigned captureSurroundChannelCounts() const {
@@ -665,6 +686,8 @@ struct QmlPlayerBridge::Impl {
             const auto* audio=captureAudioChoice>=0&&size_t(captureAudioChoice)<captureAudio.size()?&captureAudio[size_t(captureAudioChoice)]:nullptr;
             capturePrefs.audioPath=audio?audio->path:std::wstring{};
             capturePrefs.audioMode=audio?audio->audioMode():captureAudioChoice;
+            const auto name=audio?QString::fromStdWString(audio->name):QString();
+            if(prefString("captureAudioName")!=name){prefs["captureAudioName"]=name;if(!savePrefs())framedoubler::log::warn("capture-ui","audio input name not saved");}
         }
         capturePrefs.audioChannels=captureAudioChannels;
         if(ui::CapturePreferenceStore(dataDir).save(capturePrefs))return true;

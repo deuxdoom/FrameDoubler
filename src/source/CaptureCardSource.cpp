@@ -21,6 +21,7 @@
 #include "framedoubler/source/CaptureCompressedDecoder.h"
 #include "framedoubler/source/AverMediaAudioSwitch.h"
 #include "framedoubler/source/AverMediaVendorAudio.h"
+#include "framedoubler/source/AverMediaDolby.h"
 #include "framedoubler/source/CaptureAudioDeliveryPolicy.h"
 #include "framedoubler/source/ElgatoHdrControl.h"
 #include "framedoubler/pipeline/ColorMetadata.h"
@@ -455,6 +456,22 @@ bool bindPath(std::wstring_view wanted,bool audio,ComPtr<IBaseFilter>& filter){
     if(wanted.empty())return false;for(auto& moniker:monikers(audio))if(monikerPath(moniker.Get())==wanted)return SUCCEEDED(moniker->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&filter)));return false;
 }
 
+bool audioInputPresent(std::wstring_view path){
+    for(auto& moniker:monikers(true))if(monikerPath(moniker.Get())==path)return true;
+    return false;
+}
+// The only audio input with this name, e.g. an endpoint Windows re-created
+// under a new id after AVerMedia's multichannel setting changed.
+std::wstring audioPathByName(std::wstring_view name){
+    std::wstring found;
+    if(name.empty())return found;
+    for(auto& moniker:monikers(true)){
+        if(propertyString(moniker.Get(),L"FriendlyName")!=name)continue;
+        if(!found.empty())return {};
+        found=monikerPath(moniker.Get());
+    }
+    return found;
+}
 std::wstring captureDeviceName(std::wstring_view path){
     for(auto& moniker:monikers(false))if(monikerPath(moniker.Get())==path)return propertyString(moniker.Get(),L"FriendlyName");
     return {};
@@ -545,6 +562,18 @@ bool parseCapturePath(std::wstring_view path,CaptureSelection& selection){
     const int fields=swscanf_s(legacy.c_str(),L"capture:%u:%d:%d:%u",&videoIndex,&format,&audio,&colorOverride);
     if(fields<3||format<0||audio<kCaptureAudioFromVideoDevice||!validCaptureColorOverride(colorOverride)||selection.audioChannels)return false;
     selection.videoIndex=videoIndex;selection.format=format;selection.audio=audio;selection.colorOverride=fields>=4?colorOverride:0;return true;
+}
+// capture2 path with another audio input path; other fields and options unchanged.
+std::wstring replaceCaptureAudioPath(std::wstring_view path,std::wstring_view audioPath){
+    constexpr std::wstring_view prefix=L"capture2:";
+    const auto query=path.find(L'?');
+    const auto body=path.substr(0,query);
+    if(!body.starts_with(prefix))return std::wstring(path);
+    size_t cursor=prefix.size();
+    for(int field=0;field<3;++field){cursor=body.find(L':',cursor);if(cursor==std::wstring_view::npos)return std::wstring(path);++cursor;}
+    const auto end=body.find(L':',cursor);
+    if(end==std::wstring_view::npos)return std::wstring(path);
+    return std::wstring(path.substr(0,cursor))+encodePath(audioPath)+std::wstring(path.substr(end));
 }
 }
 // Content dedup (ContentDedup.h): compares the driver sample - every payload
@@ -683,6 +712,9 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     // "Use the video device's built-in audio" is unrecoverable when the video
     // filter has no audio pin at all: retrying that is pure log noise.
     bool embeddedAudioUnavailable=false;
+    bool audioInputMissing=false;
+    // Dolby inside PCM that the DirectShow conversion altered; read it through WASAPI instead.
+    std::atomic<bool> carrierAltered{false};bool carrierExact=false;
     // The graph ran only without its DirectShow audio; restarting it for audio would stop the video again.
     bool audioStartFailed=false;
     std::wstring directShowAudioName;
@@ -740,6 +772,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     std::atomic<bool> pictureCompare{false};
     pipeline::PictureReference pictureReference{1};
     std::unique_ptr<WasapiAudioInput> wasapi;
+    std::unique_ptr<avermedia::NonPcmArm> dolbyArm;
     std::unique_ptr<decklink::Capture> decklink;
     std::wstring audioError;
     AudioInputRecovery audioRecovery;
@@ -1392,6 +1425,11 @@ void CaptureCardSource::videoReset(bool resetAudio){if(p_->wasapi)p_->wasapi->vi
 void CaptureCardSource::setAudioSync(unsigned mode,int offset){if(p_->wasapi)p_->wasapi->setSync(mode,offset);else if(p_->audioSession)p_->audioSession->setSync(mode,offset);}
 sink::CaptureAudioState CaptureCardSource::audioState()const{
     auto state=p_->wasapi?p_->wasapi->snapshot():p_->audioSession?p_->audioSession->snapshot():sink::CaptureAudioState{};
+    if(p_->dolbyArm){
+        const auto arm=p_->dolbyArm->status();
+        state.sourceAudioFormat=arm.chipFormat;state.passthroughArmed=arm.armed;
+        if(state.notice.empty()&&!arm.error.empty())state.notice=L"캡처 카드의 다중 채널 기능에 연결하지 못했습니다. 펌웨어와 Assist Central Pro를 확인해 주세요";
+    }
     if(p_->vendorAudio){const auto vendor=p_->vendorAudio->state();
         if(!vendor.error.empty())state.error=vendor.error;
         else if(vendor.starting&&!state.inputBlocks)state.error=L"AVerMedia audio graph is initializing; waiting for actual audio samples";
@@ -1758,7 +1796,32 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     if(p.info.color.isHdrPath())log::info("capture-color",std::format("HDR input transfer={} matrix={} assumed={} primaries={} assumed={}",int(p.info.color.transfer),int(p.info.color.matrix),p.info.color.matrixAssumed,int(p.info.color.primaries),p.info.color.primariesAssumed));
     p.nominalDuration100ns=p.layout.duration;
     log::info("capture-color",std::format("format={} stride={} rowBytes={} bytes={} bottomUp={} matrix={} assumed={} range={} assumed={} workingTransfer={} assumed={} (explicit transfer contract)",int(p.layout.format),p.layout.stride,p.layout.rowBytes,p.layout.sampleBytes,p.layout.bottomUp,int(p.info.color.matrix),p.info.color.matrixAssumed,int(p.info.color.range),p.info.color.rangeAssumed,int(p.info.color.transfer),p.info.color.transferAssumed));
-    if(captureAudioIsWasapi(audio)){
+    // AVerMedia multichannel cards: the card's carrier input replaces its own PCM input.
+    std::optional<avermedia::DolbyCard> dolby;const avermedia::RtkApi* rtk=nullptr;
+    if(audio!=kCaptureAudioDisabled&&!selection.audioChannels&&p.audioIngressMode!=1&&!GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_NO_CARRIER_INPUT",nullptr,0)){
+        dolby=avermedia::findDolbyCard(selection.videoPath);
+        if(dolby&&audio!=kCaptureAudioFromVideoDevice&&!avermedia::ownsAudioInput(*dolby,selection.audioPath)){
+            log::info("capture-audio-dolby","selected audio input belongs to another device; Dolby endpoint not used");dolby.reset();
+        }
+        if(dolby){
+            std::string error;const auto folder=avermedia::locateRealtekSdk();
+            rtk=folder.empty()?nullptr:avermedia::loadRealtekSdk(folder,error);
+            if(!rtk){log::warn("capture-audio-dolby",folder.empty()?std::string("Realtek SDK not found (install Assist Central Pro); keeping the selected input"):"Realtek SDK unusable: "+error);dolby.reset();}
+        }
+    }
+    if(dolby){
+        p.dolbyArm=std::make_unique<avermedia::NonPcmArm>(*rtk);
+        if(!p.dolbyArm->start(*dolby))p.dolbyArm.reset();
+        auto* arm=p.dolbyArm.get();
+        p.wasapi=std::make_unique<WasapiAudioInput>();
+        p.wasapi->configureBitstream(avermedia::candidateEndpoints(*dolby),[arm]{
+            if(!arm)return false;
+            const auto s=arm->status();return s.armed&&s.chipFormat==avermedia::kChipFormatNonPcm;
+        });
+        std::string inputs;
+        for(const auto& e:dolby->endpoints)inputs+=std::format("{}\"{}\"{}",inputs.empty()?"":", ",narrowForLog(e.name),e.enabled?"":" (disabled)");
+        log::info("capture-audio-dolby",std::format("binding=wasapi-carrier inputs=[{}] serial={} armMonitor={}",inputs,narrowForLog(dolby->serial),p.dolbyArm?1:0));
+    }else if(captureAudioIsWasapi(audio)){
         p.wasapi=std::make_unique<WasapiAudioInput>();
         if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点ID无效；视频继续运行";}
         log::info("capture-audio",selection.audio==kCaptureAudioVirtualSpeaker ? "binding=virtual-speaker loopback=1 explicitEndpoint=1" : "binding=wasapi shared=1 explicitEndpoint=1 videoClock=ingress-host-estimate");
@@ -2123,36 +2186,13 @@ if(audioTypes.empty()&&(!allowBitstream||bitstreamTypes.empty())){log::warn("cap
             // Bitstream behind a card whose USB audio has two channels only. That
             // used to be played as noise; decode it (5.1 keeps the centre, where
             // dialogue lives). PCM-only mode leaves every byte as it is.
-            struct DecodedFormat {unsigned channels=0;uint32_t rate=0,mask=0;CaptureAudioClock clock;uint64_t rejected=0;};
-            auto decodedFormat=std::make_shared<DecodedFormat>();
+            auto decoded=std::make_shared<DecodedCarrierFeed>(target,"capture-audio-carrier");
             std::shared_ptr<PcmCarrierRouter> router;
             if(allowBitstream&&parsed.layout.channels==2&&parsed.wave.wBitsPerSample==16&&!parsed.floating)
-                router=std::make_shared<PcmCarrierRouter>(parsed.wave.nSamplesPerSec,[target,decodedFormat](const VendorPcmBlock& block){
-                    auto& format=*decodedFormat;
-                    const bool changed=format.channels!=block.channels||format.rate!=block.rate||format.mask!=block.mask;
-                    if(changed){
-                        target->stop();
-                        WAVEFORMATEXTENSIBLE wfx{};
-                        wfx.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;wfx.Format.nChannels=WORD(block.channels);
-                        wfx.Format.nSamplesPerSec=block.rate;wfx.Format.wBitsPerSample=32;
-                        wfx.Format.nBlockAlign=WORD(block.channels*sizeof(float));
-                        wfx.Format.nAvgBytesPerSec=block.rate*wfx.Format.nBlockAlign;
-                        wfx.Format.cbSize=sizeof(wfx)-sizeof(WAVEFORMATEX);wfx.Samples.wValidBitsPerSample=32;
-                        wfx.dwChannelMask=block.mask;wfx.SubFormat=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
-                        const bool ok=target->configure(wfx.Format,sizeof(wfx))&&target->start();
-                        log::info("capture-audio-carrier",std::format("decoding {} carried in PCM: channels={} mask=0x{:X} rate={} ok={}",block.codec,block.channels,block.mask,block.rate,ok));
-                        if(!ok){format.channels=0;return false;}
-                        format.channels=block.channels;format.rate=block.rate;format.mask=block.mask;
-                    }
-                    target->setInputBitstream(std::wstring(block.codec.begin(),block.codec.end()));
-                    const double arrival=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                    const bool discontinuity=changed||block.discontinuity;
-                    const double pts=format.clock.observe(std::nullopt,arrival,1000.0*double(block.frames)/block.rate,discontinuity);
-                    if(target->push(block.samples,block.frames*block.channels*sizeof(float),pts,discontinuity))return true;
-                    if((++format.rejected&(format.rejected-1))==0)log::warn("capture-audio-carrier",std::format("audio session rejected decoded block channels={} rejected={}",block.channels,format.rejected));
-                    return false;
+                router=std::make_shared<PcmCarrierRouter>(parsed.wave.nSamplesPerSec,[decoded](const VendorPcmBlock& block){
+                    return decoded->push(block,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count());
                 },p.hdmiTap());
-            hr=createNativeAudioSink(*type,[&p,target,probe,router,decodedFormat,pcm=parsed,clock=CaptureAudioClock{},rate=parsed.wave.nAvgBytesPerSec,warned=false](IMediaSample* sample) mutable {
+            hr=createNativeAudioSink(*type,[&p,target,probe,router,decoded,pcm=parsed,clock=CaptureAudioClock{},rate=parsed.wave.nAvgBytesPerSec,warned=false](IMediaSample* sample) mutable {
                 if(!p.acceptingSamples())return S_OK;
                 BYTE* bytes=nullptr;REFERENCE_TIME begin=0,end=0;
                 const auto pointerHr=sample->GetPointer(&bytes);if(FAILED(pointerHr))return pointerHr;
@@ -2163,8 +2203,10 @@ if(audioTypes.empty()&&(!allowBitstream||bitstreamTypes.empty())){log::warn("cap
                 probe->feed(bytes,size_t(sample->GetActualDataLength()));
                 if(router){
                     const auto routed=router->feed(std::span<const uint8_t>(bytes,size_t(sample->GetActualDataLength())),arrival/1000);
+                    if(router->carrierFailures()>=3&&!p.carrierAltered.exchange(true))
+                        log::warn("capture-audio-carrier","Dolby/DTS in PCM keeps failing to decode (altered by the DirectShow 16-bit conversion); reading this input unchanged through WASAPI");
                     if(routed.restorePcm){
-                        target->stop();decodedFormat->channels=0;target->setInputBitstream({});
+                        target->stop();decoded->reset();target->setInputBitstream({});
                         const bool ok=target->configure(pcm)&&target->start();
                         log::info("capture-audio-carrier",std::format("carried bitstream ended; session back on PCM ok={}",ok));
                         if(!ok)return E_FAIL;
@@ -2456,6 +2498,7 @@ bool CaptureCardSource::audioRecoveryNeeded(){
         if(!reported.exchange(true))log::warn("capture-audio-reconnect","embedded audio pin is absent on this device; recovery disabled, select a separate audio device");
         return false;
     }
+    if(p.carrierAltered.load()&&!p.carrierExact&&selection.audio>=0)return true;
     const auto state=p.audioSession?p.audioSession->snapshot():sink::CaptureAudioState{};
     return p.audioRecovery.due(state.inputBlocks,GetTickCount64());
 }
@@ -2475,13 +2518,34 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
     if(!parseCapturePath(reconnectDesc_.path,selection)||!selection.stable
        ||selection.audio==kCaptureAudioDisabled||captureAudioIsWasapi(selection.audio)
        ||(selection.audio==kCaptureAudioFromVideoDevice&&p.embeddedAudioUnavailable))return;
+    // Stopping the graph also stops video: never do it for an input that is gone.
+    if(selection.audio>=0&&!audioInputPresent(selection.audioPath)){
+        const auto renamed=audioPathByName(p.directShowAudioName);
+        if(renamed.empty()){
+            p.audioRecovery.defer(GetTickCount64(),15000);
+            p.audioError=L"캡처 카드 오디오 입력을 찾을 수 없습니다. 영상은 계속 표시됩니다.";
+            if(!std::exchange(p.audioInputMissing,true))log::warn("capture-audio-reconnect",std::format("audio input \"{}\" is gone; video kept running, checking every 15 s",narrowForLog(p.directShowAudioName)));
+            return;
+        }
+        reconnectDesc_.path=replaceCaptureAudioPath(reconnectDesc_.path,renamed);
+        log::info("capture-audio-reconnect",std::format("audio input \"{}\" re-created under a new id; rebinding by name",narrowForLog(p.directShowAudioName)));
+    }
+    p.audioInputMissing=false;
+    // The same input as a Windows endpoint: the wave path carries its id.
+    std::wstring exactEndpoint;
+    if(p.carrierAltered.load()&&!p.carrierExact&&selection.audio>=0){
+        p.carrierExact=true;
+        const auto guid=avermedia::endpointGuid(selection.audioPath);
+        exactEndpoint=!guid.empty()?L"{0.0.1.00000000}."+guid:matchingWasapiEndpoint(p.directShowAudioName);
+        log::info("capture-audio-carrier",std::format("unchanged WASAPI read of \"{}\" endpoint={}",narrowForLog(p.directShowAudioName),exactEndpoint.empty()?"none":"found"));
+    }
     // DirectShow audio/video pins share one graph. Retain the video filter.
     HRESULT stopped;
     {
         DriverCall driver(*this,CaptureDriverStage::Stop);
         stopped=p.control->Stop();
     }
-    log::warn("capture-audio-reconnect",std::format("PCM stalled; Stop hr=0x{:08X} videoFilterRetained=1",uint32_t(stopped)));
+    log::warn("capture-audio-reconnect",std::format("{}; Stop hr=0x{:08X} videoFilterRetained=1",exactEndpoint.empty()?"PCM stalled":"switching to the unchanged WASAPI read",uint32_t(stopped)));
     if(FAILED(stopped)){p.audioError=L"音频恢复等待采集驱动停止；稍后重试";return;}
     if(p.cancelled&&p.cancelled->load())return;
     if(p.hdmiBitstream)p.hdmiBitstream->reset();
@@ -2490,6 +2554,12 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
         if(p.audioSession)p.audioSession->stop();
         p.audioSession.reset();
         if(p.audioFilter){const HRESULT hr=p.graph->RemoveFilter(p.audioFilter.Get());log::info("capture-audio-reconnect",std::format("Remove audio device hr=0x{:08X}",uint32_t(hr)));if(FAILED(hr))return false;p.audioFilter.Reset();}
+        if(!exactEndpoint.empty()){
+            p.wasapi=std::make_unique<WasapiAudioInput>();
+            p.wasapi->configureBitstream({exactEndpoint},{});
+            p.wasapi->setGain(gain);p.wasapi->setSync(syncMode,offsetMs);
+            return true;
+        }
         if(!connectDirectShowAudio(reconnectDesc_))return false;
         if(p.audioPassthrough)return true;
         if(!p.audioSession)return false;
@@ -2506,7 +2576,8 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
         resumed=p.testAudioRunFails()?E_FAIL:p.control->Run();
     }
     p.info.opened=SUCCEEDED(resumed);
-    p.audioError=connected&&p.info.opened?L"":L"采集音频暂不可用，正在重试原音频设备";
+    if(p.info.opened&&p.wasapi&&!p.wasapi->start())p.audioError=L"WASAPI 音频启动失败；视频继续运行";
+    p.audioError=connected&&p.info.opened?p.audioError:L"采集音频暂不可用，正在重试原音频设备";
     log::info("capture-audio-reconnect",std::format("connected={} Run hr=0x{:08X} epoch={} awaitingActualPCM=1",connected,uint32_t(resumed),epoch_));
 }
 void CaptureCardSource::releaseForRetry() {
@@ -2752,10 +2823,11 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
     if(p.grab){const HRESULT hr=p.grab->SetCallback(nullptr,0);if(FAILED(hr))log::error("capture-close",std::format("detach callback hr=0x{:08X}",uint32_t(hr)));}
     p.magewellDelivering=false;p.magewellDeferredGraph=false;
     if(p.wasapi)p.wasapi->stop();p.wasapi.reset();
+    if(p.dolbyArm){p.dolbyArm->stop();p.dolbyArm.reset();}
     p.elgatoHdr.reset();
     if(p.vendorDelivering)p.vendorDelivering->store(false);
     if(p.vendorAudio){p.vendorAudio->stop();p.vendorAudio.reset();}p.vendorDelivering.reset();
-    p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;p.audioStartFailed=false;p.directShowAudioName.clear();
+    p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;p.audioStartFailed=false;p.directShowAudioName.clear();p.carrierAltered=false;p.carrierExact=false;
     if(p.audioSession)p.audioSession->stop();p.audioError.clear();
     if(p.audioPassthrough)p.audioPassthrough->close();
     p.events.Reset();p.control.Reset();p.grab.Reset();p.nullFilter.Reset();p.grabFilter.Reset();p.audioSink.Reset();p.audioFilter.Reset();p.config.Reset();p.device.Reset();p.builder.Reset();p.graph.Reset();p.referenceClock.Reset();p.driverRunAt={};p.driverCadence.reset();p.driverCadenceLost=false;p.watchDriverCadence=false;p.audioSession.reset();p.audioPassthrough.reset();
