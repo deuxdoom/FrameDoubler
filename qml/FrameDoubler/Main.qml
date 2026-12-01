@@ -718,12 +718,7 @@ Window {
             if (root.page !== "min" && root.page !== "pro" && !root.fullscreen) return
             if (dialogs.dialog !== "" || !framedoubler.hasSource) return
             if (root.fullscreen && root.quickPanelShown && proPage.overlayContains(p.x, p.y)) return
-            // Do not re-test geometry on release: a picture double click may
-            // already have left fullscreen before this second tap restores play.
             root.contentItem.forceActiveFocus()
-            if (framedoubler.isCapture || framedoubler.duration <= 0) return
-            if (framedoubler.protectionDrawShape.length > 0 || framedoubler.exclusionOverlayVisible || framedoubler.compareMode === 2) return
-            if (pictureTap.tapCount <= 2) framedoubler.togglePlayPause()
         }
     }
     TapHandler {
@@ -784,7 +779,8 @@ Window {
     // Rebindable (设置 → 快捷键); the hold-to-compare key is handled by the bridge's
     // application event filter because it needs the key release too.
     // 파일 변환 plays its own file preview; the capture stays as it is.
-    Shortcut { sequence: framedoubler.shortcuts.playPause; onActivated: root.page === "exp" ? framedoubler.filePreview.toggle() : framedoubler.togglePlayPause() }
+    readonly property bool filePreviewShortcuts: root.page === "exp" && framedoubler.filePreview.loaded && dialogs.dialog === ""
+    Shortcut { sequence: framedoubler.shortcuts.playPause; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.toggle() }
     Shortcut { sequence: framedoubler.shortcuts.fullscreen; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: framedoubler.shortcuts.fullscreenStats
@@ -886,8 +882,8 @@ Window {
         }
     }
     // 5 s steps (field request 2026-10-02).
-    Shortcut { sequence: "Left"; onActivated: root.page === "exp" ? framedoubler.filePreview.seek(framedoubler.filePreview.position - 5) : framedoubler.seekBy(-5) }
-    Shortcut { sequence: "Right"; onActivated: root.page === "exp" ? framedoubler.filePreview.seek(framedoubler.filePreview.position + 5) : framedoubler.seekBy(5) }
+    Shortcut { sequence: "Left"; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.seek(framedoubler.filePreview.position - 5) }
+    Shortcut { sequence: "Right"; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.seek(framedoubler.filePreview.position + 5) }
     Shortcut { sequence: "Up"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.min(framedoubler.maximumVolume, framedoubler.volume + 0.05) }
     Shortcut { sequence: "Down"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.max(0, framedoubler.volume - 0.05) }
     Shortcut { sequence: "Ctrl+E"; onActivated: root.page = "exp" }

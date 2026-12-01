@@ -188,6 +188,8 @@ Rectangle {
 
                 // .play: 40px white circle with the play/pause glyph.
                 Item {
+                    objectName: "cine-play"
+                    visible: !framedoubler.isCapture
                     implicitWidth: 40
                     implicitHeight: 40
                     Rectangle {
@@ -230,6 +232,7 @@ Rectangle {
                 Item {
                     id: seekArea
                     objectName: "cine-seek"
+                    visible: !framedoubler.isCapture
                     Layout.fillWidth: true
                     implicitHeight: 14
                     property bool scrubbing: false
@@ -245,7 +248,7 @@ Rectangle {
                     // the same spot does not interrupt it with a duplicate.
                     property real lastSeekTarget: -1
                     Timer {
-                        interval: 500; repeat: true; running: bar.visible
+                        interval: 500; repeat: true; running: bar.visible && seekArea.visible
                         onTriggered: seekArea.shownProgress = framedoubler.progress
                     }
                     readonly property real hoverFrac: scrubbing ? scrubFrac
@@ -424,7 +427,7 @@ Rectangle {
                 }
                 Text {
                     text: framedoubler.durationText
-                    visible: !framedoubler.liveTimeshift.available
+                    visible: !framedoubler.isCapture && !framedoubler.liveTimeshift.available
                     color: Theme.t3
                     font.family: Theme.fontMono
                     font.pixelSize: 10
@@ -482,7 +485,7 @@ Rectangle {
                 }
             }
 
-            RotateButton { objectName: "cine-rotate" }
+            RotateButton { objectName: "cine-rotate"; visible: !framedoubler.isCapture }
 
             Item {
                 implicitWidth: 32; implicitHeight: 32

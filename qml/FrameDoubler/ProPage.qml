@@ -750,6 +750,7 @@ VPage {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             readonly property bool compact: width < 520
+            readonly property bool fileTransport: framedoubler.hasSource && !framedoubler.isCapture
             height: compact ? 68 : 34
             anchors.leftMargin: 10
             anchors.rightMargin: 10
@@ -760,6 +761,8 @@ VPage {
                 height: 34
                 spacing: 10
                 Item {
+                    objectName: "pro-play"
+                    visible: transport.fileTransport
                     implicitWidth: 28; implicitHeight: 28
                     VIcon {
                         anchors.centerIn: parent
@@ -770,6 +773,7 @@ VPage {
                     TapHandler { onTapped: framedoubler.togglePlayPause() }
                 }
                 Text {
+                    visible: framedoubler.hasSource
                     text: framedoubler.positionText
                     color: Theme.t2
                     font.family: Theme.fontMono
@@ -778,6 +782,7 @@ VPage {
                 Item {
                     id: proSeekArea
                     objectName: "pro-seek"
+                    visible: transport.fileTransport
                     Layout.fillWidth: true
                     implicitHeight: 14
                     Rectangle {
@@ -847,7 +852,7 @@ VPage {
                 }
                 Text {
                     text: framedoubler.durationText
-                    visible: !framedoubler.liveTimeshift.available
+                    visible: transport.fileTransport && !framedoubler.liveTimeshift.available
                     color: Theme.t2
                     font.family: Theme.fontMono
                     font.pixelSize: Theme.fsSmall
@@ -868,7 +873,7 @@ VPage {
                 height: 34
                 spacing: 10
                 PlaybackRateButton { objectName: "pro-playback-rate" }
-                RotateButton { objectName: "pro-rotate" }
+                RotateButton { objectName: "pro-rotate"; visible: transport.fileTransport }
                 VTag {
                     objectName: "pro-fg-tag"
                     visible: framedoubler.hasSource

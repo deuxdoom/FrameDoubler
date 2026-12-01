@@ -1225,7 +1225,7 @@ VPage {
                     VGroup {
                         Repeater {
                             model: [
-                                { id: "playPause", a: qsTr("播放 / 暂停") },
+                                { id: "playPause", a: qsTr("파일 변환") + " · " + qsTr("播放 / 暂停") },
                                 { id: "fullscreen", a: qsTr("全屏"), note: qsTr("F12 / Alt+Enter 也可以") },
                                 { id: "lock", a: qsTr("锁定全屏控制条") },
                                 { id: "hold", a: qsTr("按住查看原画") },
