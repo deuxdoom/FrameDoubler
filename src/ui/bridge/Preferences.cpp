@@ -1166,6 +1166,7 @@ QVariantMap QmlPlayerBridge::exportSelectedInfo() const{
     if(!item||item->inspected!=item->revision)return {};
     QVariantMap result=QmlExportQueueModel::sourceInfo(item->info);
     if(!result.isEmpty()){result["name"]=QFileInfo(utf8Of(item->input)).fileName();result["path"]=utf8Of(item->input);}
+    if (item->state == engine::ExportItemState::Failed || !item->info.error.empty()) result["error"] = uiText(item->note);
     return result;
 }
 int QmlPlayerBridge::exportContainer()const{return impl_->exportContainer;}

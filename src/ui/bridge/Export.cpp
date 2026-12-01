@@ -40,6 +40,7 @@ bool QmlPlayerBridge::exportPaused() const {
 }
 double QmlPlayerBridge::exportProgress() const { return impl_->exportSnapshot.progress; }
 QString QmlPlayerBridge::exportStatus() const {
+    if (impl_->exportAutoPaused && exportPaused()) return tr("캡처를 우선하도록 파일 변환을 잠시 멈췄습니다.");
     if(impl_->exportSnapshot.active())return uiText(impl_->exportSnapshot.message);
     return uiText(impl_->exportQueue.queue().status());
 }

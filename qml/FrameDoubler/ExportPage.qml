@@ -75,8 +75,9 @@ VPage {
     }
     readonly property var infoRows: {
         const i = framedoubler.exportSelectedInfo
-        if (!i || !i.codec) return []
-        const rows = [
+        const rows = i && i.error ? [[qsTr("失败"), i.error]] : []
+        if (!i || !i.codec) return rows
+        rows.push(
             [qsTr("文件"), i.name],
             [qsTr("封装"), join([extOf(i.name), sizeText(i.size)])],
             [qsTr("길이"), framedoubler.formatTime(i.duration)],
@@ -86,7 +87,7 @@ VPage {
             [qsTr("颜色"), colorText(i)],
             [qsTr("码率"), join([bitrateText(i.videoBitrate), i.totalBitrate > 0 ? qsTr("전체 %1").arg(bitrateText(i.totalBitrate)) : ""]) || "—"],
             [qsTr("音轨"), i.audio.length ? i.audio.map(t => trackText(t, true)).join("\n") : qsTr("无")]
-        ]
+        )
         if (i.subtitles.length) rows.push([qsTr("内嵌字幕"), i.subtitles.map(t => trackText(t, false)).join("\n")])
         return rows
     }
@@ -261,7 +262,7 @@ VPage {
                 required property bool locked
                 required property bool inspecting
                 required property var info
-                readonly property bool failedRead: !inspecting && (!info || !info.codec) && note.length > 0
+                readonly property bool hasFailure: note.length > 0 && (state === "failed" || (!inspecting && (!info || !info.codec)))
                 objectName: "export-queue-row-" + index
                 width: queueList.width; height: 76; radius: 9
                 color: current ? Theme.card3 : rowHover.hovered ? Theme.card2 : "transparent"
@@ -313,11 +314,11 @@ VPage {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: row.inspecting ? qsTr("正在读取轨道…") : row.failedRead ? row.note : root.videoLine(row.info)
-                            color: row.failedRead ? Theme.err : Theme.t2
+                            text: row.hasFailure ? row.note : row.inspecting ? qsTr("正在读取轨道…") : root.videoLine(row.info)
+                            color: row.hasFailure ? Theme.err : Theme.t2
                             elide: Text.ElideRight; font.family: Theme.fontUi; font.pixelSize: 11
                         }
-                        Text { Layout.fillWidth: true; visible: !row.inspecting && !row.failedRead; text: root.audioLine(row.info, row.name); color: Theme.t3; elide: Text.ElideRight; font.family: Theme.fontUi; font.pixelSize: 11 }
+                        Text { Layout.fillWidth: true; visible: !row.inspecting && !!row.info && !!row.info.codec; text: root.audioLine(row.info, row.name); color: Theme.t3; elide: Text.ElideRight; font.family: Theme.fontUi; font.pixelSize: 11 }
                     }
                     ColumnLayout {
                         spacing: 0

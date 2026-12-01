@@ -12,7 +12,9 @@ function calculate(width, height, tab) {
         const body = { x: margin, y: top, width: Math.max(1, width - 2 * margin),
                        height: Math.max(1, height - top - margin - footerHeight - gap) }
         const inner = Math.max(1, body.width - 2 * pad)
-        const size = fit(inner, body.height - head - trimHeight - 2 * pad)
+        const spare = body.height - head - trimHeight - 3 * pad
+        const infoMin = spare >= 144 ? Math.min(140, Math.max(72, Math.round(body.height * 0.24))) : 0
+        const size = fit(inner, Math.max(1, spare - infoMin))
         const trimY = top + head + size.height + pad
         const infoY = trimY + trimHeight + pad
         const footer = { x: margin, y: height - margin - footerHeight, width: body.width, height: footerHeight }
