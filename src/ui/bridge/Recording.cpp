@@ -189,28 +189,40 @@ double QmlPlayerBridge::captureClipDuration(const QString& path) const {
     if (!file.isFile() || file.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath()) return 0;
     return engine::clipDuration(file.absoluteFilePath().toStdWString());
 }
+int QmlPlayerBridge::captureClipsSaving() const { return int(impl_->captureClipJobs.size()); }
 bool QmlPlayerBridge::trimCaptureClip(const QString& path, double start, double end) {
     const QFileInfo file(path);
     if (!file.isFile() || file.isSymLink() || file.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath() ||
-        !QDir::match(captureArtifactPatterns(true), file.fileName()) || !(end - start >= 1)) {
+        !QDir::match(captureArtifactPatterns(true), file.fileName()) || !std::isfinite(start) || !std::isfinite(end) ||
+        start < 0 || end > INT_MAX || end - start < 1) {
         emit notice(tr("구간을 저장할 수 없습니다. 1초 이상 고르세요."), true);
         return false;
     }
     const auto stamp = [](double s) { return QStringLiteral("%1m%2s").arg(int(s) / 60).arg(int(s) % 60, 2, 10, QChar(u'0')); };
-    QString target = file.dir().filePath(QStringLiteral("%1-Clip-%2-%3.mp4").arg(file.completeBaseName(), stamp(start), stamp(end)));
-    for (int n = 2; QFileInfo::exists(target) && n < 100; ++n)
-        target = file.dir().filePath(QStringLiteral("%1-Clip-%2-%3-%4.mp4").arg(file.completeBaseName(), stamp(start), stamp(end)).arg(n));
+    const QString stem = QStringLiteral("%1-Clip-%2-%3").arg(file.completeBaseName(), stamp(start), stamp(end));
+    QString target, key;
+    for (int n = 1; n < 100; ++n) {
+        const auto name = n == 1 ? stem : stem + QStringLiteral("-%1").arg(n);
+        target = file.dir().filePath(name + QStringLiteral(".mp4"));
+        key = target.toCaseFolded();
+        if (!impl_->captureClipJobs.contains(key) && !QFileInfo::exists(target)) break;
+        target.clear();
+    }
+    if (target.isEmpty()) { emit notice(tr("输出文件已存在，请选择新文件名"), true); return false; }
     framedoubler::log::info("clip-trim", std::format("requested start={:.2f} end={:.2f} file={}", start, end, file.fileName().toStdString()));
     QPointer<QmlPlayerBridge> self(this);
-    std::thread([self, input = file.absoluteFilePath().toStdWString(), target, start, end] {
+    impl_->captureClipJobs.try_emplace(key, [self, dispatcher = qApp, input = file.absoluteFilePath().toStdWString(), target, key, start, end] {
         const auto result = engine::trimClip(input, target.toStdWString(), start, end);
-        QMetaObject::invokeMethod(qApp, [self, result, target] {
+        QMetaObject::invokeMethod(dispatcher, [self, result, target, key] {
             if (!self) return;
+            self->impl_->captureClipJobs.erase(key);
+            emit self->captureClipsChanged();
             if (result.ok) emit self->notice(self->tr("구간을 저장했습니다: %1 (%2–%3초, 시작은 키프레임에 맞춤)")
                 .arg(QFileInfo(target).fileName()).arg(result.start, 0, 'f', 1).arg(result.end, 0, 'f', 1), false);
-            else emit self->notice(self->tr("구간을 저장하지 못했습니다."), true);
+            else emit self->notice(self->tr("구간을 저장하지 못했습니다.") + QStringLiteral(" (%1)").arg(uiText(result.error)), true);
         }, Qt::QueuedConnection);
-    }).detach();
+    });
+    emit captureClipsChanged();
     return true;
 }
 void QmlPlayerBridge::openCaptureArtifact(const QString& path) {

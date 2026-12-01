@@ -332,6 +332,7 @@ struct QmlPlayerBridge::Impl {
     // Live recording state published by the engine (see LiveRecorder.h).
     QVariantMap recordingState;
     engine::clipmarks::Book recordingMarkers;
+    std::map<QString, std::jthread> captureClipJobs;
     uint64_t recordingStartedNotified = 0;
     uint64_t recordingSaved = 0;   // LiveRecorder's finished-file counter already announced
     QVariantMap replayState;       // the instant replay buffer (#103)

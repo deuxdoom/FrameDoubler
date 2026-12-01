@@ -77,6 +77,10 @@ DialogLayer {
     }
     DialogGroup {
         VRow {
+            visible: framedoubler.captureClipsSaving > 0
+            label: qsTr("保存中…")
+        }
+        VRow {
             visible: archive.visibleEntries.length === 0
             label: archive.entries.length === 0 ? qsTr("저장한 녹화나 스크린샷이 없습니다.") : qsTr("찾는 파일이 없습니다.")
         }

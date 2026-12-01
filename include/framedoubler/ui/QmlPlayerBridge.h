@@ -191,6 +191,7 @@ class QmlPlayerBridge : public QObject {
     // the file, the interface shows the state and starts or stops it.
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(QVariantMap recordingState READ recordingState NOTIFY recordingChanged)
+    Q_PROPERTY(int captureClipsSaving READ captureClipsSaving NOTIFY captureClipsChanged)
     Q_PROPERTY(QString recordingDirectory READ recordingDirectory NOTIFY preferencesChanged)
     Q_PROPERTY(int recordingBitrateMbps READ recordingBitrateMbps NOTIFY preferencesChanged)
     Q_PROPERTY(int recordingFpsLimit READ recordingFpsLimit NOTIFY preferencesChanged)
@@ -1343,6 +1344,7 @@ public:
     Q_INVOKABLE double captureClipDuration(const QString& path) const;
     // Saves start..end of a recording as a new file without re-encoding; the result is a notice.
     Q_INVOKABLE bool trimCaptureClip(const QString& path, double start, double end);
+    int captureClipsSaving() const;
     Q_INVOKABLE void openCaptureArtifact(const QString& path);
     Q_INVOKABLE void stopRecording(const QString& source = QString());
     Q_INVOKABLE void toggleRecording(const QString& source = QString());
@@ -1462,6 +1464,7 @@ signals:
     void audioDevicesChanged();
     void preferencesChanged();
     void recordingChanged();
+    void captureClipsChanged();
     void replayChanged();
     void microphoneDevicesChanged();
     void colourLibraryChanged();

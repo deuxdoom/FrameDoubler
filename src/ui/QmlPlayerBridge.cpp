@@ -78,7 +78,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     updates_ = checker;
     checker->appUpdate()->setWorkPendingCheck([this] {
         const auto recording = impl_->engine.recordingSnapshot();
-        return recording.active || recording.finishing || impl_->engine.replaySnapshot().saving || exportRunning();
+        return recording.active || recording.finishing || impl_->engine.replaySnapshot().saving || captureClipsSaving() || exportRunning();
     });
     connect(checker, &UpdateChecker::notice, this, &QmlPlayerBridge::notice);
     impl_->playlist = new PlaylistModel(utf8Of((impl_->dataDir / L"playlist.v1.json").wstring()), this);

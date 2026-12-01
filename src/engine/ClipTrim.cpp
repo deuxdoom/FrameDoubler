@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "framedoubler/engine/ClipTrim.h"
+#include "framedoubler/engine/ExportOptions.h"
 #include "framedoubler/Log.h"
 
 #include <windows.h>
@@ -57,11 +58,20 @@ double clipDuration(const std::wstring& path) {
 ClipTrimResult trimClip(const std::wstring& inputPath, const std::wstring& outputPath, double start, double end) {
     ClipTrimResult result;
     Input input;
-    if (!input.open(inputPath)) { result.error = L"open"; return result; }
+    if (!input.open(inputPath)) { result.error = L"无法打开视频，请查看诊断"; return result; }
     auto* in = input.context;
     const int video = av_find_best_stream(in, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-    if (video < 0 || !(end > start)) { result.error = L"range"; return result; }
-    const auto partial = outputPath + L".partial";
+    if (video < 0 || !std::isfinite(start) || !std::isfinite(end) || start < 0 || end <= start || end > INT_MAX) {
+        result.error = L"invalid video or range";
+        return result;
+    }
+    const AVRational videoBase = in->streams[video]->time_base;
+    if (av_seek_frame(in, video, int64_t(start / av_q2d(videoBase)), AVSEEK_FLAG_BACKWARD) < 0 && start > 0) {
+        result.error = L"seek failed";
+        return result;
+    }
+    const auto partial = reserveExportTemporaryFile(outputPath, result.error);
+    if (partial.empty()) return result;
     PartialGuard guard{partial};
     Output output;
     if (avformat_alloc_output_context2(&output.context, nullptr, "mp4", utf8Path(partial).c_str()) < 0) { result.error = L"output"; return result; }
@@ -79,18 +89,18 @@ ClipTrimResult trimClip(const std::wstring& inputPath, const std::wstring& outpu
     if (avio_open(&output.context->pb, utf8Path(partial).c_str(), AVIO_FLAG_WRITE) < 0) { result.error = L"write"; return result; }
     output.opened = true;
     if (avformat_write_header(output.context, nullptr) < 0) { result.error = L"header"; return result; }
-    const AVRational videoBase = in->streams[video]->time_base;
-    av_seek_frame(in, video, int64_t(start / av_q2d(videoBase)), AVSEEK_FLAG_BACKWARD);
-
     AVPacket* packet = av_packet_alloc();
+    if (!packet) { result.error = L"packet allocation failed"; return result; }
     double origin = NAN, last = 0;
     bool videoDone = false;
     int64_t written = 0;
-    while (av_read_frame(in, packet) >= 0) {
+    int read = 0;
+    while ((read = av_read_frame(in, packet)) >= 0) {
         const int index = packet->stream_index;
+        if (index < 0 || unsigned(index) >= map.size() || map[index] < 0) { av_packet_unref(packet); continue; }
         const AVRational base = in->streams[index]->time_base;
         const double at = seconds(packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts, base);
-        if (index < 0 || unsigned(index) >= map.size() || map[index] < 0 || std::isnan(at)) { av_packet_unref(packet); continue; }
+        if (std::isnan(at)) { av_packet_unref(packet); continue; }
         if (std::isnan(origin)) {
             // The cut begins at the first video keyframe; audio before it is left out.
             if (index != video || !(packet->flags & AV_PKT_FLAG_KEY)) { av_packet_unref(packet); continue; }
@@ -117,10 +127,17 @@ ClipTrimResult trimClip(const std::wstring& inputPath, const std::wstring& outpu
         ++written;
     }
     av_packet_free(&packet);
+    if (read < 0 && read != AVERROR_EOF) { result.error = L"read failed"; return result; }
     if (!written || av_write_trailer(output.context) < 0) { result.error = L"empty"; return result; }
-    avio_closep(&output.context->pb);
+    const int closed = avio_closep(&output.context->pb);
     output.opened = false;
-    if (!MoveFileExW(partial.c_str(), outputPath.c_str(), MOVEFILE_WRITE_THROUGH)) { result.error = L"rename"; return result; }
+    if (closed < 0) { result.error = L"导出文件无法写入"; return result; }
+    if (!MoveFileExW(partial.c_str(), outputPath.c_str(), MOVEFILE_WRITE_THROUGH)) {
+        const auto code = GetLastError();
+        result.error = code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS
+            ? L"输出文件已存在，请选择新文件名" : std::format(L"Windows error {}", code);
+        return result;
+    }
     guard.keep = true;
     result.ok = true;
     result.start = origin;
