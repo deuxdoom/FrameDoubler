@@ -137,7 +137,8 @@ namespace {
 QStringList captureArtifactPatterns(bool videos) {
     return videos ? QStringList{QStringLiteral("FrameDoubler-*.mp4")} :
         QStringList{QStringLiteral("FrameDoubler-*.png"), QStringLiteral("FrameDoubler-*.jxr"),
-                    QStringLiteral("framedoubler-*.png"), QStringLiteral("framedoubler-*.jxr")};
+                    QStringLiteral("FrameDoubler-*.jpg"), QStringLiteral("FrameDoubler-*.jpeg"),
+                    QStringLiteral("FrameDoubler-*.webp")};
 }
 }
 
@@ -177,10 +178,11 @@ QString QmlPlayerBridge::captureGameTag() const {
     }
     if (!saved) return {};
     QString clean;
-    for (const QChar c : name) clean += c.unicode() < 32 || QStringLiteral("<>:\"/\|?*").contains(c) ? QChar(u' ') : c;
-    clean = clean.simplified();
+    for (const QChar c : name) clean += c.unicode() < 32 || QStringLiteral("<>:\"/\\|?*").contains(c) ? QChar(u' ') : c;
+    clean = clean.simplified().left(40).trimmed();
+    if (!clean.isEmpty() && clean.back().isHighSurrogate()) clean.chop(1);
     while (clean.endsWith(u'.')) clean.chop(1);
-    return clean.left(40).trimmed();
+    return clean.trimmed();
 }
 double QmlPlayerBridge::captureClipDuration(const QString& path) const {
     const QFileInfo file(path);
