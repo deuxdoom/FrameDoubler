@@ -9,6 +9,15 @@ Item {
     objectName: "favorite-star-" + key
     implicitWidth: 18
     implicitHeight: 18
+    activeFocusOnTab: true
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: star.starred ? qsTr("移出收藏") : qsTr("加入收藏")
+    Accessible.checked: star.starred
+    Accessible.onPressAction: FdFavorites.toggle(star.key)
+    Keys.onSpacePressed: event => { if (!event.isAutoRepeat) FdFavorites.toggle(star.key) }
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) FdFavorites.toggle(star.key) }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) FdFavorites.toggle(star.key) }
+    Rectangle { anchors.fill: parent; visible: star.activeFocus; radius: 4; color: "transparent"; border.color: Theme.accent }
     VIcon {
         anchors.centerIn: parent
         name: star.starred ? "starfilled" : "star"

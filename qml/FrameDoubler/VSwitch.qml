@@ -5,6 +5,19 @@ Rectangle {
     id: sw
     property bool checked: false
     signal toggled(bool checked)
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: {
+        for (let p = parent; p; p = p.parent)
+            if (p instanceof VRow) return p.label
+        return ""
+    }
+    Accessible.checked: checked
+    Accessible.onPressAction: if (enabled) toggled(!checked)
+    Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+    Keys.onSpacePressed: event => { if (!event.isAutoRepeat) toggled(!checked) }
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) toggled(!checked) }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) toggled(!checked) }
     width: Theme.switchWidth
     height: Theme.switchHeight
     radius: 99
@@ -36,4 +49,5 @@ Rectangle {
     // onToggled. Assigning checked here destroyed that binding, so a value changed
     // elsewhere (a preset, another page) no longer moved the switch (GitHub #29).
     TapHandler { id: tap; gesturePolicy: TapHandler.WithinBounds; onTapped: sw.toggled(!sw.checked) }
+    Rectangle { anchors.fill: parent; visible: sw.activeFocus; radius: sw.radius; color: "transparent"; border.width: 2; border.color: sw.checked ? Theme.accentInk : Theme.accent }
 }

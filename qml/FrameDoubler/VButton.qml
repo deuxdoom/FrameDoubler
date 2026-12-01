@@ -26,6 +26,17 @@ Rectangle {
     property int fontSize: 0
     signal clicked()
 
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.Button
+    Accessible.name: text || tip
+    Accessible.onPressAction: if (enabled) clicked()
+    Keys.onShortcutOverride: event => {
+        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) event.accepted = true
+    }
+    Keys.onSpacePressed: event => { if (!event.isAutoRepeat) clicked() }
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
+
     implicitWidth: icon ? Theme.ctlHeight : (Math.min(label.implicitWidth, maxTextWidth > 0 ? maxTextWidth : label.implicitWidth)
         + (iconName.length ? 25 : 0) + (trailingIcon.length ? 19 : 0) + 24)
     implicitHeight: Theme.ctlHeight
@@ -87,4 +98,5 @@ Rectangle {
     ToolTip.text: tip.length > 0 ? tip : label.text
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { id: tap; gesturePolicy: TapHandler.WithinBounds; onTapped: btn.clicked() }
+    Rectangle { anchors.fill: parent; visible: btn.activeFocus; radius: btn.radius; color: "transparent"; border.width: 2; border.color: btn.primary ? Theme.accentInk : Theme.accent }
 }

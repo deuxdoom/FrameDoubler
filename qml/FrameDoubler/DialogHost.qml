@@ -11,6 +11,7 @@ Item {
     z: 100
 
     property string dialog: ""
+    property Item focusBeforeOpen: null
     property bool onboardingActive: false
     readonly property alias captureSettings: captureDialog
     readonly property bool captureGuideOpen: captureGuide.visible
@@ -22,6 +23,7 @@ Item {
     }
 
     function open(key) {
+        if (!host.dialog && host.Window.window) focusBeforeOpen = host.Window.window.activeFocusItem
         for (let i = 0; i < host.children.length; ++i) {
             const child = host.children[i]
             if (child.lazyKey === key && !child.active) child.active = true
@@ -31,7 +33,12 @@ Item {
         framedoubler.logUi("ui-dialog", "open " + key + " (was " + (host.dialog || "none") + ")")
         host.dialog = key
     }
-    function close() { host.dialog = "" }
+    function close() {
+        const previous = focusBeforeOpen
+        focusBeforeOpen = null
+        host.dialog = ""
+        Qt.callLater(() => { if (!host.dialog && previous && previous.visible && previous.enabled) previous.forceActiveFocus() })
+    }
 
     signal startScreen()
 

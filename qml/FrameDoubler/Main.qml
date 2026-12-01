@@ -263,6 +263,7 @@ Window {
     FdNavRail {
         id: navRail
         visible: root.chromeShown
+        enabled: dialogs.dialog === ""
         anchors.left: parent.left
         anchors.top: titleBar.bottom
         anchors.bottom: statusStrip.top
@@ -280,6 +281,7 @@ Window {
 
     Item {
         id: pages
+        enabled: dialogs.dialog === ""
         x: root.chromeShown ? navRail.width : 0
         y: root.chromeShown ? titleBar.height : 0
         width: root.width - x
@@ -815,7 +817,8 @@ Window {
     // Tab keeps moving the focus.
     Shortcut {
         sequence: framedoubler.shortcuts.toggleMode
-        enabled: dialogs.dialog === "" && (root.page === "min" || root.page === "pro")
+        enabled: dialogs.dialog === "" && (root.page === "min" || root.page === "pro") &&
+                 (framedoubler.shortcuts.toggleMode !== "Tab" || !root.activeFocusItem || !root.activeFocusItem.activeFocusOnTab)
         onActivated: root.goPage(root.page === "min" ? "pro" : "min")
     }
     // Show the toggle state even when the effect controls are hidden.

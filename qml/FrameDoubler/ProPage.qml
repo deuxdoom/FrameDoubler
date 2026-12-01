@@ -1391,6 +1391,16 @@ VPage {
                         implicitWidth: starTab ? 40 : tabLabel.implicitWidth + 10
                         implicitHeight: Math.max(30, tabLabel.implicitHeight + 8)
                         radius: 9
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: modelData.label
+                        Accessible.selected: root.tab === modelData.id
+                        Accessible.onPressAction: root.tab = modelData.id
+                        Keys.onSpacePressed: root.tab = modelData.id
+                        Keys.onReturnPressed: root.tab = modelData.id
+                        Keys.onEnterPressed: root.tab = modelData.id
+                        border.width: activeFocus ? 2 : 0
+                        border.color: Theme.accent
                         color: root.tab === modelData.id ? Theme.card3
                              : tabHover.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
                         Behavior on color { ColorAnimation { duration: Theme.d(200) } }

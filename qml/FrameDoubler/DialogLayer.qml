@@ -30,11 +30,14 @@ Rectangle {
     // Which dialog key shows this layer.
     property string key: ""
     readonly property bool shown: key.length > 0 && dialogHost.dialog === key
+    enabled: shown
+    Keys.onEscapePressed: if (shown) dialogHost.close()
     // M17: .dlg scale .9 -> 1 and translate 0 14px -> 0 over .55s --spring inside the
     // scrim's .2s fade; closing runs the same back while the scrim fades out.
     property real motionS: 0.9
     property real motionDy: 14
     onShownChanged: {
+        if (shown) Qt.callLater(() => { if (shown && !dlg.activeFocus && !closeDialog.activeFocus) closeDialog.forceActiveFocus() })
         if (instantTransition) {
             enterAnim.stop()
             exitAnim.stop()
@@ -140,7 +143,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                 }
             }
-            VButton { icon: true; iconName: "x"; ghost: true; onClicked: dialogHost.close() }
+            VButton { id: closeDialog; objectName: "dialog-close"; icon: true; iconName: "x"; ghost: true; tip: qsTr("关闭"); onClicked: dialogHost.close() }
         }
 
         Flickable {

@@ -265,8 +265,18 @@ VPage {
                 readonly property bool hasFailure: note.length > 0 && (state === "failed" || (!inspecting && (!info || !info.codec)))
                 objectName: "export-queue-row-" + index
                 width: queueList.width; height: 76; radius: 9
+                activeFocusOnTab: true
+                Accessible.role: Accessible.ListItem
+                Accessible.name: name
+                Accessible.selected: current
+                Accessible.onPressAction: root.preview(itemId)
+                Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+                Keys.onSpacePressed: root.preview(itemId)
+                Keys.onReturnPressed: root.preview(itemId)
+                Keys.onEnterPressed: root.preview(itemId)
                 color: current ? Theme.card3 : rowHover.hovered ? Theme.card2 : "transparent"
-                border.color: current ? Theme.accent : "transparent"
+                border.color: activeFocus || current ? Theme.accent : "transparent"
+                border.width: activeFocus ? 2 : 1
                 HoverHandler { id: rowHover }
                 TapHandler { onTapped: root.preview(row.itemId) }
                 ToolTip.visible: rowHover.hovered && (note.length > 0 || output.length > 0)

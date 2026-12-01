@@ -115,6 +115,22 @@ Popup {
         || contentItem.GraphicsInfo.api === GraphicsInfo.Software
     onAboutToShow: { motion.opening = true; motion.landed = false }
     onAboutToHide: { motion.opening = false; motion.landed = false }
+    onOpened: focusOption(items.findIndex(o => o.checked === true) - 1, 1)
+
+    function focusOption(from, direction) {
+        const count = optionsRepeater.count
+        for (let i = 1; i <= count; ++i) {
+            const row = optionsRepeater.itemAt((from + direction * i + 2 * count) % count)
+            if (row && row.item && row.item.keyboardOption === true && row.item.enabled) {
+                row.item.forceActiveFocus()
+                const y = row.mapToItem(menuScroll.contentItem, 0, 0).y
+                if (y < menuScroll.contentY) menuScroll.contentY = y
+                if (y + row.height > menuScroll.contentY + menuScroll.height)
+                    menuScroll.contentY = y + row.height - menuScroll.height
+                return
+            }
+        }
+    }
 
     parent: Overlay.overlay
     padding: 0
@@ -193,6 +209,7 @@ Popup {
             border.color: Theme.stroke2
         }
         Flickable {
+            id: menuScroll
             anchors.fill: parent
             anchors.margins: 6
             clip: true
@@ -220,6 +237,7 @@ Popup {
                     font.letterSpacing: 0.44
                 }
                 Repeater {
+                    id: optionsRepeater
                     model: pop.items
                     delegate: Loader {
                         id: row
@@ -250,10 +268,37 @@ Popup {
                             id: optC
                             // .opt: padding 8px 10px, radius 9, hover rgba(255,255,255,.06).
                             Rectangle {
+                                id: option
+                                readonly property bool keyboardOption: true
+                                enabled: row.modelData.disabled !== true
+                                activeFocusOnTab: enabled
+                                Accessible.role: Accessible.MenuItem
+                                Accessible.name: row.modelData.label
+                                Accessible.onPressAction: if (enabled) activate()
+                                function activate() {
+                                    pop.checks = pop.items.map((o, i) => i === row.index)
+                                    pickTimer.index = row.index
+                                    pickTimer.restart()
+                                }
+                                Keys.onShortcutOverride: event => {
+                                    if ([Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key)) event.accepted = true
+                                }
+                                Keys.onSpacePressed: event => { if (!event.isAutoRepeat) activate() }
+                                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) activate() }
+                                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) activate() }
+                                Keys.onPressed: event => {
+                                    if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key)) {
+                                        const back = event.key === Qt.Key_Up || event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier)
+                                        pop.focusOption(row.index, back ? -1 : 1)
+                                        event.accepted = true
+                                    }
+                                }
                                 implicitHeight: optRow.implicitHeight + 16
                                 radius: 9
                                 opacity: row.modelData.disabled ? 0.4 : 1
                                 color: optHover.hovered && !row.modelData.disabled ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                                border.color: Theme.accent
+                                border.width: activeFocus ? 2 : 0
                                 RowLayout {
                                     id: optRow
                                     anchors.left: parent.left; anchors.right: parent.right
@@ -303,11 +348,7 @@ Popup {
                                 TapHandler {
                                     enabled: !row.modelData.disabled
                                     gesturePolicy: TapHandler.WithinBounds
-                                    onTapped: {
-                                        pop.checks = pop.items.map((o, i) => i === row.index)
-                                        pickTimer.index = row.index
-                                        pickTimer.restart()
-                                    }
+                                    onTapped: option.activate()
                                 }
                             }
                         }

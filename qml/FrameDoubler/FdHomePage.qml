@@ -296,13 +296,6 @@ VPage {
             id: guideEntry
             objectName: "fd-home-onboarding"
             text: qsTr("시작 가이드 보기")
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text
-            Accessible.onPressAction: clicked()
-            Keys.onReturnPressed: clicked()
-            Keys.onEnterPressed: clicked()
-            Keys.onSpacePressed: clicked()
             onClicked: root.requestOnboarding()
         }
     }

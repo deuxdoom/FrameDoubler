@@ -15,11 +15,19 @@ Rectangle {
     signal picked(string id)
 
     implicitWidth: 150
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.ComboBox
+    Accessible.name: menu.title || value
+    Accessible.onPressAction: if (enabled) menu.openAt(sel, "down")
+    Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+    Keys.onSpacePressed: menu.openAt(sel, "down")
+    Keys.onReturnPressed: menu.openAt(sel, "down")
+    Keys.onEnterPressed: menu.openAt(sel, "down")
     implicitHeight: compactLabel ? 30 : Math.max(30, valueLabel.implicitHeight + 8)
     radius: 9
     color: hover.hovered ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.05)
-    border.width: 1
-    border.color: Theme.stroke
+    border.width: activeFocus ? 2 : 1
+    border.color: activeFocus ? Theme.accent : Theme.stroke
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: menu.openAt(sel, "down") }
 

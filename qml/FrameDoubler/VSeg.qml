@@ -74,6 +74,15 @@ Rectangle {
             delegate: Item {
                 required property var modelData
                 enabled: modelData.disabled !== true
+                activeFocusOnTab: enabled
+                Accessible.role: Accessible.RadioButton
+                Accessible.name: modelData.label
+                Accessible.checked: seg.current === modelData.id
+                Accessible.onPressAction: if (enabled) seg.picked(modelData.id)
+                Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+                Keys.onSpacePressed: seg.picked(modelData.id)
+                Keys.onReturnPressed: seg.picked(modelData.id)
+                Keys.onEnterPressed: seg.picked(modelData.id)
                 opacity: enabled ? 1 : 0.4
                 implicitWidth: segContent.implicitWidth + 20
                 implicitHeight: 24
@@ -102,6 +111,7 @@ Rectangle {
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: parent.enabled; gesturePolicy: TapHandler.WithinBounds; onTapped: seg.picked(modelData.id) }
+                Rectangle { anchors.fill: parent; visible: parent.activeFocus; radius: 6; color: "transparent"; border.color: Theme.accent; border.width: 2 }
             }
         }
     }

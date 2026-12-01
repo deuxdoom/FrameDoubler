@@ -35,10 +35,21 @@ Rectangle {
         objectName: "fd-rail-" + modelData.id
         width: 56
         height: 54
+        function activate() { if (modelData.id === "help") rail.requestHelp(); else rail.requestPage(modelData.id) }
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: modelData.label
+        Accessible.selected: on
+        Accessible.onPressAction: activate()
+        Keys.onSpacePressed: activate()
+        Keys.onReturnPressed: activate()
+        Keys.onEnterPressed: activate()
         Rectangle {
             anchors.fill: parent
             radius: 10
             color: button.on ? Theme.card2 : hover.hovered ? Theme.card : "transparent"
+            border.width: button.activeFocus ? 2 : 0
+            border.color: Theme.accent
         }
         Rectangle {
             visible: button.on
@@ -75,7 +86,7 @@ Rectangle {
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
         TapHandler {
-            onTapped: button.modelData.id === "help" ? rail.requestHelp() : rail.requestPage(button.modelData.id)
+            onTapped: button.activate()
         }
     }
 
