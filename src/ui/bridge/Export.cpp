@@ -295,7 +295,21 @@ void QmlPlayerBridge::loadExportRestore() {
     if (!file.open(QIODevice::ReadOnly)) return;
     const auto data = file.readAll();
     impl_->savedExportQueue = data;
-    impl_->exportRestore = QJsonDocument::fromJson(data).object().value("items").toArray();
+    const auto saved = QJsonDocument::fromJson(data).object();
+    impl_->exportRestore = saved.value("items").toArray();
+    const auto output = saved.value("settings").toObject();
+    if (!output.isEmpty()) {
+        setExportContainer(output.value("container").toInt(exportContainer()));
+        setExportOutputPreset(output.value("preset").toInt(exportOutputPreset()));
+        setExportDlssFg(output.value("dlssFg").toBool(exportDlssFg()));
+        setExportHevc(output.value("hevc").toBool(exportHevc()));
+        setExportBitrateMbps(output.value("bitrateMbps").toInt(exportBitrateMbps()));
+        setExportRateControl(output.value("rateControl").toInt(exportRateControl()));
+        setExportSrTargetIndex(output.value("resolution").toInt(exportSrTargetIndex()));
+        impl_->exportPresetName = output.value("effectsPreset").toString().toStdWString();
+        const auto directory = output.value("directory").toString();
+        if (QFileInfo(directory).isDir()) impl_->exportOutput = directory.toStdWString();
+    }
     if (!impl_->exportRestore.isEmpty())
         framedoubler::log::info("export-restore", std::format("unfinished conversions offered={}", impl_->exportRestore.size()));
 }
@@ -307,12 +321,16 @@ void QmlPlayerBridge::saveExportQueue() {
         const QFileInfo source(input);
         items.append(QJsonObject{{"input", input}, {"output", item.explicitOutput ? QString::fromStdWString(item.output) : QString()},
                                  {"start", item.start}, {"end", item.end}, {"audio", trackJson(item.media.audio)},
-                                 {"subtitles", trackJson(item.media.subtitles)}, {"size", double(source.size())},
-                                 {"modified", double(source.lastModified().toMSecsSinceEpoch())}});
+                                 {"subtitles", trackJson(item.media.subtitles)}, {"size", source.size()},
+                                 {"modified", source.lastModified().toMSecsSinceEpoch()}});
     }
     // Entries not restored yet stay offered until the user restores or discards them.
     for (const auto& pending : impl_->exportRestore) items.append(pending);
-    const auto data = QJsonDocument(QJsonObject{{"items", items}}).toJson(QJsonDocument::Compact);
+    const QJsonObject output{{"container", exportContainer()}, {"preset", exportOutputPreset()},
+                             {"dlssFg", exportDlssFg()}, {"hevc", exportHevc()}, {"bitrateMbps", exportBitrateMbps()},
+                             {"rateControl", exportRateControl()}, {"resolution", exportSrTargetIndex()},
+                             {"effectsPreset", QString::fromStdWString(impl_->exportPresetName)}, {"directory", exportTarget()}};
+    const auto data = QJsonDocument(QJsonObject{{"items", items}, {"settings", output}}).toJson(QJsonDocument::Compact);
     if (data == impl_->savedExportQueue) return;
     QSaveFile file(exportQueueFile(impl_->dataDir));
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
@@ -330,25 +348,42 @@ void QmlPlayerBridge::discardExportRestore() {
 void QmlPlayerBridge::restoreExportQueue() {
     auto& queue = impl_->exportQueue.queue();
     int restored = 0, missing = 0, changed = 0, duplicate = 0;
+    QList<qulonglong> queuedIds;
+    for (const auto& item : queue.items())
+        if (item.state != engine::ExportItemState::Done) queuedIds.append(item.id);
     const auto pending = std::exchange(impl_->exportRestore, {});
     for (const auto& value : pending) {
         const auto entry = value.toObject();
         const QString input = entry.value("input").toString();
         const QFileInfo source(input);
         if (input.isEmpty() || !source.isFile()) { ++missing; continue; }
-        const bool queued = std::any_of(queue.items().begin(), queue.items().end(), [&](const auto& item) {
-            return item.state != engine::ExportItemState::Done && QString::fromStdWString(item.input).compare(source.absoluteFilePath(), Qt::CaseInsensitive) == 0;
+        const QString absolute = source.absoluteFilePath();
+        const QString output = entry.value("output").toString();
+        const bool same = entry.value("size").toInteger(-1) == source.size() &&
+                          entry.value("modified").toInteger(-1) == source.lastModified().toMSecsSinceEpoch();
+        double start = same ? entry.value("start").toDouble() : 0.0;
+        double end = same ? entry.value("end").toDouble() : 0.0;
+        if (start < 0 || end < 0 || (end > 0 && end <= start)) start = end = 0;
+        engine::ExportTrackSelection audio{engine::ExportTrackPolicy::All}, subtitles{engine::ExportTrackPolicy::All};
+        engine::ExportTrackSelection selection;
+        if (same && entry.contains("audio") && trackFrom(entry.value("audio"), selection)) audio = selection;
+        if (same && entry.contains("subtitles") && trackFrom(entry.value("subtitles"), selection)) subtitles = selection;
+        const auto audioKey = trackJson(audio), subtitleKey = trackJson(subtitles);
+        // Match only rows already present when restoration began, once per row.
+        const auto queued = std::find_if(queuedIds.begin(), queuedIds.end(), [&](qulonglong id) {
+            const auto* item = queue.find(id);
+            const QString itemOutput = item->explicitOutput ? QString::fromStdWString(item->output) : QString();
+            return QFileInfo(QString::fromStdWString(item->input)).absoluteFilePath().compare(absolute, Qt::CaseInsensitive) == 0 &&
+                   QDir::fromNativeSeparators(itemOutput).compare(QDir::fromNativeSeparators(output), Qt::CaseInsensitive) == 0 &&
+                   item->start == start && item->end == end && trackJson(item->media.audio) == audioKey && trackJson(item->media.subtitles) == subtitleKey;
         });
-        if (queued) { ++duplicate; continue; }
-        const qulonglong id = impl_->exportQueue.addFile(source.absoluteFilePath(), entry.value("output").toString());
+        if (queued != queuedIds.end()) { queuedIds.erase(queued); ++duplicate; continue; }
+        const qulonglong id = impl_->exportQueue.addFile(absolute, output);
         if (!id) { ++missing; continue; }
-        const bool same = qint64(entry.value("size").toDouble()) == source.size() &&
-                          qint64(entry.value("modified").toDouble()) == source.lastModified().toMSecsSinceEpoch();
         if (!same) { ++changed; ++restored; continue; }
-        queue.setTrim(id, entry.value("start").toDouble(), entry.value("end").toDouble());
-        engine::ExportTrackSelection audio, subtitles;
-        if (trackFrom(entry.value("audio"), audio)) queue.setTracks(id, true, audio);
-        if (trackFrom(entry.value("subtitles"), subtitles)) queue.setTracks(id, false, subtitles);
+        queue.setTrim(id, start, end);
+        queue.setTracks(id, true, audio);
+        queue.setTracks(id, false, subtitles);
         ++restored;
     }
     impl_->exportQueue.refresh();
