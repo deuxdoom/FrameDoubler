@@ -1,5 +1,6 @@
 #include "framedoubler/Brand.h"
 #include "framedoubler/engine/LiveRecorder.h"
+#include "framedoubler/engine/ExportOptions.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/engine/FdCanvas.h"
 #include "framedoubler/engine/RecordingCompare.h"
@@ -384,12 +385,18 @@ struct AudioTrack {
 // timeline starts at the clip's first keyframe; sound before it (decoder
 // priming) gets negative times, which the MP4 edit list cuts.
 bool writeReplayFile(const std::wstring& path,const ReplayBuffer::Clip& clip,std::wstring& error){
+    const auto partial = reserveExportTemporaryFile(path, error);
+    if (partial.empty()) return false;
+    wchar_t failure[8]{};
+    const auto failureLength = GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_REPLAY_SAVE_FAIL", failure, std::size(failure));
+    const std::wstring_view testFailure = failureLength < std::size(failure) ? std::wstring_view(failure, failureLength) : std::wstring_view{};
     AVFormatContext* mux=nullptr;
     struct Close {AVFormatContext*& mux;~Close(){if(mux){if(mux->pb)avio_closep(&mux->pb);avformat_free_context(mux);}}} close{mux};
     auto fail=[&](std::wstring reason){
         error=std::move(reason);
         if(mux&&mux->pb)avio_closep(&mux->pb);
-        std::error_code code;std::filesystem::remove(path,code);
+        std::wstring cleanup;
+        if (!removeExportTemporaryFile(partial, cleanup)) error += L"\n" + cleanup;
         return false;
     };
     if(avformat_alloc_output_context2(&mux,nullptr,"mp4",nullptr)<0||!mux)return fail(L"无法创建回放文件封装器");
@@ -409,7 +416,7 @@ bool writeReplayFile(const std::wstring& path,const ReplayBuffer::Clip& clip,std
         if(!format.name.empty())av_dict_set(&stream->metadata,"handler_name",format.name.c_str(),0);
         audio.push_back(stream);
     }
-    int rc=avio_open(&mux->pb,utf8(path).c_str(),AVIO_FLAG_WRITE);
+    int rc=avio_open(&mux->pb,utf8(partial).c_str(),AVIO_FLAG_WRITE);
     if(rc<0)return fail(L"无法创建回放文件："+avError(rc));
     if((rc=avformat_write_header(mux,nullptr))<0)return fail(L"无法写入回放文件头："+avError(rc));
     const int64_t startSamples=av_rescale(clip.startUs,kAudioRate,1000000);
@@ -445,10 +452,14 @@ bool writeReplayFile(const std::wstring& path,const ReplayBuffer::Clip& clip,std
             const size_t t=size_t(which-1);const auto& packet=clip.audioPackets[t][a[t]++];
             ok=write(audio[t],packet,packet.pts-startSamples,packet.duration,AVRational{1,kAudioRate});
         }
-        if(!ok)return fail(L"写入回放文件失败（磁盘已满或没有写入权限？）");
+        if(!ok||testFailure==L"write")return fail(L"写入回放文件失败（磁盘已满或没有写入权限？）");
     }
     if((rc=av_write_trailer(mux))<0)return fail(L"回放文件收尾失败："+avError(rc));
-    avio_closep(&mux->pb);
+    if ((rc=avio_closep(&mux->pb))<0||testFailure==L"close") return fail(L"回放文件收尾失败："+avError(rc<0?rc:AVERROR(EIO)));
+    if (testFailure==L"rename"||!MoveFileExW(partial.c_str(),path.c_str(),MOVEFILE_WRITE_THROUGH)) {
+        const auto code = testFailure==L"rename" ? ERROR_FILE_EXISTS : GetLastError();
+        return fail(code==ERROR_FILE_EXISTS||code==ERROR_ALREADY_EXISTS ? L"输出文件已存在，请选择新文件名" : std::format(L"Windows error {}", code));
+    }
     return true;
 }
 
@@ -1521,6 +1532,7 @@ bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error)
             job->ok=ok;job->error=reason;job->seconds=seconds;job->done=true;
         });
     }catch(...){error=L"无法开始保存回放";return false;}
+    s.failed=false;s.error.clear();
     s.save=std::move(job);
     return true;
 }
