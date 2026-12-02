@@ -629,6 +629,7 @@ static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da
 }
 struct CaptureCardSource::Impl:ISampleGrabberCB {
     using Clock=std::chrono::steady_clock;
+    static constexpr auto videoGapTimeout=std::chrono::seconds(3);
     HANDLE deviceLease = nullptr;
     const std::atomic<bool>* cancelled = nullptr;
     std::atomic<bool> deliveryPaused{true};
@@ -2498,6 +2499,11 @@ bool CaptureCardSource::audioRecoveryNeeded(){
         if(!reported.exchange(true))log::warn("capture-audio-reconnect","embedded audio pin is absent on this device; recovery disabled, select a separate audio device");
         return false;
     }
+    {
+        // Audio-only recovery stops the shared graph; when video stopped too, video reconnect owns it.
+        std::lock_guard lock(p.mutex);
+        if(p.received==0||Impl::Clock::now()-p.latestArrival>=Impl::videoGapTimeout)return false;
+    }
     if(p.carrierAltered.load()&&!p.carrierExact&&selection.audio>=0)return true;
     const auto state=p.audioSession?p.audioSession->snapshot():sink::CaptureAudioState{};
     return p.audioRecovery.due(state.inputBlocks,GetTickCount64());
@@ -2746,7 +2752,7 @@ SourceReadStatus CaptureCardSource::readWithWait(pipeline::FramePacket& packet,c
             }
         }
         if(!p.pending){
-            if(Impl::Clock::now()-p.lastFrame<=std::chrono::seconds(3))return SourceReadStatus::Waiting;
+            if(Impl::Clock::now()-p.lastFrame<=Impl::videoGapTimeout)return SourceReadStatus::Waiting;
             noVideoAfterRun_=p.sequence==0;
             log::warn("capture-video-gap",std::format("received={} delivered={} dropped={} nominalFps={:.3f} extent={}x{} format={} compressed={} (no new frame for 3 seconds)",
                 p.received,p.sequence,p.dropped,p.info.averageFps,p.info.width,p.info.height,int(p.layout.format),p.compressedPath));
