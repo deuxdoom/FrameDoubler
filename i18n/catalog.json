@@ -3300,24 +3300,6 @@
    "ru": "GPU не закончил улучшение кадра {} в течение 30 с (без сброса); снизить NR / супер разрешение и попробовать снова"
   },
   {
-   "zh": "GPU DIS 已移除，请重选",
-   "src": "qml/NodePage.qml",
-   "zh-TW": "GPU DIS 已移除，請重選",
-   "en": "GPU DIS has been removed; choose again",
-   "ja": "GPU DIS は削除されました。選び直してください",
-   "ko": "GPU DIS는 제거된 방식입니다. 다른 방식을 선택하세요.",
-   "nl": "GPU DIS is verwijderd; kies opnieuw",
-   "de": "GPU DIS wurde entfernt; erneut auswählen",
-   "es": "GPU DIS ha sido removido; elegir de nuevo",
-   "fr": "GPU DIS a été supprimé; choisissez à nouveau",
-   "it": "GPU DIS è stato rimosso; scegli di nuovo",
-   "pt-BR": "GPU DIS foi removido; escolha novamente",
-   "tr": "GPU DIS kaldırıldı; tekrar seçin",
-   "ar": "GPU DIS has been removed; choose again",
-   "pl": "GPU DIS został usunięty; wybierz ponownie",
-   "ru": "GPU Удален; выберите снова"
-  },
-  {
    "zh": "GPU · 平均 / P95",
    "src": "qml/FullscreenTimingPanel.qml",
    "zh-TW": "GPU · 平均 / P95",
@@ -11225,24 +11207,6 @@
    "ar": "التدفق الحرفي عند نصف البارود والطول: أرخص، ولكن أسقف",
    "pl": "Przepływ optyczny przy połowie szerokości i wysokości: tańszy, ale grubszy",
    "ru": "Оптический поток на половину ширины и высоты: дешевле, но грубее"
-  },
-  {
-   "zh": "光流算法",
-   "src": "qml/NodePage.qml",
-   "zh-TW": "光流算法",
-   "en": "Optical flow algorithm",
-   "ja": "オプティカルフローのアルゴリズム",
-   "ko": "광학 흐름 방식",
-   "nl": "Optical-flow-algoritme",
-   "de": "Optical-Flow-Algorithmus",
-   "es": "Algoritmo de flujo óptico",
-   "fr": "Algorithme de flux optique",
-   "it": "Algoritmo di flusso ottico",
-   "pt-BR": "Algoritmo de fluxo óptico",
-   "tr": "Optik akış algoritması",
-   "ar": "خوارزمية التدفق البصري",
-   "pl": "Algorytm przepływu optycznego",
-   "ru": "Алгоритм оптического потока"
   },
   {
    "zh": "光流累积 · 默认",
@@ -31874,24 +31838,6 @@
    "ar": "محرّك توليد إطارات غير معروف",
    "pl": "Nieznany backend generowania klatek",
    "ru": "Неизвестный механизм генерации кадров"
-  },
-  {
-   "zh": "未知配置",
-   "src": "qml/NodePage.qml",
-   "zh-TW": "未知設定",
-   "en": "Unknown configuration",
-   "ja": "不明な構成",
-   "ko": "알 수 없는 구성",
-   "nl": "Onbekende configuratie",
-   "de": "Unbekannte Konfiguration",
-   "es": "Configuración desconocida",
-   "fr": "Configuration inconnue",
-   "it": "Configurazione sconosciuta",
-   "pt-BR": "Configuração desconhecida",
-   "tr": "Bilinmeyen yapılandırma",
-   "ar": "إعداد غير معروف",
-   "pl": "Nieznana konfiguracja",
-   "ru": "Неизвестная конфигурация"
   },
   {
    "zh": "未知链路模式",
@@ -69997,6 +69943,25 @@
    "ar": "إنهاء ومتابعة",
    "pl": "Zakończ i kontynuuj",
    "ru": "Завершить и продолжить"
+  },
+  {
+   "zh": "배율 아래에서 중복 프레임 제거를 켜고 ‘자동 제거’를 고르세요. 반복 화면을 건너뛰고 실제 게임 프레임으로 보간합니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "在倍率下方开启去除重复帧并选择自动去除。插帧会跳过重复画面，使用真实的游戏帧。",
+   "zh-TW": "在倍率下方開啟移除重複影格並選擇自動移除。插幀會略過重複畫面，使用實際的遊戲影格。",
+   "en": "Below the multiplier, enable Remove duplicate frames and select Automatic. Frame generation skips repeats and uses distinct game frames.",
+   "ja": "倍率の下で重複フレームの除去を有効にし、自動除去を選びます。補間には重複を除いたゲームフレームを使います。",
+   "ko": "배율 아래에서 중복 프레임 제거를 켜고 ‘자동 제거’를 고르세요. 반복 화면을 건너뛰고 실제 게임 프레임으로 보간합니다.",
+   "nl": "Schakel onder de factor dubbele frames verwijderen in en kies Automatisch. Framegeneratie slaat herhalingen over en gebruikt unieke gameframes.",
+   "de": "Unter dem Multiplikator doppelte Frames entfernen aktivieren und Automatisch wählen. Die Frame-Generierung überspringt Wiederholungen und nutzt unterschiedliche Spielframes.",
+   "es": "Activa Eliminar fotogramas duplicados debajo del multiplicador y elige Automático. La generación omite las repeticiones y usa fotogramas distintos del juego.",
+   "fr": "Sous le multiplicateur, activez la suppression des images en double et choisissez Automatique. La génération saute les répétitions et utilise des images de jeu distinctes.",
+   "it": "Sotto il moltiplicatore, attiva la rimozione dei fotogrammi duplicati e scegli Automatico. La generazione salta le ripetizioni e usa fotogrammi di gioco distinti.",
+   "pt-BR": "Abaixo do multiplicador, ative a remoção de quadros duplicados e escolha Automático. A geração ignora repetições e usa quadros distintos do jogo.",
+   "tr": "Çarpanın altında yinelenen kareleri kaldırmayı etkinleştirip Otomatik’i seçin. Kare üretimi tekrarları atlar ve farklı oyun karelerini kullanır.",
+   "ar": "أسفل المضاعف، فعّل إزالة الإطارات المكررة واختر تلقائي. يتخطى توليد الإطارات التكرارات ويستخدم إطارات لعب مختلفة.",
+   "pl": "Pod mnożnikiem włącz usuwanie powtarzających się klatek i wybierz Automatycznie. Generowanie pomija powtórzenia i używa różnych klatek gry.",
+   "ru": "Под множителем включите удаление повторяющихся кадров и выберите автоматический режим. Генерация пропускает повторы и использует разные кадры игры."
   }
  ]
 }

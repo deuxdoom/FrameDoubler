@@ -157,6 +157,7 @@ using namespace bridge_detail;
 QVariantMap currentEffectCapabilities(bool refresh=false);
 QString unavailableEffects(const engine::EnhancementSettings& settings);
 QString disableUnavailableEffects(engine::ChainConfiguration& configuration);
+engine::OpticalFlowBackend restoredOpticalFlow(engine::OpticalFlowBackend saved);
 ui::EffectGpu effectGpu();
 
 namespace bridge_detail {
@@ -762,6 +763,7 @@ struct QmlPlayerBridge::Impl {
             }
             engine::PresetLibrary::apply(*preset, settings);
         }
+        settings.opticalFlowBackend = restoredOpticalFlow(settings.opticalFlowBackend);
         settings.multiplier = 2;
         settings.frameGenerationBackend = exportDlssFg ? engine::FrameGenerationBackend::Dlss : engine::FrameGenerationBackend::Vfg;
         settings.exportBitrateMbps = exportBitrateMbps;

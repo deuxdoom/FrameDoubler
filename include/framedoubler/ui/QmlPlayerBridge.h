@@ -61,7 +61,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool queuedFramesKnown READ queuedFramesKnown NOTIFY snapshotChanged)
     Q_PROPERTY(int skippedFrames READ skippedFrames NOTIFY snapshotChanged)
     Q_PROPERTY(QString flowBackend READ flowBackend NOTIFY snapshotChanged)
-    Q_PROPERTY(int opticalFlowChoice READ opticalFlowChoice NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList stageTimings READ stageTimings NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantList cpuTimings READ cpuTimings NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantMap nodeTimings READ nodeTimings NOTIFY snapshotChanged)
@@ -663,8 +662,6 @@ public:
     bool queuedFramesKnown() const;
     int skippedFrames() const;
     QString flowBackend() const;
-    int opticalFlowChoice() const;
-    Q_INVOKABLE bool setOpticalFlowChoice(int backend);
     QVariantList stageTimings() const;
     QVariantList cpuTimings() const;
     QVariantMap nodeTimings() const;

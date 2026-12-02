@@ -7,7 +7,7 @@ QtObject {
     property string text: ""
     // True while the favourites tab shows only the starred items.
     property bool filtering: false
-    readonly property var keys: text.length > 0 ? text.split(",") : []
+    readonly property var keys: text.split(",").filter(key => key.length > 0 && key !== "fg.flow")
     readonly property color starColor: "#FFC83D"
     signal saveRequested(string text)
 

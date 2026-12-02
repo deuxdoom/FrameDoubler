@@ -67,20 +67,6 @@ QString QmlPlayerBridge::flowBackend() const {
     return tr("GPU 光流");
 }
 
-int QmlPlayerBridge::opticalFlowChoice() const { return int(settings().opticalFlowBackend); }
-bool QmlPlayerBridge::setOpticalFlowChoice(int backend) {
-    if(backend<0||backend>2)return false;
-    const auto cap = effectCapabilities().value("flow" + QString::number(backend)).toMap();
-    if (!cap.value("available").toBool()) { emit notice(cap.value("reason").toString(), true); return false; }
-    const auto before=settings();auto next=before;
-    next.opticalFlowBackend=engine::opticalFlowBackendFromSavedId(backend);
-    if(next.opticalFlowBackend==before.opticalFlowBackend)return true;
-    if(!impl_->commit(next)){
-        emit notice(tr("引擎未接受光流配置，原设置保留"),true);return false;
-    }
-    emit settingsChanged();return true;
-}
-
 QVariantList QmlPlayerBridge::stageTimings() const {
     // Consume the existing GPU timestamp aggregates. Repeated NR layers share
     // a timestamp slot: this is stage sampling, NOT per-node attribution.

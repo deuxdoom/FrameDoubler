@@ -25,6 +25,23 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "배율 아래에서 중복 프레임 제거를 켜고 ‘자동 제거’를 고르세요. 반복 화면을 건너뛰고 실제 게임 프레임으로 보간합니다.": (
+        "배율 아래에서 중복 프레임 제거를 켜고 ‘자동 제거’를 고르세요. 반복 화면을 건너뛰고 실제 게임 프레임으로 보간합니다.",
+        "Below the multiplier, enable Remove duplicate frames and select Automatic. Frame generation skips repeats and uses distinct game frames.", {
+            "zh-CN": "在倍率下方开启去除重复帧并选择自动去除。插帧会跳过重复画面，使用真实的游戏帧。",
+            "zh-TW": "在倍率下方開啟移除重複影格並選擇自動移除。插幀會略過重複畫面，使用實際的遊戲影格。",
+            "ja": "倍率の下で重複フレームの除去を有効にし、自動除去を選びます。補間には重複を除いたゲームフレームを使います。",
+            "nl": "Schakel onder de factor dubbele frames verwijderen in en kies Automatisch. Framegeneratie slaat herhalingen over en gebruikt unieke gameframes.",
+            "de": "Unter dem Multiplikator doppelte Frames entfernen aktivieren und Automatisch wählen. Die Frame-Generierung überspringt Wiederholungen und nutzt unterschiedliche Spielframes.",
+            "es": "Activa Eliminar fotogramas duplicados debajo del multiplicador y elige Automático. La generación omite las repeticiones y usa fotogramas distintos del juego.",
+            "fr": "Sous le multiplicateur, activez la suppression des images en double et choisissez Automatique. La génération saute les répétitions et utilise des images de jeu distinctes.",
+            "it": "Sotto il moltiplicatore, attiva la rimozione dei fotogrammi duplicati e scegli Automatico. La generazione salta le ripetizioni e usa fotogrammi di gioco distinti.",
+            "pt-BR": "Abaixo do multiplicador, ative a remoção de quadros duplicados e escolha Automático. A geração ignora repetições e usa quadros distintos do jogo.",
+            "tr": "Çarpanın altında yinelenen kareleri kaldırmayı etkinleştirip Otomatik’i seçin. Kare üretimi tekrarları atlar ve farklı oyun karelerini kullanır.",
+            "ar": "أسفل المضاعف، فعّل إزالة الإطارات المكررة واختر تلقائي. يتخطى توليد الإطارات التكرارات ويستخدم إطارات لعب مختلفة.",
+            "pl": "Pod mnożnikiem włącz usuwanie powtarzających się klatek i wybierz Automatycznie. Generowanie pomija powtórzenia i używa różnych klatek gry.",
+            "ru": "Под множителем включите удаление повторяющихся кадров и выберите автоматический режим. Генерация пропускает повторы и использует разные кадры игры.",
+        }),
     "작업 마무리 중": ("작업 마무리 중", "Finishing work"),
     "저장이 끝나면 계속합니다.": ("저장이 끝나면 계속합니다.", "This will continue when saving finishes."),
     "녹화를 끝내고 파일을 저장합니다.": ("녹화를 끝내고 파일을 저장합니다.", "Stop recording and save the file."),

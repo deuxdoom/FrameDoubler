@@ -26,12 +26,10 @@ VPage {
     property bool overlay: false
     property bool onboardingActive: false
     function saveOnboardingView() {
-        return { tab: tab, scroll: inspFlick.contentY, fgOpen: fgCard.open,
-                 flowOpen: fgFlowGroup.expanded }
+        return { tab: tab, scroll: inspFlick.contentY, fgOpen: fgCard.open }
     }
     function restoreOnboardingView(view) {
         fgCard.open = view.fgOpen
-        fgFlowGroup.expanded = view.flowOpen
         tab = view.tab
         inspFlick.contentY = view.scroll
     }
@@ -1825,45 +1823,24 @@ VPage {
                             // FrameDoubler: FrameDoubler's dynamic HUD protection ran in FrameDoubler's own HUD lock pass, which the graph
                             // no longer uses (PushFPS's pass instead, user decision 2026-11-27).
                             DynamicHudRow { backend: framedoubler; namePrefix: "list"; visible: false }
-                            VSubGroup {
-                                id: fgFlowGroup
-                                objectName: "list-fg-flow-group"
-                                instantExpansion: root.onboardingActive
-                                Layout.fillWidth: true
-                                Layout.topMargin: 6
-                                label: qsTr("光流 · 运动估算")
-                                count: 3
-                                expanded: false  // FrameDoubler: collapsed by default (user request 2026-11-27)
-                                VRow {
-                                    favoriteKey: "fg.flow"
-                                    label: qsTr("光流算法")
-                                    hint: qsTr("补帧与 NR 共用 · 输入后计算一次")
-                                    VSelect {
-                                        objectName: "list-flow-choice"
-                                        options: [Support.option(framedoubler,"0","NVIDIA NVOF","flow0")]
-                                        value: options[framedoubler.opticalFlowChoice]?.label ?? (framedoubler.opticalFlowChoice === 2 ? qsTr("GPU DIS 已移除，请重选") : qsTr("未知配置"))
-                                        onPicked: id => framedoubler.setOpticalFlowChoice(Number(id))
-                                    }
+                            VRow {
+                                favoriteKey: "fg.edge-aegis"
+                                label: qsTr("边缘神盾")
+                                hint: qsTr("减轻人物边缘的果冻抖动；用于 DLSS 补帧。")
+                                VSwitch {
+                                    objectName: "list-edge-aegis"
+                                    checked: framedoubler.edgeAegis
+                                    onToggled: checked => framedoubler.edgeAegis = checked
                                 }
-                                VRow {
-                                    favoriteKey: "fg.edge-aegis"
-                                    label: qsTr("边缘神盾")
-                                    hint: qsTr("减轻人物边缘的果冻抖动；用于 DLSS 补帧。")
-                                    VSwitch {
-                                        objectName: "list-edge-aegis"
-                                        checked: framedoubler.edgeAegis
-                                        onToggled: checked => framedoubler.edgeAegis = checked
-                                    }
-                                }
-                                VRow {
-                                    favoriteKey: "fg.flow-quality"
-                                    label: qsTr("运动估算质量")
-                                    VSeg {
-                                        objectName: "list-flow-quality"
-                                        options: [{ id: "0", label: qsTr("性能") }, { id: "1", label: qsTr("平衡") }, { id: "2", label: qsTr("质量") }]
-                                        current: String(framedoubler.flowQuality)
-                                        onPicked: id => framedoubler.flowQuality = Number(id)
-                                    }
+                            }
+                            VRow {
+                                favoriteKey: "fg.flow-quality"
+                                label: qsTr("运动估算质量")
+                                VSeg {
+                                    objectName: "list-flow-quality"
+                                    options: [{ id: "0", label: qsTr("性能") }, { id: "1", label: qsTr("平衡") }, { id: "2", label: qsTr("质量") }]
+                                    current: String(framedoubler.flowQuality)
+                                    onPicked: id => framedoubler.flowQuality = Number(id)
                                 }
                             }
                             NvidiaLowLatencyEditor { namePrefix: "list"; favoriteKey: "fg.nvidia-low-latency" }

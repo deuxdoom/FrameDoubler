@@ -127,6 +127,12 @@ QString unavailableEffects(const engine::EnhancementSettings& settings) {
     }
     return {};
 }
+engine::OpticalFlowBackend restoredOpticalFlow(engine::OpticalFlowBackend saved) {
+    if (saved == engine::OpticalFlowBackend::GpuDis && currentEffectCapabilities().value("flow0").toMap().value("available").toBool())
+        return engine::OpticalFlowBackend::Nvidia;
+    return saved;
+}
+
 QString disableUnavailableEffects(engine::ChainConfiguration& configuration) {
     const auto caps = currentEffectCapabilities();
     const auto available = [&](const char* id) { return caps.value(id).toMap().value("available").toBool(); };
@@ -136,6 +142,7 @@ QString disableUnavailableEffects(engine::ChainConfiguration& configuration) {
     const auto sanitize = [&](engine::EffectChain& chain, engine::ChainGlobalSettings& globals) {
         globals.videoSrQuality = engine::currentVideoSrQuality(globals.videoSrQuality);
         globals.dualSrQuality = engine::currentVideoSrQuality(globals.dualSrQuality);
+        globals.opticalFlowBackend = restoredOpticalFlow(globals.opticalFlowBackend);
         // Also migrate disabled stages.
         const auto savedBackend = globals.fgBackend;
         globals.fgBackend = engine::restoredFrameGenerationBackend(savedBackend,fgAvailable);

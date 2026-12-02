@@ -923,6 +923,8 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
         settings.hdrCurve = keepCurve; settings.hdrMetadata = keepMetadata;
     } else validation = engine::PresetLibrary::applyToChain(entry, candidate, settings);
     if (!validation.accepted) { emit notice(uiText(validation.message), true); return false; }
+    settings.opticalFlowBackend = restoredOpticalFlow(settings.opticalFlowBackend);
+    nextGlobals.opticalFlowBackend = restoredOpticalFlow(nextGlobals.opticalFlowBackend);
     if (const auto error = settings.validate(); !error.empty()) {
         framedoubler::log::error("qml-preset", error);
         emit notice(tr("预设参数无效，已保留原状态"), true); return false;
