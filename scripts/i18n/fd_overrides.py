@@ -25,6 +25,8 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "실제 저장 구간 %1–%2": ("실제 저장 구간 %1–%2", "Saved range %1–%2"),
+    "저장 구간 확인 중…": ("저장 구간 확인 중…", "Checking clip range…"),
     "이전 신호 · %1": ("이전 신호 · %1", "Previous signal · %1"),
     "리플레이 준비 중": ("리플레이 준비 중", "Filling replay buffer"),
     "출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)": ("출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)", "Output folder unavailable. Choose a folder again. (%1)"),

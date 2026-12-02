@@ -8,6 +8,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <vector>
 
 extern "C" {
@@ -47,6 +48,15 @@ struct PartialGuard {
     ~PartialGuard() { if (!keep) DeleteFileW(path.c_str()); }
 };
 double seconds(int64_t value, AVRational base) { return value == AV_NOPTS_VALUE ? NAN : value * av_q2d(base); }
+bool seekVideo(AVFormatContext* in, int video, double at) {
+    return av_seek_frame(in, video, int64_t(at / av_q2d(in->streams[video]->time_base)), AVSEEK_FLAG_BACKWARD) >= 0 || at == 0;
+}
+bool validRange(int video, double start, double end) {
+    return video >= 0 && std::isfinite(start) && std::isfinite(end) && start >= 0 && end > start && end <= INT_MAX;
+}
+double packetTime(AVFormatContext* in, const AVPacket* packet) {
+    return seconds(packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts, in->streams[packet->stream_index]->time_base);
+}
 }
 
 double clipDuration(const std::wstring& path) {
@@ -55,18 +65,55 @@ double clipDuration(const std::wstring& path) {
     return double(input.context->duration) / AV_TIME_BASE;
 }
 
+std::optional<ClipTrimPreview> previewClipTrim(const std::wstring& path, double start, double end) {
+    Input input;
+    if (!input.open(path)) return std::nullopt;
+    auto* in = input.context;
+    const int video = av_find_best_stream(in, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (!validRange(video, start, end) || !seekVideo(in, video, start)) return std::nullopt;
+    const auto freePacket = [](AVPacket* p) { av_packet_free(&p); };
+    std::unique_ptr<AVPacket, decltype(freePacket)> packet(av_packet_alloc(), freePacket);
+    if (!packet) return std::nullopt;
+    double origin = NAN;
+    while (av_read_frame(in, packet.get()) >= 0) {
+        if (packet->stream_index == video && (packet->flags & AV_PKT_FLAG_KEY)) origin = packetTime(in, packet.get());
+        av_packet_unref(packet.get());
+        if (std::isfinite(origin)) break;
+    }
+    if (!std::isfinite(origin) || origin > end) return std::nullopt;
+    if (!seekVideo(in, video, end) && !seekVideo(in, video, start)) return std::nullopt;
+    ClipTrimPreview result{origin, origin, origin};
+    bool videoDone = false;
+    int read = 0;
+    while ((read = av_read_frame(in, packet.get())) >= 0) {
+        const int index = packet->stream_index;
+        if (index < 0 || unsigned(index) >= in->nb_streams) { av_packet_unref(packet.get()); continue; }
+        const auto type = in->streams[index]->codecpar->codec_type;
+        const double at = packetTime(in, packet.get());
+        av_packet_unref(packet.get());
+        if (type != AVMEDIA_TYPE_VIDEO && type != AVMEDIA_TYPE_AUDIO) continue;
+        if (at > end) {
+            if (index == video) videoDone = true;
+            if (videoDone && (in->nb_streams == 1 || at > end + 1)) break;
+        } else if (at >= origin) {
+            result.end = std::max(result.end, at);
+            if (index == video) result.lastVideo = std::max(result.lastVideo, at);
+        }
+    }
+    return read < 0 && read != AVERROR_EOF ? std::nullopt : std::optional(result);
+}
+
 ClipTrimResult trimClip(const std::wstring& inputPath, const std::wstring& outputPath, double start, double end) {
     ClipTrimResult result;
     Input input;
     if (!input.open(inputPath)) { result.error = L"无法打开视频，请查看诊断"; return result; }
     auto* in = input.context;
     const int video = av_find_best_stream(in, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-    if (video < 0 || !std::isfinite(start) || !std::isfinite(end) || start < 0 || end <= start || end > INT_MAX) {
+    if (!validRange(video, start, end)) {
         result.error = L"invalid video or range";
         return result;
     }
-    const AVRational videoBase = in->streams[video]->time_base;
-    if (av_seek_frame(in, video, int64_t(start / av_q2d(videoBase)), AVSEEK_FLAG_BACKWARD) < 0 && start > 0) {
+    if (!seekVideo(in, video, start)) {
         result.error = L"seek failed";
         return result;
     }
@@ -99,7 +146,7 @@ ClipTrimResult trimClip(const std::wstring& inputPath, const std::wstring& outpu
         const int index = packet->stream_index;
         if (index < 0 || unsigned(index) >= map.size() || map[index] < 0) { av_packet_unref(packet); continue; }
         const AVRational base = in->streams[index]->time_base;
-        const double at = seconds(packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts, base);
+        const double at = packetTime(in, packet);
         if (std::isnan(at)) { av_packet_unref(packet); continue; }
         if (std::isnan(origin)) {
             // The cut begins at the first video keyframe; audio before it is left out.

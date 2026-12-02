@@ -21,6 +21,10 @@ DialogLayer {
     property real trimDuration: 0
     property real trimStart: 0
     property real trimEnd: 0
+    property int previewRequest: 0
+    property bool previewPending: false
+    property var trimPreview: ({})
+    readonly property bool hasTrimPreview: trimPreview.start !== undefined
     property var markers: []
     property bool markerFile: false
     function refresh() {
@@ -35,6 +39,20 @@ DialogLayer {
         return kind === "replay" ? qsTr("리플레이") : kind === "screenshot" ? qsTr("스크린샷") : qsTr("녹화")
     }
     function clock(s) { const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ":" + (r < 10 ? "0" : "") + r }
+    function preciseClock(s) {
+        const tenths = Math.round(s * 10)
+        return clock(Math.floor(tenths / 10)) + "." + tenths % 10
+    }
+    function schedulePreview() {
+        ++previewRequest
+        trimPreview = ({})
+        previewPending = trimPath.length > 0
+        if (previewPending) previewDelay.restart()
+        else previewDelay.stop()
+    }
+    onTrimPathChanged: schedulePreview()
+    onTrimStartChanged: schedulePreview()
+    onTrimEndChanged: schedulePreview()
     function openTrim(entry) {
         if (archive.trimPath === entry.path) { archive.trimPath = ""; return }
         const seconds = Number(framedoubler.captureClipDuration(entry.path) || 0)
@@ -57,13 +75,37 @@ DialogLayer {
     }
     onShownChanged: if (shown) restart(); else trimPath = ""
     Timer { id: searchDelay; interval: 250; onTriggered: archive.restart() }
+    Timer {
+        id: previewDelay
+        interval: 220
+        onTriggered: framedoubler.requestCaptureClipPreview(archive.trimPath, archive.trimStart, archive.trimEnd, archive.previewRequest)
+    }
     Connections {
         target: framedoubler
         ignoreUnknownSignals: true
         function onNotice() { if (archive.shown) archive.refresh() }
+        function onCaptureClipPreviewReady(request, preview) {
+            if (request !== archive.previewRequest || archive.trimPath.length === 0) return
+            archive.trimPreview = preview
+            archive.previewPending = false
+        }
     }
     actions: [{ label: qsTr("关闭") }, { label: qsTr("새로 고침") }]
     onActionTriggered: label => label === qsTr("새로 고침") ? refresh() : dialogHost.close()
+
+    component TrimFrame: ColumnLayout {
+        id: frame
+        property string label
+        property url imageUrl
+        spacing: 4
+        Text { text: frame.label; color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11 }
+        Rectangle {
+            Layout.preferredWidth: 144
+            Layout.preferredHeight: 81
+            radius: 6; color: Theme.videoBlack; clip: true
+            Image { anchors.fill: parent; source: frame.imageUrl; asynchronous: true; fillMode: Image.PreserveAspectFit }
+        }
+    }
 
     DialogGroup {
         VRow {
@@ -232,16 +274,30 @@ DialogLayer {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
+                        visible: archive.hasTrimPreview
+                        TrimFrame { label: qsTr("시작"); imageUrl: archive.trimPreview.startImage || "" }
+                        TrimFrame { label: qsTr("끝"); imageUrl: archive.trimPreview.endImage || "" }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
                         Text {
+                            objectName: "archive-trim-preview-range"
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            text: qsTr("다시 인코딩하지 않아 바로 저장됩니다. 시작은 바로 앞 키프레임에 맞춰집니다.")
+                            text: archive.previewPending ? qsTr("저장 구간 확인 중…")
+                                : archive.hasTrimPreview ? qsTr("실제 저장 구간 %1–%2").arg(archive.preciseClock(archive.trimPreview.start)).arg(archive.preciseClock(archive.trimPreview.end))
+                                : qsTr("다시 인코딩하지 않아 바로 저장됩니다. 시작은 바로 앞 키프레임에 맞춰집니다.")
                             color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11
                         }
                         VButton {
                             objectName: "archive-trim-save"
                             primary: true
-                            text: qsTr("%1초 저장").arg(Math.round(archive.trimEnd - archive.trimStart))
+                            enabled: !archive.previewPending
+                            text: {
+                                const duration = archive.hasTrimPreview ? archive.trimPreview.end - archive.trimPreview.start : archive.trimEnd - archive.trimStart
+                                return qsTr("%1초 저장").arg(Number(duration.toFixed(1)))
+                            }
                             onClicked: { if (framedoubler.trimCaptureClip(archive.trimPath, archive.trimStart, archive.trimEnd)) archive.trimPath = "" }
                         }
                     }

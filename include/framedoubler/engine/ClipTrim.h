@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include <optional>
 #include <string>
 
 namespace framedoubler::engine {
@@ -12,7 +13,14 @@ struct ClipTrimResult {
     std::wstring error;
 };
 
+struct ClipTrimPreview {
+    double start = 0;
+    double end = 0;
+    double lastVideo = 0;
+};
+
 double clipDuration(const std::wstring& path);   // seconds, 0 when unknown
+std::optional<ClipTrimPreview> previewClipTrim(const std::wstring& path, double start, double end);
 ClipTrimResult trimClip(const std::wstring& input, const std::wstring& output, double start, double end);
 
 } // namespace framedoubler::engine

@@ -221,6 +221,28 @@ double QmlPlayerBridge::captureClipDuration(const QString& path) const {
     if (!file.isFile() || file.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath()) return 0;
     return engine::clipDuration(file.absoluteFilePath().toStdWString());
 }
+void QmlPlayerBridge::requestCaptureClipPreview(const QString& path, double start, double end, int request) {
+    auto& pool = impl_->captureClipPreviewPool;
+    pool.clear();
+    const QFileInfo file(path);
+    if (!file.isFile() || file.isSymLink() || file.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath() ||
+        !QDir::match(captureArtifactPatterns(true), file.fileName())) {
+        emit captureClipPreviewReady(request, {});
+        return;
+    }
+    pool.start([this, path=file.absoluteFilePath(), start, end, request] {
+        const auto preview = engine::previewClipTrim(wideOf(path), start, end);
+        QMetaObject::invokeMethod(this, [this, path, request, preview] {
+            QVariantMap result;
+            if (preview) {
+                result = {{"start", preview->start}, {"end", preview->end},
+                          {"startImage", fileThumbnailId(path, preview->start)},
+                          {"endImage", fileThumbnailId(path, preview->lastVideo)}};
+            }
+            emit captureClipPreviewReady(request, result);
+        }, Qt::QueuedConnection);
+    });
+}
 int QmlPlayerBridge::captureClipsSaving() const { return int(impl_->captureClipJobs.size()); }
 bool QmlPlayerBridge::trimCaptureClip(const QString& path, double start, double end) {
     if (impl_->exiting) return false;

@@ -1362,6 +1362,7 @@ public:
     // The saved game preset of the capture, ready for file names ("" when none).
     Q_INVOKABLE QString captureGameTag() const;
     Q_INVOKABLE double captureClipDuration(const QString& path) const;
+    Q_INVOKABLE void requestCaptureClipPreview(const QString& path, double start, double end, int request);
     // Saves start..end of a recording as a new file without re-encoding; the result is a notice.
     Q_INVOKABLE bool trimCaptureClip(const QString& path, double start, double end);
     int captureClipsSaving() const;
@@ -1534,6 +1535,7 @@ signals:
     void overlayRestartSuggested(const QString& kind);
     void exitConfirmationRequested(bool restarting, bool recording, bool converting, bool runtimeUpdate);
     void exitFinalizing(bool waiting);
+    void captureClipPreviewReady(int request, const QVariantMap& preview);
     // The UI moves to a page by name when a command implies it.
     void navigate(const QString& page);
 

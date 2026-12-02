@@ -52,6 +52,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QTimer>
+#include <QThreadPool>
 #include <QBuffer>
 #include <QImage>
 
@@ -336,6 +337,7 @@ struct QmlPlayerBridge::Impl {
     QVariantMap recordingState;
     engine::clipmarks::Book recordingMarkers;
     std::map<QString, std::jthread> captureClipJobs;
+    QThreadPool captureClipPreviewPool;
     uint64_t recordingStartedNotified = 0;
     uint64_t recordingSaved = 0;   // LiveRecorder's finished-file counter already announced
     QVariantMap replayState;       // the instant replay buffer (#103)

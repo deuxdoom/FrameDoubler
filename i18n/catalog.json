@@ -70152,6 +70152,44 @@
    "ar": "جارٍ ملء مخزن الإعادة",
    "pl": "Przygotowywanie powtórki",
    "ru": "Заполнение буфера повтора"
+  },
+  {
+   "zh": "실제 저장 구간 %1–%2",
+   "src": "FrameDoubler",
+   "zh-CN": "实际保存区间 %1–%2",
+   "zh-TW": "實際儲存區段 %1–%2",
+   "en": "Saved range %1–%2",
+   "ja": "実際の保存区間 %1–%2",
+   "ko": "실제 저장 구간 %1–%2",
+   "nl": "Opgeslagen bereik %1–%2",
+   "de": "Tatsächlicher Speicherbereich %1–%2",
+   "es": "Intervalo guardado %1–%2",
+   "fr": "Plage enregistrée %1–%2",
+   "it": "Intervallo salvato %1–%2",
+   "pt-BR": "Trecho salvo %1–%2",
+   "tr": "Kaydedilen aralık %1–%2",
+   "ar": "نطاق الحفظ الفعلي %1–%2",
+   "pl": "Zapisany zakres %1–%2",
+   "ru": "Фактический диапазон %1–%2"
+  },
+  {
+   "zh": "저장 구간 확인 중…",
+   "src": "FrameDoubler",
+   "zh-CN": "正在检查保存区间…",
+   "zh-TW": "正在檢查儲存區段…",
+   "en": "Checking clip range…",
+   "ja": "保存区間を確認中…",
+   "ko": "저장 구간 확인 중…",
+   "nl": "Clipbereik controleren…",
+   "de": "Clipbereich wird geprüft…",
+   "es": "Comprobando el intervalo…",
+   "fr": "Vérification de la plage…",
+   "it": "Verifica dell’intervallo…",
+   "pt-BR": "Verificando o trecho…",
+   "tr": "Klip aralığı denetleniyor…",
+   "ar": "جارٍ التحقق من نطاق المقطع…",
+   "pl": "Sprawdzanie zakresu klipu…",
+   "ru": "Проверка диапазона клипа…"
   }
  ]
 }
