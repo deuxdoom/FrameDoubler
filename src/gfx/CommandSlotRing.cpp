@@ -1,4 +1,5 @@
 #include "framedoubler/gfx/CommandSlotRing.h"
+#include "FenceEventWait.h"
 
 #include <chrono>
 #include <format>
@@ -158,7 +159,7 @@ ID3D12GraphicsCommandList* CommandSlotRing::acquire(uint32_t slot, Status& statu
             }
             ++cpuWaitCount_;
             const auto waitStart=std::chrono::steady_clock::now();
-            const DWORD wait = WaitForSingleObject(fenceEvent_, 10000);
+            const DWORD wait = detail::waitForFenceEvent(device_, fence_, fenceEvent_, target.fenceValue, 10000);
             cpuWaitMilliseconds_+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-waitStart).count();
             if (wait != WAIT_OBJECT_0) {
                 status = Status::DeviceFailure;
@@ -266,9 +267,9 @@ bool CommandSlotRing::drainQueue()
         framedoubler::log::error("gfx", std::format("slot-ring: drainQueue SetEventOnCompletion failed hr={}", framedoubler::hresultString(setResult)));
         return false;
     }
-    const DWORD wait = WaitForSingleObject(fenceEvent_, 30000);
+    const DWORD wait = detail::waitForFenceEvent(device_, fence_, fenceEvent_, value, 30000);
     if (wait != WAIT_OBJECT_0) {
-        framedoubler::log::error("gfx", std::format("slot-ring: drainQueue wait={} fenceValue={}", wait, value));
+        framedoubler::log::error("gfx", std::format("slot-ring: drainQueue wait={} fenceValue={} completed={}", wait, value, fence_->GetCompletedValue()));
         return false;
     }
     framedoubler::log::info("gfx", std::format("slot-ring: drainQueue completed fenceValue={} (covers post-Present queue ops)", value));
@@ -299,9 +300,9 @@ bool CommandSlotRing::waitIdle()
         framedoubler::log::error("gfx", std::format("slot-ring: waitIdle SetEventOnCompletion failed hr={}", framedoubler::hresultString(setResult)));
         return false;
     }
-    const DWORD wait = WaitForSingleObject(fenceEvent_, 30000);
+    const DWORD wait = detail::waitForFenceEvent(device_, fence_, fenceEvent_, highest, 30000);
     if (wait != WAIT_OBJECT_0) {
-        framedoubler::log::error("gfx", std::format("slot-ring: waitIdle wait={} fenceValue={}", wait, highest));
+        framedoubler::log::error("gfx", std::format("slot-ring: waitIdle wait={} fenceValue={} completed={}", wait, highest, fence_->GetCompletedValue()));
         return false;
     }
     return fence_->GetCompletedValue()!=UINT64_MAX&&SUCCEEDED(device_->GetDeviceRemovedReason());
