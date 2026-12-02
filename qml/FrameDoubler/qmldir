@@ -36,6 +36,8 @@ PlayerAudioMenu 1.0 PlayerAudioMenu.qml
 VPage 1.0 VPage.qml
 VRise 1.0 VRise.qml
 CineBar 1.0 CineBar.qml
+FdCaptureDock 1.0 FdCaptureDock.qml
+FdCaptureDockOptions 1.0 FdCaptureDockOptions.qml
 FullscreenBar 1.0 FullscreenBar.qml
 ColourCurve 1.0 ColourCurve.qml
 ColourWheel 1.0 ColourWheel.qml

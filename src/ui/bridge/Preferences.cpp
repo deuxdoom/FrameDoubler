@@ -531,6 +531,15 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const QString v = value.toString();
         if (v != QLatin1String("conceal") && v != QLatin1String("keyframe")) return false;
         stored = v;
+    } else if (key == QLatin1String("captureDockMode")) {
+        const QString mode = value.toString();
+        if (mode != u"monitor" && mode != u"minimal") return false;
+        stored = mode;
+    } else if (key == QLatin1String("captureDockTransparency")) {
+        bool ok = false;
+        const int transparency = value.toInt(&ok);
+        if (!ok || transparency < 0 || transparency > 55) return false;
+        stored = transparency;
     } else if (key == QLatin1String("rememberPosition") || key == QLatin1String("dockPinned")) {
         stored = value.toBool();
     } else if (key == QLatin1String("updateSkippedVersion") || key == QLatin1String("lastRunVersion")) {

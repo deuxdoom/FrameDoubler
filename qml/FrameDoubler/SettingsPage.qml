@@ -335,6 +335,7 @@ VPage {
                                 onPicked: id => framedoubler.setPreference("dockPinned", id === "always")
                             }
                         }
+                        FdCaptureDockOptions {}
                         VRow {
                             objectName: "set-readout-size-row"
                             label: qsTr("画面读数大小")

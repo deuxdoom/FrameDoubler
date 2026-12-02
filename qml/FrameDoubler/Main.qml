@@ -752,7 +752,7 @@ Window {
         // an open dialog, which lives in the main window below it.
         cinema: root.cinema && !root.fullscreen
         pillTop: (root.maximized ? root.height : root.pictureHeight) - 46
-        shown: !root.onboardingActive && framedoubler.hasSource && !root.pillHidden
+        shown: !root.onboardingActive && dialogs.dialog === "" && framedoubler.hasSource && !root.pillHidden
                && root.fullscreen && root.fullControls && !root.fullLocked
         onRequestPage: p => { if (root.fullscreen) root.toggleFullscreen(); root.goPage(p) }
         onRequestDialog: k => dialogs.open(k)
@@ -767,7 +767,7 @@ Window {
     readonly property bool pillHidden: framedoubler.preferences.cinePillHidden === true
     function setPillHidden(hidden) {
         framedoubler.setPreference("cinePillHidden", hidden)
-        toast.show(hidden ? qsTr("播放条已隐藏 · 鼠标移到顶部，点胶囊里的眼睛可重新打开") : qsTr("播放条已显示"), false)
+        toast.show(hidden ? qsTr("캡처 독을 숨겼습니다. 화면 아래쪽의 눈 아이콘으로 다시 표시할 수 있습니다.") : qsTr("캡처 독 표시"), false)
     }
     function toggleLock() {
         fullLocked = !fullLocked

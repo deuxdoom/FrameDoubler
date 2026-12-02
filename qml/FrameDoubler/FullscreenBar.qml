@@ -28,10 +28,11 @@ Window {
     // Pointer movement over the bar keeps the controls up (the main window cannot
     // see it here).
     signal activity()
-    readonly property bool hovered: bar.hovered
-    readonly property bool menuOpen: bar.menuOpen
-    readonly property bool editing: bar.editing
-    readonly property bool interacting: bar.interacting
+    readonly property bool hovered: controls.item?.hovered ?? false
+    readonly property bool menuOpen: controls.item?.menuOpen ?? false
+    readonly property bool editing: controls.item?.editing ?? false
+    readonly property bool interacting: controls.item?.interacting ?? false
+    readonly property bool captureDock: framedoubler.isCapture
     // G3.2 (D1): the same window carries the cinema pill in windowed 极简 mode, where
     // it straddles the picture's bottom edge: its top is pillTop (owner-relative),
     // half over the native video window and half below it. In fullscreen it sits
@@ -47,7 +48,7 @@ Window {
     // Clicking the video or another window must commit, too: the QML input
     // can retain activeFocus inside a window that no longer has OS focus.
     onActiveChanged: {
-        if (!active && editing) bar.finishEditing()
+        if (!active && editing) controls.item.finishEditing()
         else if (active && !interacting) Qt.callLater(function() {
             if (win.active && !win.interacting) owner.requestActivate()
         })
@@ -56,18 +57,20 @@ Window {
         if (win.active && !win.interacting) owner.requestActivate()
     })
     onShownChanged: {
-        if (!shown && editing) bar.finishEditing()
+        if (!shown && editing) controls.item.finishEditing()
+        if (!shown && captureDock && controls.item) controls.item.closeMenus()
         if (shown && cinema) enter()
     }
     color: "transparent"
 
     // Room for the pill plus the preset menu above it (VMenu is at most 420 tall).
     readonly property int menuRoom: 440
-    // At least 760: the transport needs the middle column. A portrait film's narrow
-    // window lets the pill reach past the picture's sides.
-    readonly property int barWidth: Math.min(860, Math.max(760, owner.width - 48))
+    readonly property int barWidth: captureDock
+        ? Math.min(controls.item?.implicitWidth || 628, Math.max(1, owner.width - 32))
+        : Math.min(860, Math.max(760, owner.width - 48))
+    readonly property int barHeight: controls.item?.implicitHeight ?? 92
     width: barWidth
-    height: 92 + menuRoom
+    height: barHeight + menuRoom
     // Centred; fullscreen: 24px above the screen's bottom edge (the design's 24px
     // side margin); cinema: .cine-bar top = --pic-h - 46. Kept on the owner's screen.
     x: {
@@ -92,10 +95,9 @@ Window {
     // a band above it stays in the region, or the mask would cut the tip off and the
     // picture would show through it (field report 2026-10-02).
     readonly property int tipRoom: 56
+    readonly property int extraHitHeight: !captureDock && controls.item?.seekPreviewOpen ? 122 : hovered ? tipRoom : 0
     readonly property rect hitRect: menuOpen ? Qt.rect(0, 0, width, height)
-                                             : bar.seekPreviewOpen ? Qt.rect(0, menuRoom - 122, width, 214)
-                                             : bar.hovered ? Qt.rect(0, menuRoom - tipRoom, width, 92 + tipRoom)
-                                             : Qt.rect(0, menuRoom, width, 92)
+        : Qt.rect(0, menuRoom - extraHitHeight, width, barHeight + extraHitHeight)
     onHitRectChanged: framedoubler.setWindowMask(win, hitRect)
     Component.onCompleted: framedoubler.setWindowMask(win, hitRect)
 
@@ -118,25 +120,17 @@ Window {
         }
     }
 
-    CineBar {
-        id: bar
+    Loader {
+        id: controls
         x: 0
         y: win.menuRoom
         width: win.width
-        height: 92
-        fullscreen: !win.cinema
-        menuBottomLimit: win.menuRoom - 16
+        height: win.barHeight
+        sourceComponent: win.captureDock ? captureControls : playbackControls
         opacity: win.fade * win.enterOpacity
         // barIn-like rise while showing: translate 30px -> 0 with the fade.
         transform: Translate { y: (win.cinema ? 0 : (1 - win.fade) * 30) + win.enterDy }
         scale: win.enterScale
-        onRequestPage: p => win.requestPage(p)
-        onRequestDialog: k => win.requestDialog(k)
-        onRequestFullscreen: win.requestFullscreen()
-        onRequestLock: win.requestLock()
-        onRequestMove: win.requestMove()
-        onRequestHide: win.requestHide()
-        onRequestPlaylist: win.requestPlaylist()
         HoverHandler {
             // Real movement only: hover repeats while the bar animates.
             property point last: Qt.point(-1, -1)
@@ -146,6 +140,33 @@ Window {
                 last = p
                 win.activity()
             }
+        }
+    }
+
+    Component {
+        id: captureControls
+        FdCaptureDock {
+            shown: win.shown
+            menuBottomLimit: win.menuRoom - 10
+            onRequestPage: page => win.requestPage(page)
+            onRequestDialog: key => win.requestDialog(key)
+            onRequestFullscreen: win.requestFullscreen()
+            onRequestHide: win.requestHide()
+        }
+    }
+
+    Component {
+        id: playbackControls
+        CineBar {
+            fullscreen: !win.cinema
+            menuBottomLimit: win.menuRoom - 16
+            onRequestPage: page => win.requestPage(page)
+            onRequestDialog: key => win.requestDialog(key)
+            onRequestFullscreen: win.requestFullscreen()
+            onRequestLock: win.requestLock()
+            onRequestMove: win.requestMove()
+            onRequestHide: win.requestHide()
+            onRequestPlaylist: win.requestPlaylist()
         }
     }
 }

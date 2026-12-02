@@ -241,7 +241,7 @@ Item {
                     color: "#FFFFFF"
                     opacity: pillHover.hovered ? 1.0 : 0.45
                 }
-                DockTip { text: dockRoot.pillHidden ? qsTr("显示播放条") : qsTr("隐藏播放条"); on: pillHover.hovered }
+                DockTip { text: dockRoot.pillHidden ? qsTr("캡처 독 표시") : qsTr("캡처 독 숨기기"); on: pillHover.hovered }
                 HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: pillTap; onTapped: dockRoot.requestTogglePill() }
             }
