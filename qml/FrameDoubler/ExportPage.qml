@@ -24,6 +24,7 @@ VPage {
     function stateText(state, progress, inspecting) {
         if (state === "ready") return inspecting ? qsTr("正在读取轨道…") : qsTr("待导出")
         if (state === "queued") return qsTr("等待导出")
+        if (state === "missing") return qsTr("원본 확인")
         if (state === "running") return qsTr("변환 중 %1%").arg((progress * 100).toFixed(0))
         return ({done: qsTr("已完成"), failed: qsTr("失败 · 点击重试"), cancelled: qsTr("已取消 · 可重新开始")})[state] || state
     }
@@ -111,7 +112,7 @@ VPage {
         property string kind: ""
         property string label: ""
         readonly property color tone: kind === "running" || kind === "queued" ? Theme.accent : kind === "done" ? Theme.ok
-                                      : kind === "failed" ? Theme.err : kind === "cancelled" ? Theme.warn : Theme.t2
+                                      : kind === "failed" ? Theme.err : kind === "cancelled" || kind === "missing" ? Theme.warn : Theme.t2
         implicitWidth: Math.min(150, badgeText.implicitWidth + 14)
         implicitHeight: 20
         radius: 6
@@ -269,18 +270,19 @@ VPage {
                 Accessible.role: Accessible.ListItem
                 Accessible.name: name
                 Accessible.selected: current
-                Accessible.onPressAction: root.preview(itemId)
+                function activate() { if (state !== "missing") root.preview(itemId) }
+                Accessible.onPressAction: row.activate()
                 Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
-                Keys.onSpacePressed: root.preview(itemId)
-                Keys.onReturnPressed: root.preview(itemId)
-                Keys.onEnterPressed: root.preview(itemId)
+                Keys.onSpacePressed: row.activate()
+                Keys.onReturnPressed: row.activate()
+                Keys.onEnterPressed: row.activate()
                 color: current ? Theme.card3 : rowHover.hovered ? Theme.card2 : "transparent"
                 border.color: activeFocus || current ? Theme.accent : "transparent"
                 border.width: activeFocus ? 2 : 1
                 HoverHandler { id: rowHover }
-                TapHandler { onTapped: root.preview(row.itemId) }
+                TapHandler { onTapped: row.activate() }
                 ToolTip.visible: rowHover.hovered && (note.length > 0 || output.length > 0)
-                ToolTip.text: note + (output.length ? (note.length ? "\n" : "") + output : "")
+                ToolTip.text: note + (state === "missing" ? "\n" + input : output.length ? (note.length ? "\n" : "") + output : "")
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 6; spacing: 7
                     Item {
@@ -307,13 +309,19 @@ VPage {
                     Rectangle {
                         Layout.preferredWidth: 96; Layout.preferredHeight: 54
                         radius: 6; color: Theme.videoBlack; clip: true
-                        Image { anchors.fill: parent; source: framedoubler.fileThumbnailId(row.input, 1); asynchronous: true; fillMode: Image.PreserveAspectCrop; sourceSize.height: 108 }
+                        Image { anchors.fill: parent; source: row.state === "missing" ? "" : framedoubler.fileThumbnailId(row.input, 1); asynchronous: true; fillMode: Image.PreserveAspectCrop; sourceSize.height: 108 }
                         Rectangle {
                             visible: row.duration > 0
                             anchors { right: parent.right; bottom: parent.bottom; margins: 3 }
                             width: lengthText.implicitWidth + 8; height: 15; radius: 4; color: Qt.rgba(0, 0, 0, 0.7)
                             Text { id: lengthText; anchors.centerIn: parent; text: framedoubler.formatTime(row.duration); color: "#FFFFFF"; font.family: Theme.fontMono; font.pixelSize: 10 }
                         }
+                    }
+                    VButton {
+                        objectName: "export-relink-" + row.index
+                        visible: row.state === "missing"
+                        ghost: true; icon: true; iconName: "folder"; tip: qsTr("원본 위치 지정")
+                        onClicked: framedoubler.relinkExportSource(row.itemId, true)
                     }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 2
@@ -339,9 +347,13 @@ VPage {
                             onClicked: framedoubler.exportQueueModel.removeItem(row.itemId)
                         }
                         VButton {
-                            visible: row.state === "failed"
+                            objectName: "export-retry-" + row.index
+                            visible: row.state === "failed" || row.state === "missing"
                             ghost: true; icon: true; iconName: "refresh"; tip: qsTr("다시 시도")
-                            onClicked: framedoubler.exportQueueModel.retryItem(row.itemId)
+                            onClicked: {
+                                if (row.state === "missing") framedoubler.relinkExportSource(row.itemId, false)
+                                else framedoubler.exportQueueModel.retryItem(row.itemId)
+                            }
                         }
                     }
                 }

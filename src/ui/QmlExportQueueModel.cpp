@@ -1,4 +1,5 @@
 #include "framedoubler/ui/QmlExportQueueModel.h"
+#include <QDateTime>
 #include <QFileInfo>
 #include "framedoubler/ui/UiLanguage.h"
 
@@ -31,13 +32,13 @@ QVariant QmlExportQueueModel::data(const QModelIndex& index,int role)const{
     case Name:return QFileInfo(QString::fromStdWString(item.input)).fileName();
     case Input:return QString::fromStdWString(item.input);
     case Output:return QString::fromStdWString(item.output);
-    case State:switch(item.state){case S::Ready:return "ready";case S::Queued:return "queued";case S::Running:return "running";case S::Done:return "done";case S::Failed:return "failed";case S::Cancelled:return "cancelled";}break;
+    case State:switch(item.state){case S::Ready:return "ready";case S::Queued:return "queued";case S::Running:return "running";case S::Done:return "done";case S::Failed:return "failed";case S::Cancelled:return "cancelled";case S::Missing:return "missing";}break;
     case Progress:return item.progress;
     case Note:return framedoubler::ui::i18n::text(item.note);
     case Duration:return item.info.duration;
     case Current:return item.id==selected_;
     case Locked:return item.state==S::Running;
-    case Inspecting:return item.inspected!=item.revision;
+    case Inspecting:return item.state!=S::Missing&&item.inspected!=item.revision;
     case Info:return sourceInfo(item.info);
     }
     return {};
@@ -49,7 +50,13 @@ QVariantMap QmlExportQueueModel::get(int row)const{
 void QmlExportQueueModel::refresh(){if(rowCount())emit dataChanged(index(0),index(rowCount()-1));emit changed();}
 void QmlExportQueueModel::setSelectedId(qulonglong id){if(selected_==id||(id&&!queue_.find(id)))return;selected_=id;refresh();}
 qulonglong QmlExportQueueModel::addFile(const QString& path,const QString& output){
-    beginInsertRows({},rowCount(),rowCount());const auto id=queue_.add(path.toStdWString(),output.toStdWString());endInsertRows();emit changed();return id;
+    const QFileInfo file(path);
+    return addRestoredFile(path, output, {file.size(), file.lastModified().toMSecsSinceEpoch()}, {});
+}
+qulonglong QmlExportQueueModel::addRestoredFile(const QString& path, const QString& output, engine::ExportSourceStamp stamp, const QString& sourceIssue) {
+    beginInsertRows({},rowCount(),rowCount());
+    const auto id=queue_.add(path.toStdWString(),output.toStdWString(),stamp,sourceIssue.toStdWString());
+    endInsertRows();emit changed();return id;
 }
 bool QmlExportQueueModel::removeItem(qulonglong id){
     for(int row=0;row<rowCount();++row)if(queue_.items()[row].id==id){
@@ -71,7 +78,7 @@ bool QmlExportQueueModel::retryItem(qulonglong id){const bool result=queue_.retr
 void QmlExportQueueModel::clearWaiting(){
     using S=engine::ExportItemState;
     const bool busy=queue_.busy();
-    for(int i=rowCount()-1;i>=0;--i){const auto& item=queue_.items()[i];if(!busy||item.state==S::Ready||item.state==S::Queued||item.state==S::Cancelled)removeItem(item.id);}
+    for(int i=rowCount()-1;i>=0;--i){const auto& item=queue_.items()[i];if(!busy||item.state==S::Ready||item.state==S::Queued||item.state==S::Cancelled||item.state==S::Missing)removeItem(item.id);}
 }
 bool QmlExportQueueModel::tick(){const bool changed=queue_.tick();if(changed)refresh();return changed;}
 }

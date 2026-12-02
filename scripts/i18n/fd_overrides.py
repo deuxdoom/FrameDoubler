@@ -25,6 +25,13 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)": ("출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)", "Output folder unavailable. Choose a folder again. (%1)"),
+    "이 파일을 사용하면 구간, 트랙, 방향 설정이 초기화됩니다. 계속할까요?": ("이 파일을 사용하면 구간, 트랙, 방향 설정이 초기화됩니다. 계속할까요?", "Using this file resets the trim, tracks and orientation. Continue?"),
+    "원본 위치 지정": ("원본 위치 지정", "Locate source file"),
+    "%1개 작업의 원본을 확인하세요.": ("%1개 작업의 원본을 확인하세요.", "Check the source files for %1 jobs."),
+    "원본이 변경되었습니다.": ("원본이 변경되었습니다.", "The source file changed."),
+    "원본 확인": ("원본 확인", "Check source"),
+    "원본 없음": ("원본 없음", "Source missing"),
     "캡처 카드 설정에서 연결할 장치를 선택하세요.": ("캡처 카드 설정에서 연결할 장치를 선택하세요.", "Choose the device in Capture card settings.", {
         "zh-CN": "请在采集卡设置中选择要连接的设备。", "zh-TW": "請在擷取卡設定中選擇要連線的裝置。",
         "ja": "キャプチャカード設定で接続する機器を選択してください。", "nl": "Kies het apparaat in de instellingen van de capturekaart.",

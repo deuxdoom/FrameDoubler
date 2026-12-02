@@ -10,10 +10,28 @@ ExportQueue::~ExportQueue(){stopProbe_=true;if(probe_.valid())probe_.wait();}
 ExportQueueItem* ExportQueue::mutableItem(uint64_t id){for(auto& item:items_)if(item.id==id)return &item;return nullptr;}
 const ExportQueueItem* ExportQueue::find(uint64_t id)const{for(const auto& item:items_)if(item.id==id)return &item;return nullptr;}
 bool ExportQueue::editable(const ExportQueueItem& item)const{return item.id!=active_&&item.state!=ExportItemState::Queued;}
-uint64_t ExportQueue::add(const std::wstring& input,const std::wstring& output){
+uint64_t ExportQueue::add(const std::wstring& input,const std::wstring& output,ExportSourceStamp stamp,const std::wstring& sourceIssue){
     ExportQueueItem item;item.id=++nextId_;item.input=input;item.output=output;item.explicitOutput=!output.empty();item.media.container=container_;
+    item.sourceStamp=stamp;
+    if (!sourceIssue.empty()) { item.state=ExportItemState::Missing; item.note=sourceIssue; }
     item.media.audio.policy=ExportTrackPolicy::All;item.media.subtitles.policy=ExportTrackPolicy::All;
     items_.push_back(std::move(item));return nextId_;
+}
+bool ExportQueue::relink(uint64_t id, const std::wstring& input, ExportSourceStamp stamp, bool resetEdits) {
+    auto* item = mutableItem(id);
+    if (!item || item->state != ExportItemState::Missing) return false;
+    item->input = input;
+    item->sourceStamp = stamp;
+    item->state = ExportItemState::Ready;
+    item->note.clear();
+    if (resetEdits) {
+        item->start = item->end = 0;
+        item->media.audio = item->media.subtitles = {ExportTrackPolicy::All};
+        item->media.quarterTurns = 0;
+        item->media.flipHorizontal = false;
+    }
+    ++item->revision;
+    return true;
 }
 bool ExportQueue::remove(uint64_t id){
     if(id==active_)return false;
@@ -23,7 +41,7 @@ bool ExportQueue::remove(uint64_t id){
 }
 void ExportQueue::clearWaiting(){
     if(running_)interrupted_=true;
-    std::erase_if(items_,[&](const auto& item){return item.id!=active_&&(!busy()||item.state==ExportItemState::Ready||item.state==ExportItemState::Queued||item.state==ExportItemState::Cancelled);});
+    std::erase_if(items_,[&](const auto& item){return item.id!=active_&&(!busy()||item.state==ExportItemState::Ready||item.state==ExportItemState::Queued||item.state==ExportItemState::Cancelled||item.state==ExportItemState::Missing);});
 }
 bool ExportQueue::move(uint64_t id,int destination){
     if(id==active_||destination<0||size_t(destination)>=items_.size())return false;
@@ -61,7 +79,7 @@ size_t ExportQueue::readyCount()const{
     return std::count_if(items_.begin(),items_.end(),[](const auto& i){return i.state==ExportItemState::Ready||i.state==ExportItemState::Cancelled;});
 }
 bool ExportQueue::needsTick()const{
-    return busy()||probe_.valid()||std::any_of(items_.begin(),items_.end(),[](const auto& i){return i.inspected!=i.revision;});
+    return busy()||probe_.valid()||std::any_of(items_.begin(),items_.end(),[](const auto& i){return i.state!=ExportItemState::Missing&&i.inspected!=i.revision;});
 }
 bool ExportQueue::start(const std::wstring& directory,EnhancementSettings settings,bool hevc,sink::ExportRateControl rate,
                        std::wstring& error,ExportOutputPreset preset){
@@ -148,7 +166,7 @@ bool ExportQueue::tick(){
         }
     }
     if(!probe_.valid()){
-        if(!next||next->inspected==next->revision){next=nullptr;for(auto& item:items_)if(item.inspected!=item.revision){next=&item;break;}}
+        if(!next||next->inspected==next->revision){next=nullptr;for(auto& item:items_)if(item.state!=ExportItemState::Missing&&item.inspected!=item.revision){next=&item;break;}}
         if(next&&next->inspected!=next->revision){
             probingId_=next->id;probingRevision_=next->revision;
             const auto input=next->input;const auto options=next->media;const double start=next->start,end=next->end;

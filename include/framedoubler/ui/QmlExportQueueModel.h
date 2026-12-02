@@ -21,6 +21,7 @@ public:
     qulonglong selectedId()const{return selected_;}
     void setSelectedId(qulonglong id);
     Q_INVOKABLE qulonglong addFile(const QString& path,const QString& output={});
+    qulonglong addRestoredFile(const QString& path, const QString& output, engine::ExportSourceStamp stamp, const QString& sourceIssue);
     Q_INVOKABLE bool removeItem(qulonglong id);
     Q_INVOKABLE bool moveItem(qulonglong id,int destination);
     Q_INVOKABLE bool retryItem(qulonglong id);

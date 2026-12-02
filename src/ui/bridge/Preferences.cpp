@@ -1192,7 +1192,7 @@ void QmlPlayerBridge::setExportContainer(int value){
 int QmlPlayerBridge::exportReadyCount()const{return int(impl_->exportQueue.queue().readyCount());}
 bool QmlPlayerBridge::exportSelectionEditable()const{
     const auto* item=impl_->exportQueue.queue().find(impl_->exportQueue.selectedId());
-    return item&&item->state!=engine::ExportItemState::Running&&item->state!=engine::ExportItemState::Queued;
+    return item&&item->state!=engine::ExportItemState::Running&&item->state!=engine::ExportItemState::Queued&&item->state!=engine::ExportItemState::Missing;
 }
 int QmlPlayerBridge::exportAudioPolicy()const{
     const auto* item=impl_->exportQueue.queue().find(impl_->exportQueue.selectedId());return item?int(item->media.audio.policy):1;

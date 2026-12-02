@@ -1,6 +1,7 @@
 // QML bridge: Export responsibilities.
 #include "../QmlPlayerBridge_p.h"
 #include "framedoubler/ui/DiagnosticRedaction.h"
+#include <QMessageBox>
 
 namespace framedoubler::ui {
 void QmlPlayerBridge::pollScreenshot() {
@@ -349,7 +350,7 @@ void QmlPlayerBridge::loadExportRestore() {
         setExportSrTargetIndex(output.value("resolution").toInt(exportSrTargetIndex()));
         impl_->exportPresetName = output.value("effectsPreset").toString().toStdWString();
         const auto directory = output.value("directory").toString();
-        if (QFileInfo(directory).isDir()) impl_->exportOutput = directory.toStdWString();
+        impl_->exportOutput = directory.toStdWString();
     }
     if (!impl_->exportRestore.isEmpty())
         framedoubler::log::info("export-restore", std::format("unfinished conversions offered={}", impl_->exportRestore.size()));
@@ -359,12 +360,11 @@ void QmlPlayerBridge::saveExportQueue() {
     for (const auto& item : impl_->exportQueue.queue().items()) {
         if (item.state == engine::ExportItemState::Done) continue;
         const QString input = QString::fromStdWString(item.input);
-        const QFileInfo source(input);
         items.append(QJsonObject{{"input", input}, {"output", item.explicitOutput ? QString::fromStdWString(item.output) : QString()},
                                  {"start", item.start}, {"end", item.end}, {"audio", trackJson(item.media.audio)},
                                  {"subtitles", trackJson(item.media.subtitles)}, {"turns", int(item.media.quarterTurns)},
-                                 {"flip", item.media.flipHorizontal}, {"size", source.size()},
-                                 {"modified", source.lastModified().toMSecsSinceEpoch()}});
+                                 {"flip", item.media.flipHorizontal}, {"size", item.sourceStamp.size},
+                                 {"modified", item.sourceStamp.modifiedMs}});
     }
     // Entries not restored yet stay offered until the user restores or discards them.
     for (const auto& pending : impl_->exportRestore) items.append(pending);
@@ -389,7 +389,7 @@ void QmlPlayerBridge::discardExportRestore() {
 }
 void QmlPlayerBridge::restoreExportQueue() {
     auto& queue = impl_->exportQueue.queue();
-    int restored = 0, missing = 0, changed = 0, duplicate = 0;
+    int restored = 0, needsSource = 0, duplicate = 0;
     QList<qulonglong> queuedIds;
     for (const auto& item : queue.items())
         if (item.state != engine::ExportItemState::Done) queuedIds.append(item.id);
@@ -397,22 +397,25 @@ void QmlPlayerBridge::restoreExportQueue() {
     for (const auto& value : pending) {
         const auto entry = value.toObject();
         const QString input = entry.value("input").toString();
+        if (input.isEmpty()) continue;
         const QFileInfo source(input);
-        if (input.isEmpty() || !source.isFile()) { ++missing; continue; }
         const QString absolute = source.absoluteFilePath();
         const QString output = entry.value("output").toString();
-        const bool same = entry.value("size").toInteger(-1) == source.size() &&
-                          entry.value("modified").toInteger(-1) == source.lastModified().toMSecsSinceEpoch();
-        double start = same ? entry.value("start").toDouble() : 0.0;
-        double end = same ? entry.value("end").toDouble() : 0.0;
+        const engine::ExportSourceStamp stamp{entry.value("size").toInteger(-1), entry.value("modified").toInteger(-1)};
+        QString issue;
+        if (!source.isFile()) issue = QStringLiteral("원본 없음");
+        else if (stamp != engine::ExportSourceStamp{source.size(), source.lastModified().toMSecsSinceEpoch()})
+            issue = QStringLiteral("원본이 변경되었습니다.");
+        double start = entry.value("start").toDouble();
+        double end = entry.value("end").toDouble();
         if (start < 0 || end < 0 || (end > 0 && end <= start)) start = end = 0;
         engine::ExportTrackSelection audio{engine::ExportTrackPolicy::All}, subtitles{engine::ExportTrackPolicy::All};
         engine::ExportTrackSelection selection;
-        if (same && entry.contains("audio") && trackFrom(entry.value("audio"), selection)) audio = selection;
-        if (same && entry.contains("subtitles") && trackFrom(entry.value("subtitles"), selection)) subtitles = selection;
+        if (entry.contains("audio") && trackFrom(entry.value("audio"), selection)) audio = selection;
+        if (entry.contains("subtitles") && trackFrom(entry.value("subtitles"), selection)) subtitles = selection;
         const auto audioKey = trackJson(audio), subtitleKey = trackJson(subtitles);
-        const unsigned turns = same ? unsigned(std::clamp(entry.value("turns").toInt(0), 0, 3)) : 0;
-        const bool flip = same && entry.value("flip").toBool(false);
+        const unsigned turns = unsigned(std::clamp(entry.value("turns").toInt(0), 0, 3));
+        const bool flip = entry.value("flip").toBool(false);
         // Match only rows already present when restoration began, once per row.
         const auto queued = std::find_if(queuedIds.begin(), queuedIds.end(), [&](qulonglong id) {
             const auto* item = queue.find(id);
@@ -420,12 +423,11 @@ void QmlPlayerBridge::restoreExportQueue() {
             return QFileInfo(QString::fromStdWString(item->input)).absoluteFilePath().compare(absolute, Qt::CaseInsensitive) == 0 &&
                    QDir::fromNativeSeparators(itemOutput).compare(QDir::fromNativeSeparators(output), Qt::CaseInsensitive) == 0 &&
                    item->start == start && item->end == end && trackJson(item->media.audio) == audioKey && trackJson(item->media.subtitles) == subtitleKey &&
-                   item->media.quarterTurns == turns && item->media.flipHorizontal == flip;
+                   item->media.quarterTurns == turns && item->media.flipHorizontal == flip && item->sourceStamp == stamp;
         });
         if (queued != queuedIds.end()) { queuedIds.erase(queued); ++duplicate; continue; }
-        const qulonglong id = impl_->exportQueue.addFile(absolute, output);
-        if (!id) { ++missing; continue; }
-        if (!same) { ++changed; ++restored; continue; }
+        const qulonglong id = impl_->exportQueue.addRestoredFile(absolute, output, stamp, issue);
+        if (!issue.isEmpty()) ++needsSource;
         queue.setTrim(id, start, end);
         queue.setTracks(id, true, audio);
         queue.setTracks(id, false, subtitles);
@@ -433,14 +435,40 @@ void QmlPlayerBridge::restoreExportQueue() {
         ++restored;
     }
     impl_->exportQueue.refresh();
-    framedoubler::log::info("export-restore", std::format("restored={} missing={} changed={} duplicate={}", restored, missing, changed, duplicate));
+    framedoubler::log::info("export-restore", std::format("restored={} needsSource={} duplicate={}", restored, needsSource, duplicate));
     QString text = tr("변환 대기열 %1개를 복원했습니다.").arg(restored);
-    if (missing) text += QLatin1Char(' ') + tr("원본을 찾지 못한 %1개는 뺐습니다.").arg(missing);
-    if (changed) text += QLatin1Char(' ') + tr("원본이 바뀐 %1개는 구간과 트랙을 처음 값으로 두었습니다.").arg(changed);
+    if (needsSource) text += QLatin1Char(' ') + tr("%1개 작업의 원본을 확인하세요.").arg(needsSource);
     if (duplicate) text += QLatin1Char(' ') + tr("이미 대기열에 있는 %1개는 다시 넣지 않았습니다.").arg(duplicate);
-    emit notice(text, missing > 0);
+    emit notice(text, false);
     saveExportQueue();
     emit exportChanged();
+}
+
+void QmlPlayerBridge::relinkExportSource(qulonglong id, bool chooseFile) {
+    if (impl_->exiting) return;
+    auto& queue = impl_->exportQueue.queue();
+    const auto* item = queue.find(id);
+    if (!item || item->state != engine::ExportItemState::Missing) return;
+    const auto expected = item->sourceStamp;
+    QString path = utf8Of(item->input);
+    if (chooseFile) path = QFileDialog::getOpenFileName(nullptr, tr("원본 위치 지정"), path);
+    if (path.isEmpty()) return;
+    QFileInfo file(path);
+    if (!file.isFile()) { emit notice(tr("원본 없음") + QStringLiteral(" · ") + path, true); return; }
+    const engine::ExportSourceStamp stamp{file.size(), file.lastModified().toMSecsSinceEpoch()};
+    const bool changed = stamp != expected;
+    if (changed && QMessageBox::question(nullptr, tr("원본이 변경되었습니다."),
+            tr("이 파일을 사용하면 구간, 트랙, 방향 설정이 초기화됩니다. 계속할까요?"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+    file.refresh();
+    if (!file.isFile() || stamp != engine::ExportSourceStamp{file.size(), file.lastModified().toMSecsSinceEpoch()}) {
+        emit notice(tr("원본이 변경되었습니다."), true);
+        return;
+    }
+    if (queue.relink(id, wideOf(file.absoluteFilePath()), stamp, changed)) {
+        impl_->exportQueue.refresh();
+        saveExportQueue();
+    }
 }
 
 } // namespace framedoubler::ui

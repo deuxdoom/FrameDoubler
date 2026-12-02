@@ -378,7 +378,11 @@ void QmlPlayerBridge::startExport() {
     if(impl_->exportOutput.empty())chooseExportPath();
     if(impl_->exportOutput.empty())return;
     const QFileInfo target(exportTarget());
-    const QString folder=target.isDir()?target.absoluteFilePath():target.absolutePath();
+    if (!target.isDir()) {
+        emit notice(tr("출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)").arg(exportTarget()), true);
+        return;
+    }
+    const QString folder = target.absoluteFilePath();
     const bool custom=impl_->exportOutputPreset==engine::ExportOutputPreset::Custom;
     const auto rate=custom?impl_->exportRateControl:sink::ExportRateControl::Cq;
     std::wstring reason;

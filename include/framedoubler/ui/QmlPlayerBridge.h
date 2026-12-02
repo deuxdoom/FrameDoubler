@@ -1393,6 +1393,7 @@ public:
     void setExportPath(const QString& path);
     Q_INVOKABLE void startExport();
     Q_INVOKABLE void enqueueExportFile(const QString& input, const QString& output);
+    Q_INVOKABLE void relinkExportSource(qulonglong id, bool chooseFile);
     Q_INVOKABLE void addExportFilesDialog();
     Q_INVOKABLE void cancelExport();
     Q_INVOKABLE void pauseExport(bool paused);

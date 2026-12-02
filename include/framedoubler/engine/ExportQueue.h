@@ -4,11 +4,17 @@
 #include <future>
 
 namespace framedoubler::engine {
-enum class ExportItemState { Ready, Queued, Running, Done, Failed, Cancelled };
+enum class ExportItemState { Ready, Queued, Running, Done, Failed, Cancelled, Missing };
+struct ExportSourceStamp {
+    int64_t size = -1;
+    int64_t modifiedMs = -1;
+    bool operator==(const ExportSourceStamp&) const = default;
+};
 struct ExportQueueItem {
     uint64_t id=0,batch=0,job=0,revision=1,inspected=0;
     std::wstring input,output,note;
     ExportItemState state=ExportItemState::Ready;
+    ExportSourceStamp sourceStamp;
     double progress=0,start=0,end=0;
     ExportMediaOptions media;
     ExportMediaInfo info;
@@ -22,7 +28,9 @@ class ExportQueue {
 public:
     explicit ExportQueue(ExportJobManager& worker);
     ~ExportQueue();
-    uint64_t add(const std::wstring& input,const std::wstring& output={});
+    uint64_t add(const std::wstring& input,const std::wstring& output={}, ExportSourceStamp stamp={},
+                 const std::wstring& sourceIssue={});
+    bool relink(uint64_t id, const std::wstring& input, ExportSourceStamp stamp, bool resetEdits);
     bool remove(uint64_t id);void clearWaiting();bool move(uint64_t id,int destination);
     bool retry(uint64_t id);
     bool setTrim(uint64_t id,double start,double end);
