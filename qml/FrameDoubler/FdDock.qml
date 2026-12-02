@@ -20,6 +20,10 @@ Item {
     property bool pillToggleVisible: false
     property bool pillHidden: false
     signal requestTogglePill()
+    property bool replayVisible: false
+    property bool replaySaving: false
+    property string replayHint: ""
+    signal requestReplay()
 
     property bool simpleMode: false
     property bool pinned: false
@@ -226,6 +230,15 @@ Item {
             }
 
             Rectangle { implicitWidth: 1; implicitHeight: 16; color: Qt.rgba(1, 1, 1, 0.14) }
+
+            VButton {
+                objectName: "fd-dock-replay"
+                visible: dockRoot.simpleMode && dockRoot.replayVisible
+                ghost: true; icon: true; iconName: "clock"
+                enabled: !dockRoot.replaySaving
+                tip: dockRoot.replayHint || qsTr("리플레이 저장")
+                onClicked: dockRoot.requestReplay()
+            }
 
             // Show the fullscreen control pill again.
             Item {

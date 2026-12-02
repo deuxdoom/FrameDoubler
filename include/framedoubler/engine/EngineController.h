@@ -253,7 +253,8 @@ public:
     // whatever is presented stay in memory, across sessions; saveReplay()
     // writes them to a new file in the background. Any thread.
     bool setReplay(bool enabled,const RecordingSettings& options,std::wstring& error);
-    bool saveReplay(const std::wstring& directory,std::wstring& error,const std::wstring& gameTag={});
+    bool saveReplay(const std::wstring& directory,std::wstring& error);
+    void setReplayGameTag(std::wstring gameTag);
     // FrameDoubler (todo P3-2, from PushFPS): automatic HUD detection (FdHudSampler.h) samples presented
     // real frames a few hundred milliseconds apart and proposes the "Exclude all effects" regions.
     void startHudDetection(uint32_t samples,uint32_t intervalMs){hud_->start(samples,intervalMs);}

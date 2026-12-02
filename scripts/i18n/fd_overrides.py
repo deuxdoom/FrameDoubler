@@ -25,6 +25,8 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "이전 신호 · %1": ("이전 신호 · %1", "Previous signal · %1"),
+    "리플레이 준비 중": ("리플레이 준비 중", "Filling replay buffer"),
     "출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)": ("출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)", "Output folder unavailable. Choose a folder again. (%1)"),
     "이 파일을 사용하면 구간, 트랙, 방향 설정이 초기화됩니다. 계속할까요?": ("이 파일을 사용하면 구간, 트랙, 방향 설정이 초기화됩니다. 계속할까요?", "Using this file resets the trim, tracks and orientation. Continue?"),
     "원본 위치 지정": ("원본 위치 지정", "Locate source file"),

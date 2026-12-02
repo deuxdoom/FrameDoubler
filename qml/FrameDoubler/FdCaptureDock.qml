@@ -317,8 +317,8 @@ Rectangle {
             DockButton {
                 objectName: "capture-dock-replay"
                 iconName: "clock"
-                text: !dock.showActionLabels ? "" : dock.replay.saving ? qsTr("저장 중") : qsTr("리플레이 저장")
-                tip: framedoubler.shortcuts.replay ? qsTr("리플레이 저장") + " · " + framedoubler.shortcuts.replay : qsTr("리플레이 저장")
+                text: dock.showActionLabels ? dock.replay.label || qsTr("리플레이 저장") : ""
+                tip: (dock.replay.hint || qsTr("리플레이 저장")) + (framedoubler.shortcuts.replay ? " · " + framedoubler.shortcuts.replay : "")
                 enabled: !dock.replay.saving
                 onClicked: framedoubler.saveReplay("capture-dock")
             }

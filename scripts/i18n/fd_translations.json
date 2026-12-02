@@ -3583,5 +3583,39 @@
     "pl": "Folder wyjściowy jest niedostępny. Wybierz ponownie folder. (%1)",
     "ru": "Папка вывода недоступна. Выберите папку снова. (%1)",
     "ko": "출력 폴더를 찾을 수 없습니다. 폴더를 다시 고르세요. (%1)"
+  },
+  "리플레이 준비 중": {
+    "en": "Filling replay buffer",
+    "zh-CN": "正在填充回放缓冲区",
+    "zh-TW": "正在填充重播緩衝區",
+    "ja": "リプレイ準備中",
+    "nl": "Replaybuffer wordt gevuld",
+    "de": "Replay-Puffer wird gefüllt",
+    "es": "Preparando repetición",
+    "fr": "Préparation du replay",
+    "it": "Preparazione del replay",
+    "pt-BR": "Preparando replay",
+    "tr": "Tekrar arabelleği dolduruluyor",
+    "ar": "جارٍ ملء مخزن الإعادة",
+    "pl": "Przygotowywanie powtórki",
+    "ru": "Заполнение буфера повтора",
+    "ko": "리플레이 준비 중"
+  },
+  "이전 신호 · %1": {
+    "en": "Previous signal · %1",
+    "zh-CN": "上一信号 · %1",
+    "zh-TW": "上一個訊號 · %1",
+    "ja": "前の信号 · %1",
+    "nl": "Vorig signaal · %1",
+    "de": "Vorheriges Signal · %1",
+    "es": "Señal anterior · %1",
+    "fr": "Signal précédent · %1",
+    "it": "Segnale precedente · %1",
+    "pt-BR": "Sinal anterior · %1",
+    "tr": "Önceki sinyal · %1",
+    "ar": "الإشارة السابقة · %1",
+    "pl": "Poprzedni sygnał · %1",
+    "ru": "Предыдущий сигнал · %1",
+    "ko": "이전 신호 · %1"
   }
 }

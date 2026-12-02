@@ -469,6 +469,7 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     std::atomic<bool> audio{false};             // the file (or buffer) has sound tracks
     std::wstring path;                          // a recording's file
     std::shared_ptr<ReplayBuffer> replay;       // the instant replay buffer instead of a file
+    std::wstring replayGameTag;
     int64_t splitAfterUs=0;
     uint64_t splitAfterBytes=0;
     std::atomic<uint32_t> extraFiles{0},savedFiles{0};
@@ -1296,6 +1297,7 @@ struct LiveRecorder::State {
     bool audioTrack=false;
     // Instant replay recorder.
     std::shared_ptr<ReplayBuffer> frozen;   // the last stretch before a picture change or a new session
+    std::wstring frozenGameTag;
     std::shared_ptr<ReplaySave> save;
     int64_t retryAfterUs=0;
 
@@ -1307,8 +1309,10 @@ struct LiveRecorder::State {
         if(const auto name=segment->encoderText();!name.empty())encoder=name;
         segment->finish(sink::recordingClockUs());
         framesBase+=segment->frames.load();droppedBase+=segment->dropped.load();
-        // What it buffered stays saveable until the next stretch is as long.
-        if(segment->replay&&segment->replay->coverage().picture)frozen=segment->replay;
+        if (segment->replay && segment->replay->coverage().seconds >= 1.0) {
+            frozen = segment->replay;
+            frozenGameTag = segment->replayGameTag;
+        }
         finishing.push_back(segment);
     }
     void reap(){
@@ -1346,7 +1350,7 @@ struct LiveRecorder::State {
             if(const auto text=segment->noteText();!text.empty())note=text;
             it=finishing.erase(it);
         }
-        if(frozen&&current&&current->replay&&current->replay->coverage().seconds*1e6>=double(current->replay->keepUs())-1e5)frozen.reset();
+        if (frozen && current && current->replay && current->replay->coverage().seconds >= 1.0) frozen.reset();
         if(save){
             std::unique_lock lock(save->m);
             if(save->done){
@@ -1361,9 +1365,7 @@ struct LiveRecorder::State {
     std::shared_ptr<ReplayBuffer> replayToSave() const {
         const auto ownBuffer=current&&current->replay?current->replay:nullptr;
         if(ownBuffer&&ownBuffer->coverage().seconds>=1.0)return ownBuffer;
-        if(frozen&&frozen->coverage().picture)return frozen;
-        if(ownBuffer&&ownBuffer->coverage().picture)return ownBuffer;
-        return nullptr;
+        return frozen;
     }
 };
 
@@ -1462,6 +1464,9 @@ RecordingStatus LiveRecorder::status() const{
         if(const auto buffer=s.replayToSave()){
             const auto coverage=buffer->coverage();
             out.bufferedSeconds=coverage.seconds;out.memoryLimited=coverage.limited;
+            out.replayReady=true;
+            out.replayPrevious=buffer==s.frozen;
+            out.replayGameTag=out.replayPrevious?s.frozenGameTag:s.current->replayGameTag;
         }
         for(const auto& buffer:{s.current&&s.current->replay?s.current->replay:nullptr,s.frozen})
             if(buffer)out.bufferedBytes+=buffer->coverage().bytes;
@@ -1473,7 +1478,7 @@ RecordingStatus LiveRecorder::status() const{
     return out;
 }
 
-bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error,const std::wstring& gameTag){
+bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error){
     error.clear();
     auto& s=*s_;
     std::lock_guard lock(s.m);
@@ -1481,7 +1486,7 @@ bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error,
     if(!s.replayMode||!s.armed){error=L"即时回放未开启";return false;}
     if(s.save){error=L"上一段回放仍在保存，请稍后再试";return false;}
     const auto buffer=s.replayToSave();
-    if(!buffer){error=L"回放里还没有画面";return false;}
+    if(!buffer){error=L"리플레이 준비 중";return false;}
     if(directory.empty()){error=L"未设置录制保存位置";return false;}
     std::error_code code;
     std::filesystem::create_directories(directory,code);
@@ -1491,9 +1496,11 @@ bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error,
         error=L"录制目录所在磁盘剩余空间不足，无法保存回放";return false;
     }
     auto job=std::make_shared<ReplaySave>();
+    const bool previous = buffer == s.frozen;
+    const auto& gameTag = previous ? s.frozenGameTag : s.current->replayGameTag;
     job->path=uniqueFile(directory,std::wstring(brand::kFilePrefixW)+tagPart(gameTag)+L"-Replay-"+fileStamp());
     const int64_t request=sink::recordingClockUs();
-    framedoubler::log::info("live-recorder",std::format("replay save requested path={} buffered={:.2f}s bytes={}",utf8(job->path),buffer->coverage().seconds,buffer->coverage().bytes));
+    framedoubler::log::info("live-recorder",std::format("replay save requested path={} buffered={:.2f}s bytes={} previous={}",utf8(job->path),buffer->coverage().seconds,buffer->coverage().bytes,previous));
     try{
         job->thread=std::thread([job,buffer,request]{
             // The sound reaches the buffer a little after the picture (the
@@ -1516,6 +1523,15 @@ bool LiveRecorder::saveReplay(const std::wstring& directory,std::wstring& error,
     }catch(...){error=L"无法开始保存回放";return false;}
     s.save=std::move(job);
     return true;
+}
+
+void LiveRecorder::setReplayGameTag(std::wstring gameTag) {
+    auto& s = *s_;
+    std::lock_guard lock(s.m);
+    if (s.settings.gameTag == gameTag) return;
+    s.settings.gameTag = std::move(gameTag);
+    if (s.current && s.current->replay && s.current->replayGameTag.empty() && s.current->replay->coverage().seconds < 1.0)
+        s.current->replayGameTag = s.settings.gameTag;
 }
 
 void LiveRecorder::setPresentRateHint(double fps){if(std::isfinite(fps)&&fps>0)s_->presentFps=fps;}
@@ -1636,6 +1652,7 @@ bool LiveRecorder::record(ID3D12GraphicsCommandList* list,const Frame& frame){
         if(s.replayMode){
             const uint64_t cap=s.settings.replayMemoryBytes?s.settings.replayMemoryBytes:defaultReplayMemory();
             segment->replay=std::make_shared<ReplayBuffer>(int64_t(s.settings.replaySeconds)*1000000,size_t(cap));
+            segment->replayGameTag = s.settings.gameTag;
         }else{
             const auto base=s.baseName+(s.nextNumber>1?std::format(L"-{}",s.nextNumber):L"");
             segment->path=uniqueFile(s.settings.directory,base);

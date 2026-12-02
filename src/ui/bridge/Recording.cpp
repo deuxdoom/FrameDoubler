@@ -298,7 +298,7 @@ void QmlPlayerBridge::saveReplay(const QString& source) {
         return;
     }
     std::wstring error;
-    if (!impl_->engine.saveReplay(wideOf(recordingDirectory()), error, captureGameTag().toStdWString())) {
+    if (!impl_->engine.saveReplay(wideOf(recordingDirectory()), error)) {
         logRecordingRequest("replay-save", source, binding, impl_->lastShortcutKey, "refused");
         emit notice(uiText(error), true);
         return;
@@ -316,6 +316,17 @@ void QmlPlayerBridge::pollReplay() {
     state["megabytes"] = int(live.bufferedBytes / (uint64_t(10) << 20) * 10);
     state["memoryLimited"] = live.memoryLimited;
     state["saving"] = live.saving;
+    state["ready"] = live.replayReady;
+    state["previous"] = live.replayPrevious;
+    QString label;
+    if (live.saving) label = tr("저장 중");
+    else if (live.active) {
+        if (!live.replayReady) label = tr("리플레이 준비 중");
+        else label = (live.replayPrevious ? tr("이전 신호 · %1") : tr("回放 %1")).arg(mmss(live.bufferedSeconds));
+    }
+    const auto game = QString::fromStdWString(live.replayGameTag);
+    state["label"] = label;
+    state["hint"] = game.isEmpty() || live.saving ? label : label + QStringLiteral(" · ") + game;
     state["failed"] = live.failed;
     state["error"] = live.error.empty() ? QString() : uiText(live.error);
     state["path"] = QString::fromStdWString(live.path);

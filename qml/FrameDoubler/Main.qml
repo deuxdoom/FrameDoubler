@@ -413,6 +413,10 @@ Window {
         pillToggleVisible: framedoubler.hasSource && root.fullscreen
         pillHidden: root.pillHidden
         onRequestTogglePill: root.setPillHidden(!root.pillHidden)
+        replayVisible: framedoubler.replayEnabled
+        replaySaving: framedoubler.replayState.saving === true
+        replayHint: framedoubler.replayState.hint || ""
+        onRequestReplay: framedoubler.saveReplay("simple-dock")
     }
 
 

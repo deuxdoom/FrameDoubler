@@ -581,13 +581,11 @@ VPage {
                 objectName: "pro-replay-save"
                 visible: framedoubler.replayEnabled
                 readonly property var replay: framedoubler.replayState || ({})
-                readonly property int held: Math.max(0, replay.seconds || 0)
                 iconName: "clock"
-                text: replay.saving ? qsTr("保存中…")
-                      : qsTr("回放 %1").arg(Math.floor(held / 60) + ":" + (held % 60 < 10 ? "0" : "") + held % 60)
-                tip: qsTr("保存最近的画面和声音（%1）").arg(framedoubler.shortcuts.replay || qsTr("未设置快捷键"))
+                text: replay.label || qsTr("리플레이 준비 중")
+                tip: (replay.hint || text) + (framedoubler.shortcuts.replay ? " · " + framedoubler.shortcuts.replay : "")
                 maxTextWidth: head.compactActions ? 84 : 0
-                enabled: !replay.saving && held > 0
+                enabled: !replay.saving && replay.ready === true
                 onClicked: framedoubler.saveReplay("pro-button")
             }
             VButton {

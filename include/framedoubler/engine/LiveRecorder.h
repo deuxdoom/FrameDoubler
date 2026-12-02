@@ -91,6 +91,9 @@ struct RecordingStatus {
     uint64_t bufferedBytes=0;    // memory the buffer holds
     bool memoryLimited=false;    // the memory cap keeps less than the chosen length
     bool saving=false;           // a clip is being written
+    bool replayReady=false;
+    bool replayPrevious=false;
+    std::wstring replayGameTag;
 };
 
 class LiveRecorder final : public PresentCapture {
@@ -108,7 +111,8 @@ public:
     // Replay recorder, any thread: writes what the buffer holds now to a new
     // file in `directory`, in the background; false with a reason when
     // nothing can be saved. status().saved counts the finished clips.
-    bool saveReplay(const std::wstring& directory,std::wstring& error,const std::wstring& gameTag={});
+    bool saveReplay(const std::wstring& directory,std::wstring& error);
+    void setReplayGameTag(std::wstring gameTag);
     bool active() const;
     bool comparisonActive() const;
     RecordingStatus status() const;
