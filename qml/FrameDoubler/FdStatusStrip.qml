@@ -1,6 +1,5 @@
 // FrameDoubler status strip (assets/ui/ui-direction.md 7): capture input, output frame rate and
-// 1% low, GPU use, capture audio format, recording time (coral) and the output summary. Reported values only; "—" when
-// the engine has not measured a value.
+// 1% low, GPU use, capture audio format and recording time.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -39,7 +38,7 @@ Rectangle {
         readonly property alias truncated: cellValue.truncated
         spacing: 6
         Layout.fillWidth: shrink
-        Layout.minimumWidth: shrink ? Math.min(implicitWidth, cellLabel.implicitWidth + 19 + 56) : implicitWidth
+        Layout.minimumWidth: shrink ? Math.min(implicitWidth, cellLabel.implicitWidth + 13 + 2 * spacing + 28) : implicitWidth
         Layout.maximumWidth: implicitWidth
         VIcon { name: cell.icon; size: 13; color: cell.known ? cell.tint : Theme.t3; Layout.alignment: Qt.AlignVCenter }
         Text {
@@ -63,9 +62,8 @@ Rectangle {
             ToolTip.text: cell.value
         }
     }
-    component Gap: Item { Layout.fillWidth: true; Layout.minimumWidth: 14 }
+    component Gap: Item { Layout.fillWidth: true; Layout.minimumWidth: 12 }
 
-    // Spread like the reference strip; the icon colour says what kind of figure it is.
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
@@ -80,31 +78,32 @@ Rectangle {
             value: framedoubler.captureState === "live" || framedoubler.captureState === "black"
                    ? (framedoubler.sourceFormatText.length > 0 ? framedoubler.sourceFormatText : framedoubler.sourceSummary)
                    : framedoubler.captureState === "idle" ? "—" : framedoubler.captureStateText
-            mono: framedoubler.captureState === "live" || framedoubler.captureState === "black"
+            mono: false
             valueColor: framedoubler.captureStateLevel === "err" ? Theme.err
                         : framedoubler.captureStateLevel === "warn" && framedoubler.captureState !== "black" ? Theme.warn : Theme.t1
         }
         Gap {}
-        Item2 {
-            objectName: "fd-status-output"
-            icon: "activity"
-            tint: Theme.accent
-            label: qsTr("출력")
-            value: framedoubler.hasSource && framedoubler.submitFpsKnown ? framedoubler.submitFps.toFixed(1) + " fps" : "—"
-        }
-        Gap {}
-        Item2 {
-            icon: "gauge"
-            tint: Theme.ok
-            label: qsTr("1% low")
-            value: framedoubler.hasSource && framedoubler.submitLowFpsKnown ? framedoubler.submitLowFps.toFixed(1) : "—"
-        }
-        Gap {}
-        Item2 {
-            icon: "cpu"
-            tint: "#C7AEF8"
-            label: "GPU"
-            value: framedoubler.gpuUtilizationKnown ? Math.round(framedoubler.gpuUtilization) + " %" : "—"
+        RowLayout {
+            spacing: strip.width >= 1100 ? 20 : 12
+            Item2 {
+                objectName: "fd-status-output"
+                icon: "activity"
+                tint: Theme.accent
+                label: qsTr("출력")
+                value: framedoubler.hasSource && framedoubler.submitFpsKnown ? framedoubler.submitFps.toFixed(1) + " fps" : "—"
+            }
+            Item2 {
+                icon: "gauge"
+                tint: Theme.ok
+                label: qsTr("1% low")
+                value: framedoubler.hasSource && framedoubler.submitLowFpsKnown ? framedoubler.submitLowFps.toFixed(1) : "—"
+            }
+            Item2 {
+                icon: "cpu"
+                tint: "#C7AEF8"
+                label: "GPU"
+                value: framedoubler.gpuUtilizationKnown ? Math.round(framedoubler.gpuUtilization) + " %" : "—"
+            }
         }
         Gap {}
         Item2 {
@@ -132,18 +131,6 @@ Rectangle {
                  : rec.active === true ? (writing ? strip.clock(strip.recordSeconds) + (strip.remainingSeconds < 0 ? ""
                        : " · " + qsTr("剩余约 %1").arg(strip.clock(Math.floor(strip.remainingSeconds)))) : qsTr("준비 중"))
                  : qsTr("저장 중")
-        }
-        Gap { visible: summary.text !== "" }
-        Text {
-            id: summary
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.maximumWidth: Math.min(implicitWidth, strip.width * 0.3)
-            elide: Text.ElideLeft
-            text: framedoubler.hasSource ? framedoubler.outputSummary : ""
-            color: Theme.t3
-            font.family: Theme.fontMono
-            font.pixelSize: 12
         }
     }
 }
