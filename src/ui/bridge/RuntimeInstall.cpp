@@ -258,12 +258,10 @@ void QmlPlayerBridge::updateRuntime() {
         framedoubler::log::info("runtime-install", "update skipped: FRAMEDOUBLER_NO_RUNTIME_DOWNLOAD");
         return;
     }
-    if (impl_->snapshot.running || runtimeModulesLoaded()) {
+    if (impl_->snapshot.running || runtimeModulesLoaded() || exitWorkPending()) {
         framedoubler::log::info("runtime-install", std::format("update after restart: running={} modulesLoaded={}",
             impl_->snapshot.running, runtimeModulesLoaded()));
-        if (!setPreference(QStringLiteral("runtimeUpdatePending"), true)) return;
-        qApp->setProperty("frameDoublerRestartPage", QStringLiteral("home"));
-        requestApplicationRestart(false);
+        requestApplicationExit(ExitAction::RuntimeUpdate);
         return;
     }
     framedoubler::log::info("runtime-install", std::format("update {} -> {}", kLegacyRuntimeVersion, kRuntimeVersion));
@@ -285,8 +283,7 @@ void QmlPlayerBridge::cancelRuntimeInstall() {
 
 void QmlPlayerBridge::restartAfterRuntimeInstall() {
     // The engine probes its runtime when it starts; a fresh process picks up every component.
-    qApp->setProperty("frameDoublerRestartPage", QStringLiteral("home"));  // FrameDoubler: the program opens on 홈
-    requestApplicationRestart(false);
+    requestApplicationExit(ExitAction::RuntimeReload);
 }
 
 } // namespace framedoubler::ui

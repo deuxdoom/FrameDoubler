@@ -29,6 +29,11 @@ Item {
         framedoubler.updateRuntime()
     }
 
+    function dismissPendingUpdate() {
+        started = false
+        updating = false
+    }
+
     // Restart on its own when nothing is open; a running capture keeps going until the user chooses.
     property int countdown: 0
     onDoneChanged: {

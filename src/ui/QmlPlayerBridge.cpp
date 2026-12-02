@@ -76,10 +76,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     auto* checker = new UpdateChecker(qEnvironmentVariableIsSet("FRAMEDOUBLER_TEST_VERSION")
         ? qEnvironmentVariable("FRAMEDOUBLER_TEST_VERSION") : version(), this);
     updates_ = checker;
-    checker->appUpdate()->setWorkPendingCheck([this] {
-        const auto recording = impl_->engine.recordingSnapshot();
-        return recording.active || recording.finishing || impl_->engine.replaySnapshot().saving || captureClipsSaving() || exportRunning();
-    });
+    checker->appUpdate()->setWorkPendingCheck([this] { return exitWorkPending(); });
     connect(checker, &UpdateChecker::notice, this, &QmlPlayerBridge::notice);
     impl_->playlist = new PlaylistModel(utf8Of((impl_->dataDir / L"playlist.v1.json").wstring()), this);
     connect(impl_->playlist, &PlaylistModel::playRequested, this, [this](const QString& path) {
@@ -631,6 +628,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         // An export in flight needs its own poll; it is a separate job and its
         // snapshot is not part of the player snapshot.
         if (impl_->exportQueue.queue().needsTick()) pollExport();
+        if (impl_->exiting && !exitWorkPending()) finishApplicationExit();
         applyPlayPriority();
         tickPlaylist();
     });

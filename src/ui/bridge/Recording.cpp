@@ -87,6 +87,7 @@ void QmlPlayerBridge::startCompareRecording(int layout) {
 }
 
 void QmlPlayerBridge::beginRecording(const QString& source, std::optional<engine::CompareLayout> layout) {
+    if (impl_->exiting) return;
     const QString binding=source==QLatin1String("shortcut")?shortcuts().value("record").toString():QString();
     if (recording()) { logRecordingRequest("start", source, binding, impl_->lastShortcutKey, "refused=already-recording"); emit notice(tr("录制已在进行中"), true); return; }
     if (!hasSource()) { logRecordingRequest("start", source, binding, impl_->lastShortcutKey, "refused=no-source"); emit notice(tr("没有正在播放的画面，无法录制"), true); return; }
@@ -222,6 +223,7 @@ double QmlPlayerBridge::captureClipDuration(const QString& path) const {
 }
 int QmlPlayerBridge::captureClipsSaving() const { return int(impl_->captureClipJobs.size()); }
 bool QmlPlayerBridge::trimCaptureClip(const QString& path, double start, double end) {
+    if (impl_->exiting) return false;
     const QFileInfo file(path);
     if (!file.isFile() || file.isSymLink() || file.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath() ||
         !QDir::match(captureArtifactPatterns(true), file.fileName()) || !std::isfinite(start) || !std::isfinite(end) ||
@@ -288,6 +290,7 @@ void QmlPlayerBridge::syncReplay() {
     pollReplay();
 }
 void QmlPlayerBridge::saveReplay(const QString& source) {
+    if (impl_->exiting) return;
     const QString binding = source.startsWith(QStringLiteral("shortcut")) ? shortcuts().value("replay").toString() : QString();
     if (!replayEnabled()) {
         logRecordingRequest("replay-save", source, binding, impl_->lastShortcutKey, "refused=off");
@@ -368,6 +371,7 @@ void QmlPlayerBridge::setExportPath(const QString& path) {
 }
 
 void QmlPlayerBridge::startExport() {
+    if (impl_->exiting) return;
     QString error;auto settings=impl_->exportSettings(error);
     if(!settings){emit notice(error,true);return;}
     if(impl_->exportQueue.count()==0){emit notice(tr("请先添加要导出的文件"),true);return;}
@@ -396,25 +400,63 @@ void QmlPlayerBridge::cancelExport() {
 }
 
 void QmlPlayerBridge::restartApplication() {
-    requestApplicationRestart(false);
+    requestApplicationExit(ExitAction::Restart);
 }
 void QmlPlayerBridge::restartForOverlayCompatibility() {
-    requestApplicationRestart(true);
+    requestApplicationExit(ExitAction::OverlayRestart);
 }
-void QmlPlayerBridge::requestApplicationRestart(bool overlayCompatibility) {
-    if (exportRunning()) {
-        emit notice(tr("设置已保存，请等待导出结束后重启软件"), true);
+bool QmlPlayerBridge::requestWindowClose() {
+    return requestApplicationExit(ExitAction::Quit);
+}
+
+bool QmlPlayerBridge::exitWorkPending() const {
+    const auto recording = impl_->engine.recordingSnapshot();
+    return recording.active || recording.finishing || impl_->engine.replaySnapshot().saving || captureClipsSaving() || exportRunning();
+}
+
+bool QmlPlayerBridge::requestApplicationExit(ExitAction action) {
+    if (impl_->exiting) return false;
+    if (impl_->exitAction != ExitAction::None) return false;
+    impl_->exitAction = action;
+    if (exitWorkPending()) {
+        emit exitConfirmationRequested(action != ExitAction::Quit, impl_->engine.recordingSnapshot().active,
+                                       exportRunning(), action == ExitAction::RuntimeUpdate);
+        return false;
+    }
+    finishApplicationExit();
+    return true;
+}
+
+void QmlPlayerBridge::confirmApplicationExit() {
+    if (impl_->exitAction == ExitAction::None || impl_->exiting) return;
+    impl_->exiting = true;
+    if (impl_->engine.recordingSnapshot().active) stopRecording(QStringLiteral("app-exit"));
+    if (exportRunning()) cancelExport();
+    emit exitFinalizing(true);
+}
+
+void QmlPlayerBridge::cancelApplicationExit() {
+    if (!impl_->exiting) impl_->exitAction = ExitAction::None;
+}
+
+void QmlPlayerBridge::finishApplicationExit() {
+    const auto action = std::exchange(impl_->exitAction, ExitAction::None);
+    if (action == ExitAction::RuntimeUpdate && !setPreference(QStringLiteral("runtimeUpdatePending"), true)) {
+        impl_->exiting = false;
+        emit exitFinalizing(false);
         return;
     }
+    if (action == ExitAction::RuntimeUpdate || action == ExitAction::RuntimeReload)
+        qApp->setProperty("frameDoublerRestartPage", QStringLiteral("home"));
     rememberPosition(true);
-    qApp->setProperty("frameDoublerOverlayCompatRestart", overlayCompatibility);
-    // main launches the replacement only after UI/engine owners unwind.
-    QCoreApplication::exit(42);
+    qApp->setProperty("frameDoublerOverlayCompatRestart", action == ExitAction::OverlayRestart);
+    framedoubler::log::info("qml", action == ExitAction::Quit ? "closing: quitting the application loop" : "closing: restarting the application");
+    framedoubler::Logger::instance().flush();
+    QCoreApplication::exit(action == ExitAction::Quit ? 0 : 42);
 }
 
 void QmlPlayerBridge::quit() {
-    rememberPosition(true);
-    if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) app->quit();
+    requestWindowClose();
 }
 
 void QmlPlayerBridge::openCaptureDialog() { emit navigate(QStringLiteral("capture")); }

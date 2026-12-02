@@ -15,6 +15,7 @@ Item {
     property string acceptText: qsTr("确定")
     property bool acceptEnabled: true
     property string rejectText: qsTr("取消")
+    property bool dismissible: true
     property bool shown: false
     // Wider cards and custom content (the design's 列表 / 节点 comparison) go
     // between the text and the buttons.
@@ -27,7 +28,7 @@ Item {
     function close() { shown = false }
     visible: scrim.opacity > 0
 
-    Keys.onEscapePressed: { box.close(); box.rejected() }
+    Keys.onEscapePressed: { if (box.dismissible) { box.close(); box.rejected() } }
 
     Rectangle {
         id: scrim
@@ -35,7 +36,7 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.55)
         opacity: box.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.d(200) } }
-        TapHandler { onTapped: { box.close(); box.rejected() } }
+        TapHandler { onTapped: { if (box.dismissible) { box.close(); box.rejected() } } }
     }
 
     Rectangle {
@@ -108,14 +109,17 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
+                visible: box.dismissible || box.acceptText.length > 0
                 Item { Layout.fillWidth: true }
                 VButton {
                     objectName: box.objectName + "-reject"
+                    visible: box.dismissible
                     text: box.rejectText
                     onClicked: { box.close(); box.rejected() }
                 }
                 VButton {
                     objectName: box.objectName + "-accept"
+                    visible: box.acceptText.length > 0
                     text: box.acceptText
                     enabled: box.acceptEnabled
                     iconName: box.acceptIcon

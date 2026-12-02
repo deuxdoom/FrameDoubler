@@ -1399,9 +1399,12 @@ public:
     Q_INVOKABLE void addExportFilesDialog();
     Q_INVOKABLE void cancelExport();
     Q_INVOKABLE void pauseExport(bool paused);
+    Q_INVOKABLE bool requestWindowClose();
     Q_INVOKABLE void quit();
     Q_INVOKABLE void restartApplication();
     Q_INVOKABLE void restartForOverlayCompatibility();
+    Q_INVOKABLE void confirmApplicationExit();
+    Q_INVOKABLE void cancelApplicationExit();
     // Returns this page's controls to the engine defaults (the design's
     // "重置本页"); it does not touch presets or other pages.
     Q_INVOKABLE void resetCurrentPage();
@@ -1531,6 +1534,8 @@ signals:
     // ("rtss": its OSD is kept out of this process; "nvidia": NVIDIA's in-game overlay and
     // "gamepp": GamePP, which cannot be kept out); a restart draws the interface in software.
     void overlayRestartSuggested(const QString& kind);
+    void exitConfirmationRequested(bool restarting, bool recording, bool converting, bool runtimeUpdate);
+    void exitFinalizing(bool waiting);
     // The UI moves to a page by name when a command implies it.
     void navigate(const QString& page);
 
@@ -1556,7 +1561,10 @@ private:
     // they can never disagree with each other.
     engine::EnhancementSettings settings() const;
     void startGpuSampler();
-    void requestApplicationRestart(bool overlayCompatibility);
+    enum class ExitAction { None, Quit, Restart, OverlayRestart, RuntimeUpdate, RuntimeReload };
+    bool requestApplicationExit(ExitAction action);
+    bool exitWorkPending() const;
+    void finishApplicationExit();
     void updateRunStatus();
     // vrrHint's text for a VRR level (the 重新检测 result notice uses it too).
     QString vrrHintText(int level) const;

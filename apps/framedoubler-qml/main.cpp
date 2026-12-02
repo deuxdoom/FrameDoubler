@@ -1172,23 +1172,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     allowTaskbarMinimise();
     QObject::connect(window, &QWindow::visibilityChanged, &app, [allowTaskbarMinimise](QWindow::Visibility) { allowTaskbarMinimise(); });
 
-    // Closing the window must run the engine's own teardown, not just end the loop.
-    // A test harness that hard-kills the process (Stop-Process -Force) loses every
-    // log line still in the file sink's 64 KB buffer - including the ones a test is
-    // looking for, because the flush condition (250 ms since the last write) is
-    // never reached when the process dies first. Qt's default for a window with no
-    // explicit handler is to close it and exit on the last window, which does run
-    // teardown; this makes it explicit so a harness can also ask for a clean exit
-    // with --exit-after and get the same, complete log either way.
-    QObject::connect(window, &QQuickWindow::closing, &app, [](QQuickCloseEvent*) {
-        framedoubler::log::info("qml", "closing: quitting the application loop");
-        // Flush before quitting: the file sink is a 64 KB _IOFBF buffer, so a run
-        // that ends without this loses its last lines (the exact ones a headless
-        // check is looking for). closeFile() at teardown would also flush, but a
-        // quit path is not guaranteed to reach it.
-        framedoubler::Logger::instance().flush();
-        QCoreApplication::quit();
-    }, Qt::DirectConnection);
     if (exitAfterMs > 0) {
         // Self-terminating test run: the same teardown path as a user closing the
         // window, so the log a harness reads is complete either way.

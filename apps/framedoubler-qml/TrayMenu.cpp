@@ -86,7 +86,8 @@ TrayMenu::TrayMenu(QWindow& window, QmlPlayerBridge& bridge, const QIcon& icon)
         if (!QDesktopServices::openUrl(QUrl(QString::fromLatin1(brand::kHomepageUrl))))
             emit bridge.notice(i18n::text(QStringLiteral("无法打开浏览器")), true);
     });
-    QObject::connect(quit, &QAction::triggered, &menu_, [&window] { window.close(); });
+    QObject::connect(quit, &QAction::triggered, &bridge, &QmlPlayerBridge::quit);
+    QObject::connect(&bridge, &QmlPlayerBridge::exitConfirmationRequested, &menu_, [this] { showWindow(); });
     QObject::connect(&tray_, &QSystemTrayIcon::activated, &menu_, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::DoubleClick) showWindow();
     });

@@ -984,11 +984,51 @@ Window {
         onAccepted: framedoubler.restartForOverlayCompatibility()
     }
 
+    VConfirm {
+        id: exitConfirm
+        objectName: "fd-exit-confirm"
+        z: 1300
+        property bool restarting: false
+        property bool recording: false
+        property bool converting: false
+        property bool runtimeUpdate: false
+        property bool waiting: false
+        title: waiting ? qsTr("작업 마무리 중") : restarting ? qsTr("重启") : qsTr("종료")
+        text: waiting ? qsTr("저장이 끝나면 계속합니다.") : [
+            recording ? qsTr("녹화를 끝내고 파일을 저장합니다.") : "",
+            converting ? qsTr("현재 변환을 멈추고 남은 작업을 다음 실행에 보관합니다.") : "",
+            qsTr("저장 중인 작업이 끝날 때까지 기다립니다.")
+        ].filter(line => line.length > 0).join("\n")
+        dismissible: !waiting
+        acceptText: waiting ? "" : qsTr("마무리 후 계속")
+        onShownChanged: if (shown) forceActiveFocus()
+        onAccepted: framedoubler.confirmApplicationExit()
+        onRejected: {
+            framedoubler.cancelApplicationExit()
+            if (runtimeUpdate) runtimeDialog.dismissPendingUpdate()
+        }
+    }
+
     Connections {
         target: framedoubler
         function onNotice(text, isError) { toast.show(text, isError) }
         function onWarningNotice(text) { toast.show(text, false, true) }
         function onOverlayRestartSuggested(kind) { onboarding.close(); overlayRestart.kind = kind; overlayRestart.open() }
+        function onExitConfirmationRequested(restarting, recording, converting, runtimeUpdate) {
+            exitConfirm.restarting = restarting
+            exitConfirm.recording = recording
+            exitConfirm.converting = converting
+            exitConfirm.runtimeUpdate = runtimeUpdate
+            exitConfirm.open()
+        }
+        function onExitFinalizing(waiting) {
+            exitConfirm.waiting = waiting
+            if (waiting) exitConfirm.open()
+            else {
+                exitConfirm.close()
+                if (exitConfirm.runtimeUpdate) runtimeDialog.dismissPendingUpdate()
+            }
+        }
         function onNavigate(p) {
             onboarding.close()
             framedoubler.logUi("ui-navigate", "target=" + p)
@@ -1133,7 +1173,10 @@ Window {
         root.y = startup ? a.y + Math.round((a.height - root.height) / 2)
                          : Math.max(a.y, Math.min(root.y, a.y + a.height - root.height))
     }
-    onClosing: if (!root.fullscreen && !root.maximized && !root.cinema) framedoubler.rememberWindowSize(root.width, root.height)
+    onClosing: function(close) {
+        if (!root.fullscreen && !root.maximized && !root.cinema) framedoubler.rememberWindowSize(root.width, root.height)
+        close.accepted = framedoubler.requestWindowClose()
+    }
     Component.onCompleted: {
         if (framedoubler.contentRate !== 0) root.lastDedupMode = framedoubler.contentRate
         // Acknowledge the helper restart before checking for another update.

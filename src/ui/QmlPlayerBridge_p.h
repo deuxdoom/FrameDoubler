@@ -315,6 +315,8 @@ struct QmlPlayerBridge::Impl {
     std::wstring captureDevice;
 
     QTimer* timer = nullptr;
+    ExitAction exitAction = ExitAction::None;
+    bool exiting = false;
 
     // Canvas positions of the fixed input / optical-flow / output boxes. They are
     // editor furniture, not chain nodes, so they live beside the preferences.
