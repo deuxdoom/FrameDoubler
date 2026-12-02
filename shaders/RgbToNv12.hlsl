@@ -17,7 +17,16 @@ float3 convert(float3 c) {
     float y=dot(c,float3(0.2126,0.7152,0.0722));
     return float3((16+219*y)/255.0, (128+224*(c.b-y)/1.8556)/255.0, (128+224*(c.r-y)/1.5748)/255.0);
 }
-float3 inputColor(uint2 p){float3 c=rgb[p].rgb;return reserved.x==1?HdrEncodePq(c):saturate(c);}
+float3 inputColor(uint2 p) {
+#ifdef FRAMEDOUBLER_OUTPUT_ORIENTATION
+    if (padding.y) p.x = width - 1 - p.x;
+    if (padding.x == 1) p = uint2(p.y, width - 1 - p.x);
+    else if (padding.x == 2) p = uint2(width - 1 - p.x, height - 1 - p.y);
+    else if (padding.x == 3) p = uint2(height - 1 - p.y, p.x);
+#endif
+    float3 c = rgb[p].rgb;
+    return reserved.x == 1 ? HdrEncodePq(c) : saturate(c);
+}
 [numthreads(16,16,1)]
 void main(uint3 id:SV_DispatchThreadID){
     if(id.x>=width||id.y>=height)return;

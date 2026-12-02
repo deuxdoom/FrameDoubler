@@ -73,14 +73,21 @@ private:
 class FilePreviewView : public QQuickPaintedItem {
     Q_OBJECT
     Q_PROPERTY(QObject* player READ player WRITE setPlayer NOTIFY playerChanged)
+    Q_PROPERTY(int quarterTurns READ quarterTurns WRITE setQuarterTurns NOTIFY orientationChanged)
+    Q_PROPERTY(bool flipHorizontal READ flipHorizontal WRITE setFlipHorizontal NOTIFY orientationChanged)
 public:
     explicit FilePreviewView(QQuickItem* parent = nullptr);
     QObject* player() const { return player_; }
     void setPlayer(QObject* player);
+    int quarterTurns() const { return quarterTurns_; }
+    void setQuarterTurns(int turns);
+    bool flipHorizontal() const { return flipHorizontal_; }
+    void setFlipHorizontal(bool flip);
     void paint(QPainter* painter) override;
 
 signals:
     void playerChanged();
+    void orientationChanged();
 
 protected:
     void geometryChange(const QRectF& next, const QRectF& previous) override;
@@ -88,6 +95,8 @@ protected:
 private:
     QPointer<FilePreviewPlayer> player_;
     QMetaObject::Connection frameConnection_;
+    int quarterTurns_ = 0;
+    bool flipHorizontal_ = false;
 };
 
 void registerFilePreviewTypes();

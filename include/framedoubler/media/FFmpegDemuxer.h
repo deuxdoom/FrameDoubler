@@ -21,6 +21,8 @@ struct AVPacket;
 
 namespace framedoubler::media {
 
+int displayRotationFrom(const AVCodecParameters* parameters, const char* rotateTag);
+
 struct DemuxerStats {
     uint64_t packetsRead = 0;
     int64_t firstPts = 0;

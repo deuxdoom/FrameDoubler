@@ -209,6 +209,8 @@ private:
     uint32_t drainTimeoutMs_=10000;
     unsigned fpsNum_=1,fpsDen_=1;
     uint32_t width_=0,height_=0;
+    unsigned outputQuarterTurns_=0;
+    bool flipHorizontal_=false;
     ComputePass convert_;
     StateTracker states_;
     ComPtr<ID3D12Resource> y_,uv_,yRead_,uvRead_;
@@ -232,6 +234,9 @@ bool MfVideoEncoder::open(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& rin
     drainTimeoutMs_=config.drainTimeoutMs?config.drainTimeoutMs:10000;
     fpsNum_=std::max(1u,config.fpsNum);fpsDen_=std::max(1u,config.fpsDen);
     width_=graph.workWidth();height_=graph.workHeight();
+    outputQuarterTurns_=config.outputQuarterTurns;
+    flipHorizontal_=config.flipHorizontal;
+    if (outputQuarterTurns_ & 1) std::swap(width_,height_);
     error_=L"Media Foundation startup failed; see worker log";
     if(graph.hdrOutput()){
         // The MFT path is 8-bit 4:2:0 only; producing an SDR file from an HDR
@@ -250,7 +255,8 @@ bool MfVideoEncoder::open(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& rin
     // MFTs take system-memory NV12 (no shared D3D12 texture contract).
     std::vector<uint8_t> shader;
     error_=L"RgbToNv12 shader load/create failed";
-    if(!convert_.loadShader("RgbToNv12.dxil",shader)||!convert_.create(ctx.device(),shader,kOutputPoolSlots+2,1,2))return false;
+    const char* conversionShader=outputQuarterTurns_||flipHorizontal_?"RgbToNv12Oriented.dxil":"RgbToNv12.dxil";
+    if(!convert_.loadShader(conversionShader,shader)||!convert_.create(ctx.device(),shader,kOutputPoolSlots+2,1,2))return false;
     for(unsigned i=0;i<kOutputPoolSlots;++i)makeSrv(ctx.device(),i<2?graph.videoFrameResource(i):graph.generatedFrameResource(i-2),graph.outputFormat(),cpuHandleOf(convert_,i));
     error_=L"NV12 conversion/readback allocation failed";
     y_=makeTexture(ctx.device(),width_,height_,DXGI_FORMAT_R8_UNORM,true);
@@ -593,7 +599,7 @@ bool MfVideoEncoder::convertToNv12(unsigned frameSlot,bool generated){
     // reserved.y = output dither step (see NvencD3D12Encoder): the Media
     // Foundation encoder must dither a graded frame exactly like the NVENC path
     // so preview/export stay consistent.
-    const float dims[8]={std::bit_cast<float>(width_),std::bit_cast<float>(height_),0,std::bit_cast<float>(graph_?graph_->outputDitherStep():0.0f),0,0,0,0};
+    const float dims[8]={std::bit_cast<float>(width_),std::bit_cast<float>(height_),0,std::bit_cast<float>(graph_?graph_->outputDitherStep():0.0f),0,0,std::bit_cast<float>(outputQuarterTurns_),std::bit_cast<float>(uint32_t(flipHorizontal_))};
     convert_.bind(list,dims,gpuHandleOf(convert_,frameSlot+(generated?2:0)).ptr,gpuHandleOf(convert_,kOutputPoolSlots).ptr);
     list->Dispatch((width_+15)/16,(height_+15)/16,1);
     states_.uavBarrier(list,y_.Get());

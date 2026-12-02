@@ -27,6 +27,7 @@ public:
     bool retry(uint64_t id);
     bool setTrim(uint64_t id,double start,double end);
     bool setTracks(uint64_t id,bool audio,ExportTrackSelection selection);
+    bool setOrientation(uint64_t id, unsigned quarterTurns, bool flipHorizontal);
     void setContainer(ExportContainer container);
     bool start(const std::wstring& directory,EnhancementSettings settings,bool hevc,sink::ExportRateControl rate,
                std::wstring& error,ExportOutputPreset preset=ExportOutputPreset::SourceTimed);

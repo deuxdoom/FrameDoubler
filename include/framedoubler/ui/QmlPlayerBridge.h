@@ -593,6 +593,9 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int exportSrTargetIndex READ exportSrTargetIndex WRITE setExportSrTargetIndex NOTIFY exportChanged)
     Q_PROPERTY(double exportTrimStart READ exportTrimStart WRITE setExportTrimStart NOTIFY exportChanged)
     Q_PROPERTY(double exportTrimEnd READ exportTrimEnd WRITE setExportTrimEnd NOTIFY exportChanged)
+    // Orientation of the selected conversion: clockwise quarter turns, then a mirror.
+    Q_PROPERTY(int exportQuarterTurns READ exportQuarterTurns NOTIFY exportChanged)
+    Q_PROPERTY(bool exportFlipHorizontal READ exportFlipHorizontal NOTIFY exportChanged)
     // The super-resolution target, which is what actually decides the export size
     // in this engine (0 = source, then Qhd/Uhd4K/Uhd8K). A separate "export
     // resolution" field does not exist, so the UI exposes the real control instead
@@ -1258,6 +1261,10 @@ public:
     double exportTrimStart() const;
     void setExportTrimStart(double seconds);
     double exportTrimEnd() const;
+    int exportQuarterTurns() const;
+    bool exportFlipHorizontal() const;
+    Q_INVOKABLE void rotateExport(int quarterTurns);
+    Q_INVOKABLE void flipExport();
     void setExportTrimEnd(double seconds);
     int srTargetIndex() const;
     QString srTargetLabel() const;

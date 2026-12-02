@@ -141,6 +141,27 @@ void QmlPlayerBridge::setExportTrimEnd(double seconds) {
     emit exportChanged();
 }
 
+int QmlPlayerBridge::exportQuarterTurns() const {
+    const auto* item = impl_->exportQueue.queue().find(impl_->exportQueue.selectedId());
+    return item ? int(item->media.quarterTurns) : 0;
+}
+bool QmlPlayerBridge::exportFlipHorizontal() const {
+    const auto* item = impl_->exportQueue.queue().find(impl_->exportQueue.selectedId());
+    return item && item->media.flipHorizontal;
+}
+void QmlPlayerBridge::rotateExport(int quarterTurns) {
+    const auto id = impl_->exportQueue.selectedId();
+    const auto* item = impl_->exportQueue.queue().find(id);
+    if (!item) return;
+    const unsigned turns = unsigned(((int(item->media.quarterTurns) + quarterTurns) % 4 + 4) % 4);
+    if (impl_->exportQueue.queue().setOrientation(id, turns, item->media.flipHorizontal)) emit exportChanged();
+}
+void QmlPlayerBridge::flipExport() {
+    const auto id = impl_->exportQueue.selectedId();
+    const auto* item = impl_->exportQueue.queue().find(id);
+    if (item && impl_->exportQueue.queue().setOrientation(id, item->media.quarterTurns, !item->media.flipHorizontal)) emit exportChanged();
+}
+
 QString QmlPlayerBridge::srTargetLabel() const {
     // The label follows the SR target, because that is what sets the output size.
     switch (srTargetIndex()) {
@@ -322,7 +343,8 @@ void QmlPlayerBridge::saveExportQueue() {
         const QFileInfo source(input);
         items.append(QJsonObject{{"input", input}, {"output", item.explicitOutput ? QString::fromStdWString(item.output) : QString()},
                                  {"start", item.start}, {"end", item.end}, {"audio", trackJson(item.media.audio)},
-                                 {"subtitles", trackJson(item.media.subtitles)}, {"size", source.size()},
+                                 {"subtitles", trackJson(item.media.subtitles)}, {"turns", int(item.media.quarterTurns)},
+                                 {"flip", item.media.flipHorizontal}, {"size", source.size()},
                                  {"modified", source.lastModified().toMSecsSinceEpoch()}});
     }
     // Entries not restored yet stay offered until the user restores or discards them.
@@ -370,13 +392,16 @@ void QmlPlayerBridge::restoreExportQueue() {
         if (same && entry.contains("audio") && trackFrom(entry.value("audio"), selection)) audio = selection;
         if (same && entry.contains("subtitles") && trackFrom(entry.value("subtitles"), selection)) subtitles = selection;
         const auto audioKey = trackJson(audio), subtitleKey = trackJson(subtitles);
+        const unsigned turns = same ? unsigned(std::clamp(entry.value("turns").toInt(0), 0, 3)) : 0;
+        const bool flip = same && entry.value("flip").toBool(false);
         // Match only rows already present when restoration began, once per row.
         const auto queued = std::find_if(queuedIds.begin(), queuedIds.end(), [&](qulonglong id) {
             const auto* item = queue.find(id);
             const QString itemOutput = item->explicitOutput ? QString::fromStdWString(item->output) : QString();
             return QFileInfo(QString::fromStdWString(item->input)).absoluteFilePath().compare(absolute, Qt::CaseInsensitive) == 0 &&
                    QDir::fromNativeSeparators(itemOutput).compare(QDir::fromNativeSeparators(output), Qt::CaseInsensitive) == 0 &&
-                   item->start == start && item->end == end && trackJson(item->media.audio) == audioKey && trackJson(item->media.subtitles) == subtitleKey;
+                   item->start == start && item->end == end && trackJson(item->media.audio) == audioKey && trackJson(item->media.subtitles) == subtitleKey &&
+                   item->media.quarterTurns == turns && item->media.flipHorizontal == flip;
         });
         if (queued != queuedIds.end()) { queuedIds.erase(queued); ++duplicate; continue; }
         const qulonglong id = impl_->exportQueue.addFile(absolute, output);
@@ -385,6 +410,7 @@ void QmlPlayerBridge::restoreExportQueue() {
         queue.setTrim(id, start, end);
         queue.setTracks(id, true, audio);
         queue.setTracks(id, false, subtitles);
+        queue.setOrientation(id, turns, flip);
         ++restored;
     }
     impl_->exportQueue.refresh();

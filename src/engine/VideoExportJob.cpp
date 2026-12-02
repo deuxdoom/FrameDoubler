@@ -209,17 +209,16 @@ bool exportVideo(const std::wstring& input,const std::wstring& output,PlayerOpti
         framedoubler::log::info("export-timeline",std::format("{} export nominal={}/{} encoder={}/{} fg={} backend={} note={}",conversion?"fixed-rate":"source-timed",rateNum,rateDen,rate.num,rate.den,options.fg?options.fgMultiplier:1,frameGenerationBackendName(options.settings.frameGenerationBackend),utf8(fgNote)));
         if(avformat_alloc_output_context2(&mux,nullptr,options.exportMedia.container==ExportContainer::Matroska?"matroska":"mp4",utf8(partial).c_str())<0||!mux)break;
         videoStream=avformat_new_stream(mux,nullptr);if(!videoStream)break;videoStream->time_base=mediaTimeBase;videoStream->avg_frame_rate=rate;
+        const unsigned nativeTurns = quarterTurnsForDisplay(info.rotationDegrees);
+        const unsigned turns = (options.exportMedia.quarterTurns + nativeTurns) % 4;
         auto* cp=videoStream->codecpar;cp->codec_type=AVMEDIA_TYPE_VIDEO;cp->width=gd.workWidth;cp->height=gd.workHeight;cp->format=AV_PIX_FMT_YUV420P;cp->color_range=AVCOL_RANGE_MPEG;cp->color_space=AVCOL_SPC_BT709;cp->color_primaries=AVCOL_PRI_BT709;cp->color_trc=AVCOL_TRC_IEC61966_2_1;
+        if (turns & 1) std::swap(cp->width, cp->height);
         if(gd.hdrOutput){cp->format=AV_PIX_FMT_YUV420P10LE;cp->color_space=AVCOL_SPC_BT2020_NCL;cp->color_primaries=AVCOL_PRI_BT2020;cp->color_trc=AVCOL_TRC_SMPTE2084;}
         AVRational sar{info.sampleAspectNum,info.sampleAspectDen};
         if(sar.num<=0||sar.den<=0)sar=firstFrame->sample_aspect_ratio;
         if(conversion&&sar.num>0&&sar.den>0){
+            if (turns & 1) std::swap(sar.num, sar.den);
             videoStream->sample_aspect_ratio=cp->sample_aspect_ratio=sar;
-        }
-        if(conversion&&info.rotationDegrees!=0&&options.exportMedia.container==ExportContainer::Mp4){
-            auto* side=av_packet_side_data_new(&cp->coded_side_data,&cp->nb_coded_side_data,AV_PKT_DATA_DISPLAYMATRIX,9*sizeof(int32_t),0);
-            if(!side){failureReason=L"출력 영상의 회전 정보를 기록할 수 없습니다.";break;}
-            av_display_rotation_set(reinterpret_cast<int32_t*>(side->data),info.rotationDegrees);
         }
         // Plan v5.3: this exporter cannot recompute content light levels (that
         // needs a full pre-pass before the header is written), so the source
@@ -262,6 +261,8 @@ bool exportVideo(const std::wstring& input,const std::wstring& output,PlayerOpti
         // Must drain before rate/writeAudioUntil/writer leave scope, including cancel/error.
         struct EncoderCloser {std::unique_ptr<sink::VideoEncoder>& encoder;~EncoderCloser(){encoder.reset();}} closer{encoder};
         sink::EncoderConfig encoderConfig;encoderConfig.hevc=hevc;encoderConfig.fpsNum=unsigned(rate.num);encoderConfig.fpsDen=unsigned(rate.den);encoderConfig.bitrateMbps=options.settings.exportBitrateMbps;encoderConfig.rateControl=options.exportRateControl;
+        encoderConfig.outputQuarterTurns = turns;
+        encoderConfig.flipHorizontal = options.exportMedia.flipHorizontal;
         if(cp->sample_aspect_ratio.num>0&&cp->sample_aspect_ratio.den>0){
             encoderConfig.sarNum=unsigned(cp->sample_aspect_ratio.num);
             encoderConfig.sarDen=unsigned(cp->sample_aspect_ratio.den);

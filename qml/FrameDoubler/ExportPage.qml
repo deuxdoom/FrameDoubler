@@ -388,6 +388,30 @@ VPage {
             x: 12; y: 8; width: parent.width - 24; height: 32; spacing: 8
             SectionTitle { number: "02"; text: qsTr("预览") }
             Item { Layout.fillWidth: true }
+            Row {
+                objectName: "export-orientation"
+                spacing: 2
+                visible: root.hasPreview
+                readonly property bool editable: framedoubler.exportSelectionEditable
+                VButton {
+                    objectName: "export-rotate-left"
+                    icon: true; ghost: true; iconName: "rotateccw"; tip: qsTr("왼쪽으로 90도 회전")
+                    enabled: parent.editable
+                    onClicked: framedoubler.rotateExport(-1)
+                }
+                VButton {
+                    objectName: "export-rotate-right"
+                    icon: true; ghost: true; iconName: "rotatecw"; tip: qsTr("오른쪽으로 90도 회전")
+                    enabled: parent.editable
+                    onClicked: framedoubler.rotateExport(1)
+                }
+                VButton {
+                    objectName: "export-flip"
+                    icon: true; ghost: !framedoubler.exportFlipHorizontal; iconName: "flip"; tip: qsTr("좌우 반전")
+                    enabled: parent.editable
+                    onClicked: framedoubler.flipExport()
+                }
+            }
             Text {
                 Layout.maximumWidth: root.geometry.center.width * 0.55
                 text: root.fp.path.length ? root.fp.path.replace(/^.*[\\/]/, "") : ""
@@ -410,6 +434,8 @@ VPage {
                 anchors.margins: 1
                 visible: root.hasPreview
                 player: root.fp
+                quarterTurns: framedoubler.exportQuarterTurns
+                flipHorizontal: framedoubler.exportFlipHorizontal
             }
             TapHandler { enabled: root.hasPreview; onTapped: root.fp.toggle() }
             Text {

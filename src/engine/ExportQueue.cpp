@@ -44,6 +44,15 @@ bool ExportQueue::setTracks(uint64_t id,bool audio,ExportTrackSelection selectio
     auto* item=mutableItem(id);if(!item||!editable(*item)||!selection.valid())return false;
     (audio?item->media.audio:item->media.subtitles)=selection;++item->revision;return true;
 }
+bool ExportQueue::setOrientation(uint64_t id, unsigned quarterTurns, bool flipHorizontal) {
+    auto* item = mutableItem(id);
+    if (!item || !editable(*item) || quarterTurns > 3) return false;
+    item->media.quarterTurns = quarterTurns;
+    item->media.flipHorizontal = flipHorizontal;
+    ++item->revision;
+    return true;
+}
+
 void ExportQueue::setContainer(ExportContainer container){
     container_=container;
     for(auto& item:items_)if(editable(item)&&item.state!=ExportItemState::Done&&item.media.container!=container){item.media.container=container;if(!item.explicitOutput)item.output.clear();++item.revision;}

@@ -357,6 +357,7 @@ framedoubler_add_compute_shader(framedoubler_shader_flow_fill FlowFill)
 # VfgShotChange: per-pair shot-change test for VFG (replaces the SDK's automatic one).
 framedoubler_add_compute_shader(framedoubler_shader_vfg_shot_change VfgShotChange)
 framedoubler_add_compute_shader(framedoubler_shader_rgb_nv12 RgbToNv12)
+framedoubler_add_compute_shader_variant(framedoubler_shader_rgb_nv12_oriented RgbToNv12 RgbToNv12Oriented FRAMEDOUBLER_OUTPUT_ORIENTATION)
 
 # ---------------------------------------------------------------------------
 # framedoubler_parity: RenoDX-equivalent codec reference (CPU golden + shaders later).
@@ -684,7 +685,7 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
   endif()
   target_include_directories(framedoubler_sinks PRIVATE "${FRAMEDOUBLER_NVENC_HEADERS_ROOT}/include")
   target_compile_definitions(framedoubler_sinks PRIVATE FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-  add_dependencies(framedoubler_sinks framedoubler_shader_rgb_nv12)
+  add_dependencies(framedoubler_sinks framedoubler_shader_rgb_nv12 framedoubler_shader_rgb_nv12_oriented)
   # framedoubler_media: AudioPipeline reads packets from the shared network demux session (#48).
   target_link_libraries(framedoubler_sinks PUBLIC framedoubler_base framedoubler_gfx framedoubler_media ole32 windowscodecs mmdevapi avrt mfplat mfuuid mf)
   add_subdirectory(third_party/soundtouch EXCLUDE_FROM_ALL)

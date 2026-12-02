@@ -64,6 +64,8 @@ struct EncoderConfig {
     uint32_t drainTimeoutMs=10000;
     uint32_t sourceBitrate=0;
     unsigned sarNum=1,sarDen=1;
+    unsigned outputQuarterTurns=0;
+    bool flipHorizontal=false;
     uint32_t bitsPerSecond() const { return sourceBitrate ? sourceBitrate : bitrateMbps*1000000u; }
 };
 

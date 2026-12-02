@@ -17,6 +17,8 @@ struct NvencD3D12Encoder::Impl {
     HMODULE dll=nullptr;void* encoder=nullptr;NV_ENCODE_API_FUNCTION_LIST api{};
     gfx::D3D12DeviceContext* ctx=nullptr;gfx::CommandSlotRing* ring=nullptr;EnhanceGraph* graph=nullptr;
     bool hdr=false;bool hevc=false;NV_ENC_BUFFER_FORMAT inputFormat=NV_ENC_BUFFER_FORMAT_NV12;
+    unsigned outputQuarterTurns=0;
+    bool flipHorizontal=false;
     unsigned w=0,h=0;uint64_t submitted=0,completed=0;
     uint32_t drainTimeoutMs=10000;
     std::wstring error;
@@ -53,6 +55,9 @@ std::wstring NvencD3D12Encoder::describe()const{
 bool NvencD3D12Encoder::open(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& ring,EnhanceGraph& graph,const EncoderConfig& config,PacketWriter writer){
     const bool hevc=config.hevc;const unsigned fpsNum=config.fpsNum,fpsDen=config.fpsDen;
     auto& p=*p_;p.ctx=&ctx;p.ring=&ring;p.graph=&graph;p.w=graph.workWidth();p.h=graph.workHeight();p.writer=std::move(writer);
+    p.outputQuarterTurns=config.outputQuarterTurns;
+    p.flipHorizontal=config.flipHorizontal;
+    if (p.outputQuarterTurns & 1) std::swap(p.w,p.h);
     p.hevc=hevc;
     p.drainTimeoutMs=config.drainTimeoutMs?config.drainTimeoutMs:10000;
     p.error=L"NVENC initialization incomplete";
@@ -150,7 +155,8 @@ bool NvencD3D12Encoder::open(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     p.error=L"NV12/P010 plane allocation failed";
     p.y=makeTexture(ctx.device(),p.w,p.h,p.hdr?DXGI_FORMAT_R16_UNORM:DXGI_FORMAT_R8_UNORM,true);p.uv=makeTexture(ctx.device(),p.w/2,p.h/2,p.hdr?DXGI_FORMAT_R16G16_UNORM:DXGI_FORMAT_R8G8_UNORM,true);if(!p.y||!p.uv)return false;
     p.error=L"RgbToNv12 shader load/create failed";
-    std::vector<uint8_t> cs;if(!p.convert.loadShader("RgbToNv12.dxil",cs)||!p.convert.create(ctx.device(),cs,kOutputPoolSlots+2,1,2))return false;
+    const char* conversionShader=p.outputQuarterTurns||p.flipHorizontal?"RgbToNv12Oriented.dxil":"RgbToNv12.dxil";
+    std::vector<uint8_t> cs;if(!p.convert.loadShader(conversionShader,cs)||!p.convert.create(ctx.device(),cs,kOutputPoolSlots+2,1,2))return false;
     for(unsigned i=0;i<kOutputPoolSlots;++i)makeSrv(ctx.device(),i<2?graph.videoFrameResource(i):graph.generatedFrameResource(i-2),graph.outputFormat(),cpuHandleOf(p.convert,i));
     makeUav(ctx.device(),p.y.Get(),p.hdr?DXGI_FORMAT_R16_UNORM:DXGI_FORMAT_R8_UNORM,cpuHandleOf(p.convert,kOutputPoolSlots));makeUav(ctx.device(),p.uv.Get(),p.hdr?DXGI_FORMAT_R16G16_UNORM:DXGI_FORMAT_R8G8_UNORM,cpuHandleOf(p.convert,kOutputPoolSlots+1));
     for(auto& s:p.slots){
@@ -176,7 +182,7 @@ bool NvencD3D12Encoder::encode(unsigned frameSlot,bool generated,int64_t pts){au
     // banding at the 8-bit (or 10-bit HDR) conversion; ungraded exports keep the
     // exact legacy bytes because the graph reports a zero step.
     const float dither=p.graph?p.graph->outputDitherStep():0.0f;
-    const float dims[8]={std::bit_cast<float>(p.w),std::bit_cast<float>(p.h),std::bit_cast<float>(p.hdr?(p.graph->hdr10Output()?2u:1u):0u),std::bit_cast<float>(dither),0,0,0,0};p.convert.bind(list,dims,gpuHandleOf(p.convert,frameSlot+(generated?2:0)).ptr,gpuHandleOf(p.convert,kOutputPoolSlots).ptr);list->Dispatch((p.w+15)/16,(p.h+15)/16,1);
+    const float dims[8]={std::bit_cast<float>(p.w),std::bit_cast<float>(p.h),std::bit_cast<float>(p.hdr?(p.graph->hdr10Output()?2u:1u):0u),std::bit_cast<float>(dither),0,0,std::bit_cast<float>(p.outputQuarterTurns),std::bit_cast<float>(uint32_t(p.flipHorizontal))};p.convert.bind(list,dims,gpuHandleOf(p.convert,frameSlot+(generated?2:0)).ptr,gpuHandleOf(p.convert,kOutputPoolSlots).ptr);list->Dispatch((p.w+15)/16,(p.h+15)/16,1);
     p.states.uavBarrier(list,p.y.Get());p.states.uavBarrier(list,p.uv.Get());p.states.transition(list,p.y.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);p.states.transition(list,p.uv.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);p.states.transition(list,s.input.Get(),D3D12_RESOURCE_STATE_COPY_DEST);
     for(unsigned plane=0;plane<2;++plane){D3D12_TEXTURE_COPY_LOCATION a{},b{};a.pResource=plane?p.uv.Get():p.y.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.pResource=s.input.Get();b.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.SubresourceIndex=plane;list->CopyTextureRegion(&b,0,0,0,&a,nullptr);}
     p.states.transition(list,s.input.Get(),D3D12_RESOURCE_STATE_COMMON);p.states.transition(list,color,D3D12_RESOURCE_STATE_COMMON);if(!p.ring->submitAndSignal(slot))return false;

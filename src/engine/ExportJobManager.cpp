@@ -37,7 +37,7 @@ struct Shared {
     // 15: final exclusion mask and independent output-control node payloads.
     // 16: the spatial video-denoise stage and strength controls.
     // 17: fixed-rate file conversion and source-matching output presets.
-    static constexpr DWORD kVersion=17;
+    static constexpr DWORD kVersion=18;
     DWORD signature=magic,version=kVersion,bytes=sizeof(Shared);
     EnhancementSettings settings;
     EffectChain chain;

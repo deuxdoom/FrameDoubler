@@ -1,4 +1,6 @@
 #include "framedoubler/ui/FilePreview.h"
+#include "framedoubler/engine/ExportOptions.h"
+#include "framedoubler/media/FFmpegDemuxer.h"
 
 #include "framedoubler/Log.h"
 
@@ -40,6 +42,7 @@ struct FilePreviewPlayer::Decoder {
     SwsContext* sws = nullptr;
     std::array<int, 7> swsKey{};
     int stream = -1;
+    unsigned sourceQuarterTurns = 0;
     AVRational timeBase{1, 1};
     int64_t startPts = 0;
     double duration = 0.0;
@@ -61,6 +64,8 @@ struct FilePreviewPlayer::Decoder {
         stream = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
         if (stream < 0) { error = "no-video"; return false; }
         AVStream* video = format->streams[stream];
+        const auto* rotateTag = av_dict_get(video->metadata, "rotate", nullptr, 0);
+        sourceQuarterTurns = engine::quarterTurnsForDisplay(media::displayRotationFrom(video->codecpar, rotateTag ? rotateTag->value : nullptr));
         const AVCodec* decoder = avcodec_find_decoder(video->codecpar->codec_id);
         if (!decoder) { error = "no-decoder"; return false; }
         codec = avcodec_alloc_context3(decoder);
@@ -151,7 +156,7 @@ struct FilePreviewPlayer::Decoder {
         uint8_t* destination[4] = {image.bits(), nullptr, nullptr, nullptr};
         const int stride[4] = {int(image.bytesPerLine()), 0, 0, 0};
         if (sws_scale(sws, f->data, f->linesize, 0, f->height, destination, stride) != outHeight) return {};
-        return image;
+        return sourceQuarterTurns ? image.transformed(QTransform().rotate(90 * sourceQuarterTurns)) : image;
     }
 };
 
@@ -404,14 +409,33 @@ void FilePreviewView::setPlayer(QObject* player) {
     update();
 }
 
+void FilePreviewView::setQuarterTurns(int turns) {
+    turns = ((turns % 4) + 4) % 4;
+    if (turns == quarterTurns_) return;
+    quarterTurns_ = turns;
+    update();
+    emit orientationChanged();
+}
+
+void FilePreviewView::setFlipHorizontal(bool flip) {
+    if (flip == flipHorizontal_) return;
+    flipHorizontal_ = flip;
+    update();
+    emit orientationChanged();
+}
+
 void FilePreviewView::paint(QPainter* painter) {
     if (!player_) return;
     const QImage image = player_->frame();
     if (image.isNull()) return;
-    const QSizeF fitted = QSizeF(image.size()).scaled(size(), Qt::KeepAspectRatio);
-    const QRectF target((width() - fitted.width()) / 2.0, (height() - fitted.height()) / 2.0, fitted.width(),
-                        fitted.height());
+    const bool swapAxes = quarterTurns_ & 1;
+    const QSizeF fitted = QSizeF(swapAxes ? image.size().transposed() : image.size()).scaled(size(), Qt::KeepAspectRatio);
+    const QSizeF draw = swapAxes ? fitted.transposed() : fitted;
+    const QRectF target(-draw.width() / 2, -draw.height() / 2, draw.width(), draw.height());
     painter->setRenderHint(QPainter::SmoothPixmapTransform);
+    painter->translate(width() / 2, height() / 2);
+    if (flipHorizontal_) painter->scale(-1, 1);
+    painter->rotate(90 * quarterTurns_);
     painter->drawImage(target, image);
 }
 

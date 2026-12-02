@@ -68,8 +68,9 @@ HevcLayerScan scanHevcLayers(const uint8_t* data, int size, unsigned lengthSize)
     return out;
 }
 
-// Rotation from the "rotate" tag or the display matrix in the stream's side data.
-int rotationFrom(const AVCodecParameters* parameters, const char* rotateTag)
+} // namespace
+
+int displayRotationFrom(const AVCodecParameters* parameters, const char* rotateTag)
 {
     // av_display_rotation_get reads the container's display matrix (the same
     // metadata players use); it returns degrees counter-clockwise.
@@ -92,7 +93,6 @@ int rotationFrom(const AVCodecParameters* parameters, const char* rotateTag)
     if (normalized < 0) normalized += 360;
     return normalized;
 }
-} // namespace
 
 FFmpegDemuxer::~FFmpegDemuxer()
 {
@@ -286,12 +286,12 @@ int FFmpegDemuxer::rotationDegrees() const
 {
     if (session_) {
         const auto* stream = session_->stream(videoStreamIndex_);
-        return stream ? rotationFrom(stream->parameters.get(), stream->rotate.c_str()) : 0;
+        return stream ? displayRotationFrom(stream->parameters.get(), stream->rotate.c_str()) : 0;
     }
     if (context_ == nullptr || videoStreamIndex_ < 0) return 0;
     const AVStream* stream = context_->streams[videoStreamIndex_];
     const AVDictionaryEntry* rotate = av_dict_get(stream->metadata, "rotate", nullptr, 0);
-    return rotationFrom(stream->codecpar, rotate != nullptr ? rotate->value : nullptr);
+    return displayRotationFrom(stream->codecpar, rotate != nullptr ? rotate->value : nullptr);
 }
 
 int64_t FFmpegDemuxer::startTimeUs() const {

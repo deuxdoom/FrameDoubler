@@ -9,6 +9,7 @@ bool removeExportTemporaryFile(const std::wstring& path, std::wstring& error);
 enum class ExportContainer : uint32_t { Mp4, Matroska };
 enum class ExportOutputPreset : uint32_t { SourceTimed, Source, SourceScaled, Custom };
 enum class ExportTrackPolicy : uint32_t { Default, All, Selected, None };
+constexpr unsigned quarterTurnsForDisplay(int degrees) { return unsigned((degrees % 360 + 360 + 45) / 90) % 4; }
 // Fixed-size IPC representation. All enumerates the source without a track cap;
 // only an explicit selection has a published limit (never silently truncated).
 struct ExportTrackSelection {
@@ -36,8 +37,10 @@ struct ExportMediaOptions {
     // subtitles and incompatible audio are never silently dropped/transcoded.
     bool convertTextSubtitles = true;
     ExportOutputPreset outputPreset = ExportOutputPreset::SourceTimed;
+    uint32_t quarterTurns = 0;
+    bool flipHorizontal = false;
     bool conversion() const { return outputPreset != ExportOutputPreset::SourceTimed; }
     bool matchSource() const { return outputPreset == ExportOutputPreset::Source || outputPreset == ExportOutputPreset::SourceScaled; }
-    bool valid() const { return container <= ExportContainer::Matroska && outputPreset <= ExportOutputPreset::Custom && audio.valid() && subtitles.valid(); }
+    bool valid() const { return container <= ExportContainer::Matroska && outputPreset <= ExportOutputPreset::Custom && quarterTurns < 4 && audio.valid() && subtitles.valid(); }
 };
 }
