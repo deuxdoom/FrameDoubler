@@ -25,6 +25,15 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "캡처 카드 설정에서 연결할 장치를 선택하세요.": ("캡처 카드 설정에서 연결할 장치를 선택하세요.", "Choose the device in Capture card settings.", {
+        "zh-CN": "请在采集卡设置中选择要连接的设备。", "zh-TW": "請在擷取卡設定中選擇要連線的裝置。",
+        "ja": "キャプチャカード設定で接続する機器を選択してください。", "nl": "Kies het apparaat in de instellingen van de capturekaart.",
+        "de": "Wählen Sie das Gerät in den Capture-Karten-Einstellungen.", "es": "Elige el dispositivo en los ajustes de la capturadora.",
+        "fr": "Choisissez le périphérique dans les paramètres de la carte de capture.", "it": "Scegli il dispositivo nelle impostazioni della scheda di acquisizione.",
+        "pt-BR": "Escolha o dispositivo nas configurações da placa de captura.", "tr": "Yakalama kartı ayarlarında cihazı seçin.",
+        "ar": "اختر الجهاز في إعدادات بطاقة الالتقاط.", "pl": "Wybierz urządzenie w ustawieniach karty przechwytującej.",
+        "ru": "Выберите устройство в настройках карты захвата.",
+    }),
     "배율 아래에서 중복 프레임 제거를 켜고 ‘자동 제거’를 고르세요. 반복 화면을 건너뛰고 실제 게임 프레임으로 보간합니다.": (
         "배율 아래에서 중복 프레임 제거를 켜고 ‘자동 제거’를 고르세요. 반복 화면을 건너뛰고 실제 게임 프레임으로 보간합니다.",
         "Below the multiplier, enable Remove duplicate frames and select Automatic. Frame generation skips repeats and uses distinct game frames.", {

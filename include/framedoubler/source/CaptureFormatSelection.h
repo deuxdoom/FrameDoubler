@@ -6,6 +6,7 @@
 #include <format>
 #include <iterator>
 #include <span>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -83,6 +84,21 @@ inline bool captureMjpegFormat(const CaptureFormat& format){
     std::wstring pixel=format.pixel;
     for(auto& c:pixel)if(c>=L'a'&&c<=L'z')c-=L'a'-L'A';
     return pixel==L"MJPEG"||pixel==L"MJPG";
+}
+inline const CaptureFormat* automaticCaptureFormat(std::span<const CaptureFormat> formats, unsigned maxHeight = 0) {
+    const CaptureFormat* best = nullptr;
+    const auto priority = [](const CaptureFormat& f) {
+        const bool widescreen = std::abs(double(f.width) / f.height - 16.0 / 9.0) < 0.02;
+        const int rate = f.fps >= 59.0 && f.fps <= 61.0 ? 2 : f.fps > 61.0 ? 1 : 0;
+        const auto area = std::min(uint64_t(f.width) * f.height, uint64_t(3840) * 2160);
+        return std::tuple{widescreen, rate, area, -f.rank};
+    };
+    for (const auto& f : formats) {
+        if (!f.supported || f.interlaced || f.automatic || captureMjpegFormat(f) || !f.width || !f.height ||
+            !std::isfinite(f.fps) || f.fps <= 0 || (maxHeight > 0 && f.height > maxHeight)) continue;
+        if (!best || priority(f) > priority(*best)) best = &f;
+    }
+    return best;
 }
 inline std::wstring captureResolutionLabel(const CaptureFormat& format){
     if(format.automatic)return L"自动检测实际信号";

@@ -15,9 +15,8 @@
 //   Unknown  it says nothing either way (many cheap cards are just "USB Video");
 //   Camera   it says webcam or camera and nothing of the above;
 //   Virtual  a program's camera (OBS, a phone app, PushFPS's own): never chosen by itself.
-// The best kind wins, the first of that kind. This only decides what is selected when nothing was ever
-// set up; a remembered card is restored as before, every device stays in the list, and the user's own
-// choice is never changed.
+// The picker suggests a recognized card only when it is unique. The device list
+// also supports an explicit selection for cards with generic driver names.
 // Pure: no device is asked here.
 #include <cwctype>
 #include <string>
@@ -80,14 +79,12 @@ inline FdDeviceKind fdDeviceKind(std::wstring_view name) {
 inline constexpr std::wstring_view kPushOwnCameraName = L"PushFPS Virtual Camera";
 inline bool fdIsOwnCamera(std::wstring_view name) { return name == kPushOwnCameraName; }
 
-// The device to start with when none was ever chosen: an index into `names`, or -1 when there is none to
-// choose (an empty list, or programs' cameras only).
 inline int fdPickCaptureDevice(const std::vector<std::wstring>& names) {
-    int best = -1; FdDeviceKind kind = FdDeviceKind::Virtual;
+    int best = -1;
     for (size_t i = 0; i < names.size(); ++i) {
-        const auto k = fdDeviceKind(names[i]);
-        if (k == FdDeviceKind::Virtual) continue;
-        if (best < 0 || int(k) > int(kind)) { best = int(i); kind = k; }
+        if (fdDeviceKind(names[i]) != FdDeviceKind::Card) continue;
+        if (best >= 0) return -1;
+        best = int(i);
     }
     return best;
 }

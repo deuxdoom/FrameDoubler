@@ -69962,6 +69962,25 @@
    "ar": "أسفل المضاعف، فعّل إزالة الإطارات المكررة واختر تلقائي. يتخطى توليد الإطارات التكرارات ويستخدم إطارات لعب مختلفة.",
    "pl": "Pod mnożnikiem włącz usuwanie powtarzających się klatek i wybierz Automatycznie. Generowanie pomija powtórzenia i używa różnych klatek gry.",
    "ru": "Под множителем включите удаление повторяющихся кадров и выберите автоматический режим. Генерация пропускает повторы и использует разные кадры игры."
+  },
+  {
+   "zh": "캡처 카드 설정에서 연결할 장치를 선택하세요.",
+   "src": "FrameDoubler",
+   "zh-CN": "请在采集卡设置中选择要连接的设备。",
+   "zh-TW": "請在擷取卡設定中選擇要連線的裝置。",
+   "en": "Choose the device in Capture card settings.",
+   "ja": "キャプチャカード設定で接続する機器を選択してください。",
+   "ko": "캡처 카드 설정에서 연결할 장치를 선택하세요.",
+   "nl": "Kies het apparaat in de instellingen van de capturekaart.",
+   "de": "Wählen Sie das Gerät in den Capture-Karten-Einstellungen.",
+   "es": "Elige el dispositivo en los ajustes de la capturadora.",
+   "fr": "Choisissez le périphérique dans les paramètres de la carte de capture.",
+   "it": "Scegli il dispositivo nelle impostazioni della scheda di acquisizione.",
+   "pt-BR": "Escolha o dispositivo nas configurações da placa de captura.",
+   "tr": "Yakalama kartı ayarlarında cihazı seçin.",
+   "ar": "اختر الجهاز في إعدادات بطاقة الالتقاط.",
+   "pl": "Wybierz urządzenie w ustawieniach karty przechwytującej.",
+   "ru": "Выберите устройство в настройках карты захвата."
   }
  ]
 }

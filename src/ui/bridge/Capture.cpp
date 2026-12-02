@@ -546,8 +546,6 @@ void QmlPlayerBridge::tickCapture() {
         const auto remembered=wideOf(i.prefs.value(native?"blackmagicNativeLastDevice":"blackmagicDirectShowLastDevice").toString());
         if(pick.empty()&&allowed(remembered))pick=remembered;
         if(pick.empty()&&native){std::vector<std::wstring> candidates;for(const auto& d:i.captureVideo)if(source::decklink::isPath(d.path))candidates.push_back(d.path);if(candidates.size()==1)pick=candidates.front();}
-        // FrameDoubler: the capture card by its name (PushFPS rule: card > unknown > camera, never a program's
-        // camera), not simply the first camera Windows lists. Also when the remembered card is unplugged.
         if (pick.empty() && !choices.empty() && !native && (i.capturePrefs.videoPath.empty() || i.captureAutoConnect)) {
             std::vector<std::wstring> names, ids;
             for (const auto& value : choices) {
@@ -564,8 +562,14 @@ void QmlPlayerBridge::tickCapture() {
             i.captureDevice.clear();
             setCaptureDeviceId(utf8Of(pick));
             if (pick == i.capturePrefs.videoPath) restoreRememberedAudio();
-        }else{if(i.captureAutoConnect){i.captureAutoConnect=false;emit notice(tr("캡처 카드를 찾지 못했습니다. 캡처 카드를 연결한 뒤 '캡처 카드'를 누르세요."),true);}
-        setCaptureDeviceId({});if(native)i.captureStatus=tr("请选择 BMD 原生设备；若列表中没有，请安装 Desktop Video 驱动。多个设备不会自动猜选。");}
+        } else {
+            setCaptureDeviceId({});
+            if (native) i.captureStatus = tr("请选择 BMD 原生设备；若列表中没有，请安装 Desktop Video 驱动。多个设备不会自动猜选。");
+            if (std::exchange(i.captureAutoConnect, false)) {
+                emit notice(tr("캡처 카드 설정에서 연결할 장치를 선택하세요."), true);
+                openCaptureDialog();
+            }
+        }
         emit captureChanged();
         return;
     }
@@ -614,29 +618,17 @@ void QmlPlayerBridge::tickCapture() {
     emit captureChanged();
     if (q.kind == 1 && i.captureAutoConnect) {
         i.captureAutoConnect = false;
-        if (i.captureFormatKey.empty()) {
-            // Progressive, not MJPEG, 60 fps first (a 30 fps console game arrives as a 60 Hz signal), then the
-            // largest picture up to 4K, then NV12 before other packings (lower rank).
-            const source::CaptureFormat* best = nullptr;
-            double bestScore = -1;
-            // FrameDoubler test (todo P4): FRAMEDOUBLER_TEST_CAPTURE_MAX_HEIGHT=1080 checks a 1080p60 input on a 4K card.
+        const auto* rememberedFormat = selectedCaptureFormat(i.captureFormatList, i.captureFormatKey);
+        auto* best = rememberedFormat;
+        if (!best || !best->supported) {
             wchar_t capText[16]{};
-            const unsigned maxHeight = GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_MAX_HEIGHT", capText, 16) ? unsigned(_wtoi(capText)) : 0u;
-            for (const auto& f : i.captureFormatList) {
-                if (!f.supported || f.interlaced || f.automatic || source::captureMjpegFormat(f) || !f.width || f.fps <= 0) continue;
-                if (maxHeight > 0 && f.height > maxHeight) continue;
-                const double area = std::min(double(f.width) * double(f.height), 3840.0 * 2160.0);
-                const double rate = f.fps >= 59.0 && f.fps <= 61.0 ? 2.0 : f.fps > 61.0 ? 1.0 : 0.0;
-                // Prefer the native console aspect ratio over scaled ultrawide formats.
-                const double aspect = f.height ? double(f.width) / double(f.height) : 0.0;
-                const double sixteenNine = std::abs(aspect - 16.0 / 9.0) < 0.02 ? 1.0 : 0.0;
-                const double score = rate * 1e8 + sixteenNine * 5e7 + area - double(f.rank) * 10.0;
-                if (score > bestScore) { bestScore = score; best = &f; }
-            }
+            const auto length = GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_MAX_HEIGHT", capText, std::size(capText));
+            const unsigned maxHeight = length > 0 && length < std::size(capText) ? unsigned(std::max(0, _wtoi(capText))) : 0;
+            best = source::automaticCaptureFormat(i.captureFormatList, maxHeight);
             if (best) setCaptureFormatKey(utf8Of(best->key));
             framedoubler::log::info("capture-auto", std::format("format pick={}", best ? QString::fromStdWString(best->label).toStdString() : std::string("none")));
         }
-        if (i.captureFormatKey.empty()) {
+        if (!best) {
             emit notice(tr("캡처 카드의 형식을 자동으로 고르지 못했습니다. 연결 창에서 형식을 고르세요."), true);
             openCaptureDialog();
         } else {
