@@ -33,9 +33,13 @@ double QmlPlayerBridge::soundResponseDb(int preset, const QVariantList& eq, doub
     return sink::SoundProcessor::presetResponseDb(settings,hz);
 }
 
+// After the gain, mute and filters: what recordings and the replay receive.
 QVariantMap QmlPlayerBridge::microphoneLevels() const {
     const auto levels=engine::fdMicMeter().take();
-    return {{"peak",levels.peakDb},{"rms",levels.rmsDb}};
+    const auto status=engine::microphoneStatus();
+    return {{"peak",levels.peakDb},{"rms",levels.rmsDb},{"open",status.open},
+            {"device",QString::fromStdWString(status.device)},
+            {"error",status.open||status.error.empty()?QString():uiText(status.error)}};
 }
 
 // --- shell preferences -------------------------------------------------------
@@ -702,6 +706,7 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
     static const QStringList replayKeys{"replayEnabled", "replaySeconds", "recordBitrateMbps", "recordFps", "recordHevc", "recordCfr",
                                         "recordAudio", "recordMic", "recordMicDevice", "recordMicTrack", "recordMultipass"};
     if (replayKeys.contains(key)) syncReplay();
+    if (key == u"recordMic" || key == u"recordMicDevice") syncMicrophoneCheck();
     if(key==QLatin1String("hdrFgCompatibility")){
         impl_->presentation.hdrFgCompatibility=impl_->prefBool("hdrFgCompatibility",false);
         impl_->engine.requestPresentation(impl_->presentation);

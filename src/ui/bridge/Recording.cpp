@@ -377,6 +377,38 @@ void QmlPlayerBridge::refreshMicrophones() {
     emit microphoneDevicesChanged();
 }
 
+namespace {
+// Keeps the microphone open for the level meter; the audio itself is dropped.
+struct MicrophoneCheckSink final : engine::MicrophoneSink {
+    void microphonePcm(const float*, size_t, int64_t) override {}
+};
+}
+void QmlPlayerBridge::setMicrophoneCheck(bool on) {
+    if (impl_->microphoneCheckWanted == on) return;
+    impl_->microphoneCheckWanted = on;
+    syncMicrophoneCheck();
+}
+// A recorder already holding the microphone feeds the meter; switching its device
+// mid-recording is left to the recorder.
+void QmlPlayerBridge::syncMicrophoneCheck() {
+    auto& i = *impl_;
+    const bool wanted = i.microphoneCheckWanted && recordingMicrophone();
+    if (!wanted) {
+        if (!i.microphoneCheck) return;
+        engine::detachMicrophone(i.microphoneCheck.get());
+        i.microphoneCheck.reset();
+        framedoubler::log::info("microphone", "level check off");
+        return;
+    }
+    const bool recorders = i.recordingState.value("microphone").toBool() || i.replayState.value("microphone").toBool();
+    const std::wstring id = recordingMicrophoneId().toStdWString();
+    if (recorders || (i.microphoneCheck && i.microphoneCheckId == id)) return;
+    if (!i.microphoneCheck) i.microphoneCheck = std::make_shared<MicrophoneCheckSink>();
+    i.microphoneCheckId = id;
+    engine::attachMicrophone(i.microphoneCheck, id);
+    framedoubler::log::info("microphone", std::format("level check on device={}", id.empty() ? "default" : "chosen"));
+}
+
 void QmlPlayerBridge::chooseRecordingDirectory() {
     const QString dir = QFileDialog::getExistingDirectory(nullptr, tr("选择录制保存位置"), recordingDirectory());
     if (!dir.isEmpty()) setPreference(QStringLiteral("recordDir"), dir);

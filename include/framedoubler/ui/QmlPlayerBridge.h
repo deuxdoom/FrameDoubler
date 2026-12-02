@@ -1375,6 +1375,8 @@ public:
     Q_INVOKABLE void saveReplay(const QString& source = QString());
     // Lists the recording endpoints for the microphone choice.
     Q_INVOKABLE void refreshMicrophones();
+    // Opens the chosen microphone for the level meter while `on` and recordMic are set.
+    Q_INVOKABLE void setMicrophoneCheck(bool on);
     bool recording() const;
     QVariantMap recordingState() const;
     QString recordingDirectory() const;
@@ -1551,6 +1553,7 @@ private:
     void beginRecording(const QString& source, std::optional<engine::CompareLayout> layout);
     void syncReplay();
     void pollReplay();
+    void syncMicrophoneCheck();
     // DLAA anti-aliasing needs the DLSS SR runtime and adapter; false (with a notice) otherwise.
     bool dlaaAllowed();
     // 抖音直播伴侣 running (gfx/PresentationHooks.h): Realtime GPU priority is capped at

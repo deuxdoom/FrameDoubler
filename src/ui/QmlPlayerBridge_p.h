@@ -4,6 +4,7 @@
 #include "framedoubler/media/FFmpegDeinterlacer.h"
 #include "framedoubler/ui/QmlPlayerBridge.h"
 #include "framedoubler/engine/FdClipMarkers.h"
+#include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/source/FdCaptureAudioSuggest.h"
 #include "framedoubler/gfx/PresentSink.h"
 #include "framedoubler/gfx/NvidiaVrr.h"
@@ -344,6 +345,10 @@ struct QmlPlayerBridge::Impl {
     uint64_t replaySaved = 0;      // its saved-clip counter already announced
     QVariantList microphones;      // recording endpoints, {id, label}
     QString microphoneNotice;      // the microphone failure last announced
+    // Pro audio tab level check: holds the microphone open while no recorder does.
+    std::shared_ptr<engine::MicrophoneSink> microphoneCheck;
+    std::wstring microphoneCheckId;
+    bool microphoneCheckWanted = false;
   // Custom: the display whose HDR curve is currently applied (see syncHdrDisplayProfile).
   QString hdrProfileDisplay;
   // Custom: the title whose curve is currently applied (see syncHdrTitleProfile).
