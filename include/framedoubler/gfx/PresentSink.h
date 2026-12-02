@@ -140,6 +140,8 @@ public:
     // object) while pacing; the next Present consumes it. Never blocks with
     // ms=0. True when not pacing.
     bool waitPresentationReady(unsigned ms);
+    // Re-arms one present after a live timeout, only when DXGI shows the last present retired.
+    void recoverPresentationCapacity();
     bool presentationReady(){return waitPresentationReady(0);}
     bool pacingActive()const{return pacing_;}
 
@@ -203,6 +205,8 @@ private:
     bool shutdownCalled_ = false;
     HANDLE latencyHandle_=nullptr;
     bool pacing_=false,capacityAcquired_=false;
+    bool testCapacityHold_=false;
+    uint64_t testCapacityHoldUntil_=0;
     PresentTiming presentTiming_{};
     double displayRefreshHz_=0;
     bool frameStatisticsBaseValid_=false;

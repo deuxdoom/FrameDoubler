@@ -1235,12 +1235,13 @@ Window {
             }
             framedoubler.fgEnabled = true
         }
-        // Test switch --fx nr,sr,hdr (todo P4): the effects a real-capture check needs, without clicking.
+        // Test switch --fx nr,sr,hdr,vsync: effects for a real-capture check; vsync = low-latency queue + VSync.
         if (root.test.fx !== undefined) {
             for (const token of String(root.test.fx).split(",")) {
                 if (token === "nr") { if (framedoubler.nrLayers.length === 0) framedoubler.addEffect("nr"); else framedoubler.setAllNrEnabled(true) }
                 else if (token === "sr") framedoubler.srEnabled = true
                 else if (token === "hdr") framedoubler.videoHdr = true
+                else if (token === "vsync") { framedoubler.fgLowQueue = true; framedoubler.displaySync = 1 }
             }
             framedoubler.logUi("qml-test", "fx " + root.test.fx + " nr=" + framedoubler.nrAnyEnabled + " sr=" + framedoubler.srEnabled + " hdr=" + framedoubler.videoHdr)
         }

@@ -136,6 +136,8 @@ bool PresentSink::initialize(ID3D12Device* device, ID3D12CommandQueue* queue,
     // fallible creation: a failed reopen must never signal the previous queue.
     queue_ = queue;
     shutdownCalled_ = false;
+    testCapacityHold_=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_DXGI_CAPACITY_STALL",nullptr,0)>0;
+    testCapacityHoldUntil_=0;
     desc_ = desc;
     presentContractDirty_=true;
     width_ = desc.width;
@@ -370,6 +372,14 @@ bool PresentSink::present(Status& status)
     }
     if (SUCCEEDED(hr)) {
         ++presentCount_;
+        if(testCapacityHold_){
+            // Hides one capacity notification; later presents get theirs normally.
+            testCapacityHoldUntil_=0;
+            if(pacing_&&presentCount_==480){
+                testCapacityHoldUntil_=GetTickCount64()+3565;
+                log::info("pacing-test","holding DXGI capacity notification for up to 3565 ms");
+            }
+        }
         backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
         presentTiming_.bufferMs=split();
         presentTiming_.afterMs=split();
@@ -544,10 +554,23 @@ bool PresentSink::configurePacing(bool enabled,bool vsync,bool tearing){
 }
 bool PresentSink::waitPresentationReady(unsigned ms){
     if(!pacing_||!latencyHandle_||capacityAcquired_)return true;
+    if(testCapacityHoldUntil_&&GetTickCount64()<testCapacityHoldUntil_){if(ms)Sleep(ms);return false;}
     const auto result=WaitForSingleObject(latencyHandle_,ms);
     if(result==WAIT_OBJECT_0)capacityAcquired_=true;
     if(result==WAIT_FAILED){log::warn("pacing",std::format("DXGI capacity wait failed error={}",GetLastError()));configurePacing(false,desc_.vsync,desc_.tearing);return true;}
     return capacityAcquired_;
+}
+
+void PresentSink::recoverPresentationCapacity(){
+    if(waitPresentationReady(0))return;
+    UINT submitted=0;
+    DXGI_FRAME_STATISTICS stats{};
+    if(swapChain_->GetLastPresentCount(&submitted)!=S_OK||
+       swapChain_->GetFrameStatistics(&stats)!=S_OK||submitted==0||submitted!=stats.PresentCount)return;
+    // Consume a count that arrived during the queries so this allowance does not duplicate it.
+    if(WaitForSingleObject(latencyHandle_,0)==WAIT_FAILED)return;
+    capacityAcquired_=true;
+    log::info("pacing",std::format("recovered live DXGI capacity submitted={} retired={}",submitted,stats.PresentCount));
 }
 
 bool PresentSink::waitForQueueIdle()

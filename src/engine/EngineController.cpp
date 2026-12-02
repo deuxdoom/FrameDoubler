@@ -1422,6 +1422,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             // FRAMEDOUBLER_TEST_LEGACY_VSYNC_QUEUE=1 restores the unwaited VSync queue
             // (no read gate, waits only with the toggle/cap) for A/B runs.
             bool presentationPaced=false;
+            // Capture: a real frame waiting 250 ms for DXGI capacity drops the queued batches and re-arms one present.
+            bool liveDisplayCapacityStalled=false;
+            bool liveDisplayHistoryResetPending=false;
+            constexpr auto liveDisplayCapacityTimeout=std::chrono::milliseconds(250);
             static const bool legacyVsyncQueue=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_VSYNC_QUEUE",nullptr,0)>0;
             uint64_t pacingRevision=0,presenterGeneration=0;double pacingRefreshHz=0;
             auto applyPresentation=[&]{
@@ -1446,7 +1450,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     }
                     if(presentationPaced&&!presenter->pacingActive()){
                         // The sink already stopped waiting; reconfiguring would arm it again.
-                        presentationPaced=false;cadence.reset();
+                        presentationPaced=false;liveDisplayCapacityStalled=false;cadence.reset();
                         std::lock_guard lock(mutex_);snapshot_.presentationStatus=L"显示队列等待失败，垂直同步屏幕队列不再限制；详见日志";
                     }
                     return;
@@ -1455,11 +1459,12 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 std::wstring message;
                 presentationEffective=presenter->configurePresentation(ctx,requested,options.fg,message);
                 presentationPaced=presenter->pacingActive()&&!legacyVsyncQueue;
+                if(!presentationPaced)liveDisplayCapacityStalled=false;
                 pacingRevision=revision;presenterGeneration=presenter->generation();pacingRefreshHz=refreshHz;cadence.reset();
                 {std::lock_guard lock(mutex_);snapshot_.presentationEffective=presentationEffective;snapshot_.presentationRevision=revision;snapshot_.presentationStatus=message;}
                 framedoubler::log::info("pacing",std::format("revision={} requested={}/{}/{} effective={}/{}/{} displayQueuePaced={} variableRefresh={} vrrLevel={} vrrSync={}",revision,requested.enabled,unsigned(requested.mode),unsigned(requested.display),presentationEffective.enabled,unsigned(presentationEffective.mode),unsigned(presentationEffective.display),presentationPaced,requested.variableRefresh,gfx::vrrLevel(presenter->displayVrr()),presenter->vrrSync()));
             };
-            auto drainLivePresentation=[&]{cadence.reset();if(liveScheduler){++presentationDrains;liveScheduler->cancel();pollCompletions();pendingCompletions.clear();}pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();};
+            auto drainLivePresentation=[&]{liveDisplayCapacityStalled=false;liveDisplayHistoryResetPending=false;cadence.reset();if(liveScheduler){++presentationDrains;liveScheduler->cancel();pollCompletions();pendingCompletions.clear();}pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();};
             const bool preciseDeadlines=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_DEADLINE_WAIT",nullptr,0)==0;
             // A ready frame whose deadline has come goes out before the completion
             // poll: the poll collects GPU timings and FG budget samples, and a frame
@@ -2317,7 +2322,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         // read. A frame read while the display queue is full would wait
                         // there a refresh; waiting first lets the mailbox hand over a
                         // newer frame instead (latency-min B3).
-                        if(isCapture&&presentationPaced&&!fgRunning&&(liveScheduler->occupancy()>=1||!presenter->presentationReady()))return true;
+                        if(isCapture&&presentationPaced&&(!fgRunning||liveDisplayCapacityStalled)){
+                            if(liveScheduler->occupancy()>=1||!presenter->presentationReady())return true;
+                            liveDisplayCapacityStalled=false;
+                        }
                         // Live sources: never stack a second frame behind one the GPU
                         // is still enhancing. When NR/SR cost more than one source
                         // interval, a second queued frame doubled capture-to-present
@@ -2327,6 +2335,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         return isCapture&&!pendingCompletions.empty();
                     };
                     const auto leaseWaitStart=Clock::now();
+                    std::optional<Clock::time_point> nextDisplayCapacityProbe;
                     while((liveScheduler->occupancy()>=2||!graph->nextFrameSlotAvailable()||enhancementPending())&&!stop_&&(!paused_||seekPreviewPending)&&!liveScheduler->failed()){
                         networkTick();
                         advanceLive();if(seekSeconds_>=0)break;
@@ -2334,8 +2343,21 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         if(liveScheduler->occupancy()>=2||!graph->nextFrameSlotAvailable()||enhancementPending()){
                             // Only the display queue is outstanding: wake on its latency object
                             // (acquiring it) instead of a 1 ms poll.
-                            if(isCapture&&presentationPaced&&liveScheduler->occupancy()==0&&pendingCompletions.empty()&&graph->nextFrameSlotAvailable())presenter->waitPresentationReady(1);
-                            else waitLive();
+                            if(isCapture&&presentationPaced&&liveScheduler->occupancy()==0&&pendingCompletions.empty()&&graph->nextFrameSlotAvailable()){
+                                if(!presenter->waitPresentationReady(1)&&cardTiming&&!paused_){
+                                    const auto now=Clock::now();
+                                    if(!nextDisplayCapacityProbe)
+                                        nextDisplayCapacityProbe=liveDisplayCapacityStalled?now:now+liveDisplayCapacityTimeout;
+                                    if(now>=*nextDisplayCapacityProbe){
+                                        if(!liveDisplayCapacityStalled){
+                                            liveDisplayCapacityStalled=true;
+                                            framedoubler::log::warn("pacing","live DXGI capacity timed out before reading a frame");
+                                        }
+                                        presenter->recoverPresentationCapacity();
+                                        nextDisplayCapacityProbe=Clock::now()+liveDisplayCapacityTimeout;
+                                    }
+                                }
+                            }else waitLive();
                         }
                         std::lock_guard lock(mutex_);if(desired_.revision!=options.settings.revision)break;
                     }
@@ -2675,7 +2697,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 // Drop is a late capacity-one mailbox reader, not a source clock
                 // boundary. Resetting the half-rate sampler here accepted each
                 // dropped packet as a new first frame, defeating 60->30 under load.
-                const bool cadenceBoundary=presentationGenerationResetRequired(reset,pkt.flags);
+                const bool cadenceBoundary=(!rereadCached&&liveDisplayHistoryResetPending)||
+                    presentationGenerationResetRequired(reset,pkt.flags);
                 if(cadenceBoundary)captureSampler.reset();
                 const int64_t samplePts100ns=captureClockCorrected?pkt.pts.to100ns():driverPts100ns;
                 if(dedupActive&&!rereadCached&&!pkt.pts.isUnknown()){
@@ -2830,14 +2853,15 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 const bool captureDropped=pipeline::hasFrameFlag(pkt.flags,pipeline::FrameFlagBits::Drop);
                 const bool gapCandidate=previewSkipSinceProcess||captureDropped;
                 const double skipGapMs=gapCandidate&&std::isfinite(lastProcessedPtsMs)?pts-lastProcessedPtsMs:0.0;
-                const bool boundedSkip=gapCandidate&&!skipAlwaysResets&&
+                const bool recoveredDisplay=!rereadCached&&std::exchange(liveDisplayHistoryResetPending,false);
+                const bool boundedSkip=gapCandidate&&!skipAlwaysResets&&!recoveredDisplay&&
                     std::isfinite(lastProcessedPtsMs)&&skipGapMs>0&&skipGapMs<=kRetainHistoryGapMs&&
                     !pipeline::breaksHistory(flagsWithoutDrop);
                 if(boundedSkip){++previewSkipRetained;
                     if(host100ns()>=nextPreviewSkipLog){nextPreviewSkipLog=host100ns()+10000000;
                         framedoubler::log::info("preview-skip",std::format("retained history across a {:.1f} ms gap source={} retainedTotal={} skippedTotal={} (bounded skip; history retained)",skipGapMs,pkt.sequence,previewSkipRetained,previewSkippedTotal));}
                 }
-                const bool temporalBreak=pipeline::breaksHistory(flagsWithoutDrop)||(gapCandidate&&!boundedSkip);
+                const bool temporalBreak=recoveredDisplay||pipeline::breaksHistory(flagsWithoutDrop)||(gapCandidate&&!boundedSkip);
                 const bool previewOnlyReset=!hardFrameReset&&temporalBreak;
                 if(hardFrameReset)++metricsWindowEpoch;
                 const bool historyReset=hardFrameReset||temporalBreak;
@@ -3148,6 +3172,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 const auto currentReflexFrame=(!paused_&&!isImage)?presenter->beginReflex():0;
                 if(!isImage&&GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_VIDEO_WORK_MS",testWork,16))std::this_thread::sleep_for(std::chrono::milliseconds(std::clamp(_wtoi(testWork),0,150)));
                 loopTrace.mark("prepare");
+                // Taken before processing: a capacity timeout during the graph makes this job stale.
+                const uint64_t jobGeneration=presentationGeneration.load();
                 bool processed=false;{
                     processWaitBase=ring.cpuWaitCount();processWaitMsBase=ring.cpuWaitMilliseconds();processSubmitBase=ring.submitCount();
                     processingGraph=true;
@@ -3359,7 +3385,6 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 double gpuWaitMs=0;
                 if(liveScheduler){
                     const auto timeline=liveTimeline;
-                    const uint64_t jobGeneration=presentationGeneration.load();
                     auto watch=std::make_shared<CompletionWatch>();watch->output=out;watch->flow=frameFlow;watch->processStart=processStart;watch->real=!rereadCached;
                     watch->predictedGpuStart100ns=std::chrono::duration_cast<std::chrono::nanoseconds>(processStart.time_since_epoch()).count()/100+int64_t(queuedGpuMs*10000);
                     watch->captureArrival=captureArrival;watch->presentationGeneration=jobGeneration;
@@ -3376,7 +3401,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         // A frame this step found still in the GPU: its readiness is then seen
                         // when the fence completes (the loop waits on it), not when we look.
                         std::array<bool,pipeline::FrameBatch::Capacity> seenUnfinished{};
-                        Clock::time_point readyStart=Clock::now();std::optional<Clock::time_point> deadlineStart,capacityStart;
+                        Clock::time_point readyStart=Clock::now();std::optional<Clock::time_point> deadlineStart,capacityStart,realCapacityStart;
                         int64_t earliestReal=0;
                         double capacityWaitMs=0;
                         double readyMs=0,waitMs=0,presentMs=0,ageMs=0;uint64_t count=0,dropped=0;
@@ -3400,9 +3425,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // local declared after that guard is now a compile error instead of a
                     // silent dangling reference.
                     if(!liveScheduler->push([this,&anchor,&anchorMs,&captureSource,&lastFilePresentLateness,&lastFilePresentedMs,&liveSubmissions,&presentationCompletedReal,
-                        &seekDecoded,&seekStarted,&seekDemuxDone,&audio,&audioPipe,&audioStarted,&cadence,&ctx,&fileAudioAlignPending,&fileAwaitingVideo,&fileInputEnded,&generatedDropCap,&generatedDropCapacity,&generatedDropDeadline,&playbackRate,&frameFlow,&graph,&host100ns,&isCapture,&isImage,&liveArrival,&livePresent,&liveScheduler,&nextFgDeadlineLog,&nowMs,&options,&pendingCompletions,&physicalCapture,&processingGraph,&presentEntryDeviation,&presentReturnDeviation,&presentationEffective,&presentationGeneration,&presentationSkippedGenerated,&presenter,&ring,&runSessionId,&seekPreviewPending,&observeFrameReady,&traceSubframe,&traceCpu,&captureStarting,&rawFirstPresent,&lastRawPresent,&firstEnhancedRevision,&retiredCapturePreview,&capturePreviewWindow,&rawSurfaceRevealed,privateTrace,traceSubframes,watch,step,timeline,captureArrival,sourceArrivalHost=pkt.arrivalHost100ns,baselineReady,delayEnhanced,activeSeekId,lineage,jobGeneration,rereadCached,sourceIntervalMs,submitThenPresent,generatedGrace=liveGeneratedGrace,smoothedCapacity=smoothTransportAnchor||smoothContentAnchor,halfRate,captureClockCorrected,driverPts100ns,recoverySpacing,flow=frameFlow,&deadlineMargin,marginPair,pairExtra](int64_t now)->LiveGpuScheduler::Step{
+                        &seekDecoded,&seekStarted,&seekDemuxDone,&audio,&audioPipe,&audioStarted,&cadence,&ctx,&fileAudioAlignPending,&fileAwaitingVideo,&fileInputEnded,&generatedDropCap,&generatedDropCapacity,&generatedDropDeadline,&playbackRate,&frameFlow,&graph,&host100ns,&isCapture,&isImage,&liveArrival,&livePresent,&liveScheduler,&nextFgDeadlineLog,&nowMs,&options,&pendingCompletions,&physicalCapture,&processingGraph,&presentEntryDeviation,&presentReturnDeviation,&presentationEffective,&presentationGeneration,&presentationSkippedGenerated,&presenter,&ring,&runSessionId,&seekPreviewPending,&observeFrameReady,&traceSubframe,&traceCpu,&captureStarting,&rawFirstPresent,&lastRawPresent,&firstEnhancedRevision,&retiredCapturePreview,&capturePreviewWindow,&rawSurfaceRevealed,privateTrace,traceSubframes,watch,step,timeline,captureArrival,sourceArrivalHost=pkt.arrivalHost100ns,baselineReady,delayEnhanced,activeSeekId,lineage,jobGeneration,rereadCached,recoveredDisplay,cardTiming,liveDisplayCapacityTimeout,&presentationPaced,&liveDisplayCapacityStalled,&liveDisplayHistoryResetPending,sourceIntervalMs,submitThenPresent,generatedGrace=liveGeneratedGrace,smoothedCapacity=smoothTransportAnchor||smoothContentAnchor,halfRate,captureClockCorrected,driverPts100ns,recoverySpacing,flow=frameFlow,&deadlineMargin,marginPair,pairExtra](int64_t now)->LiveGpuScheduler::Step{
 
                         using State=LiveGpuScheduler::State;auto& batch=watch->output;auto& s=*step;
+                        // This frame may have started before an older batch timed out at a checkpoint.
+                        if(liveDisplayCapacityStalled)return {State::DiscardQueued};
                         auto updatePending=[&](LiveStepState*){
                             unsigned left=0;for(unsigned i=s.next;i<batch.batch.count;++i)if(batch.batch.frames[i].kind!=pipeline::FrameKind::Generated||batch.batch.frames[i].validity==pipeline::GenerationValidity::Valid)++left;
                             flow->update([&](auto& m){if(left>s.remaining)m.pendingOutputFrames+=left-s.remaining;else m.pendingOutputFrames-=std::min(m.pendingOutputFrames,s.remaining-left);});s.remaining=left;
@@ -3428,7 +3455,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             // Native no-FG capture has an explicit GPU-side fence wait.
                             const bool early=submitThenPresent&&!generated&&!watch->ready;
                             observeFrameReady(*watch,s.next);
-                            const auto readiness=previewFrameReadiness(item,comparisonMode_!=0||!generatedPresentationCurrent(jobGeneration,presentationGeneration.load()),generationExpired,[&]{return early||graph->resolveFrame(batch,s.next);});
+                            const auto readiness=previewFrameReadiness(item,recoveredDisplay||comparisonMode_!=0||!generatedPresentationCurrent(jobGeneration,presentationGeneration.load()),generationExpired,[&]{return early||graph->resolveFrame(batch,s.next);});
                             if(early&&readiness==PreviewFrameReadiness::Ready&&!s.readyReported){watch->presentedBeforeReady=true;s.readyReported=true;}
                             if((traceSubframes||privateTrace)&&generated&&
                                (readiness==PreviewFrameReadiness::Expired||readiness==PreviewFrameReadiness::Suppressed)){
@@ -3447,9 +3474,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             }
                             if(readiness==PreviewFrameReadiness::Invalid){
                                 if(privateTrace)traceSubframe(diagnostics::TraceKind::Discarded,batch.batch,item,decisionTime,unsigned(readiness),0,"Invalid",false);
-                                ++s.handled;++s.next;s.deadlineStart.reset();continue;
+                                ++s.handled;++s.next;s.deadlineStart.reset();s.realCapacityStart.reset();continue;
                             }
-                            if(readiness==PreviewFrameReadiness::Suppressed){++presentationSkippedGenerated;++s.next;s.deadlineStart.reset();continue;}
+                            if(readiness==PreviewFrameReadiness::Suppressed){++presentationSkippedGenerated;++s.next;s.deadlineStart.reset();s.realCapacityStart.reset();continue;}
                             if(isCapture&&readiness==PreviewFrameReadiness::Ready&&!s.readyReported){
                                 s.readyMs=elapsedMs(s.readyStart);s.readyReported=true;flow->cpu(diagnostics::CpuStage::ReadyWait,s.readyMs,host100ns());
                                 if(privateTrace)traceCpu("ReadyWait",batch.batch,decisionTime,s.readyMs);
@@ -3496,9 +3523,20 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                                 // instead of accumulating latency.
                                 if(capInterval>0&&cadence.rateSkipsCandidate(optionalNow,mediaDeadline,interval,capInterval)){
                                     if(privateTrace)traceSubframe(diagnostics::TraceKind::Discarded,batch.batch,item,optionalNow,0,0,"OutputRateCap",false);
-                                    ++generatedDropCap;++s.dropped;++s.handled;++s.next;s.deadlineStart.reset();continue;
+                                    ++generatedDropCap;++s.dropped;++s.handled;++s.next;s.deadlineStart.reset();s.realCapacityStart.reset();continue;
                                 }
                                 if(optionalNow<due)return {State::Pending,due};
+                            }
+                            const bool liveRealCapacity=!generated&&cardTiming&&presentationPaced&&!paused_&&!rereadCached;
+                            if(liveRealCapacity&&s.realCapacityStart&&Clock::now()-*s.realCapacityStart>=liveDisplayCapacityTimeout){
+                                const auto waited=elapsedMs(*s.realCapacityStart);
+                                liveDisplayCapacityStalled=true;
+                                liveDisplayHistoryResetPending=true;
+                                ++presentationGeneration;
+                                framedoubler::log::warn("pacing",std::format("live DXGI capacity timed out source={} revision={} waitedMs={:.1f}; discarding queued frames",
+                                    item.identity.sourceFrameId,item.identity.settingsRevision,waited));
+                                if(privateTrace)traceSubframe(diagnostics::TraceKind::Discarded,batch.batch,item,optionalNow,0,waited,"DisplayCapacityTimeout",false);
+                                return {State::DiscardQueued};
                             }
                             // Explicit VSync: one present of display capacity per present, so a
                             // frame never waits in DXGI's queue (true when not paced). A generated
@@ -3524,11 +3562,15 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                                         if(privateTrace)traceSubframe(diagnostics::TraceKind::Discarded,batch.batch,item,optionalNow,0,capacityWait,"DisplayCapacity",false);
                                         ++generatedDropCapacity;++s.dropped;++s.handled;++s.next;s.deadlineStart.reset();s.capacityStart.reset();continue;
                                     }
+                                }else if(liveRealCapacity&&!s.realCapacityStart){
+                                    s.realCapacityStart=Clock::now();
                                 }
                                 return {State::Pending,optionalNow+2000};
                             }
                             if(privateTrace&&s.capacityStart)traceCpu("DisplayCapacityWait",batch.batch,optionalNow,elapsedMs(*s.capacityStart),&item);
+                            if(privateTrace&&s.realCapacityStart)traceCpu("DisplayCapacityWait",batch.batch,optionalNow,elapsedMs(*s.realCapacityStart),&item);
                             s.capacityStart.reset();
+                            s.realCapacityStart.reset();
                             const auto waited=elapsedMs(*s.deadlineStart);s.deadlineStart.reset();s.waitMs+=waited;flow->cpu(diagnostics::CpuStage::DeadlineWait,waited,host100ns());
                             if(privateTrace)traceCpu("DeadlineWait",batch.batch,optionalNow,waited,&item);
                             const bool deviationValid=!isCapture&&!isImage&&!fileAwaitingVideo&&!paused_;
