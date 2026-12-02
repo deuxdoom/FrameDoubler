@@ -7,7 +7,13 @@ DialogLayer {
     glyph: "folder"
     title: qsTr("보관함")
     dialogWidth: 680
+    // The bridge filters by kind and name; "more" grows the list by a page.
+    readonly property int pageSize: 100
     property var entries: []
+    property int total: 0
+    property bool more: false
+    property int limit: pageSize
+    property string kind: "all"
     property string query: ""
     property string gameTag: ""
     // The recording whose part is being chosen, and the chosen part in seconds.
@@ -15,21 +21,42 @@ DialogLayer {
     property real trimDuration: 0
     property real trimStart: 0
     property real trimEnd: 0
-    readonly property var visibleEntries: {
-        const q = archive.query.trim().toLowerCase()
-        return q.length === 0 ? archive.entries : archive.entries.filter(e => String(e.name).toLowerCase().indexOf(q) >= 0)
+    property var markers: []
+    property bool markerFile: false
+    function refresh() {
+        const page = framedoubler.captureArchive(archive.kind, archive.query.trim(), archive.limit) || {}
+        entries = page.entries || []
+        total = Number(page.total || 0)
+        more = page.more === true
+        gameTag = framedoubler.captureGameTag()
     }
-    function refresh() { entries = framedoubler.captureArchive(); gameTag = framedoubler.captureGameTag() }
+    function restart() { limit = pageSize; refresh() }
+    function kindName(kind) {
+        return kind === "replay" ? qsTr("리플레이") : kind === "screenshot" ? qsTr("스크린샷") : qsTr("녹화")
+    }
     function clock(s) { const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ":" + (r < 10 ? "0" : "") + r }
     function openTrim(entry) {
         if (archive.trimPath === entry.path) { archive.trimPath = ""; return }
         const seconds = Number(framedoubler.captureClipDuration(entry.path) || 0)
+        const found = seconds > 1 ? (framedoubler.captureClipMarkers(entry.path) || {}) : {}
+        archive.markerFile = found.file === true
+        archive.markers = (found.markers || []).filter(m => m.seconds <= seconds)
         archive.trimPath = seconds > 1 ? entry.path : ""
         archive.trimDuration = seconds
         archive.trimStart = 0
         archive.trimEnd = seconds
     }
-    onShownChanged: if (shown) refresh(); else trimPath = ""
+    // Moving one end past the other sends the other back to its own end.
+    function markStart(s) {
+        archive.trimStart = Math.max(0, Math.min(s, archive.trimDuration - 1))
+        if (archive.trimEnd < archive.trimStart + 1) archive.trimEnd = archive.trimDuration
+    }
+    function markEnd(s) {
+        archive.trimEnd = Math.min(archive.trimDuration, Math.max(s, 1))
+        if (archive.trimStart > archive.trimEnd - 1) archive.trimStart = 0
+    }
+    onShownChanged: if (shown) restart(); else trimPath = ""
+    Timer { id: searchDelay; interval: 250; onTriggered: archive.restart() }
     Connections {
         target: framedoubler
         ignoreUnknownSignals: true
@@ -54,6 +81,16 @@ DialogLayer {
     }
     DialogGroup {
         VRow {
+            label: qsTr("종류")
+            VSeg {
+                objectName: "archive-kind"
+                options: [{ id: "all", label: qsTr("전체") }, { id: "recording", label: qsTr("녹화") },
+                          { id: "replay", label: qsTr("리플레이") }, { id: "screenshot", label: qsTr("스크린샷") }]
+                current: archive.kind
+                onPicked: id => { archive.kind = id; archive.restart() }
+            }
+        }
+        VRow {
             label: qsTr("찾기")
             hint: qsTr("녹화·리플레이·스크린샷 이름에는 저장한 게임 프리셋 이름이 들어갑니다.")
             RowLayout {
@@ -63,14 +100,14 @@ DialogLayer {
                     objectName: "archive-search"
                     implicitWidth: 200
                     placeholder: qsTr("파일 이름이나 게임 이름")
-                    onTyped: text => archive.query = text
+                    onTyped: text => { archive.query = text; searchDelay.restart() }
                 }
                 VButton {
                     objectName: "archive-game"
                     visible: archive.gameTag.length > 0
                     ghost: true
                     text: archive.gameTag
-                    onClicked: { search.text = archive.gameTag; archive.query = archive.gameTag }
+                    onClicked: { search.text = archive.gameTag; archive.query = archive.gameTag; archive.restart() }
                 }
             }
         }
@@ -81,11 +118,11 @@ DialogLayer {
             label: qsTr("保存中…")
         }
         VRow {
-            visible: archive.visibleEntries.length === 0
-            label: archive.entries.length === 0 ? qsTr("저장한 녹화나 스크린샷이 없습니다.") : qsTr("찾는 파일이 없습니다.")
+            visible: archive.entries.length === 0
+            label: archive.query.trim().length > 0 || archive.kind !== "all" ? qsTr("찾는 파일이 없습니다.") : qsTr("저장한 녹화나 스크린샷이 없습니다.")
         }
         Repeater {
-            model: archive.visibleEntries
+            model: archive.entries
             ColumnLayout {
                 id: entry
                 required property var modelData
@@ -94,7 +131,7 @@ DialogLayer {
                 spacing: 4
                 VRow {
                     label: entry.modelData.name
-                    hint: entry.modelData.date + " · " + entry.modelData.size
+                    hint: archive.kindName(entry.modelData.kind) + " · " + entry.modelData.date + " · " + entry.modelData.size
                     RowLayout {
                         spacing: 6
                         VButton {
@@ -114,6 +151,58 @@ DialogLayer {
                     Layout.rightMargin: 12
                     Layout.bottomMargin: 8
                     spacing: 6
+                    Text { text: qsTr("마커"); color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 12 }
+                    Text {
+                        objectName: "archive-markers-empty"
+                        visible: archive.markers.length === 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: archive.markerFile ? qsTr("마커 파일에서 이 녹화에 쓸 수 있는 마커를 찾지 못했습니다.")
+                                                 : qsTr("이 녹화에는 마커가 없습니다. 녹화 중에 마커를 남기면 여기에서 고를 수 있습니다.")
+                        color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11
+                    }
+                    ListView {
+                        objectName: "archive-markers"
+                        visible: count > 0
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(count, 5) * (Theme.ctlHeight + 4)
+                        clip: true
+                        interactive: count > 5
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: entry.trimming ? archive.markers : []
+                        delegate: RowLayout {
+                            id: mark
+                            required property var modelData
+                            readonly property bool picked: modelData.seconds === archive.trimStart || modelData.seconds === archive.trimEnd
+                            width: ListView.view.width
+                            height: Theme.ctlHeight + 4
+                            spacing: 8
+                            Text {
+                                Layout.preferredWidth: 72
+                                text: mark.modelData.time
+                                color: mark.picked ? Theme.accent : Theme.t1
+                                font.family: Theme.fontMono; font.pixelSize: 12
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: mark.modelData.label
+                                color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 12
+                            }
+                            VButton {
+                                objectName: "archive-marker-start"
+                                ghost: true
+                                text: qsTr("시작으로")
+                                onClicked: archive.markStart(mark.modelData.seconds)
+                            }
+                            VButton {
+                                objectName: "archive-marker-end"
+                                ghost: true
+                                text: qsTr("끝으로")
+                                onClicked: archive.markEnd(mark.modelData.seconds)
+                            }
+                        }
+                    }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10
@@ -157,6 +246,16 @@ DialogLayer {
                         }
                     }
                 }
+            }
+        }
+        VRow {
+            visible: archive.more
+            label: qsTr("%1개 중 %2개를 표시했습니다.").arg(archive.total).arg(archive.entries.length)
+            VButton {
+                objectName: "archive-more"
+                ghost: true
+                text: qsTr("목록 더 보기")
+                onClicked: { archive.limit += archive.pageSize; archive.refresh() }
             }
         }
     }

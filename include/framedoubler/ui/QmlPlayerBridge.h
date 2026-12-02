@@ -1347,7 +1347,11 @@ public:
     Q_INVOKABLE void startRecording(const QString& source = QString());
     Q_INVOKABLE void startCompareRecording(int layout);
     Q_INVOKABLE bool addRecordingMarker();
-    Q_INVOKABLE QVariantList captureArchive() const;
+    // Newest first. kind: "all", "recording", "replay", "screenshot"; query matches the file name.
+    // Returns {entries, total, more}.
+    Q_INVOKABLE QVariantMap captureArchive(const QString& kind, const QString& query, int limit) const;
+    // A recording's markers file: {file: it exists, markers: [{seconds, time, label}]}.
+    Q_INVOKABLE QVariantMap captureClipMarkers(const QString& path) const;
     // The saved game preset of the capture, ready for file names ("" when none).
     Q_INVOKABLE QString captureGameTag() const;
     Q_INVOKABLE double captureClipDuration(const QString& path) const;

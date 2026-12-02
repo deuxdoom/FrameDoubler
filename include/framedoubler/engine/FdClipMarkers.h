@@ -96,6 +96,55 @@ inline std::string fileText(std::string_view recordingName, std::vector<Marker> 
     return out;
 }
 
+// A time at the start of `text`: "H:MM:SS" or "M:SS", any tenths after a dot, then a space or the
+// end. `used` is the length read.
+inline bool parseTime(std::string_view text, double& seconds, std::size_t& used) {
+    const auto digit = [&](std::size_t k) { return k < text.size() && text[k] >= '0' && text[k] <= '9'; };
+    std::size_t i = 0;
+    int groups[3]{};
+    int count = 0;
+    for (;;) {
+        const std::size_t start = i;
+        int value = 0;
+        while (digit(i) && i - start < 2) value = value * 10 + (text[i++] - '0');
+        const std::size_t width = i - start;
+        if (width == 0 || digit(i) || (count > 0 && (width != 2 || value >= 60))) return false;
+        groups[count++] = value;
+        if (count == 3 || i >= text.size() || text[i] != ':') break;
+        ++i;
+    }
+    if (count < 2) return false;
+    double fraction = 0, scale = 0.1;
+    if (i < text.size() && text[i] == '.') {
+        const std::size_t start = ++i;
+        for (; digit(i); ++i, scale /= 10) fraction += (text[i] - '0') * scale;
+        if (i == start) return false;
+    }
+    if (i < text.size() && text[i] != ' ' && text[i] != '\t') return false;
+    seconds = (count == 3 ? groups[0] * 3600.0 + groups[1] * 60.0 + groups[2] : groups[0] * 60.0 + groups[1]) + fraction;
+    used = i;
+    return true;
+}
+
+// The markers in a markers file, by time. Lines that do not start with a time (the first one, or
+// anything added by hand) are skipped; a BOM or "\n" line ends from an editor are fine.
+inline std::vector<Marker> parseFileText(std::string_view text) {
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+    std::vector<Marker> out;
+    while (!text.empty() && out.size() < kMaxMarkers) {
+        const auto end = text.find('\n');
+        auto line = text.substr(0, end);
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        double seconds = 0;
+        std::size_t used = 0;
+        if (parseTime(line, seconds, used)) out.push_back({seconds, cleanLabel(line.substr(used))});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Marker& a, const Marker& b) { return a.seconds < b.seconds; });
+    return out;
+}
+
 // "clip.mp4" -> "clip-markers.txt" (the extension is the last dot after the last separator; a name
 // without one keeps all of it). Only the name: the folder is the recording's own.
 inline std::string sidecarName(std::string_view recordingName) {

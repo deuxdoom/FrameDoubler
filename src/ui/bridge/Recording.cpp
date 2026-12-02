@@ -4,6 +4,7 @@
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/engine/ClipTrim.h"
 #include <QPointer>
+#include <QRegularExpression>
 #include <thread>
 
 namespace framedoubler::ui {
@@ -142,30 +143,60 @@ QStringList captureArtifactPatterns(bool videos) {
 }
 }
 
-QVariantList QmlPlayerBridge::captureArchive() const {
+QVariantMap QmlPlayerBridge::captureArchive(const QString& kind, const QString& query, int limit) const {
     QFileInfoList files;
     const auto collect = [&](const QString& directory, bool videos) {
         if (directory.isEmpty()) return;
         files.append(QDir(directory).entryInfoList(captureArtifactPatterns(videos), QDir::Files | QDir::NoSymLinks, QDir::Time));
     };
-    collect(recordingDirectory(), true);
-    collect(screenshotDirectory(), false);
+    if (kind != QLatin1String("screenshot")) collect(recordingDirectory(), true);
+    if (kind == QLatin1String("all") || kind == QLatin1String("screenshot")) collect(screenshotDirectory(), false);
     std::stable_sort(files.begin(), files.end(), [](const QFileInfo& a, const QFileInfo& b) {
         return a.lastModified() > b.lastModified();
     });
     const auto live = impl_->engine.recordingSnapshot();
-    const QString active = live.active || live.finishing ? QString::fromStdWString(live.path) : QString();
+    const QString active = live.active || live.finishing ? QDir::fromNativeSeparators(QString::fromStdWString(live.path)) : QString();
+    // Replays are named "<prefix>[-game]-Replay-<stamp>" (LiveRecorder).
+    static const QRegularExpression replayName(QStringLiteral("-Replay-\\d{4}-\\d{2}-\\d{2}-\\d{6}"));
+    const QString needle = query.trimmed();
+    limit = std::clamp(limit, 1, 10000);
     QVariantList entries;
+    int total = 0;
     for (const auto& file : files) {
-        if (entries.size() >= 100) break;
         const auto path = file.absoluteFilePath();
-        if (QDir::fromNativeSeparators(active).compare(path, Qt::CaseInsensitive) == 0) continue;
-        entries.emplaceBack(QVariantMap{{"name", file.fileName()}, {"path", path},
-                                         {"video", file.suffix().compare(QStringLiteral("mp4"), Qt::CaseInsensitive) == 0},
+        if (!active.isEmpty() && active.compare(path, Qt::CaseInsensitive) == 0) continue;
+        const bool video = file.suffix().compare(QStringLiteral("mp4"), Qt::CaseInsensitive) == 0;
+        const QString type = !video ? QStringLiteral("screenshot") :
+                             replayName.match(file.fileName()).hasMatch() ? QStringLiteral("replay") : QStringLiteral("recording");
+        if (kind != QLatin1String("all") && kind != type) continue;
+        if (!needle.isEmpty() && !file.fileName().contains(needle, Qt::CaseInsensitive)) continue;
+        if (++total > limit) continue;
+        entries.emplaceBack(QVariantMap{{"name", file.fileName()}, {"path", path}, {"video", video}, {"kind", type},
                                          {"date", QLocale().toString(file.lastModified(), QLocale::ShortFormat)},
                                          {"size", QLocale().formattedDataSize(file.size())}});
     }
-    return entries;
+    return {{"entries", entries}, {"total", total}, {"more", total > limit}};
+}
+
+QVariantMap QmlPlayerBridge::captureClipMarkers(const QString& path) const {
+    QVariantMap out{{"file", false}, {"markers", QVariantList{}}};
+    const QFileInfo clip(path);
+    if (!clip.isFile() || clip.isSymLink() || clip.dir().canonicalPath() != QDir(recordingDirectory()).canonicalPath() ||
+        !QDir::match(captureArtifactPatterns(true), clip.fileName())) return out;
+    const QFileInfo info(clip.dir().filePath(QString::fromStdString(engine::clipmarks::sidecarName(clip.fileName().toStdString()))));
+    if (!info.exists()) return out;
+    out["file"] = true;
+    // 500 markers fit in well under 64 KiB; anything far larger is not ours.
+    QFile sidecar(info.absoluteFilePath());
+    if (!info.isFile() || info.isSymLink() || info.size() > (1 << 20) || !sidecar.open(QIODevice::ReadOnly)) return out;
+    const QByteArray text = sidecar.readAll();
+    QVariantList markers;
+    for (const auto& marker : engine::clipmarks::parseFileText(std::string_view(text.constData(), size_t(text.size()))))
+        markers.append(QVariantMap{{"seconds", marker.seconds},
+                                   {"time", QString::fromStdString(engine::clipmarks::timeText(marker.seconds))},
+                                   {"label", QString::fromStdString(marker.label)}});
+    out["markers"] = markers;
+    return out;
 }
 
 QString QmlPlayerBridge::captureGameTag() const {
