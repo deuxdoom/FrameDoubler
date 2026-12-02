@@ -1045,6 +1045,14 @@ Window {
         anchors.rightMargin: 18
         anchors.bottomMargin: 44
     }
+    // Simple mode and fullscreen have no status strip: the saving state sits on the picture.
+    FdCaptureSaveBadge {
+        z: 61
+        wanted: !root.onboardingActive && (root.shownPage === "min" || root.fullscreen)
+        expanded: dock.opened || fullBar.shown
+        x: videoHost.x + videoHost.width - width - 12
+        y: videoHost.y + 12
+    }
 
     // Motion probe (G0.5, --motion-probe): starts one motion 800 ms after load and logs
     // "motion-probe,<name>,<ms>,<value>" every frame for a second, to line up against the

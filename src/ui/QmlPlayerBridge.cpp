@@ -421,6 +421,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             state["active"]=live.active;
             state["failed"]=live.failed;
             state["finishing"]=live.finishing;
+            state["writing"]=live.fileSeconds>0;
             state["stoppedForDiskSpace"]=live.stoppedForDiskSpace;
             state["remainingSeconds"]=live.active&&live.usableDiskBytes&&live.diskBytesPerSecond
                 ?double(*live.usableDiskBytes/live.diskBytesPerSecond):-1.0;

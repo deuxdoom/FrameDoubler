@@ -4,7 +4,9 @@ import QtQuick.Layouts
 Rectangle {
     id: card
     property int lastSaved: 0
+    property int lastReplay: 0
     property string path: ""
+    property bool replay: false
     readonly property bool videoCover: visible
     readonly property int coverRadius: radius
     width: 348
@@ -14,6 +16,12 @@ Rectangle {
     border.color: Theme.stroke
     visible: false
 
+    function present(path, replay) {
+        card.path = path
+        card.replay = replay
+        card.visible = path.length > 0
+        disappear.restart()
+    }
     Connections {
         target: framedoubler
         function onRecordingChanged() {
@@ -21,9 +29,14 @@ Rectangle {
             const count = Number(state.saved || 0)
             if (count <= card.lastSaved) return
             card.lastSaved = count
-            card.path = String(state.savedPath || "")
-            card.visible = card.path.length > 0
-            disappear.restart()
+            card.present(String(state.savedPath || ""), false)
+        }
+        function onReplayChanged() {
+            const state = framedoubler.replayState
+            const count = Number(state.saved || 0)
+            if (count <= card.lastReplay) return
+            card.lastReplay = count
+            card.present(String(state.path || ""), true)
         }
     }
     Timer { id: disappear; interval: 9000; onTriggered: if (!hover.hovered) card.visible = false }
@@ -35,7 +48,8 @@ Rectangle {
         width: parent.width - 28
         spacing: 7
         Text {
-            text: qsTr("녹화 저장됨")
+            objectName: "recording-saved-title"
+            text: card.replay ? qsTr("리플레이 저장됨") : qsTr("녹화 저장됨")
             color: Theme.t1
             font.family: Theme.fontUi
             font.pixelSize: Theme.fsBody

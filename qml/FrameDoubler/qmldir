@@ -111,3 +111,4 @@ FdQuickSetupDialog 1.0 FdQuickSetupDialog.qml
 FdUpdateDialog 1.0 FdUpdateDialog.qml
 FdSignalAdvice 1.0 FdSignalAdvice.qml
 FdCaptureStatePill 1.0 FdCaptureStatePill.qml
+FdCaptureSaveBadge 1.0 FdCaptureSaveBadge.qml
