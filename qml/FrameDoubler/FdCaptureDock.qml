@@ -322,6 +322,14 @@ Rectangle {
                 enabled: !dock.replay.saving
                 onClicked: framedoubler.saveReplay("capture-dock")
             }
+            DockButton {
+                objectName: "capture-dock-marker"
+                visible: dock.recording.active === true || dock.recording.finishing === true
+                enabled: dock.recording.active === true && dock.recording.writing === true
+                iconName: "flag"
+                tip: qsTr("클립 마커 추가") + (framedoubler.shortcuts.clipMarker ? " · " + framedoubler.shortcuts.clipMarker : "")
+                onClicked: framedoubler.addRecordingMarker()
+            }
         }
 
         RowLayout {

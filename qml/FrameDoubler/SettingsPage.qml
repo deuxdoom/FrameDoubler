@@ -1237,6 +1237,7 @@ VPage {
                                 { id: "screenshot", a: qsTr("截图") },
                                 { id: "record", a: qsTr("开始 / 停止录制") },
                                 { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 播放」开启即时回放") },
+                                { id: "clipMarker", a: qsTr("클립 마커 추가") },
                                 { id: "fullscreenStats", a: qsTr("显示 / 隐藏全屏帧率") },
                                 { id: "latencyToggle", a: qsTr("지연 시간 표시 켜기 / 끄기") },
                                 { id: "toggleMode", a: qsTr("切换极简 / 专业") }

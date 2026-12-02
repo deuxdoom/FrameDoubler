@@ -417,6 +417,10 @@ Window {
         replaySaving: framedoubler.replayState.saving === true
         replayHint: framedoubler.replayState.hint || ""
         onRequestReplay: framedoubler.saveReplay("simple-dock")
+        markerVisible: framedoubler.recordingState.active === true || framedoubler.recordingState.finishing === true
+        markerAvailable: framedoubler.recordingState.active === true && framedoubler.recordingState.writing === true
+        markerShortcut: framedoubler.shortcuts.clipMarker
+        onRequestMarker: framedoubler.addRecordingMarker()
     }
 
 
@@ -794,6 +798,12 @@ Window {
     Shortcut { sequence: framedoubler.shortcuts.screenshot; onActivated: framedoubler.takeScreenshot() }
     Shortcut { sequence: framedoubler.shortcuts.record; autoRepeat: false; onActivated: framedoubler.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
     Shortcut { sequence: framedoubler.shortcuts.replay; autoRepeat: false; onActivated: framedoubler.saveReplay("shortcut") }
+    Shortcut {
+        sequence: framedoubler.shortcuts.clipMarker
+        enabled: framedoubler.recordingState.active === true && framedoubler.recordingState.writing === true
+        autoRepeat: false
+        onActivated: framedoubler.addRecordingMarker()
+    }
     Shortcut { sequences: ["F12", "Alt+Return", "Alt+Enter"]; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"

@@ -611,6 +611,7 @@ VPage {
                 ghost: true
                 iconName: framedoubler.recording ? "flag" : "folder"
                 tip: framedoubler.recording ? qsTr("클립 마커 추가") : qsTr("보관함")
+                enabled: !framedoubler.recording || framedoubler.recordingState.writing === true
                 Accessible.name: tip
                 onClicked: {
                     if (framedoubler.recording) framedoubler.addRecordingMarker()

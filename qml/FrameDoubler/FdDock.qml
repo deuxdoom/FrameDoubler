@@ -24,6 +24,10 @@ Item {
     property bool replaySaving: false
     property string replayHint: ""
     signal requestReplay()
+    property bool markerVisible: false
+    property bool markerAvailable: false
+    property string markerShortcut: ""
+    signal requestMarker()
 
     property bool simpleMode: false
     property bool pinned: false
@@ -238,6 +242,14 @@ Item {
                 enabled: !dockRoot.replaySaving
                 tip: dockRoot.replayHint || qsTr("리플레이 저장")
                 onClicked: dockRoot.requestReplay()
+            }
+            VButton {
+                objectName: "fd-dock-marker"
+                visible: dockRoot.simpleMode && dockRoot.markerVisible
+                enabled: dockRoot.markerAvailable
+                ghost: true; icon: true; iconName: "flag"
+                tip: qsTr("클립 마커 추가") + (dockRoot.markerShortcut ? " · " + dockRoot.markerShortcut : "")
+                onClicked: dockRoot.requestMarker()
             }
 
             // Show the fullscreen control pill again.
