@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +43,18 @@ inline CaptureSampleStats inspectCapturePcm(float* samples,size_t count){
     }
     return stats;
 }
+// Per-channel peak meter that falls about 20 dB/s, read a few times a second.
+struct LevelMeter {
+    std::array<float,8> level{};
+    int64_t at=0; // 100 ns
+    static float fall(int64_t from,int64_t to){return from&&to>from?float(std::exp(-double(to-from)/4.34e6)):1.f;}
+    void add(const float* samples,size_t frames,unsigned channels,int64_t now){
+        const float k=fall(at,now);for(auto& v:level)v*=k;at=now;
+        const unsigned n=std::min(channels,8u);
+        for(size_t f=0;f<frames;++f)for(unsigned c=0;c<n;++c)level[c]=std::max(level[c],std::abs(samples[f*channels+c]));
+    }
+    std::array<float,8> read(int64_t now)const{auto out=level;const float k=fall(at,now);for(auto& v:out)v*=k;return out;}
+};
 // Device-clock evidence, not unfilled writable capacity. An empty software
 // pull with queued endpoint PCM does not alter the following waveform.
 class LiveAudioGapTracker {

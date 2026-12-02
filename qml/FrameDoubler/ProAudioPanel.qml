@@ -9,6 +9,11 @@ ColumnLayout {
     id: audioCol
     Layout.fillWidth: true
     spacing: 6
+    VEyebrow { text: qsTr("신호 레벨"); visible: framedoubler.sourceKind === "capture" && !FdFavorites.filtering }
+    VGroup {
+        visible: framedoubler.sourceKind === "capture" && !FdFavorites.filtering
+        FdAudioMeters { Layout.fillWidth: true }
+    }
     VGroup {
         VRow {
             favoriteKey: "audio.volume"

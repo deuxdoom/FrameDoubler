@@ -101,6 +101,7 @@ FdRecordingSetupDialog 1.0 FdRecordingSetupDialog.qml
 FdCaptureArchiveDialog 1.0 FdCaptureArchiveDialog.qml
 FdRecordingSaved 1.0 FdRecordingSaved.qml
 FdSoundProfile 1.0 FdSoundProfile.qml
+FdAudioMeters 1.0 FdAudioMeters.qml
 FdMicFiltersDialog 1.0 FdMicFiltersDialog.qml
 FdSection 1.0 FdSection.qml
 FdToolTile 1.0 FdToolTile.qml

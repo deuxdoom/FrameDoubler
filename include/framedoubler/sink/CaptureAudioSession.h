@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <mmreg.h>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -18,6 +19,9 @@ struct CaptureAudioState {
     // Card-side bitstream state when the source reports it (-1 unknown, 0x14 Dolby).
     int sourceAudioFormat=-1;bool passthroughArmed=false;
     std::wstring notice; // What the user can fix when the input cannot deliver.
+    // Decaying peaks (linear) for the UI: the capture input before volume and
+    // mute, and what the output device receives.
+    std::array<float,8> inputLevels{},outputLevels{};
     double compensationMs=0,bufferedMs=0,bufferHighWaterMs=0,endpointBufferedMs=0;
     double driftCorrectionPpm=0;
     uint64_t recoveryDiscardedFrames=0;

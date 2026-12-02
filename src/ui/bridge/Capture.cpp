@@ -1,4 +1,7 @@
 // QML bridge: Capture responsibilities.
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include "framedoubler/source/AverMediaDolby.h"
 #include "framedoubler/source/FdCaptureDevicePick.h"
 #include "framedoubler/source/FdCaptureSharper.h"
@@ -361,6 +364,42 @@ QString QmlPlayerBridge::captureAudioFormatText() const {
     const auto codec = QString::fromStdWString(audio.inputBitstream);
     if (codec.startsWith(QStringLiteral("DTS"))) return QStringLiteral("DTS %1").arg(layout);
     return tr("돌비 %1").arg(layout) + QStringLiteral(" · ") + codec;
+}
+// One bar per channel, named by the speaker mask; level 0..1 spans -60..0 dBFS.
+static QVariantList meterChannels(const std::array<float, 8>& levels, unsigned channels, uint32_t mask) {
+    static const char* const names[] = {"L", "R", "C", "LFE", "Lb", "Rb", "Lc", "Rc", "Cb", "Ls", "Rs"};
+    QVariantList out;
+    unsigned bit = 0;
+    for (unsigned c = 0; c < std::min(channels, 8u); ++c) {
+        while (mask && bit < 32 && !(mask & (1u << bit))) ++bit;
+        const QString label = mask && bit < std::size(names) ? QString::fromLatin1(names[bit]) : QString::number(c + 1);
+        if (mask) ++bit;
+        const double db = levels[c] > 0.0f ? 20.0 * std::log10(double(levels[c])) : -120.0;
+        out.append(QVariantMap{{"label", label}, {"level", std::clamp((db + 60.0) / 60.0, 0.0, 1.0)}, {"db", db}});
+    }
+    return out;
+}
+// Capture input before volume and mute, and the signal the PC output receives.
+QVariantMap QmlPlayerBridge::captureAudioMeters() const {
+    const auto& s = impl_->snapshot;
+    const auto& audio = s.captureAudio;
+    const bool live = s.capture && s.running && audio.available && audio.inputChannels > 0;
+    QVariantMap meters{{"format", captureAudioFormatText()}};
+    QString input;
+    if (!live) input = tr("오디오를 받지 못하고 있습니다");
+    else if (audio.sourceAudioFormat == source::avermedia::kChipFormatNonPcm && audio.inputBitstream.empty())
+        input = tr("돌비 신호를 PCM으로 읽지 못해 레벨을 잴 수 없습니다");
+    else if (*std::max_element(audio.inputLevels.begin(), audio.inputLevels.end()) < 0.001f) input = tr("무음");
+    meters["input"] = live ? meterChannels(audio.inputLevels, audio.inputChannels, audio.inputChannelMask) : QVariantList{};
+    meters["inputState"] = input;
+    QString output;
+    if (!impl_->prefBool("captureAudioMonitor", true)) output = tr("PC에서 듣기가 꺼져 있습니다");
+    else if (s.muted) output = tr("静音");
+    else if (live && !audio.outputChannels) output = tr("PC 출력 장치가 열려 있지 않습니다");
+    const bool playing = live && output.isEmpty();
+    meters["output"] = playing ? meterChannels(audio.outputLevels, audio.outputChannels, audio.outputChannelMask) : QVariantList{};
+    meters["outputState"] = output;
+    return meters;
 }
 bool QmlPlayerBridge::captureVirtualAudioInstalled() const { return impl_->captureVirtualAudioInstalled; }
 static bool captureVirtualAudioRemovalBlockedBy(const engine::PlayerSnapshot& snapshot) {

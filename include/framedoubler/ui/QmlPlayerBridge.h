@@ -175,6 +175,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString captureMagewellStatus READ captureMagewellStatus NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureBitstreamHint READ captureBitstreamHint NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureAudioFormatText READ captureAudioFormatText NOTIFY snapshotChanged)
+    Q_PROPERTY(QVariantMap captureAudioMeters READ captureAudioMeters NOTIFY snapshotChanged)
 
     // Shell preferences that are not enhancement settings: screenshot folder,
     // audio output. Stored in <data>/qml-preferences.v1.json and
@@ -741,6 +742,7 @@ public:
     QString captureMagewellStatus() const;
     QString captureBitstreamHint() const;
     QString captureAudioFormatText() const;
+    QVariantMap captureAudioMeters() const;
     void setCaptureForceSdr(bool value);
     bool captureFlipVertical() const;
     void setCaptureFlipVertical(bool value);

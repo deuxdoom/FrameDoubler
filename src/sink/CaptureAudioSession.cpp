@@ -58,6 +58,7 @@ struct CaptureAudioSession::Impl : AudioPcmSource {
     ArrivalClockMapping ingressClock;
     int64_t lastArrival=0;
     CaptureAudioState state;
+    LevelMeter inputMeter,outputMeter;
     std::thread thread;
     static constexpr double maxAutoDelayMs=1500,maxQueuedMs=2000;
     double queuedMs()const{return 1000.0*(pcm.size()/layout.channels)/kAudioRate+1000.0*(inputBytes+convertingBytes)/format.nAvgBytesPerSec;}
@@ -81,7 +82,10 @@ struct CaptureAudioSession::Impl : AudioPcmSource {
     }
     std::optional<double> lastPullEndPtsMs()const override{return pullEnd;}
     bool padUnderruns()const override{return false;}
-    void observeRenderedPcm(const float* samples,size_t frames,unsigned channels,unsigned padding)override{recording.rendered(samples,frames,channels,padding);}
+    void observeRenderedPcm(const float* samples,size_t frames,unsigned channels,unsigned padding)override{
+        recording.rendered(samples,frames,channels,padding);
+        std::lock_guard lock(mutex);outputMeter.add(samples,frames,channels,hostTime());
+    }
     void run(){
         AudioRenderer renderer;
         bool endpointReady=false,tapOnly=false;int64_t retryAt=0;
@@ -264,6 +268,7 @@ struct CaptureAudioSession::Impl : AudioPcmSource {
                     std::lock_guard lock(mutex);
                     state.invalidPaddingSamples+=invalidPadding;state.nonFiniteSamples+=stats.nonFinite;
                     state.overRangeSamples+=stats.overRange;state.inputPeak=std::max<double>(state.inputPeak,stats.peak);
+                    inputMeter.add(converted.data(),size_t(count),layout.channels,hostTime());
                 }
                 const auto sampleLogTime=hostTime();
                 heldPadding+=invalidPadding;heldNonFinite+=stats.nonFinite;heldOverRange+=stats.overRange;
@@ -529,5 +534,8 @@ void CaptureAudioSession::videoPresented(double pts,int64_t time,std::optional<i
 void CaptureAudioSession::videoReset(bool resetAudio){std::lock_guard lock(p_->mutex);p_->haveVideo=false;if(resetAudio&&p_->mode==0)p_->pendingReset=true;p_->wake.notify_all();}
 void CaptureAudioSession::setGain(float value){p_->gain=clampAudioGain(value);}
 void CaptureAudioSession::setSync(unsigned mode,int offset){p_->mode=std::min(mode,2u);p_->offset=std::clamp(offset,-250,250);}
-CaptureAudioState CaptureAudioSession::snapshot()const{std::lock_guard lock(p_->mutex);return p_->state;}
+CaptureAudioState CaptureAudioSession::snapshot()const{
+    std::lock_guard lock(p_->mutex);auto state=p_->state;const auto now=hostTime();
+    state.inputLevels=p_->inputMeter.read(now);state.outputLevels=p_->outputMeter.read(now);return state;
+}
 }
