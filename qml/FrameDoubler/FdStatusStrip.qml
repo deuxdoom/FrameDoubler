@@ -126,7 +126,7 @@ Rectangle {
             icon: "camera"
             tint: Theme.err
             label: rec.active === true || rec.finishing === true ? qsTr("녹화") : qsTr("리플레이")
-            mono: writing
+            mono: false
             value: rec.finishing === true ? qsTr("마무리 중")
                  : rec.active === true ? (writing ? strip.clock(strip.recordSeconds) + (strip.remainingSeconds < 0 ? ""
                        : " · " + qsTr("剩余约 %1").arg(strip.clock(Math.floor(strip.remainingSeconds)))) : qsTr("준비 중"))

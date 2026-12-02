@@ -57,7 +57,7 @@ Rectangle {
             objectName: "capture-save-text"
             text: badge.detail
             color: Theme.t1
-            font.family: badge.phase === "recording" ? Theme.fontMono : Theme.fontUi
+            font.family: Theme.fontUi
             font.pixelSize: 12
         }
     }
