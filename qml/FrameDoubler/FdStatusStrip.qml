@@ -30,6 +30,8 @@ Rectangle {
         property string label
         property string value
         property color tint: Theme.t3
+        property color valueColor: Theme.t1
+        property bool mono: true
         readonly property bool known: value !== "" && value !== "—"
         spacing: 6
         VIcon { name: cell.icon; size: 13; color: cell.known ? cell.tint : Theme.t3; anchors.verticalCenter: parent.verticalCenter }
@@ -42,8 +44,8 @@ Rectangle {
         }
         Text {
             text: cell.known ? cell.value : "—"
-            color: cell.known ? Theme.t1 : Theme.t3
-            font.family: Theme.fontMono
+            color: cell.known ? cell.valueColor : Theme.t3
+            font.family: cell.mono ? Theme.fontMono : Theme.fontUi
             font.pixelSize: 12
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -61,7 +63,12 @@ Rectangle {
             icon: "video"
             tint: "#8CDBD9"
             label: qsTr("캡처")
-            value: framedoubler.hasSource ? (framedoubler.sourceFormatText.length > 0 ? framedoubler.sourceFormatText : framedoubler.sourceSummary) : "—"
+            value: framedoubler.captureState === "live" || framedoubler.captureState === "black"
+                   ? (framedoubler.sourceFormatText.length > 0 ? framedoubler.sourceFormatText : framedoubler.sourceSummary)
+                   : framedoubler.captureState === "idle" ? "—" : framedoubler.captureStateText
+            mono: framedoubler.captureState === "live" || framedoubler.captureState === "black"
+            valueColor: framedoubler.captureStateLevel === "err" ? Theme.err
+                        : framedoubler.captureStateLevel === "warn" && framedoubler.captureState !== "black" ? Theme.warn : Theme.t1
         }
         Gap {}
         Item2 {

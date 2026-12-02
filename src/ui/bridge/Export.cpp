@@ -1,5 +1,6 @@
 // QML bridge: Export responsibilities.
 #include "../QmlPlayerBridge_p.h"
+#include "framedoubler/ui/DiagnosticRedaction.h"
 
 namespace framedoubler::ui {
 void QmlPlayerBridge::pollScreenshot() {
@@ -269,7 +270,25 @@ QString QmlPlayerBridge::diagnosticsReport() const {
     // Engine-reported values only. A diagnostic that guesses is worse than none.
     const auto& s = impl_->snapshot;
     QStringList lines;
+    lines << QStringLiteral("FrameDoubler %1").arg(version());
     lines << tr("状态: %1").arg(uiText(s.status));
+    if (s.capture || sourceKind() == QLatin1String("capture") || captureState() == QLatin1String("failed")) {
+        lines << tr("캡처 상태: %1").arg(captureStateText());
+        if (s.captureReconnectAttempts) lines << tr("다시 연결 시도: %1회").arg(s.captureReconnectAttempts);
+        if (!sourceName().isEmpty()) lines << tr("캡처 장치: %1").arg(sourceName());
+        if (!sourceFormatText().isEmpty()) lines << tr("입력 형식: %1").arg(sourceFormatText());
+        if (!captureAudioFormatText().isEmpty()) lines << tr("캡처 오디오: %1").arg(captureAudioFormatText());
+        if (!s.captureAudio.notice.empty()) lines << tr("오디오 안내: %1").arg(uiText(s.captureAudio.notice));
+    }
+    if (s.running && !s.image) {
+        const QString backend = s.applied.frameGenerationBackend == engine::FrameGenerationBackend::Vfg ? QStringLiteral("NVIDIA VFG") : tr("DLSS");
+        lines << (s.applied.multiplier > 1 ? tr("补帧 %1X · %2").arg(s.applied.multiplier).arg(backend) : tr("未补帧"));
+        const bool dedup = engine::currentContentRate(settings().content) != engine::ContentRate::Transport;
+        lines << tr("중복 프레임 제거: %1").arg(dedup ? tr("开") : tr("关"));
+    }
+    if (impl_->displayRefreshHz > 0)
+        lines << tr("화면: %1 Hz · Windows HDR %2").arg(impl_->displayRefreshHz, 0, 'f', 2)
+                     .arg(impl_->displayHdr > 0 ? tr("开") : impl_->displayHdr == 0 ? tr("关") : tr("未知"));
     lines << tr("源: %1x%2 旋转 %3° 标称 %4 fps")
                  .arg(s.sourceWidth).arg(s.sourceHeight).arg(s.sourceRotationDegrees)
                  .arg(s.nominalSourceFps, 0, 'f', 2);
@@ -287,7 +306,7 @@ QString QmlPlayerBridge::diagnosticsReport() const {
     if (!s.backendWarning.empty()) lines << tr("后端告警: %1").arg(uiText(s.backendWarning));
     if (!s.colorStatus.empty()) lines << tr("色彩: %1").arg(uiText(s.colorStatus));
     if (!s.videoHdrStatus.empty()) lines << tr("Video HDR: %1").arg(uiText(s.videoHdrStatus));
-    return lines.join(QLatin1Char('\n'));
+    return QString::fromStdString(redactDiagnostics(lines.join(QLatin1Char('\n')).toStdString()));
 }
 
 

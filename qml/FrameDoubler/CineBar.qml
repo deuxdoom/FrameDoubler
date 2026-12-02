@@ -458,7 +458,8 @@ Rectangle {
                 onClicked: presetMenu.openAt(this, "up")
                 Rectangle {
                     width: 7; height: 7; radius: 3.5
-                    color: framedoubler.failed ? Theme.err : framedoubler.captureRecovering ? Theme.warn : Theme.ok
+                    color: framedoubler.failed || framedoubler.captureStateLevel === "err" ? Theme.err
+                           : framedoubler.captureStateLevel === "warn" ? Theme.warn : Theme.ok
                 }
             }
 

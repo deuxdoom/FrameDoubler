@@ -79,37 +79,11 @@ VPage {
         TapHandler {
             id: stageTap
             objectName: "min-connect"
-            enabled: !framedoubler.hasSource && framedoubler.liveOpeningText.length === 0
+            enabled: !framedoubler.hasSource && framedoubler.captureState === "idle"
             onTapped: framedoubler.openCaptureDialog()
         }
-        // A capture session that is still connecting: a pill in the middle of the (still black)
-        // picture, cut out of the native video.
-        Rectangle {
-            objectName: "min-live-opening"
-            readonly property bool videoCover: true
-            property real coverRadius: height / 2
-            visible: framedoubler.liveOpeningText.length > 0
-            anchors.centerIn: parent
-            width: openingRow.implicitWidth + 32
-            height: 40
-            radius: height / 2
-            color: Theme.shade(22, 22, 26, 0.92)
-            border.width: 1
-            border.color: Theme.stroke2
-            Row {
-                id: openingRow
-                anchors.centerIn: parent
-                spacing: 10
-                VSpinner { anchors.verticalCenter: parent.verticalCenter }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: framedoubler.liveOpeningText
-                    color: Theme.t1
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fsBody
-                }
-            }
-        }
+        // Connecting, no signal, recovering or lost: one pill in the middle of the picture.
+        FdCaptureStatePill { objectName: "min-capture-state"; anchors.centerIn: parent }
     }
 
     // Report the picture's aspect upward so the window can snap to it.

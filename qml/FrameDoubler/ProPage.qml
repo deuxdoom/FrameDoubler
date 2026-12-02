@@ -336,7 +336,8 @@ VPage {
             VTag {
                 id: formatTag
                 objectName: "pro-format-tag"
-                text: framedoubler.sourceFormatText.length > 0 ? framedoubler.sourceFormatText : qsTr("未打开")
+                text: (framedoubler.captureState === "live" || framedoubler.captureState === "black") && framedoubler.sourceFormatText.length > 0
+                      ? framedoubler.sourceFormatText : framedoubler.captureStateText
                 visible: framedoubler.openingSource !== true || framedoubler.sourceFormatText.length > 0
                 Layout.maximumWidth: sourceLoading.visible ? sourceInfo.formatLimit : Infinity
                 elideText: sourceLoading.visible
@@ -717,29 +718,53 @@ VPage {
             }
             // FrameDoubler empty state (assets/ui/02-capture-connect): the two inputs, one click away.
             Column {
+                id: emptyState
                 anchors.centerIn: parent
                 visible: !framedoubler.hasSource
                 spacing: 16
+                readonly property bool lost: framedoubler.captureState === "failed"
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: framedoubler.statusText
-                    color: Theme.t3
+                    text: emptyState.lost ? framedoubler.captureStateText : framedoubler.statusText
+                    color: emptyState.lost ? Theme.err : Theme.t3
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fsH3
+                }
+                Text {
+                    objectName: "pro-empty-hint"
+                    visible: emptyState.lost
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(420, emptyState.parent ? emptyState.parent.width - 48 : 420)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: framedoubler.captureStateHint
+                    color: Theme.t2
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fsBody
                 }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 10
                     visible: !framedoubler.openingSource
                     VButton {
-                        objectName: "pro-empty-capture"
+                        objectName: "pro-empty-reconnect"
+                        visible: emptyState.lost && framedoubler.hasCaptureSession
                         primary: true
+                        iconName: "refresh"
+                        text: qsTr("다시 연결")
+                        onClicked: framedoubler.resumeCaptureSession()
+                    }
+                    VButton {
+                        objectName: "pro-empty-capture"
+                        primary: !(emptyState.lost && framedoubler.hasCaptureSession)
                         iconName: "video"
                         text: qsTr("캡처 카드 연결")
                         onClicked: framedoubler.openCaptureDialog()
                     }
                 }
             }
+            // Over a running session: no signal or recovering.
+            FdCaptureStatePill { objectName: "pro-capture-state"; runningOnly: true; anchors.centerIn: parent }
         }
 
         // Transport controls; source/output details are in the header.
@@ -2366,7 +2391,12 @@ VPage {
                 Layout.fillWidth: true
                 Layout.margins: insp.height < 240 ? 6 : 10
                 spacing: 8
-                VDot { Layout.alignment: Qt.AlignTop; Layout.topMargin: 5; off: !framedoubler.running; warn: framedoubler.captureRecovering; err: framedoubler.failed }
+                VDot {
+                    Layout.alignment: Qt.AlignTop; Layout.topMargin: 5
+                    off: !framedoubler.running && !framedoubler.failed
+                    warn: framedoubler.captureStateLevel === "warn"
+                    err: framedoubler.failed
+                }
                 Text {
                     id: inspectorStatus
                     objectName: "pro-inspector-status"

@@ -11,10 +11,12 @@ VPage {
     readonly property bool compact: height < 560
 
     // --- capture card state, from the engine and the recorded session only ---
-    readonly property bool connecting: framedoubler.liveOpeningText.length > 0 || framedoubler.openingSource === true
+    readonly property string phase: framedoubler.captureState
+    readonly property bool connecting: framedoubler.liveOpeningText.length > 0 || framedoubler.openingSource === true || phase === "opening"
     readonly property bool capturing: framedoubler.hasSource && framedoubler.isCapture
+    readonly property bool lost: phase === "failed"
     readonly property string captureLine: {
-        if (framedoubler.liveOpeningText.length > 0) return framedoubler.liveOpeningText
+        if (phase !== "live" && phase !== "idle" && framedoubler.captureStateHint.length > 0) return framedoubler.captureStateHint
         if (capturing) {
             const name = framedoubler.sourceName.length > 0 ? framedoubler.sourceName : qsTr("캡처 카드")
             return framedoubler.sourceFormatText.length > 0 ? name + " · " + framedoubler.sourceFormatText : name
@@ -23,8 +25,9 @@ VPage {
             return qsTr("연결 안 됨 · 마지막 장치: %1").arg(framedoubler.captureSessionSummary.split(" · ")[0])
         return qsTr("연결된 캡처 카드가 없습니다")
     }
-    readonly property color captureLamp: capturing ? (framedoubler.captureRecovering ? Theme.warn : Theme.ok)
-                                                   : connecting ? Theme.warn : Theme.t3
+    readonly property color captureLamp: framedoubler.captureStateLevel === "ok" ? Theme.ok
+                                         : framedoubler.captureStateLevel === "warn" ? Theme.warn
+                                         : framedoubler.captureStateLevel === "err" ? Theme.err : Theme.t3
 
     Flickable {
         id: scroll
@@ -146,7 +149,8 @@ VPage {
                             color: root.captureLamp
                         }
                         Text {
-                            text: root.capturing ? qsTr("캡처 중") : root.connecting ? qsTr("연결 중") : qsTr("입력 없음")
+                            objectName: "fd-home-capture-state"
+                            text: framedoubler.captureStateText
                             color: root.captureLamp
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fsSmall
@@ -156,10 +160,13 @@ VPage {
                         objectName: "fd-home-capture-line"
                         Layout.fillWidth: true
                         text: root.captureLine
-                        color: Theme.t2
+                        color: root.lost ? Theme.err : Theme.t2
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fsBody
                         elide: Text.ElideRight
+                        HoverHandler { id: captureLineHover }
+                        ToolTip.visible: captureLineHover.hovered && truncated
+                        ToolTip.text: text
                     }
                 }
                 // Connected: where to watch it, and the settings (the dialog also disconnects).
@@ -188,10 +195,18 @@ VPage {
                     onClicked: capturePanel.openSettings()
                 }
                 VButton {
+                    objectName: "fd-home-reconnect"
+                    visible: root.lost && framedoubler.hasCaptureSession
+                    primary: true
+                    text: qsTr("다시 연결")
+                    iconName: "refresh"
+                    onClicked: framedoubler.resumeCaptureSession()
+                }
+                VButton {
                     objectName: "fd-home-capture-settings"
                     visible: !root.capturing
                     enabled: !root.connecting
-                    primary: true
+                    primary: !(root.lost && framedoubler.hasCaptureSession)
                     text: qsTr("캡처 카드 설정")
                     iconName: "settings"
                     tip: qsTr("장치·해상도·프레임률·픽셀 형식, 드라이버 설정(장치 속성·입력 선택)과 오디오를 고른 뒤 연결합니다")
@@ -199,7 +214,7 @@ VPage {
                 }
                 VButton {
                     objectName: "fd-home-auto-connect"
-                    visible: !root.capturing
+                    visible: !root.capturing && !(root.lost && framedoubler.hasCaptureSession)
                     enabled: !root.connecting
                     text: qsTr("자동 연결")
                     iconName: "video"

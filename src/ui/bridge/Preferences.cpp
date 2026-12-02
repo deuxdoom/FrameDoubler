@@ -1287,6 +1287,57 @@ QString QmlPlayerBridge::captureSignalText() const {
     if (s.captureFps > 0.5 && s.captureSampledBlack) return tr("收到黑帧 · 检查输入制式");
     return s.captureFps > 0.5 ? tr("正在收帧") : tr("等待信号");
 }
+// Before the first frame a running session still counts as connecting.
+QString QmlPlayerBridge::captureState() const {
+    static const QString forced = qEnvironmentVariable("FRAMEDOUBLER_TEST_CAPTURE_STATE");
+    if (!forced.isEmpty()) return forced;
+    const auto& s = impl_->snapshot;
+    const bool capture = s.capture || impl_->liveKind == QLatin1String("capture");
+    if (s.captureDriverWaitMs) return QStringLiteral("driver");
+    if (!liveOpeningText().isEmpty()) return QStringLiteral("opening");
+    if (s.failed && capture && !s.running) return QStringLiteral("failed");
+    if (!s.running || !capture) return QStringLiteral("idle");
+    if (s.captureRecovering) return QStringLiteral("recovering");
+    if (s.captureFps <= 0.5) return s.captureReceived ? QStringLiteral("nosignal") : QStringLiteral("opening");
+    if (s.captureSampledBlack) return QStringLiteral("black");
+    return QStringLiteral("live");
+}
+QString QmlPlayerBridge::captureStateText() const {
+    const QString state = captureState();
+    if (state == u"opening") return tr("연결 중");
+    if (state == u"driver") return tr("等待采集卡驱动");
+    if (state == u"live") return tr("캡처 중");
+    if (state == u"nosignal") return tr("신호 없음");
+    if (state == u"black") return tr("검은 화면 수신");
+    if (state == u"recovering") return tr("正在恢复");
+    if (state == u"failed") return tr("연결 끊김");
+    return tr("입력 없음");
+}
+QString QmlPlayerBridge::captureStateLevel() const {
+    const QString state = captureState();
+    if (state == u"live") return QStringLiteral("ok");
+    if (state == u"failed") return QStringLiteral("err");
+    if (state == u"idle") return QStringLiteral("idle");
+    return QStringLiteral("warn");
+}
+QString QmlPlayerBridge::captureStateHint() const {
+    const QString state = captureState();
+    const auto& s = impl_->snapshot;
+    if (state == u"opening") {
+        const QString opening = liveOpeningText();
+        return opening.isEmpty() ? tr("첫 화면을 기다리는 중입니다.") : opening;
+    }
+    if (state == u"driver") return statusText();
+    if (state == u"nosignal") return tr("콘솔 전원과 HDMI 연결을 확인하세요. 신호가 들어오면 바로 표시합니다.");
+    if (state == u"black") return tr("검은 화면만 들어옵니다. 로딩 화면이 아니면 콘솔의 HDCP 설정과 출력 해상도를 확인하세요.");
+    if (state == u"recovering")
+        return tr("캡처 카드를 다시 여는 중입니다(%1번째). 화면이 돌아오면 그대로 이어집니다.").arg(std::max(1u, unsigned(s.captureReconnectAttempts)));
+    if (state == u"failed") {
+        const QString reason = s.failed ? statusText() : QString();
+        return reason.isEmpty() ? tr("다시 연결하거나 캡처 카드 설정을 확인하세요.") : reason;
+    }
+    return {};
+}
 
 void QmlPlayerBridge::importPresetDialog() {
     const QString path = QFileDialog::getOpenFileName(nullptr, tr("导入预设"), QString(),

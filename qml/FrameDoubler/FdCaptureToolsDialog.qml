@@ -72,5 +72,10 @@ DialogLayer {
             label: qsTr("测量总延迟")
             VButton { text: qsTr("打开"); onClicked: tools.dialogHost.open("latencyguide") }
         }
+        VRow {
+            label: qsTr("진단 정보 복사")
+            hint: qsTr("앱 버전, 입력 형식, 프레임 생성, 오류를 복사합니다. 파일 경로와 장치 식별자는 넣지 않습니다.")
+            VButton { objectName: "capture-tools-copy"; text: qsTr("复制"); iconName: "copy"; onClicked: framedoubler.copyDiagnostics() }
+        }
     }
 }

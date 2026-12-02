@@ -517,6 +517,12 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString capturePreviewUrl READ capturePreviewUrl NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureSignalText READ captureSignalText NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureSignalLevel READ captureSignalLevel NOTIFY snapshotChanged)
+    // The capture state every page shows: idle, opening, driver, live, nosignal, black,
+    // recovering or failed; its words, lamp level (idle/ok/warn/err) and what to do.
+    Q_PROPERTY(QString captureState READ captureState NOTIFY snapshotChanged)
+    Q_PROPERTY(QString captureStateText READ captureStateText NOTIFY snapshotChanged)
+    Q_PROPERTY(QString captureStateLevel READ captureStateLevel NOTIFY snapshotChanged)
+    Q_PROPERTY(QString captureStateHint READ captureStateHint NOTIFY snapshotChanged)
     // A live source (PS5 / capture) that is still opening: what the picture area
     // says meanwhile ("" once it plays or when nothing is opening).
     Q_PROPERTY(QString liveOpeningText READ liveOpeningText NOTIFY snapshotChanged)
@@ -1187,6 +1193,10 @@ public:
     QString capturePreviewUrl() const;
     QString captureSignalText() const;
     QString captureSignalLevel() const;
+    QString captureState() const;
+    QString captureStateText() const;
+    QString captureStateLevel() const;
+    QString captureStateHint() const;
     QString liveOpeningText() const;
     bool networkActive() const;
     bool networkHolding() const;

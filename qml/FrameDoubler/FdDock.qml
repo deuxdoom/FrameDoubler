@@ -279,7 +279,12 @@ Item {
             Item {
                 implicitWidth: 19
                 implicitHeight: 30
-                VDot { anchors.centerIn: parent; off: !framedoubler.running; warn: framedoubler.captureRecovering }
+                VDot {
+                    anchors.centerIn: parent
+                    off: framedoubler.captureStateLevel === "idle"
+                    warn: framedoubler.captureStateLevel === "warn"
+                    err: framedoubler.captureStateLevel === "err"
+                }
             }
 
             Rectangle { implicitWidth: 1; implicitHeight: 16; color: Qt.rgba(1, 1, 1, 0.14) }
