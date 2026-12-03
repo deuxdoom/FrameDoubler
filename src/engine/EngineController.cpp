@@ -78,7 +78,7 @@ int64_t monotonic100ns(){return std::chrono::duration_cast<std::chrono::nanoseco
 struct OnExit {std::function<void()> action;~OnExit(){action();}};
 bool usesVfgMedium(const EnhancementSettings& s) {
     return s.frameGenerationBackend==FrameGenerationBackend::Vfg&&s.multiplier>1&&
-        (vfgPrimaryMode(s.vfgQuality)==1||(vfgMixedQuality(s.vfgQuality)&&vfgSecondaryMode(s.vfgQuality)==1)||
+        (vfgUsesMedium(s.vfgQuality)||
             (s.vfgQuality==2&&s.vfgAutoRegulate));
 }
 std::filesystem::path vfgFaultRecord(const gfx::AdapterInfo& adapter) {
@@ -2145,7 +2145,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     if(!accepted){finishReset(diagnostics::ResetOutcome::Failed);status(L"设置切换排空失败，已停止",true);break;}
                     backendRecoveryWarning.clear();
                     const bool preserveWorkingFg=previous.multiplier>1&&requested.multiplier>1&&
-                        (previous.frameGenerationBackend!=requested.frameGenerationBackend||previous.multiplier!=requested.multiplier||previous.vfgQuality!=requested.vfgQuality||previous.vfgAutoRegulate!=requested.vfgAutoRegulate);
+                        (previous.frameGenerationBackend!=requested.frameGenerationBackend||previous.multiplier!=requested.multiplier||previous.vfgQuality!=requested.vfgQuality||previous.vfgAutoRegulate!=requested.vfgAutoRegulate||
+                         previous.vfgFlowResolution!=requested.vfgFlowResolution);
                     const bool preserveWorkingNr=previous.nr&&requested.nr&&previous.nrRuntime!=requested.nrRuntime;
                     if(accepted&&rebuild){
                         if(!presenter->prepareGraphChange()){finishReset(diagnostics::ResetOutcome::Failed);status(L"设置切换呈现排空失败，已停止",true);break;}

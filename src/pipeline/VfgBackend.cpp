@@ -50,6 +50,15 @@ bool hr(HRESULT value,const char* operation){
     if(SUCCEEDED(value))return true;
     log::error("vfg",std::format("{} HRESULT=0x{:08X}",operation,unsigned(value)));return false;
 }
+// The VFG plugin reads FGX_LARGE_FLOW_RESOLUTION with getenv() from ucrtbase.dll, whose
+// table our static CRT does not share; empty removes the variable.
+constexpr char kFlowResolutionEnv[]="FGX_LARGE_FLOW_RESOLUTION";
+void setPluginEnv(const char* name,const char* value){
+    SetEnvironmentVariableA(name,*value?value:nullptr);
+    using PutEnv=errno_t(__cdecl*)(const char*,const char*);
+    if(HMODULE ucrt=GetModuleHandleW(L"ucrtbase.dll"))
+        if(auto put=reinterpret_cast<PutEnv>(GetProcAddress(ucrt,"_putenv_s")))put(name,value);
+}
 }
 
 std::wstring VfgBackend::runtimeDirectory(const std::wstring& root){
@@ -117,6 +126,8 @@ struct VfgBackend::Impl {
     CUcontext cudaContext=nullptr;CUstream stream=nullptr;CUdevice device=0;
     using CreateContextV2=CUresult (CUDAAPI*)(CUcontext*,unsigned int,CUdevice);
     bool retained=false,privateContext=false;
+    unsigned mediumFlowResolution=engine::kDefaultVfgFlowResolution;
+    bool flowEnvSet=false;
     // [0] runs every subframe, or only the middle one of a mixed tier; [1]
     // (mixed tiers only) the others. Both share the stream, so their CUDA work
     // stays serial and the producer/completion fences are unchanged.
@@ -492,7 +503,7 @@ struct VfgBackend::Impl {
 VfgBackend::VfgBackend():impl_(std::make_unique<Impl>()){}
 VfgBackend::~VfgBackend(){shutdown();}
 
-bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring& root,unsigned width,unsigned height,DXGI_FORMAT format,unsigned multiplier,unsigned quality,bool asynchronousSubmission,bool fastFallback){
+bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring& root,unsigned width,unsigned height,DXGI_FORMAT format,unsigned multiplier,unsigned quality,bool asynchronousSubmission,bool fastFallback,unsigned mediumFlowResolution){
     shutdown();
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     auto& p=*impl_;
@@ -583,7 +594,13 @@ bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring&
         std::string why;
         if(!p.ampereCompat.install(vfg,driver,p.device,why)){log::error("vfg-ampere",why);return false;}
     }
-    log::info("vfg",std::format("compatibility={} compute={}.{}",ampere?"SM86-experimental":"native-no-patches",major,minor));
+    // Set before the effects load; the default leaves the environment untouched.
+    if(engine::validVfgFlowResolution(mediumFlowResolution)&&mediumFlowResolution!=engine::kDefaultVfgFlowResolution&&
+       engine::vfgUsesMedium(quality)){
+        setPluginEnv(kFlowResolutionEnv,std::to_string(mediumFlowResolution).c_str());
+        p.flowEnvSet=true;p.mediumFlowResolution=mediumFlowResolution;
+    }
+    log::info("vfg",std::format("compatibility={} compute={}.{} medFlowRes={}p",ampere?"SM86-experimental":"native-no-patches",major,minor,p.mediumFlowResolution));
 #define BIND_VFX(member,name) if(!bind(core,name,p.member))return false
     BIND_VFX(create,"NvVFX_CreateEffect");BIND_VFX(destroy,"NvVFX_DestroyEffect");BIND_VFX(setU32,"NvVFX_SetU32");BIND_VFX(setImage,"NvVFX_SetImage");
     BIND_VFX(setStream,"NvVFX_SetCudaStream");BIND_VFX(loadEffect,"NvVFX_Load");BIND_VFX(run,"NvVFX_Run");BIND_VFX(getVersion,"NvVFX_GetVersion");
@@ -775,6 +792,7 @@ void VfgBackend::shutdown(){
     if(p.retained)p.cu(p.cuDevicePrimaryCtxReleaseFn(p.device),"cuDevicePrimaryCtxRelease");
     if(p.privateContext&&p.cudaContext)p.cu(p.cuCtxDestroyFn(p.cudaContext),"cuCtxDestroy (VFG isolated)");
     if(!p.ampereCompat.reset())log::error("vfg-ampere","cannot prove restoration; compatibility modules retained until process exit");
+    if(p.flowEnvSet)setPluginEnv(kFlowResolutionEnv,"");
     p.producer.Reset();p.completion.Reset();
     for(auto i=p.libraries.rbegin();i!=p.libraries.rend();++i)FreeLibrary(*i);
     impl_=std::make_unique<Impl>();

@@ -1235,7 +1235,7 @@ Window {
             }
             framedoubler.fgEnabled = true
         }
-        // Test switch --fx nr,sr,hdr,vsync,antiflicker: effects for a real-capture check; vsync = low-latency queue + VSync.
+        // Test switch --fx nr,sr,hdr,vsync,antiflicker,flow720|flow864|flow1080: effects for a real-capture check; vsync = low-latency queue + VSync.
         if (root.test.fx !== undefined) {
             for (const token of String(root.test.fx).split(",")) {
                 if (token === "nr") { if (framedoubler.nrLayers.length === 0) framedoubler.addEffect("nr"); else framedoubler.setAllNrEnabled(true) }
@@ -1243,6 +1243,7 @@ Window {
                 else if (token === "hdr") framedoubler.videoHdr = true
                 else if (token === "vsync") { framedoubler.fgLowQueue = true; framedoubler.displaySync = 1 }
                 else if (token === "antiflicker") framedoubler.fgAntiFlicker = true
+                else if (token.startsWith("flow")) framedoubler.vfgFlowResolution = Number(token.slice(4))
             }
             framedoubler.logUi("qml-test", "fx " + root.test.fx + " nr=" + framedoubler.nrAnyEnabled + " sr=" + framedoubler.srEnabled + " hdr=" + framedoubler.videoHdr)
         }

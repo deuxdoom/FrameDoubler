@@ -179,6 +179,17 @@ void QmlPlayerBridge::setVfgAutoRegulate(bool value) {
     if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "VFG auto regulation not saved");
     emit settingsChanged();
 }
+int QmlPlayerBridge::vfgFlowResolution() const { return int(settings().vfgFlowResolution); }
+void QmlPlayerBridge::setVfgFlowResolution(int value) {
+    if (value < 0 || !engine::validVfgFlowResolution(uint32_t(value))) return;
+    auto s = settings();
+    if (s.vfgFlowResolution == uint32_t(value)) return;
+    s.vfgFlowResolution = uint32_t(value);
+    if (!impl_->commit(std::move(s))) { emit notice(tr("엔진이 VFG 흐름 해상도를 받지 않아 이전 설정을 유지합니다"), true); return; }
+    impl_->prefs[QStringLiteral("vfgFlowResolution")] = value;
+    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "VFG flow resolution not saved");
+    emit settingsChanged();
+}
 bool QmlPlayerBridge::fgAntiFlicker() const { return settings().fgAntiFlicker; }
 void QmlPlayerBridge::setFgAntiFlicker(bool value) {
     auto s = settings();

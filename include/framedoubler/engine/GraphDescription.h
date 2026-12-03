@@ -162,6 +162,7 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     describeNrLayers(settings,desc);
     desc.frameGenerationBackend=settings.frameGenerationBackend;
     desc.vfgQuality=settings.vfgQuality;
+    desc.vfgFlowResolution=settings.vfgFlowResolution;
     desc.color=settings.color;
     desc.additionalColors=settings.additionalColors;
     desc.additionalColorCount=settings.additionalColorCount;

@@ -66,6 +66,10 @@ inline constexpr uint32_t kVfgQualityCount=6;
 constexpr bool vfgMixedQuality(uint32_t quality){return quality>=3&&quality<kVfgQualityCount;}
 constexpr uint32_t vfgPrimaryMode(uint32_t quality){return quality<3?quality:quality==5?1u:2u;}
 constexpr uint32_t vfgSecondaryMode(uint32_t quality){return quality==3?1u:quality==4||quality==5?0u:vfgPrimaryMode(quality);}
+constexpr bool vfgUsesMedium(uint32_t quality){return vfgPrimaryMode(quality)==1||(vfgMixedQuality(quality)&&vfgSecondaryMode(quality)==1);}
+// Short edge of the Medium model's internal flow (FGX_LARGE_FLOW_RESOLUTION); 540 is the SDK default.
+inline constexpr uint32_t kDefaultVfgFlowResolution=540;
+constexpr bool validVfgFlowResolution(uint32_t r){return r==540||r==720||r==864||r==1080;}
 // The subframe of a multiplier-M group that uses the first model: t=1/2 for
 // even M, the one just after the middle for odd M (2X: its only subframe).
 constexpr uint32_t vfgPrimarySubframe(uint32_t multiplier){return (multiplier+1)/2;}
@@ -519,6 +523,9 @@ struct EnhancementSettings {
     // chosen one would miss its refresh or the budget (LivePresentationTiming.h).
     // A global control kept in shell preferences.
     bool vfgAutoRegulate=false;
+    // UI "VFG 흐름 해상도" (from Veyra 2.2.3): the Medium model's flow short edge, see
+    // kDefaultVfgFlowResolution. A global control kept in shell preferences.
+    uint32_t vfgFlowResolution=kDefaultVfgFlowResolution;
     // UI "디테일 깜빡임 억제" (pipeline/FgAntiFlicker.h, from Veyra 2.2.3): moving fine detail
     // keeps its brightness and sharpness in generated frames. A global control kept in shell preferences.
     bool fgAntiFlicker=false;
@@ -612,6 +619,8 @@ struct EnhancementSettings {
             active.fgMotionRefine=defaults.fgMotionRefine;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Dlss))active.dlssgLite=defaults.dlssgLite;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Vfg))active.vfgAutoRegulate=defaults.vfgAutoRegulate;
+        if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Vfg&&vfgUsesMedium(vfgQuality)))
+            active.vfgFlowResolution=defaults.vfgFlowResolution;
         if(!(multiplier>1))active.fgAntiFlicker=defaults.fgAntiFlicker;
         if(!(multiplier>2))active.fgAdaptive=defaults.fgAdaptive;
         if(!(multiplier>1))active.pacingRepair=defaults.pacingRepair;
@@ -728,6 +737,7 @@ struct EnhancementSettings {
         if(frameGenerationBackend!=FrameGenerationBackend::Dlss&&frameGenerationBackend!=FrameGenerationBackend::Vfg&&
            frameGenerationBackend!=FrameGenerationBackend::Anr)return "invalid frame generation backend";
         if(vfgQuality>=kVfgQualityCount)return "invalid VFG quality";
+        if(!validVfgFlowResolution(vfgFlowResolution))return "invalid VFG flow resolution";
         if(!validVideoSrQuality(videoSrQuality))return "invalid video SR quality";
         if(dlssSrModel>=kDlssSrModelCount)return "invalid DLSS SR model";
         if(!pipeline::validSrTarget(srTarget))return "invalid SR target";

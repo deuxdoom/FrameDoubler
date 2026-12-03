@@ -20,9 +20,10 @@ public:
     static bool runtimeAvailable(const std::wstring& runtimeRoot);
     // quality 0-5 as engine::EnhancementSettings::vfgQuality; a mixed tier
     // loads a second effect with the second model on the same CUDA stream.
+    // mediumFlowResolution: engine::validVfgFlowResolution(), Medium models only.
     bool initialize(gfx::D3D12DeviceContext&,const std::wstring& runtimeRoot,
                     unsigned width,unsigned height,DXGI_FORMAT,unsigned multiplier,unsigned quality,
-                    bool asynchronousSubmission=false,bool fastFallback=false);
+                    bool asynchronousSubmission=false,bool fastFallback=false,unsigned mediumFlowResolution=540);
     bool created() const;
     bool adaMediumMemoryFault() const;
     // Caller transitions encoded texture to COPY_SOURCE and back to COMMON.

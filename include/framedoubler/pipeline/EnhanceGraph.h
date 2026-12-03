@@ -158,6 +158,7 @@ struct EnhanceGraphDesc {
     bool vfgAsyncSubmission=false; // preview-only; export retains synchronous SDK verdicts
     bool vfgAutoRegulate=false;
     bool vfgFastFallback=false; // live 2X with vfgAutoRegulate: also load the next faster VFG model
+    uint32_t vfgFlowResolution=engine::kDefaultVfgFlowResolution;
     bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), graph frame generation only
     engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
     bool dynamicHud=false;
