@@ -1261,7 +1261,7 @@ VPage {
                                         anchors.centerIn: parent
                                         text: parent.capturing ? qsTr("按下新按键…") : (framedoubler.shortcuts[keyRow.modelData.id] || qsTr("未设置"))
                                         color: Theme.t1
-                                        font.family: Theme.fontMono
+                                        font.family: Theme.fontUi
                                         font.pixelSize: Theme.fsSmall
                                     }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1588,7 +1588,7 @@ VPage {
                                 width: parent.width
                                 text: secAbout.visible ? framedoubler.diagnosticsReport() : ""
                                 color: Theme.t2
-                                font.family: Theme.fontMono
+                                font.family: Theme.fontUi
                                 font.pixelSize: Theme.fsSmall
                                 wrapMode: Text.Wrap
                             }

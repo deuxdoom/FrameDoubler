@@ -9,6 +9,7 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace framedoubler::engine {
 // The present list uses one scissored triangle and packed glyph constants.
@@ -63,51 +64,34 @@ public:
         list->DrawInstanced(3,1,0,0);
     }
 private:
-    using Glyph=std::array<unsigned,5>;
-    static Glyph glyph(char ch) {
-        switch(ch){
-        case '0': return {7,5,5,5,7};
-        case '1': return {2,6,2,2,7};
-        case '2': return {7,1,7,4,7};
-        case '3': return {7,1,7,1,7};
-        case '4': return {5,5,7,1,1};
-        case '5': return {7,4,7,1,7};
-        case '6': return {7,4,7,5,7};
-        case '7': return {7,1,1,1,1};
-        case '8': return {7,5,7,5,7};
-        case '9': return {7,5,7,1,7};
-        case 'F': return {7,4,6,4,4};
-        case 'P': return {7,5,7,4,4};
-        case 'S': return {7,4,7,1,7};
-        case 'L': return {4,4,4,4,7};
-        case 'O': return {7,5,5,5,7};
-        case 'W': return {5,5,7,7,5};
-        case '%': return {5,1,2,4,5};
-        case '.': return {0,0,0,0,2};
-        case '-': return {0,0,7,0,0};
-        default:  return {};
-        }
-    }
     void layout(unsigned width,unsigned height,int corner) {
-        const LONG scale=std::clamp<LONG>(LONG(height)/540,1,std::min<LONG>(6,LONG(width)/80));
-        const LONG padding=3*scale,margin=7*scale;
-        const LONG w=LONG(4*std::max(rows_[0].size(),rows_[1].size())-1)*scale+2*padding;
-        const LONG h=12*scale+2*padding;
-        const LONG left=(corner&1)?LONG(width)-margin-w:margin;
-        const LONG top=(corner&2)?LONG(height)-margin-h:margin;
-        panel_={left,top,left+w,top+h};
-        constants_[0]=unsigned(left);constants_[1]=unsigned(top);constants_[2]=unsigned(scale);
-        std::fill(constants_.begin()+4,constants_.end(),0u);
-        for(unsigned line=0;line<rows_.size();++line) {
-            const auto& text=rows_[line];
-            for(size_t character=0;character<text.size();++character) {
-                const auto bits=glyph(text[character]);
-                uint32_t packed=0;
-                for(unsigned row=0;row<bits.size();++row)packed|=bits[row]<<(row*3);
-                const size_t index=line*10+character;
-                constants_[4+index/2]|=packed<<((index%2)*16);
+        // Glyph order and advances match the Pretendard raster in FullscreenFrameStats.hlsl.
+        constexpr std::string_view glyphs = "0123456789FPSLOW%.- ";
+        constexpr std::array<unsigned, glyphs.size()> advances{8,8,8,8,8,8,8,8,8,8,7,8,8,7,10,12,11,4,6,3};
+        std::fill(constants_.begin() + 4, constants_.end(), 0xffffffffu);
+        unsigned textWidth = 0;
+        for (size_t line = 0; line < rows_.size(); ++line) {
+            unsigned pen = 0;
+            for (size_t i = 0; i < rows_[line].size(); ++i) {
+                const auto glyph = glyphs.find(rows_[line][i]);
+                const size_t slot = line * 10 + i;
+                const unsigned shift = unsigned(slot % 2) * 16;
+                auto& word = constants_[4 + slot / 2];
+                word = (word & ~(0xffffu << shift)) | ((unsigned(glyph) << 8 | pen) << shift);
+                pen += advances[glyph];
             }
+            textWidth = std::max(textWidth, pen);
         }
+        const LONG scale = std::clamp<LONG>((LONG(height) + 540) / 1080, 1, std::clamp<LONG>(LONG(width) / 128, 1, 6));
+        const LONG margin = 7 * scale;
+        const LONG w = std::min((LONG(textWidth) + 10) * scale, LONG(width) - margin);
+        const LONG h = 34 * scale;
+        const LONG left = (corner & 1) ? LONG(width) - margin - w : margin;
+        const LONG top = (corner & 2) ? LONG(height) - margin - h : margin;
+        panel_ = {left, top, left + w, top + h};
+        constants_[0] = unsigned(left);
+        constants_[1] = unsigned(top);
+        constants_[2] = unsigned(scale);
         width_=width;height_=height;corner_=corner;layoutDirty_=false;
     }
     std::array<std::string,2> rows_{"FPS --","1% LOW --"};

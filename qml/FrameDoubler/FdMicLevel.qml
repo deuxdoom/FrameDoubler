@@ -64,7 +64,7 @@ ColumnLayout {
             Layout.preferredWidth: 34
             horizontalAlignment: Text.AlignRight
             text: mic.peakDb > -60 ? Math.round(mic.peakDb) : "—"
-            color: Theme.t3; font.family: Theme.fontMono; font.pixelSize: 10
+            color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 10
         }
     }
     Text {

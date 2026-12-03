@@ -32,7 +32,6 @@ Rectangle {
         property string value
         property color tint: Theme.t3
         property color valueColor: Theme.t1
-        property bool mono: true
         property bool shrink: false
         readonly property bool known: value !== "" && value !== "—"
         readonly property alias truncated: cellValue.truncated
@@ -55,7 +54,7 @@ Rectangle {
             elide: Text.ElideRight
             text: cell.known ? cell.value : "—"
             color: cell.known ? cell.valueColor : Theme.t3
-            font.family: cell.mono ? Theme.fontMono : Theme.fontUi
+            font.family: Theme.fontUi
             font.pixelSize: 12
             HoverHandler { id: cellHover }
             ToolTip.visible: cellHover.hovered && truncated
@@ -78,7 +77,6 @@ Rectangle {
             value: framedoubler.captureState === "live" || framedoubler.captureState === "black"
                    ? (framedoubler.sourceFormatText.length > 0 ? framedoubler.sourceFormatText : framedoubler.sourceSummary)
                    : framedoubler.captureState === "idle" ? "—" : framedoubler.captureStateText
-            mono: false
             valueColor: framedoubler.captureStateLevel === "err" ? Theme.err
                         : framedoubler.captureStateLevel === "warn" && framedoubler.captureState !== "black" ? Theme.warn : Theme.t1
         }
@@ -126,7 +124,6 @@ Rectangle {
             icon: "camera"
             tint: Theme.err
             label: rec.active === true || rec.finishing === true ? qsTr("녹화") : qsTr("리플레이")
-            mono: false
             value: rec.finishing === true ? qsTr("마무리 중")
                  : rec.active === true ? (writing ? strip.clock(strip.recordSeconds) + (strip.remainingSeconds < 0 ? ""
                        : " · " + qsTr("剩余约 %1").arg(strip.clock(Math.floor(strip.remainingSeconds)))) : qsTr("준비 중"))

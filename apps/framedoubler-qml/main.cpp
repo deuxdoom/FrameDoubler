@@ -795,6 +795,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         framedoubler::log::warn("ui-font", "bundled Pretendard Variable could not be loaded");
     }
     uiFont.setHintingPreference(QFont::PreferNoHinting);
+    uiFont.setFeature(QFont::Tag("tnum"), 1);
     app.setFont(uiFont);
     framedoubler::log::info("ui-font", std::format("family={} hinting=none", uiFont.family().toStdString()));
     // Qt does not automatically use the executable's Win32 icon for its windows.
@@ -934,7 +935,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     engine.addImportPath(qmlDirectory());
     ui::registerFilePreviewTypes();
     engine.rootContext()->setContextProperty(QStringLiteral("framedoubler"), &bridge);
-    bridge.setQmlEngine(&engine);   // Qt.uiLanguage drives the per-language font (Theme.qml)
+    bridge.setQmlEngine(&engine);
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

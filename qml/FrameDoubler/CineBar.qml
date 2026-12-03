@@ -226,7 +226,7 @@ Rectangle {
                 Text {
                     text: framedoubler.positionText
                     color: Theme.t3
-                    font.family: Theme.fontMono
+                    font.family: Theme.fontUi
                     font.pixelSize: 10
                 }
                 Item {
@@ -364,7 +364,7 @@ Rectangle {
                                   ? "−" + framedoubler.formatTime(framedoubler.liveTimeshift.end - framedoubler.timelineSeconds(seekArea.hoverFrac))
                                   : framedoubler.formatTime(framedoubler.timelineSeconds(seekArea.hoverFrac))
                             color: Theme.t1
-                            font.family: Theme.fontMono
+                            font.family: Theme.fontUi
                             font.pixelSize: 11
                             font.weight: Font.Medium; font.variableAxes: Theme.axesMedium
                             Rectangle {
@@ -429,7 +429,7 @@ Rectangle {
                     text: framedoubler.durationText
                     visible: !framedoubler.isCapture && !framedoubler.liveTimeshift.available
                     color: Theme.t3
-                    font.family: Theme.fontMono
+                    font.family: Theme.fontUi
                     font.pixelSize: 10
                 }
                 VButton {

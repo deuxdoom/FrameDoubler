@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QNetworkRequest>
 #include <QSaveFile>
@@ -25,8 +26,15 @@ $form = New-Object Windows.Forms.Form
 $form.Text = $t[0]; $form.ClientSize = New-Object Drawing.Size(440, 116)
 $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.MinimizeBox = $false; $form.ControlBox = $false
 $form.StartPosition = 'CenterScreen'; $form.TopMost = $true; $form.BackColor = [Drawing.Color]::FromArgb(26, 23, 31)
-$font = New-Object Drawing.Font('Segoe UI', 10)
+$font = [Drawing.SystemFonts]::MessageBoxFont
+$privateFonts = New-Object Drawing.Text.PrivateFontCollection
+try {
+    $privateFonts.AddFontFile((Join-Path $Work 'PretendardVariable.ttf'))
+    $family = $privateFonts.Families | Where-Object Name -eq 'Pretendard Variable' | Select-Object -First 1
+    if ($family) { $font = [Drawing.Font]::new($family, 10) }
+} catch { Write-Log 'update: bundled UI font is unavailable' }
 $label = New-Object Windows.Forms.Label
+$label.UseCompatibleTextRendering = $true
 $label.ForeColor = [Drawing.Color]::FromArgb(242, 238, 246); $label.Font = $font
 $label.Location = New-Object Drawing.Point(22, 22); $label.Size = New-Object Drawing.Size(396, 40)
 $track = New-Object Windows.Forms.Panel
@@ -34,6 +42,7 @@ $track.BackColor = [Drawing.Color]::FromArgb(58, 52, 64); $track.Location = New-
 $bar = New-Object Windows.Forms.Panel
 $bar.BackColor = [Drawing.Color]::FromArgb(255, 138, 61); $bar.Size = New-Object Drawing.Size(0, 8); $track.Controls.Add($bar)
 $pct = New-Object Windows.Forms.Label
+$pct.UseCompatibleTextRendering = $true
 $pct.ForeColor = $label.ForeColor; $pct.Font = $font; $pct.TextAlign = 'MiddleRight'
 $pct.Location = New-Object Drawing.Point(366, 70); $pct.Size = New-Object Drawing.Size(52, 24)
 $form.Controls.AddRange(@($label, $track, $pct))
@@ -329,6 +338,12 @@ void FdAppUpdate::startReplacement() {
 
 bool FdAppUpdate::launchHelper(const QString& packageRoot) {
     const QDir work(workDirectory());
+    QFile font(QStringLiteral(":/fonts/PretendardVariable.ttf"));
+    QSaveFile helperFont(work.filePath(QStringLiteral("PretendardVariable.ttf")));
+    if (font.open(QIODevice::ReadOnly) && helperFont.open(QIODevice::WriteOnly)) {
+        const QByteArray data = font.readAll();
+        if (!data.isEmpty() && helperFont.write(data) == data.size()) helperFont.commit();
+    }
     QSaveFile script(work.filePath(QStringLiteral("update.ps1")));
     if (!script.open(QIODevice::WriteOnly) || script.write(helperScript) != qint64(sizeof(helperScript) - 1) || !script.commit())
         return false;

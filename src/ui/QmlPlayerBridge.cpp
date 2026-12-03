@@ -4,11 +4,47 @@
 #include "framedoubler/sink/AudioGain.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/ui/NvidiaVrrProfileController.h"
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
 
 namespace framedoubler::ui {
 
 QString QmlPlayerBridge::appName() const { return QString::fromLatin1(brand::kProductName); }
 QString QmlPlayerBridge::version() const { return QStringLiteral(FRAMEDOUBLER_DISPLAY_VERSION); }
+
+QString QmlPlayerBridge::formatMarkdown(const QString& markdown, const QFont& font) const {
+    if (markdown.isEmpty()) return {};
+    QTextDocument document;
+    document.setDefaultFont(font);
+    document.setMarkdown(markdown);
+    // Qt gives Markdown code spans and blocks the platform's fixed font.
+    const auto families = font.families();
+    QList<std::pair<int, int>> alternateRuns;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto run = it.fragment();
+            const auto runFamilies = run.charFormat().fontFamilies().toStringList();
+            if (!runFamilies.isEmpty() && runFamilies != families)
+                alternateRuns.push_back({run.position(), run.length()});
+        }
+    }
+    QTextCursor cursor(&document);
+    QTextCharFormat uiStyle;
+    uiStyle.setFontFamilies(families);
+    uiStyle.setFontFixedPitch(false);
+    for (const auto& [start, length] : alternateRuns) {
+        cursor.setPosition(start);
+        cursor.setPosition(start + length, QTextCursor::KeepAnchor);
+        cursor.mergeCharFormat(uiStyle);
+    }
+    QString html = document.toHtml();
+    const auto styleEnd = html.indexOf(QStringLiteral("</style>"));
+    if (styleEnd >= 0)
+        html.insert(styleEnd, QStringLiteral("pre { font-family: '%1'; }\n").arg(font.family()));
+    return html;
+}
+
 namespace {bool prepareStartupPreset(const engine::PresetEntry& entry, engine::ChainSession& session,
                           engine::EnhancementSettings& settings, QString& error) {
     if (!session.select(entry.kind)) {

@@ -105,7 +105,7 @@ VPage {
         property string number: ""
         property string text: ""
         spacing: 7
-        Text { text: parent.number; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 12; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+        Text { text: parent.number; color: Theme.accent; font.family: Theme.fontUi; font.pixelSize: 12; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
         Text { text: parent.text; color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 13; font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold; anchors.verticalCenter: parent.verticalCenter }
     }
     component StateBadge: Rectangle {
@@ -189,7 +189,7 @@ VPage {
         x: 12; y: 12; width: parent.width - 24; height: 32
         spacing: 12
         VH2 { text: qsTr("파일 변환") }
-        Text { visible: !root.compact; text: qsTr("30fps → 60fps"); color: Theme.t3; font.family: Theme.fontMono; font.pixelSize: 12 }
+        Text { visible: !root.compact; text: qsTr("30fps → 60fps"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }
         Item { Layout.fillWidth: true }
         VSeg {
             objectName: "export-tabs"
@@ -214,7 +214,7 @@ VPage {
             SectionTitle { number: "01"; text: qsTr("변환할 영상") }
             Rectangle {
                 implicitWidth: countText.implicitWidth + 14; implicitHeight: 20; radius: 6; color: Theme.accentSoft
-                Text { id: countText; anchors.centerIn: parent; text: framedoubler.exportQueueModel.count; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 11; font.bold: true }
+                Text { id: countText; anchors.centerIn: parent; text: framedoubler.exportQueueModel.count; color: Theme.accent; font.family: Theme.fontUi; font.pixelSize: 11; font.bold: true }
             }
             Item { Layout.fillWidth: true }
             VButton { objectName: "export-add-files"; text: qsTr("添加"); iconName: "plus"; onClicked: framedoubler.addExportFilesDialog() }
@@ -314,7 +314,7 @@ VPage {
                             visible: row.duration > 0
                             anchors { right: parent.right; bottom: parent.bottom; margins: 3 }
                             width: lengthText.implicitWidth + 8; height: 15; radius: 4; color: Qt.rgba(0, 0, 0, 0.7)
-                            Text { id: lengthText; anchors.centerIn: parent; text: framedoubler.formatTime(row.duration); color: "#FFFFFF"; font.family: Theme.fontMono; font.pixelSize: 10 }
+                            Text { id: lengthText; anchors.centerIn: parent; text: framedoubler.formatTime(row.duration); color: "#FFFFFF"; font.family: Theme.fontUi; font.pixelSize: 10 }
                         }
                     }
                     VButton {
@@ -590,7 +590,7 @@ VPage {
                     VButton { objectName: "export-play"; icon: true; ghost: true; enabled: root.hasPreview; iconName: root.fp.playing ? "pause" : "play"; onClicked: root.fp.toggle() }
                     Text {
                         text: root.hasPreview ? framedoubler.formatTime(root.fp.position) + " / " + framedoubler.formatTime(trimCard.length) : "0:00"
-                        color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: Theme.fsSmall
+                        color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: Theme.fsSmall
                     }
                     Item { Layout.fillWidth: true }
                     VButton { objectName: "export-mark-in"; text: qsTr("入点 I"); enabled: trimCard.editable; onClicked: trimCard.markIn() }
@@ -606,7 +606,7 @@ VPage {
                     Layout.fillWidth: true
                     visible: !root.compact
                     text: qsTr("导出 ") + framedoubler.formatTime(trimCard.inAt) + " — " + framedoubler.formatTime(trimCard.outAt)
-                    color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: 11
+                    color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 11
                     elide: Text.ElideRight
                 }
             }
@@ -885,7 +885,7 @@ VPage {
                     visible: !root.compact
                     implicitWidth: percentText.implicitWidth + 16; implicitHeight: 22; radius: 7
                     color: framedoubler.exportRunning ? Theme.accentSoft : Qt.rgba(1, 1, 1, 0.07)
-                    Text { id: percentText; anchors.centerIn: parent; text: Math.round(framedoubler.exportProgress * 100) + "%"; color: framedoubler.exportRunning ? Theme.accent : Theme.t2; font.family: Theme.fontMono; font.pixelSize: 11; font.bold: true }
+                    Text { id: percentText; anchors.centerIn: parent; text: Math.round(framedoubler.exportProgress * 100) + "%"; color: framedoubler.exportRunning ? Theme.accent : Theme.t2; font.family: Theme.fontUi; font.pixelSize: 11; font.bold: true }
                 }
             }
             Basic.ProgressBar {

@@ -207,7 +207,7 @@ Rectangle {
                     Text {
                         text: framedoubler.positionText
                         color: dock.secondaryInk
-                        font.family: Theme.fontMono; font.pixelSize: 11
+                        font.family: Theme.fontUi; font.pixelSize: 11
                         Accessible.name: framedoubler.captureStateText + " · " + text
                     }
                     Item { visible: !dock.minimal; Layout.fillWidth: true }

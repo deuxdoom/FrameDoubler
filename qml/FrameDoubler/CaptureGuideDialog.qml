@@ -76,12 +76,12 @@ Popup {
                 id: article
                 objectName: "capture-guide-article"
                 width: Math.max(1, reader.width - 14)
-                textFormat: Text.MarkdownText
+                textFormat: Text.RichText
                 wrapMode: Text.Wrap
                 color: Theme.t1
                 font.family: Theme.fontUi
                 font.pixelSize: 14
-                text: guide.visible ? [
+                text: guide.visible ? framedoubler.formatMarkdown([
                     "## " + qsTr("先选对采集格式"),
                     qsTr("普通 SDR 游戏，我会先试 **1440p60 · NV12 · SDR · 709**。1080p 屏就从 1080p60 开始。先确认基础画面和帧率稳定，再开补帧和超分。"),
                     qsTr("**采集原生 HDR10 时，输入色彩选 HDR · PQ。** 主机开启 HDR，采集页「像素格式」选 **P010、Y210 或 P210**，「输入色彩（SDR / HDR）」选 **HDR · PQ**，然后重新连接。**NV12、YUY2 和 RGB 在这套指南里都用 SDR · 709。**"),
@@ -112,7 +112,7 @@ Popup {
                         "- **PCIe** · " + qsTr("想要 4K60 HDR，可以看这些卡") + " · AVerMedia GC573, Elgato 4K Pro."
                     ].join("\n"),
                     qsTr("我测过的同规格卡，延迟差通常在 5 ms 左右以内。先看你的分辨率、帧率和色彩模式能不能跑稳，再选牌子。祝你玩得开心！")
-                ].join("\n\n") : ""
+                ].join("\n\n"), font) : ""
             }
         }
 

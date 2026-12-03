@@ -20,7 +20,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Text { text: section.title; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 12 }
             Item { Layout.fillWidth: true }
-            Text { text: section.detail; color: Theme.t3; font.family: Theme.fontMono; font.pixelSize: 11 }
+            Text { text: section.detail; color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11 }
         }
         Repeater {
             model: section.channels
@@ -31,7 +31,7 @@ ColumnLayout {
                 Text {
                     Layout.preferredWidth: 26
                     text: modelData.label
-                    color: Theme.t3; font.family: Theme.fontMono; font.pixelSize: 10
+                    color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 10
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -48,7 +48,7 @@ ColumnLayout {
                     Layout.preferredWidth: 34
                     horizontalAlignment: Text.AlignRight
                     text: modelData.db > -60 ? Math.round(modelData.db) : "—"
-                    color: Theme.t3; font.family: Theme.fontMono; font.pixelSize: 10
+                    color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 10
                 }
             }
         }

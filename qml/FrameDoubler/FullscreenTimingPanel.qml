@@ -44,7 +44,7 @@ Rectangle {
             Text {
                 text: framedoubler.submitFpsLabel + " " + (framedoubler.submitFpsKnown ? framedoubler.submitFps.toFixed(1) + " FPS" : "—")
                 color: Theme.t1
-                font.family: Theme.fontMono
+                font.family: Theme.fontUi
                 font.pixelSize: Theme.fsSmall
             }
             FdPerfMeters {
@@ -56,7 +56,7 @@ Rectangle {
                 visible: panel.expanded
                 text: framedoubler.stageBudgetMs > 0 ? qsTr("源帧预算 %1 ms").arg(framedoubler.stageBudgetMs.toFixed(2)) : qsTr("源帧预算 —")
                 color: Theme.t2
-                font.family: Theme.fontMono
+                font.family: Theme.fontUi
                 font.pixelSize: Theme.fsSmall
             }
             VEyebrow { visible: panel.expanded; text: qsTr("GPU · 平均 / P95") }
@@ -96,7 +96,7 @@ Rectangle {
         Text {
             text: parent.value
             color: Theme.t1
-            font.family: Theme.fontMono
+            font.family: Theme.fontUi
             font.pixelSize: Theme.fsSmall
         }
     }

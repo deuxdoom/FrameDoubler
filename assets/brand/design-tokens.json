@@ -35,9 +35,7 @@
     "frameLate": "#FF8E89"
   },
   "type": {
-    "uiFamily": ["Segoe UI Variable Text", "Segoe UI", "Malgun Gothic"],
-    "koreanFamily": "Malgun Gothic",
-    "monoFamily": "Consolas",
+    "uiFamily": ["Pretendard Variable"],
     "sizePx": { "caption": 11, "small": 12, "body": 13, "control": 13.5, "section": 16, "title": 20, "metric": 30 },
     "weight": { "regular": 400, "semibold": 600, "bold": 700 },
     "lineHeight": 1.45

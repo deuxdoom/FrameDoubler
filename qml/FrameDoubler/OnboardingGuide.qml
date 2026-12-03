@@ -186,7 +186,7 @@ Popup {
                     anchors.centerIn: parent
                     text: modelData
                     color: Theme.accent
-                    font.family: Theme.fontMono
+                    font.family: Theme.fontUi
                     font.pixelSize: 12
                     font.strikeout: parent.repeated
                 }

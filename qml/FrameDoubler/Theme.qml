@@ -170,16 +170,9 @@ QtObject {
     // cubic-bezier(.2,.8,.2,1)
     readonly property var easeOut: [0.2, 0.8, 0.2, 1.0, 1.0, 1.0]
 
-    // Use localized Han glyphs for the Japanese and Chinese interfaces.
-    readonly property string fontUi: Qt.uiLanguage === "ja" ? "Yu Gothic UI"
-                                   : Qt.uiLanguage === "zh-TW" ? "Microsoft JhengHei UI"
-                                   : Qt.uiLanguage.startsWith("zh") ? "Noto Sans SC" : Qt.application.font.family
+    readonly property string fontUi: Qt.application.font.family
     readonly property var axesDemiBold: ({ "wght": 600 })
-    // 500: the design's .seek .peek time strip is `font: 500 11px/1 var(--f-mono)`.
-    // Same reason as DemiBold - 600 lands on a thin instance, so the axis is set
-    // explicitly rather than left to font.weight.
     readonly property var axesMedium: ({ "wght": 500 })
-    readonly property string fontMono: "Consolas"
     readonly property real fsEyebrow: 11
     readonly property real fsSmall: 11.5
     readonly property real fsBody: 12.5

@@ -35,7 +35,7 @@ ColumnLayout {
             Text {
                 text: meter.value
                 color: meter.known ? Theme.t1 : Theme.t3
-                font.family: Theme.fontMono
+                font.family: Theme.fontUi
                 font.pixelSize: meters.compact ? 11 : 12
             }
         }

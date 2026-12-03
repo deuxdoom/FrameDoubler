@@ -112,7 +112,7 @@ DialogLayer {
                         + (framedoubler.sourceFormatText.split(" · ").length > 2 ? " · " + framedoubler.sourceFormatText.split(" · ")[1] : "")
                       : (framedoubler.captureFormatLabel.length ? framedoubler.captureFormatLabel : qsTr("选择设备和格式后连接"))
                 color: Theme.t2
-                font.family: Theme.fontMono
+                font.family: Theme.fontUi
                 font.pixelSize: 11
                 elide: Text.ElideRight
             }

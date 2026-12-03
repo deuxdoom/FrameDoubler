@@ -60,7 +60,7 @@ Rectangle {
             elide: Text.ElideMiddle
             Layout.fillWidth: true
             color: Theme.t2
-            font.family: Theme.fontMono
+            font.family: Theme.fontUi
             font.pixelSize: Theme.fsSmall
         }
         RowLayout {

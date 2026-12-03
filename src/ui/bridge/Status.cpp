@@ -574,7 +574,7 @@ void QmlPlayerBridge::showFormatBadge(const engine::PlayerSnapshot& s) {
     QString summary = sourceSummary();
     if (!summary.isEmpty()) detailParts << summary.replace(QLatin1Char('x'), QString::fromUtf8("×"));
     const QString detail = detailParts.join(QString::fromUtf8(" · "));
-    impl_->formatBadge->show(impl_->videoWindow, title.toStdWString(), detail.toStdWString());
+    impl_->formatBadge->show(impl_->videoWindow, title, detail);
     framedoubler::log::info("format-badge", std::format("shown title={} detail={} session={}",
         title.toStdString(), detail.toStdString(), s.sessionId));
     const auto serial = ++impl_->formatBadgeSerial;

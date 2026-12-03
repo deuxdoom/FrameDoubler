@@ -8,7 +8,7 @@
 #pragma once
 #include <windows.h>
 
-#include <string>
+class QString;
 
 namespace framedoubler::media {
 
@@ -21,7 +21,7 @@ public:
     bool valid() const { return hwnd_ != nullptr; }
 
     // Redraws and shows the badge in the top-left safe area of `parent`.
-    void show(HWND parent, const std::wstring& title, const std::wstring& detail);
+    void show(HWND parent, const QString& title, const QString& detail);
     void hide();
 
     HWND handle() const { return hwnd_; }

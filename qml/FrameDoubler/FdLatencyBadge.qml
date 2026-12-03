@@ -122,18 +122,18 @@ Rectangle {
         Text {
             objectName: "fd-latency-ms"
             text: badge.hasNumbers ? qsTr("延迟 %1 ms").arg(Number(badge.stats.latencyMs).toFixed(0)) : qsTr("延迟 测量中")
-            color: Theme.onVideo; font.family: Theme.fontMono; font.pixelSize: 12 * badge.k; font.weight: Font.DemiBold
+            color: Theme.onVideo; font.family: Theme.fontUi; font.pixelSize: 12 * badge.k; font.weight: Font.DemiBold
         }
         Text {
             visible: badge.hasNumbers && badge.stats.latencyP95Ms !== undefined && badge.stats.latencyP95Ms !== null
             text: qsTr("p95 %1").arg(Number(badge.stats.latencyP95Ms).toFixed(0))
-            color: Theme.ink(0.68); font.family: Theme.fontMono; font.pixelSize: 11 * badge.k
+            color: Theme.ink(0.68); font.family: Theme.fontUi; font.pixelSize: 11 * badge.k
         }
         Text {
             visible: badge.stats.submitFps !== undefined && badge.stats.submitFps !== null
             text: qsTr("%1 FPS").arg(Number(badge.stats.submitFps).toFixed(0))
                   + (badge.stats.submitLowFps !== undefined && badge.stats.submitLowFps !== null ? qsTr(" · 1% %1").arg(Number(badge.stats.submitLowFps).toFixed(0)) : "")
-            color: Theme.ink(0.8); font.family: Theme.fontMono; font.pixelSize: 11 * badge.k
+            color: Theme.ink(0.8); font.family: Theme.fontUi; font.pixelSize: 11 * badge.k
         }
     }
 }

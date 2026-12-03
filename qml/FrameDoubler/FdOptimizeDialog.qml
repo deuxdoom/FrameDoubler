@@ -577,13 +577,13 @@ DialogLayer {
                         text: modelData.result.fps > 0
                               ? qsTr("%1 FPS · 1% %2 · %3 ms").arg(modelData.result.fps.toFixed(0)).arg(modelData.result.low1.toFixed(0)).arg(modelData.result.latency.toFixed(0))
                               : ""
-                        color: Theme.t2; font.family: Theme.fontMono; font.pixelSize: 11
+                        color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: 11
                     }
                     Text {
                         objectName: "fd-optimize-quality"
                         visible: !!modelData.result.quality
                         text: modelData.result.quality ? qsTr("画质 %1 · %2 dB").arg(modelData.result.quality.score.toFixed(0)).arg(modelData.result.quality.psnr.toFixed(1)) : ""
-                        color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 11
+                        color: Theme.accent; font.family: Theme.fontUi; font.pixelSize: 11
                     }
                     Text {
                         visible: !modelData.result.ok && modelData.result.reason.length > 0

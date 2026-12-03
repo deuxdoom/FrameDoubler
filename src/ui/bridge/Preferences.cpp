@@ -9,6 +9,7 @@
 #include "framedoubler/pipeline/FdEnhanceShape.h"
 #include "framedoubler/sink/SoundProfile.h"
 #include <QColor>
+#include <QFontDatabase>
 #include <QRegularExpression>
 #include <QSysInfo>
 #include <QWindow>
@@ -17,6 +18,23 @@
 
 namespace framedoubler::ui {
 namespace {
+void updateHanFontFallback(const QString& language) {
+    QStringList families;
+    if (language == u"ja")
+        families = {QStringLiteral("Yu Gothic UI"), QStringLiteral("Meiryo")};
+    else if (language == u"zh-TW")
+        families = {QStringLiteral("Microsoft JhengHei UI"), QStringLiteral("Microsoft JhengHei")};
+    else if (language == u"zh-CN")
+        families = {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei"), QStringLiteral("Noto Sans SC")};
+    else if (language == u"ko")
+        families = {QStringLiteral("Malgun Gothic")};
+    if (QFontDatabase::applicationFallbackFontFamilies(QChar::Script_Han) != families) {
+        QFontDatabase::setApplicationFallbackFontFamilies(QChar::Script_Han, families);
+        // Qt 6.8 also keeps font engines attached to existing QFont values.
+        QFont::cleanup();
+    }
+}
+
 std::array<float,5> eqValues(const QString& text) {
     std::array<float,5> values{};
     const auto fields = text.split(u',');
@@ -734,8 +752,10 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
     else if (key == QLatin1String("language")) {
         const QString code = i18n::resolve(impl_->prefString("language"));
         if (!i18n::apply(code)) emit notice(tr("这个语言的翻译没有找到，界面保持简体中文"), true);
+        const QString language = i18n::current();
+        updateHanFontFallback(language);
         if (impl_->qmlEngine) {
-            impl_->qmlEngine->setUiLanguage(i18n::current());
+            impl_->qmlEngine->setUiLanguage(language);
             impl_->qmlEngine->retranslate();
             // Strings the bridge builds itself (tr() in getters) follow once their
             // properties notify: every argument-free notify signal fires once.

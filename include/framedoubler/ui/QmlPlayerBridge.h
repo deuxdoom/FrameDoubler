@@ -1458,6 +1458,7 @@ public:
     Q_INVOKABLE void refreshRecentFiles();
     Q_INVOKABLE void clearRecentFiles();
     Q_INVOKABLE QString formatTime(double seconds) const;
+    Q_INVOKABLE QString formatMarkdown(const QString& markdown, const QFont& font) const;
 
     // Diagnostics for the settings page: what the engine actually reports,
     // never a summary written by hand.

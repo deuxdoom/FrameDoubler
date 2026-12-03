@@ -132,7 +132,7 @@ Item {
                         id: sizeText
                         text: Math.round(dlg.r.receivedMB || 0) + " / " + Math.round(dlg.r.totalMB || 0) + " MB"
                         color: Theme.t3
-                        font.family: Theme.fontMono
+                        font.family: Theme.fontUi
                         font.pixelSize: 12
                     }
                 }

@@ -63,8 +63,8 @@ DialogLayer {
                     Text {
                         id: notesText
                         width: notesView.width - 12
-                        text: updateDialog.notes.length > 0 ? updateDialog.notes : qsTr("변경 내용 보기")
-                        textFormat: Text.MarkdownText
+                        text: framedoubler.formatMarkdown(updateDialog.notes.length > 0 ? updateDialog.notes : qsTr("변경 내용 보기"), font)
+                        textFormat: Text.RichText
                         color: Theme.t2
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fsSmall
@@ -182,7 +182,7 @@ DialogLayer {
                 Text {
                     text: updateDialog.overall + "%"
                     color: updateDialog.busy ? Theme.t1 : Theme.t3
-                    font.family: Theme.fontMono
+                    font.family: Theme.fontUi
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignRight

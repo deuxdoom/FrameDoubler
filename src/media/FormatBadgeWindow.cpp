@@ -3,15 +3,13 @@
 
 #include "framedoubler/Log.h"
 
-// gdiplus.h needs IStream and PROPID, which objidl.h declares.
-#include <objidl.h>
-#include <gdiplus.h>
+#include <QFontMetricsF>
+#include <QGuiApplication>
+#include <QImage>
+#include <QPainter>
 
 #include <algorithm>
-#include <cstring>
 #include <format>
-
-#pragma comment(lib, "gdiplus.lib")
 
 namespace framedoubler::media {
 namespace {
@@ -34,15 +32,6 @@ void ensureClass() {
     wc.hbrBackground = nullptr;
     RegisterClassW(&wc);
     registered = true;
-}
-
-bool ensureGdiplus() {
-    static ULONG_PTR token = 0;
-    static bool started = false;
-    if (started) return token != 0;
-    started = true;
-    Gdiplus::GdiplusStartupInput input;
-    return Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok && token != 0;
 }
 
 } // namespace
@@ -119,65 +108,45 @@ void FormatBadgeWindow::pushToWindow() {
     if (!ok) log::warn("format-badge", std::format("UpdateLayeredWindow failed err={}", GetLastError()));
 }
 
-void FormatBadgeWindow::show(HWND parent, const std::wstring& title, const std::wstring& detail) {
-    // parent 可能已经被销毁（切换片源会重建视频窗口），此时再画就是往一个失效的
-    // 窗口上贴图，实测在这里 0xC0000005。
-    // The parent may already be gone (switching sources rebuilds the video window);
-    // painting into it then is a use-after-free (measured 0xC0000005).
+void FormatBadgeWindow::show(HWND parent, const QString& title, const QString& detail) {
+    // Switching sources can destroy the video window before this callback.
     if (!parent || !IsWindow(parent)) return;
     if (!hwnd_ && !create(parent)) return;
-    if (!parent) return;
     RECT client{};
     if (!GetClientRect(parent, &client)) return;
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
     if (width <= 0 || height <= 0) { hide(); return; }
     if (!ensureSurface(width, height)) { hide(); return; }
-    std::memset(bits_, 0, size_t(width_) * size_t(height_) * 4);
-    if (ensureGdiplus()) {
-        Gdiplus::Graphics graphics(memory_);
-        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-        // The safe area: far enough from the edge that a 16:9 letterbox on a taller
-        // window still leaves the badge on the picture.
-        const float margin = std::max(18.0f, float(width_) * 0.02f);
-        Gdiplus::Font titleFont(L"Microsoft YaHei", std::max(15.0f, float(height_) * 0.026f),
-                                Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-        Gdiplus::Font detailFont(L"Microsoft YaHei", std::max(11.0f, float(height_) * 0.018f),
-                                Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-        Gdiplus::StringFormat format;
-        format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
-        Gdiplus::RectF titleBox;
-        graphics.MeasureString(title.c_str(), -1, &titleFont, Gdiplus::PointF(0, 0), &format, &titleBox);
-        Gdiplus::RectF detailBox;
-        if (!detail.empty())
-            graphics.MeasureString(detail.c_str(), -1, &detailFont, Gdiplus::PointF(0, 0), &format, &detailBox);
-        const float paddingX = margin * 0.6f, paddingY = margin * 0.4f;
-        const float gap = detail.empty() ? 0.0f : detailBox.Height * 0.35f;
-        const float boxWidth = std::max(titleBox.Width, detailBox.Width) + paddingX * 2.0f;
-        const float boxHeight = titleBox.Height + gap + detailBox.Height + paddingY * 2.0f;
-        const float radius = std::min(paddingY * 1.6f, boxHeight * 0.35f);
-        Gdiplus::GraphicsPath path;
-        const float x = margin, y = margin, r = radius;
-        path.AddArc(x, y, r * 2, r * 2, 180, 90);
-        path.AddArc(x + boxWidth - r * 2, y, r * 2, r * 2, 270, 90);
-        path.AddArc(x + boxWidth - r * 2, y + boxHeight - r * 2, r * 2, r * 2, 0, 90);
-        path.AddArc(x, y + boxHeight - r * 2, r * 2, r * 2, 90, 90);
-        path.CloseFigure();
-        Gdiplus::SolidBrush background(Gdiplus::Color(150, 8, 10, 16));
-        Gdiplus::Pen border(Gdiplus::Color(90, 255, 255, 255), 1.0f);
-        graphics.FillPath(&background, &path);
-        graphics.DrawPath(&border, &path);
-        Gdiplus::SolidBrush titleBrush(Gdiplus::Color(240, 255, 255, 255));
-        graphics.DrawString(title.c_str(), -1, &titleFont,
-                            Gdiplus::PointF(x + paddingX, y + paddingY), &format, &titleBrush);
-        if (!detail.empty()) {
-            Gdiplus::SolidBrush detailBrush(Gdiplus::Color(190, 210, 214, 224));
-            graphics.DrawString(detail.c_str(), -1, &detailFont,
-                                Gdiplus::PointF(x + paddingX, y + paddingY + titleBox.Height + gap),
-                                &format, &detailBrush);
-        }
+    QImage surface(static_cast<uchar*>(bits_), width_, height_, width_ * 4, QImage::Format_ARGB32_Premultiplied);
+    surface.fill(Qt::transparent);
+    QPainter painter(&surface);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    QFont titleFont = QGuiApplication::font(), detailFont = titleFont;
+    titleFont.setPixelSize(std::max(15, qRound(height_ * 0.026)));
+    titleFont.setWeight(QFont::Bold);
+    detailFont.setPixelSize(std::max(11, qRound(height_ * 0.018)));
+    const QFontMetricsF titleMetrics(titleFont, &surface), detailMetrics(detailFont, &surface);
+    const qreal margin = std::max(18.0, width_ * 0.02);
+    const qreal paddingX = margin * 0.6, paddingY = margin * 0.4;
+    const qreal detailHeight = detail.isEmpty() ? 0.0 : detailMetrics.height();
+    const qreal gap = detailHeight * 0.35;
+    const qreal boxWidth = std::max(titleMetrics.horizontalAdvance(title), detailMetrics.horizontalAdvance(detail)) + paddingX * 2;
+    const qreal boxHeight = titleMetrics.height() + gap + detailHeight + paddingY * 2;
+    const qreal radius = std::min(paddingY * 1.6, boxHeight * 0.35);
+    painter.setBrush(QColor(8, 10, 16, 150));
+    painter.setPen(QColor(255, 255, 255, 90));
+    painter.drawRoundedRect(QRectF(margin, margin, boxWidth, boxHeight), radius, radius);
+    painter.setFont(titleFont);
+    painter.setPen(QColor(255, 255, 255, 240));
+    painter.drawText(QPointF(margin + paddingX, margin + paddingY + titleMetrics.ascent()), title);
+    if (!detail.isEmpty()) {
+        painter.setFont(detailFont);
+        painter.setPen(QColor(210, 214, 224, 190));
+        painter.drawText(QPointF(margin + paddingX, margin + paddingY + titleMetrics.height() + gap + detailMetrics.ascent()), detail);
     }
+    painter.end();
     pushToWindow();
     SetWindowPos(hwnd_, HWND_TOP, 0, 0, client.right, client.bottom, SWP_NOACTIVATE);
     if (!visible_) {

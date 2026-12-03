@@ -223,7 +223,7 @@ DialogLayer {
                                 Layout.preferredWidth: 72
                                 text: mark.modelData.time
                                 color: mark.picked ? Theme.accent : Theme.t1
-                                font.family: Theme.fontMono; font.pixelSize: 12
+                                font.family: Theme.fontUi; font.pixelSize: 12
                             }
                             Text {
                                 Layout.fillWidth: true

@@ -196,7 +196,7 @@ VPage {
                 anchors.centerIn: parent
                 text: card.layerNumber
                 color: Theme.accent
-                font.family: Theme.fontMono; font.pixelSize: 11
+                font.family: Theme.fontUi; font.pixelSize: 11
                 font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
             }
         }
@@ -247,7 +247,7 @@ VPage {
                 anchors.centerIn: parent
                 text: card.layerNumber
                 color: "#FF8FBF"
-                font.family: Theme.fontMono; font.pixelSize: 11
+                font.family: Theme.fontUi; font.pixelSize: 11
                 font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
             }
         }
@@ -783,6 +783,7 @@ VPage {
                 VTag {
                     objectName: "pro-capture-status"
                     visible: !transport.fileTransport
+                    live: framedoubler.captureState === "live"
                     text: framedoubler.captureStateText
                     kind: framedoubler.captureStateLevel === "ok" ? "ok"
                         : framedoubler.captureStateLevel === "warn" || framedoubler.captureStateLevel === "err" ? "warn" : ""
@@ -808,7 +809,7 @@ VPage {
                     visible: transport.fileTransport
                     text: framedoubler.positionText
                     color: Theme.t2
-                    font.family: Theme.fontMono
+                    font.family: Theme.fontUi
                     font.pixelSize: Theme.fsSmall
                 }
                 Item {
@@ -886,7 +887,7 @@ VPage {
                     text: framedoubler.durationText
                     visible: transport.fileTransport && !framedoubler.liveTimeshift.available
                     color: Theme.t2
-                    font.family: Theme.fontMono
+                    font.family: Theme.fontUi
                     font.pixelSize: Theme.fsSmall
                 }
                 VButton {
@@ -1022,14 +1023,14 @@ VPage {
                         text: framedoubler.sourceSummary.length > 0
                               ? framedoubler.sourceSummary + " · " + framedoubler.sourceFps.toFixed(2)
                               : "—"
-                        color: Theme.t1; font.family: Theme.fontMono; font.pixelSize: 12
+                        color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
                     }
                     Text { text: qsTr("输出"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }
                     Text {
                         Layout.fillWidth: true
                         text: framedoubler.outputSummary.length > 0 ? framedoubler.outputSummary : "—"
-                        color: Theme.t1; font.family: Theme.fontMono; font.pixelSize: 12
+                        color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
                     }
                     Text { text: qsTr("光流"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }
@@ -1072,7 +1073,7 @@ VPage {
                         visible: framedoubler.networkActive
                         Layout.fillWidth: true
                         text: framedoubler.networkSummary
-                        color: framedoubler.networkHolding ? Theme.warn : Theme.t1; font.family: Theme.fontMono; font.pixelSize: 12
+                        color: framedoubler.networkHolding ? Theme.warn : Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
                         // The card is narrow: the three figures wrap instead of losing the last one.
                         wrapMode: Text.WordWrap
@@ -1130,9 +1131,8 @@ VPage {
                         for (const r of framedoubler.stageTimings) w = Math.max(w, Math.ceil(stageLabelMetrics.advanceWidth(r.label || "")) + 6)
                         return w
                     }
-                    FontMetrics { id: stageValueMetrics; font.family: Theme.fontMono; font.pixelSize: 11 }
-                    FontMetrics { id: stageStatusMetrics; font.family: Theme.fontUi; font.pixelSize: 11 }
-                    readonly property real stageValueWidth: Math.min(120, Math.ceil(Math.max(stageValueMetrics.advanceWidth("000.0 ms"), stageStatusMetrics.advanceWidth(qsTr("未测量")))) + 2)
+                    FontMetrics { id: stageValueMetrics; font.family: Theme.fontUi; font.pixelSize: 11 }
+                    readonly property real stageValueWidth: Math.min(120, Math.ceil(Math.max(stageValueMetrics.advanceWidth("000.0 ms"), stageValueMetrics.advanceWidth(qsTr("未测量")))) + 2)
                     // Without bars (narrow card) the label/value column sits in the middle of the card.
                     Layout.fillWidth: !meter2.narrow
                     Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
@@ -1200,7 +1200,7 @@ VPage {
                             ToolTip.visible: stageValueHover.hovered && modelData.measured
                             ToolTip.text: qsTr("平均 ") + modelData.ms.toFixed(2) + " ms · P95 " + (modelData.p95 || 0).toFixed(2) + qsTr(" ms（最近一秒）")
                             color: modelData.measured ? Theme.t1 : Theme.t3
-                            font.family: modelData.measured ? Theme.fontMono : Theme.fontUi
+                            font.family: Theme.fontUi
                             font.pixelSize: 11
                             horizontalAlignment: Text.AlignRight
                         }
@@ -1242,7 +1242,7 @@ VPage {
                         objectName: "fps-submit"
                         text: framedoubler.submitFpsKnown ? framedoubler.submitFps.toFixed(1) : "—"
                         color: framedoubler.submitFpsKnown ? Theme.ok : Theme.t3
-                        font.family: Theme.fontMono
+                        font.family: Theme.fontUi
                         font.pixelSize: 30
                         font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
                     }
@@ -1269,7 +1269,7 @@ VPage {
                             objectName: "fps-low1"
                             text: framedoubler.submitLowFpsKnown ? framedoubler.submitLowFps.toFixed(1) : "—"
                             color: Theme.t1
-                            font.family: Theme.fontMono
+                            font.family: Theme.fontUi
                             font.pixelSize: 15
                             font.weight: Font.DemiBold; font.variableAxes: Theme.axesDemiBold
                         }
