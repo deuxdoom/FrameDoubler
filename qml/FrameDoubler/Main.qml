@@ -1240,6 +1240,7 @@ Window {
             for (const token of String(root.test.fx).split(",")) {
                 if (token === "nr") { if (framedoubler.nrLayers.length === 0) framedoubler.addEffect("nr"); else framedoubler.setAllNrEnabled(true) }
                 else if (token === "sr") framedoubler.srEnabled = true
+                else if (token === "vfxsr") { framedoubler.videoSrQuality = 16; framedoubler.srEnabled = true }
                 else if (token === "hdr") framedoubler.videoHdr = true
                 else if (token === "vsync") { framedoubler.fgLowQueue = true; framedoubler.displaySync = 1 }
                 else if (token === "antiflicker") framedoubler.fgAntiFlicker = true

@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <format>
 #include <chrono>
 
@@ -103,7 +104,8 @@ bool NgxCoreHost::initialize(ID3D12Device* device,
                              const char* projectId,
                              const char* engineVersion,
                              Status& status,
-                             const std::wstring& priorityDirectory)
+                             const std::wstring& priorityDirectory,
+                             const std::wstring& secondaryDirectory)
 {
     if (initialized_) {
         status = Status::InvalidArgument;
@@ -116,11 +118,16 @@ bool NgxCoreHost::initialize(ID3D12Device* device,
         return false;
     }
 
-    const bool priority = !priorityDirectory.empty();
-    const wchar_t* featurePaths[] = { priority ? priorityDirectory.c_str() : runtimeDir.c_str(), runtimeDir.c_str() };
+    const wchar_t* featurePaths[3]{};
+    unsigned count=0;
+    for(const auto* path:{&priorityDirectory,&secondaryDirectory,&runtimeDir}){
+        if(path->empty())continue;
+        if(std::none_of(featurePaths,featurePaths+count,[&](const wchar_t* other){return *path==other;}))
+            featurePaths[count++]=path->c_str();
+    }
     NVSDK_NGX_FeatureCommonInfo common{};
-    common.PathListInfo.Path = const_cast<const wchar_t**>(featurePaths);
-    common.PathListInfo.Length = priority ? 2 : 1;
+    common.PathListInfo.Path = featurePaths;
+    common.PathListInfo.Length = count;
     if (GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_NGX_VERBOSE", nullptr, 0)) {
         common.LoggingInfo.LoggingCallback = runtimeLog;
         common.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_ON;

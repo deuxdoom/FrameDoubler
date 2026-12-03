@@ -71,13 +71,19 @@ constexpr int64_t usPerSecond = 1000000;
 float uintBits(uint32_t v) { return std::bit_cast<float>(v); }
 // RTX Video SR passes. The final pass (SR input -> SR output) takes the second
 // quality under double SR; the first pass (source -> first result) exists only
-// there. Each pass runs its own family's runtime: NGX for the standard family,
-// Video Effects VideoSuperRes for high bitrate and streaming.
+// there. Older runtimes need Video Effects for the high bitrate and streaming families.
 // Under double SR each pass picks its own backend, so DLSS SR may sit beside an
 // RTX Video SR pass.
 uint32_t finalVideoSrQuality(const EnhanceGraphDesc& d){return d.finalSrQuality();}
-bool ngxVideoSrPass(const EnhanceGraphDesc& d){
-    return engine::ngxVideoSr(finalVideoSrQuality(d))||(d.dualSr&&engine::ngxVideoSr(d.videoSrQuality));
+bool ngxVideoSrQuality(uint32_t quality,bool native){
+    return engine::ngxVideoSr(quality)||(native&&engine::vfxVideoSr(quality));
+}
+bool ngxFirstVideoSrPass(const EnhanceGraphDesc& d,bool native){
+    return d.dualSr&&(engine::ngxVideoSr(d.videoSrQuality)||
+        (native&&engine::vfxVideoSr(d.videoSrQuality)&&d.firstSrEnlarges()));
+}
+bool ngxVideoSrPass(const EnhanceGraphDesc& d,bool native){
+    return ngxVideoSrQuality(finalVideoSrQuality(d),native)||ngxFirstVideoSrPass(d,native);
 }
 // The Video Effects families only enlarge: a first double SR result at the
 // source size (source already at the base target) is the source itself.
@@ -97,11 +103,11 @@ bool temporalSrPass(const EnhanceGraphDesc& d){
 bool mixedDualSr(const EnhanceGraphDesc& d){
     return d.dualSr&&(!engine::rtxVideoSr(d.videoSrQuality)||!engine::rtxVideoSr(d.dualSrQuality));
 }
-const char* srRuntimeName(uint32_t quality){
+const char* srRuntimeName(uint32_t quality,bool nativeVideoSr){
     switch(quality){
     case 0:return "dlss";
     case engine::kVideoSrNis:return "nis";
-    default:return engine::vfxVideoSr(quality)?"video-effects":"ngx";
+    default:return nativeVideoSr?"ngx-d3d12":engine::vfxVideoSr(quality)?"video-effects":"ngx";
     }
 }
 
@@ -869,6 +875,10 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     nrEnabled_ = desc.enableNr && !desc.noFeatures && !desc.noNgx;
     fgEnabled_ = desc.enableFg && !desc.noFeatures && !desc.stillImage &&
         (!desc.noNgx || desc.frameGenerationBackend==engine::FrameGenerationBackend::Vfg||desc.frameGenerationBackend==engine::FrameGenerationBackend::Anr);
+    if(context_.adapter().isNvidia&&!desc_.noFeatures&&!desc_.noNgx)
+        nativeVideoSrDirectory_=ngx::nativeVideoSrDirectory(desc_.runtimeAbsPath);
+    const bool nativeVideoSr=!nativeVideoSrDirectory_.empty();
+    hdrVideoSrPq_=nativeVideoSr&&srEnabled_&&desc_.hdrWorking()&&ngxVideoSrPass(desc_,true);
     nvofStandalone_ = desc.enableNvofStandalone && !desc.noFeatures;
     wchar_t refine[4]{};
     const bool refineDisabled=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_FLOW_REFINE",refine,4)&&refine[0]==L'0';
@@ -925,8 +935,8 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     const uint64_t supersampleBytes=!desc_.dualSr&&srResolveActive()?uint64_t(srOutW_)*srOutH_*4u:0;
     const bool stagedSr=desc_.dualSr||supersampleBytes>0;
     // Each Video Effects SR pass keeps a shared CUDA input and output buffer.
-    const bool vfxFinal=srEnabled_&&engine::vfxVideoSr(finalVideoSrQuality(desc_));
-    const bool vfxFirst=srEnabled_&&vfxFirstSrPass(desc_);
+    const bool vfxFinal=srEnabled_&&!nativeVideoSr&&engine::vfxVideoSr(finalVideoSrQuality(desc_));
+    const bool vfxFirst=srEnabled_&&!nativeVideoSr&&vfxFirstSrPass(desc_);
     const uint64_t vfxSrBytes=(vfxFinal?uint64_t(srInW_)*srInH_*4u+uint64_t(srOutW_)*srOutH_*4u:0)+
         (vfxFirst?uint64_t(srcW_)*srcH_*4u+uint64_t(desc_.firstSrWidth)*desc_.firstSrHeight*4u:0);
     // A bypass still needs its output, but owns neither guidance nor a model.
@@ -989,7 +999,7 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
         // each Video Effects instance, and each DLSS SR feature of a double SR. An estimate, not a measured SDK peak.
         const unsigned temporalModels=srEnabled_?unsigned(temporalSrQuality(finalVideoSrQuality(desc_)))+
             unsigned(desc_.firstSrRuns(0)):0u;
-        const uint64_t srModels=std::max(1u,unsigned(vfxFinal)+unsigned(vfxFirst)+unsigned(srEnabled_&&ngxVideoSrPass(desc_))+temporalModels);
+        const uint64_t srModels=std::max(1u,unsigned(vfxFinal)+unsigned(vfxFirst)+unsigned(srEnabled_&&ngxVideoSrPass(desc_,nativeVideoSr))+temporalModels);
         const uint64_t stagedReserve=stagedSr?((nrEnabled_?(1024ull<<20):0)+
             (vfg?uint64_t(workW_)*workH_*128u:0)+srModels*(256ull<<20)):0;
         const uint64_t sdkReserve=stagedReserve+dlaaInstances*(256ull<<20);
@@ -1090,9 +1100,7 @@ bool EnhanceGraph::createResources()
         videoHdrOutput_=makeTexture(context_.device(),workW_,workH_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
         if(!videoHdrInput_||!videoHdrOutput_)return false;
     }
-    // RTX Video SR in the final pass (the only pass without double SR) reads and
-    // writes RGBA8.
-    if(srEnabled_&&engine::rtxVideoSr(finalVideoSrQuality(desc_))){videoSrInput_=makeTexture(context_.device(),srInW_,srInH_,DXGI_FORMAT_R8G8B8A8_UNORM,true);videoSrOutput_=makeTexture(context_.device(),srOutW_,srOutH_,DXGI_FORMAT_R8G8B8A8_UNORM,true);if(!videoSrInput_||!videoSrOutput_)return false;}
+    if(srEnabled_&&engine::rtxVideoSr(finalVideoSrQuality(desc_))){videoSrInput_=makeTexture(context_.device(),srInW_,srInH_,videoSrFormat(),true);videoSrOutput_=makeTexture(context_.device(),srOutW_,srOutH_,videoSrFormat(),true);if(!videoSrInput_||!videoSrOutput_)return false;}
     // Three-step SR: the linear SR input after Lanczos-2 AA.
     if(srEnabled_&&srPrescaleActive()&&!(srPrescaled_=makeTexture(context_.device(),srInW_,srInH_,DXGI_FORMAT_R16G16B16A16_FLOAT,true)))return false;
     if(srEnabled_&&desc_.dualSr){
@@ -1103,8 +1111,8 @@ bool EnhanceGraph::createResources()
             if(!firstSrLinear_)return false;
         }
         if(firstVideoSr){
-            firstSrInput_=makeTexture(context_.device(),srcW_,srcH_,DXGI_FORMAT_R8G8B8A8_UNORM,true);
-            firstSrOutput_=makeTexture(context_.device(),desc_.firstSrWidth,desc_.firstSrHeight,DXGI_FORMAT_R8G8B8A8_UNORM,true);
+            firstSrInput_=makeTexture(context_.device(),srcW_,srcH_,videoSrFormat(),true);
+            firstSrOutput_=makeTexture(context_.device(),desc_.firstSrWidth,desc_.firstSrHeight,videoSrFormat(),true);
             if(!firstSrInput_||!firstSrOutput_)return false;
         }
     }
@@ -1737,10 +1745,12 @@ bool EnhanceGraph::initNgxFeatures()
             dlssgLiteState_==1?"active":dlssgLiteState_==2?"runtime missing":"GPU keeps the default runtime",
             utf8Of(dlssgDirectory_)));
     }
+    const bool nativeVideoSr=!nativeVideoSrDirectory_.empty();
     if(coreCache_){
         ngx::NgxCoreCache::Key key;
         key.device=context_.device();
         key.runtimeDirectory=std::filesystem::absolute(desc_.runtimeAbsPath).lexically_normal().wstring();
+        key.videoSrDirectory=nativeVideoSrDirectory_;
         key.nrRuntime=int(engine::currentNrRuntime(desc_.nrRuntime));
         // Only DLSS-G frame generation runs inside the NGX core; other FG backends leave the key alone.
         if(dlssFg){
@@ -1757,7 +1767,7 @@ bool EnhanceGraph::initNgxFeatures()
         return true;
     }
     const bool needNgxCore = nrEnabled_ ||(fgEnabled_ && !vfgBackend_ && !anr) || desc_.convertVideoHdr() ||
-        (srEnabled_ && (desc_.finalSrQuality()==0 || desc_.firstSrRuns(0) || ngxVideoSrPass(desc_))) || dlaaRequested();
+        (srEnabled_ && (desc_.finalSrQuality()==0 || desc_.firstSrRuns(0) || ngxVideoSrPass(desc_,nativeVideoSr))) || dlaaRequested();
     if (!needNgxCore) {
         framedoubler::log::info("graph", "NGX core skipped: no NGX stage requested");
     }
@@ -1817,7 +1827,7 @@ bool EnhanceGraph::initNgxFeatures()
     if (freshCore) {
         if (compatibility && !compatibility->beginInitialization()) return false;
         const bool initialized = coreHost_->initialize(context_.device(), desc_.runtimeAbsPath,
-            projectId.c_str(), engineVersion.c_str(), st, dlssgDirectory_);
+            projectId.c_str(), engineVersion.c_str(), st, dlssgDirectory_,nativeVideoSrDirectory_);
         const bool restored = !compatibility || compatibility->endInitialization(initialized);
         if (!initialized || !restored) return false;
     }
@@ -1971,7 +1981,7 @@ bool EnhanceGraph::initNgxFeatures()
     if(desc_.nrAutoPoolLayer&&!createAutoNrPool())return false;
 
     // Video Effects SR passes run on their own CUDA streams, without an NGX list.
-    if(srEnabled_&&!desc_.noFeatures&&vfxVideoSrPasses(desc_)){
+    if(srEnabled_&&!desc_.noFeatures&&!nativeVideoSr&&vfxVideoSrPasses(desc_)){
         failedBackend_=engine::FailedBackend::Sr;
         if(engine::vfxVideoSr(finalVideoSrQuality(desc_))){
             vfxSrBackend_=std::make_unique<VfxSrBackend>();
@@ -1987,7 +1997,7 @@ bool EnhanceGraph::initNgxFeatures()
         failedBackend_=engine::FailedBackend::Infrastructure;
     }
     const bool dlssFinal=desc_.finalSrQuality()==0,dlssFirst=desc_.firstSrRuns(0);
-    if (srEnabled_ && !desc_.noFeatures && (dlssFinal||dlssFirst||ngxVideoSrPass(desc_))) {
+    if (srEnabled_ && !desc_.noFeatures && (dlssFinal||dlssFirst||ngxVideoSrPass(desc_,nativeVideoSr))) {
         // DLSS SR: the final pass reads the source, or under double SR the reduced
         // first result; a first DLSS pass enlarges the source into the first result.
         ngx::DlssSrBackend::CreateDesc sd{};
@@ -1997,10 +2007,10 @@ bool EnhanceGraph::initNgxFeatures()
         ID3D12GraphicsCommandList* list = ring_->acquire(0, st);
         if (list == nullptr) { failedBackend_=engine::FailedBackend::Infrastructure; return false; }
         failedBackend_=engine::FailedBackend::Sr;
-        if(engine::ngxVideoSr(finalVideoSrQuality(desc_))){videoSrBackend_=std::make_unique<ngx::VideoSrBackend>();if(!videoSrBackend_->create(*coreHost_,list,desc_.dualSr?srInW_:0,desc_.dualSr?srInH_:0,desc_.dualSr?srOutW_:0,desc_.dualSr?srOutH_:0))return false;framedoubler::log::info("video-sr",std::format("selected quality={} input={}x{} output={}x{}{}",desc_.videoSrQuality,srcW_,srcH_,workW_,workH_,
+        if(ngxVideoSrQuality(finalVideoSrQuality(desc_),nativeVideoSr)){videoSrBackend_=std::make_unique<ngx::VideoSrBackend>();if(!videoSrBackend_->create(*coreHost_,list,desc_.dualSr?srInW_:0,desc_.dualSr?srInH_:0,desc_.dualSr?srOutW_:0,desc_.dualSr?srOutH_:0))return false;framedoubler::log::info("video-sr",std::format("selected quality={} runtime={} hdrPq10={} input={}x{} output={}x{}{}",finalVideoSrQuality(desc_),nativeVideoSr?"native D3D12 NGX":"NGX legacy",hdrVideoSrPq_,srcW_,srcH_,workW_,workH_,
         desc_.dualSr?std::format(" dual reduce={}x{} evaluate={}x{}",srInW_,srInH_,srOutW_,srOutH_):
         srResolveActive()?std::format(" supersample evaluate={}x{} output={}x{}",srOutW_,srOutH_,workW_,workH_):std::string()));}
-        if(desc_.dualSr&&engine::ngxVideoSr(desc_.videoSrQuality)){firstVideoSrBackend_=std::make_unique<ngx::VideoSrBackend>();if(!firstVideoSrBackend_->create(*coreHost_,list,srcW_,srcH_,desc_.firstSrWidth,desc_.firstSrHeight)){
+        if(ngxFirstVideoSrPass(desc_,nativeVideoSr)){firstVideoSrBackend_=std::make_unique<ngx::VideoSrBackend>();if(!firstVideoSrBackend_->create(*coreHost_,list,srcW_,srcH_,desc_.firstSrWidth,desc_.firstSrHeight)){
                 // A shared create key reuses the final pass's feature; without one there is no fallback.
                 if(!videoSrBackend_||!firstVideoSrBackend_->duplicateCreation())return false;
                 firstVideoSrBackend_.reset();
@@ -2029,9 +2039,9 @@ bool EnhanceGraph::initNgxFeatures()
     if(srEnabled_&&!desc_.noFeatures&&desc_.dualSr){
         // At the source size a first Video Effects / DLSS SR pass is a copy;
         // the standard family restores there too.
-        const char* first=desc_.firstSrEnlarges()||engine::rtxVideoSr(desc_.videoSrQuality)?srRuntimeName(desc_.videoSrQuality):"passthrough";
+        const char* first=desc_.firstSrEnlarges()||engine::ngxVideoSr(desc_.videoSrQuality)?srRuntimeName(desc_.videoSrQuality,nativeVideoSr):"passthrough";
         framedoubler::log::info("dual-sr",std::format("passes=2 source={}x{} first={}x{} shrink={}x{} second={}x{} output={}x{} firstQuality={} secondQuality={} firstRuntime={} secondRuntime={}",srcW_,srcH_,desc_.firstSrWidth,desc_.firstSrHeight,srInW_,srInH_,srOutW_,srOutH_,workW_,workH_,desc_.videoSrQuality,desc_.dualSrQuality,
-            first,srRuntimeName(desc_.dualSrQuality)));
+            first,srRuntimeName(desc_.dualSrQuality,nativeVideoSr)));
     }
 
     // DLAA instances: one DLSS feature each at its own size, with the DLSS SR
@@ -2364,7 +2374,7 @@ bool EnhanceGraph::createComputePasses()
     if (!uploadPass_.loadShader("Nv12Upload.dxil", cs) || !uploadPass_.create(context_.device(), cs, 4, 1, 2)) return false;
     if (!densifyPass_.loadShader("NvofDensify.dxil", cs) ||
         !densifyPass_.create(context_.device(), cs, 7, 5, 2)) return false;
-    if(desc_.hdrWorking()&&videoSrInput_&&(!hdrVideoSrPass_.loadShader("HdrVideoSrRestore.dxil",cs)||!hdrVideoSrPass_.create(context_.device(),cs,10,3,1)))return false;
+    if(desc_.hdrWorking()&&!hdrVideoSrPq_&&videoSrInput_&&(!hdrVideoSrPass_.loadShader("HdrVideoSrRestore.dxil",cs)||!hdrVideoSrPass_.create(context_.device(),cs,10,3,1)))return false;
     // Three-step SR: Lanczos-2 AA before and after RTX Video SR.
     if(srPrescaled_&&(!srPrescalePass_.loadShader("NrDownsample.dxil",cs)||!srPrescalePass_.create(context_.device(),cs,2,1,1)))return false;
     srResolveSrgb_=false;
@@ -2375,7 +2385,7 @@ bool EnhanceGraph::createComputePasses()
         const char* shader = srOutW_ == 2*workW_ && srOutH_ == 2*workH_ ? "SrResolve2x.dxil" : "SrResolve.dxil";
         if(!srResolvePass_.loadShader(shader,cs)||!srResolvePass_.create(context_.device(),cs,10,3,1))return false;
     }
-    if(firstSrInput_&&desc_.hdrWorking()&&(!firstSrRestorePass_.loadShader("HdrVideoSrRestore.dxil",cs)||!firstSrRestorePass_.create(context_.device(),cs,4,3,1)))return false;
+    if(firstSrInput_&&desc_.hdrWorking()&&!hdrVideoSrPq_&&(!firstSrRestorePass_.loadShader("HdrVideoSrRestore.dxil",cs)||!firstSrRestorePass_.create(context_.device(),cs,4,3,1)))return false;
     if (!stager_.initialize(context_.device(), 96)) {
         framedoubler::log::error("graph", "descriptor stager init failed");
         return false;
@@ -2555,7 +2565,7 @@ bool EnhanceGraph::createViews()
         stagedSrv(fgFlowFilled_.Get(),DXGI_FORMAT_R16G16_FLOAT,fgFlowAdaptPass_,0);
         makeUav(context_.device(),fgBaseFlow_.Get(),DXGI_FORMAT_R16G16_FLOAT,cpu(fgFlowAdaptPass_,1));
     }
-    if(desc_.hdrWorking()&&videoSrInput_){
+    if(desc_.hdrWorking()&&!hdrVideoSrPq_&&videoSrInput_){
         stagedSrv(srcRgba_.Get(),DXGI_FORMAT_R16G16B16A16_FLOAT,hdrVideoSrPass_,0);
         stagedSrv(videoSrInput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,hdrVideoSrPass_,1);
         stagedSrv(videoSrOutput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,hdrVideoSrPass_,2);
@@ -2581,9 +2591,9 @@ bool EnhanceGraph::createViews()
     if(firstSrInput_){
         stagedSrv(srStageInput(),DXGI_FORMAT_R16G16B16A16_FLOAT,blitPass_,22);
         makeUav(context_.device(),firstSrLinear_.Get(),DXGI_FORMAT_R16G16B16A16_FLOAT,cpu(blitPass_,25));
-        makeUav(context_.device(),firstSrInput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,cpu(blitPass_,23));
-        stagedSrv(firstSrOutput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,blitPass_,24);
-        if(desc_.hdrWorking()){
+        makeUav(context_.device(),firstSrInput_.Get(),videoSrFormat(),cpu(blitPass_,23));
+        stagedSrv(firstSrOutput_.Get(),videoSrFormat(),blitPass_,24);
+        if(desc_.hdrWorking()&&!hdrVideoSrPq_){
             stagedSrv(srStageInput(),DXGI_FORMAT_R16G16B16A16_FLOAT,firstSrRestorePass_,0);
             stagedSrv(firstSrInput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,firstSrRestorePass_,1);
             stagedSrv(firstSrOutput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,firstSrRestorePass_,2);
@@ -2595,8 +2605,8 @@ bool EnhanceGraph::createViews()
         const UINT sets[3]={0,4,7};
         for(size_t i=0;i<3;++i){
             stagedSrv(bases[i],DXGI_FORMAT_R16G16B16A16_FLOAT,srResolvePass_,sets[i]);
-            stagedSrv(videoSrInput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,srResolvePass_,sets[i]+1);
-            const auto format=srResolveSrgb_?DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM;
+            stagedSrv(videoSrInput_.Get(),videoSrFormat(),srResolvePass_,sets[i]+1);
+            const auto format=srResolveSrgb_?DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:videoSrFormat();
             stagedSrv(videoSrOutput_.Get(),format,srResolvePass_,sets[i]+2);
         }
         makeUav(context_.device(),workRgba_.Get(),DXGI_FORMAT_R16G16B16A16_FLOAT,cpu(srResolvePass_,3));
@@ -2645,8 +2655,8 @@ bool EnhanceGraph::createViews()
     // 10: genTex SRV        11/12: videoFrame SRV (presents)
     // 13/14: genTex SRV (slot 2)
     // 18: resolved SR input (pre-SR NR/protection/color, or original source)
-    if(videoSrInput_&&viewsUav)makeUav(context_.device(),videoSrInput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,cpu(blitPass_,16));
-    if(videoSrOutput_&&viewsTex)stagedSrv(videoSrOutput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,blitPass_,17);
+    if(videoSrInput_&&viewsUav)makeUav(context_.device(),videoSrInput_.Get(),videoSrFormat(),cpu(blitPass_,16));
+    if(videoSrOutput_&&viewsTex)stagedSrv(videoSrOutput_.Get(),videoSrFormat(),blitPass_,17);
     if (viewsTex) stagedSrv(srStageInput(),DXGI_FORMAT_R16G16B16A16_FLOAT,blitPass_,18);
     if(videoHdrInput_&&viewsUav)makeUav(context_.device(),videoHdrInput_.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,cpu(blitPass_,19));
     if(videoHdrOutput_&&viewsTex)stagedSrv(videoHdrOutput_.Get(),DXGI_FORMAT_R16G16B16A16_FLOAT,blitPass_,20);
@@ -3521,12 +3531,12 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         {
             tracker_.transition(list,srStageInput(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             tracker_.transition(list,firstSrInput_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            const float encFirst[8]={uintBits(srcW_),uintBits(srcH_),uintBits(srcW_),uintBits(srcH_),desc_.hdrWorking()?3.f:1.f,0,0,0};
+            const float encFirst[8]={uintBits(srcW_),uintBits(srcH_),uintBits(srcW_),uintBits(srcH_),hdrVideoSrPq_?2.f:desc_.hdrWorking()?3.f:1.f,0,0,0};
             blitPass_.bind(list,encFirst,gpuHandleOf(blitPass_,22).ptr,gpuHandleOf(blitPass_,23).ptr);
             list->Dispatch((srcW_+15)/16,(srcH_+15)/16,1);tracker_.uavBarrier(list,firstSrInput_.Get());
             tracker_.transition(list,firstSrInput_.Get(),D3D12_RESOURCE_STATE_COMMON);tracker_.transition(list,firstSrOutput_.Get(),D3D12_RESOURCE_STATE_COMMON);
             if(firstVfxSrBackend_){if(!runVfx(*firstVfxSrBackend_,firstSrInput_.Get(),firstSrOutput_.Get()))return false;}
-            else if(engine::vfxVideoSr(desc_.videoSrQuality)){
+            else if(engine::vfxVideoSr(desc_.videoSrQuality)&&!desc_.firstSrEnlarges()){
                 // Video Effects families only enlarge; at the source size the first result is the source.
                 tracker_.transition(list,firstSrInput_.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);tracker_.transition(list,firstSrOutput_.Get(),D3D12_RESOURCE_STATE_COPY_DEST);
                 list->CopyResource(firstSrOutput_.Get(),firstSrInput_.Get());
@@ -3537,8 +3547,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
             }
             tracker_.uavBarrier(list,firstSrOutput_.Get());tracker_.transition(list,firstSrOutput_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             tracker_.transition(list,firstSrLinear_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            const float decFirst[8]={uintBits(desc_.firstSrWidth),uintBits(desc_.firstSrHeight),uintBits(desc_.firstSrWidth),uintBits(desc_.firstSrHeight),-1,0,0,0};
-            if(desc_.hdrWorking()){
+            const float decFirst[8]={uintBits(desc_.firstSrWidth),uintBits(desc_.firstSrHeight),uintBits(desc_.firstSrWidth),uintBits(desc_.firstSrHeight),hdrVideoSrPq_?-2.f:-1.f,0,0,0};
+            if(desc_.hdrWorking()&&!hdrVideoSrPq_){
                 tracker_.transition(list,firstSrInput_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 firstSrRestorePass_.bind(list,decFirst,gpuHandleOf(firstSrRestorePass_,0).ptr,gpuHandleOf(firstSrRestorePass_,3).ptr);
             }else blitPass_.bind(list,decFirst,gpuHandleOf(blitPass_,24).ptr,gpuHandleOf(blitPass_,25).ptr);
@@ -3562,7 +3572,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
     auto finalVideoSr=[&]()->bool{
         const bool prescaled=srPrescaled_!=nullptr;
         tracker_.transition(list,videoSrInput_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        const float enc[8]={uintBits(srInW_),uintBits(srInH_),uintBits(srInW_),uintBits(srInH_),desc_.hdrWorking()?3.0f:1.0f,0,0,0};
+        const float enc[8]={uintBits(srInW_),uintBits(srInH_),uintBits(srInW_),uintBits(srInH_),hdrVideoSrPq_?2.f:desc_.hdrWorking()?3.f:1.f,0,0,0};
         blitPass_.bind(list,enc,gpuHandleOf(blitPass_,prescaled?21:desc_.nrBeforeSr||sourcePostOutput_?18:0).ptr,gpuHandleOf(blitPass_,16).ptr);list->Dispatch((srInW_+15)/16,(srInH_+15)/16,1);tracker_.uavBarrier(list,videoSrInput_.Get());
         tracker_.transition(list,videoSrInput_.Get(),D3D12_RESOURCE_STATE_COMMON);tracker_.transition(list,videoSrOutput_.Get(),D3D12_RESOURCE_STATE_COMMON);
         if(vfxSrBackend_){if(!runVfx(*vfxSrBackend_,videoSrInput_.Get(),videoSrOutput_.Get()))return false;}
@@ -3571,12 +3581,12 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         // HDR restore and the resolve take the base that was encoded.
         const UINT restoreSet=prescaled?7:desc_.nrBeforeSr||sourcePostOutput_?4:0;
         if(srResolveActive()){
-            tracker_.transition(list,videoSrInput_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            if(!hdrVideoSrPq_)tracker_.transition(list,videoSrInput_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             recordLanczos2Reduce(list,srResolvePass_,srOutW_,srOutH_,workW_,workH_,
-                                 desc_.hdrWorking(),restoreSet,3,srResolveSrgb_);
+                                 desc_.hdrWorking(),restoreSet,3,hdrVideoSrPq_?2u:unsigned(srResolveSrgb_));
         }else{
-            const float dec[8]={uintBits(workW_),uintBits(workH_),uintBits(workW_),uintBits(workH_),-1,0,0,0};
-            if(desc_.hdrWorking()){
+            const float dec[8]={uintBits(workW_),uintBits(workH_),uintBits(workW_),uintBits(workH_),hdrVideoSrPq_?-2.f:-1.f,0,0,0};
+            if(desc_.hdrWorking()&&!hdrVideoSrPq_){
                 tracker_.transition(list,videoSrInput_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 hdrVideoSrPass_.bind(list,dec,gpuHandleOf(hdrVideoSrPass_,restoreSet).ptr,gpuHandleOf(hdrVideoSrPass_,3).ptr);
             }else blitPass_.bind(list,dec,gpuHandleOf(blitPass_,17).ptr,gpuHandleOf(blitPass_,1).ptr);
@@ -3810,7 +3820,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         if(first&&!desc_.firstSrEnlarges()&&!engine::ngxVideoSr(quality))return true;
         if(engine::spatialVideoSr(quality))return nisSr_[first?0:1]!=nullptr;
         if(quality==0)return first?(firstDlssSrBackend_&&firstDlssSrBackend_->created()):(srBackend_&&srBackend_->created());
-        if(engine::vfxVideoSr(quality))return first?firstVfxSrBackend_!=nullptr:vfxSrBackend_!=nullptr;
+        if(engine::vfxVideoSr(quality)&&nativeVideoSrDirectory_.empty())return first?firstVfxSrBackend_!=nullptr:vfxSrBackend_!=nullptr;
         return first?(firstVideoSrBackend_||videoSrBackend_):videoSrBackend_!=nullptr;
     };
     auto runSr=[&]()->bool{
@@ -4884,6 +4894,7 @@ void EnhanceGraph::shutdown()
     for(auto& r:exclusionVideo_)r.Reset();
     for(auto& r:sourceReferences_)r.Reset();for(auto& r:baseReferences_)r.Reset();workRgba_.Reset();
     preGradeRgba_.Reset();srcRgba_.Reset();videoSrInput_.Reset();videoSrOutput_.Reset();srPrescaled_.Reset();
+    nativeVideoSrDirectory_.clear();hdrVideoSrPq_=false;
     firstSrInput_.Reset();firstSrOutput_.Reset();firstSrLinear_.Reset();firstSrFlow_.Reset();srAuxW_=srAuxH_=0;
     nrHoldPass_.reset();
     nrReusePass_.reset();

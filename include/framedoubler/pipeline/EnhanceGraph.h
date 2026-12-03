@@ -943,6 +943,9 @@ private:
     uint8_t* mappedRgb_[2]={};
     size_t rgbPitch_=0;
     ComPtr<ID3D12Resource> workRgba_;
+    std::wstring nativeVideoSrDirectory_;
+    bool hdrVideoSrPq_=false;
+    DXGI_FORMAT videoSrFormat()const{return hdrVideoSrPq_?DXGI_FORMAT_R10G10B10A2_UNORM:DXGI_FORMAT_R8G8B8A8_UNORM;}
     ComPtr<ID3D12Resource> videoSrInput_,videoSrOutput_;
     ComPtr<ID3D12Resource> srPrescaled_; // linear second-SR input: the double SR reduction of the first result
     ComPtr<ID3D12Resource> firstSrInput_,firstSrOutput_,firstSrLinear_;

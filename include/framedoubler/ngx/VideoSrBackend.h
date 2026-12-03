@@ -4,7 +4,9 @@
 #include "framedoubler/ngx/NgxCoreHost.h"
 namespace framedoubler::ngx {
 // Independent adapter to the RTX Video SDK 1.1 documented VSR parameter ABI.
-// Uses the existing NGX core session; input/output are encoded SDR RGBA8.
+// Uses the existing NGX core session with SDR RGBA8 or HDR10 PQ textures.
+std::wstring nativeVideoSrDirectory(const std::wstring& runtimeDirectory);
+
 class VideoSrBackend {
 public:
     ~VideoSrBackend(){release();}

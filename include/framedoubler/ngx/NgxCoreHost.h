@@ -35,7 +35,8 @@ public:
                     const char* projectId,
                     const char* engineVersion,
                     Status& status,
-                    const std::wstring& priorityDirectory = {});
+                    const std::wstring& priorityDirectory = {},
+                    const std::wstring& secondaryDirectory = {});
     void shutdown();
 
     FgCompatibilitySession& createFgCompatibility();

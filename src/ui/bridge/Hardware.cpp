@@ -1,5 +1,6 @@
 // QML bridge: Hardware responsibilities.
 #include "../QmlPlayerBridge_p.h"
+#include "framedoubler/ngx/VideoSrBackend.h"
 #include "framedoubler/pipeline/VfxSrBackend.h"
 
 namespace framedoubler::ui {
@@ -74,9 +75,10 @@ static QVariantMap scanEffectCapabilities() {
         {"reason",gpu.deviceId!=0x2f04?QObject::tr("自动 NR 当前仅验证 RTX 5070"):!out.value("nr0").toMap().value("available").toBool()?QObject::tr("当前包缺少此功能的运行组件"):QString{}}};
     add("nr3", H::NvidiaNr50, exists(nr / "nr-original/nvngx_dlssnr.dll"), QObject::tr("需要 NVIDIA RTX 50 / Blackwell"));
     add("sr0", H::Nvidia, exists(nr / "nvngx_dlss.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
-    for (int i = 1; i <= 4; ++i) add("sr" + QString::number(i), H::Nvidia, exists(nr / "nvngx_vsr.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
-    // RTX Video SR high bitrate / streaming: Video Effects VideoSuperRes, from the VFG runtime directory.
-    const bool vfxSr = pipeline::VfxSrBackend::runtimeAvailable(nr.wstring());
+    const bool nativeVideoSr=!ngx::nativeVideoSrDirectory(nr.wstring()).empty();
+    add("srNative", H::Nvidia, nativeVideoSr, QObject::tr("需要 NVIDIA RTX 显卡"));
+    for (int i = 1; i <= 4; ++i) add("sr" + QString::number(i), H::Nvidia, nativeVideoSr||exists(nr / "nvngx_vsr.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
+    const bool vfxSr = nativeVideoSr||pipeline::VfxSrBackend::runtimeAvailable(nr.wstring());
     for (int q : {16, 17, 18, 19}) add("sr" + QString::number(q), H::Nvidia, vfxSr, QObject::tr("需要 NVIDIA RTX 显卡"));
     for (int q : {21, 23}) add("sr" + QString::number(q), H::NvidiaAmpere, vfxSr, QObject::tr("需要 NVIDIA RTX 30 及更新显卡"));
     const auto srId = [](uint32_t id) { return "sr" + QString::number(id); };
