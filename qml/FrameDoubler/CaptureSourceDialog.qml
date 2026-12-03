@@ -164,6 +164,7 @@ DialogLayer {
         }
         VRow {
             id: resolutionRow
+            helpTopic: "format"
             label: qsTr("分辨率")
             hint: qsTr("先选择分辨率，再选择该分辨率支持的帧率和像素格式")
             VSelect {
@@ -343,6 +344,7 @@ DialogLayer {
         }
         VRow {
             label: qsTr("本机音频监听")
+            helpTopic: "capture-audio"
             hint: qsTr("关闭后仍可录制和保存回放；本机不播放采集声音")
             VSwitch {
                 objectName: "capture-audio-monitor"
@@ -383,6 +385,7 @@ DialogLayer {
         }
         VRow {
             label: qsTr("Dolby / DTS 位流")
+            helpTopic: "surround"
             hint: framedoubler.captureBitstreamHint
             VSeg {
                 objectName: "capture-audio-ingress"

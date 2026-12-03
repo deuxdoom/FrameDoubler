@@ -30,6 +30,7 @@ ColumnLayout {
     }
     VRow {
         label: qsTr("档位")
+        helpTopic: "sr"
         hint: editor.deblur ? qsTr("원본 크기에서 흐릿한 윤곽을 복원합니다.")
                             : qsTr("越高越清晰、越耗时；流媒体只有中和超高两档。")
         enabled: editor.supported; opacity: enabled ? 1 : 0.4

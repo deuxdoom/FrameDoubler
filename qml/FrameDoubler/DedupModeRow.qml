@@ -20,6 +20,7 @@ VRow {
     onCurrentModeChanged: if(currentMode!==0)lastMode=currentMode
     Component.onCompleted: if(currentMode!==0)lastMode=currentMode
     label: qsTr("去除重复帧")
+    helpTopic: showHelp ? "dedup" : ""
     // One fixed line per mode: a hint that followed live detection kept changing during play.
     hint: {
         if (!showHelp) return ""

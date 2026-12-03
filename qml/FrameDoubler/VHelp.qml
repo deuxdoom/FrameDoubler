@@ -13,15 +13,22 @@ Item {
     id: help
     objectName: "vhelp"
     property string text: ""
+    property string topicId: ""
+    readonly property string tipText: text || (topicId.length > 0 ? FdHelpCatalog.local("상세 도움말 열기", "Open detailed help") : "")
+    function activate() {
+        if (topicId.length > 0) FdHelpCatalog.requested(topicId)
+        else pinned = !pinned
+    }
     // Clicked or tapped open (touch screens and keyboard users have no hover).
     property bool pinned: false
-    readonly property bool open: text.length > 0 && (hover.hovered || pinned || activeFocus)
+    readonly property bool open: tipText.length > 0 && (hover.hovered || pinned || activeFocus)
     implicitWidth: 16
     implicitHeight: 16
-    activeFocusOnTab: text.length > 0
+    activeFocusOnTab: tipText.length > 0
     Accessible.role: Accessible.HelpBalloon
     Accessible.name: qsTr("帮助")
-    Accessible.description: text
+    Accessible.description: tipText
+    Accessible.onPressAction: activate()
 
     Rectangle {
         anchors.centerIn: parent
@@ -38,8 +45,10 @@ Item {
         }
     }
     HoverHandler { id: hover; cursorShape: Qt.WhatsThisCursor; onHoveredChanged: if (!hovered) help.pinned = false }
-    TapHandler { onTapped: help.pinned = !help.pinned }
-    Keys.onSpacePressed: help.pinned = !help.pinned
+    TapHandler { onTapped: help.activate() }
+    Keys.onSpacePressed: help.activate()
+    Keys.onReturnPressed: help.activate()
+    Keys.onEnterPressed: help.activate()
     Keys.onEscapePressed: help.pinned = false
 
     ToolTip {
@@ -47,15 +56,15 @@ Item {
         objectName: "vhelp-tip"
         visible: help.open
         delay: help.pinned || help.activeFocus ? 0 : 150
-        text: help.text
+        text: help.tipText
         y: help.height + 4
         padding: 0
         // Short explanations wrap instead of running across the window.
         contentItem: Text {
             objectName: "vhelp-text"
-            width: Math.min(tipMetrics.advanceWidth(help.text) + 1, 300)
+            width: Math.min(tipMetrics.advanceWidth(help.tipText) + 1, 300)
             leftPadding: 10; rightPadding: 10; topPadding: 7; bottomPadding: 7
-            text: help.text
+            text: help.tipText
             color: Theme.t1
             font.family: Theme.fontUi
             font.pixelSize: Theme.fsSmall

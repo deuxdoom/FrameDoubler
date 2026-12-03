@@ -12,6 +12,8 @@ Item {
 
     property string dialog: ""
     property Item focusBeforeOpen: null
+    property string dialogBeforeHelp: ""
+    property Item focusBeforeHelp: null
     property bool onboardingActive: false
     readonly property alias captureSettings: captureDialog
     readonly property bool captureGuideOpen: captureGuide.visible
@@ -34,13 +36,37 @@ Item {
         host.dialog = key
     }
     function close() {
+        if (dialog === "help" && dialogBeforeHelp !== "") {
+            const previous = focusBeforeHelp
+            dialog = dialogBeforeHelp
+            dialogBeforeHelp = ""
+            focusBeforeHelp = null
+            Qt.callLater(() => { if (previous && previous.visible && previous.enabled) previous.forceActiveFocus() })
+            return
+        }
         const previous = focusBeforeOpen
         focusBeforeOpen = null
         host.dialog = ""
         Qt.callLater(() => { if (!host.dialog && previous && previous.visible && previous.enabled) previous.forceActiveFocus() })
     }
 
+    function openHelp(topicId = "") {
+        if (dialog !== "help") {
+            dialogBeforeHelp = dialog
+            focusBeforeHelp = dialog ? host.Window.window?.activeFocusItem ?? null : null
+            open("help")
+        }
+        if (topicId.length > 0) helpLoader.item.openTopic(topicId)
+    }
+    function openHelpFeature(destination) {
+        dialogBeforeHelp = ""
+        focusBeforeHelp = null
+        close()
+        helpFeatureRequested(destination)
+    }
+
     signal startScreen()
+    signal helpFeatureRequested(var destination)
 
     CaptureGuideDialog { id: captureGuide }
 
@@ -110,6 +136,7 @@ Item {
         required property string lazyKey
         active: false
     }
+    LazyDialog { id: helpLoader; lazyKey: "help"; sourceComponent: Component { FdHelpDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "games"; sourceComponent: Component { FdGamePresetsDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "hud"; sourceComponent: Component { FdHudDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "capturetools"; sourceComponent: Component { FdCaptureToolsDialog { dialogHost: host } } }

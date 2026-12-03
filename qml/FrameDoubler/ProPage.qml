@@ -309,10 +309,8 @@ VPage {
             height: 32
             spacing: 8
             readonly property real loadingSpace: sourceLoading.visible ? sourceLoading.implicitWidth + spacing : 0
-            // The source button uses 68 px for its two icons and padding.
-            readonly property real titleAndFormatSpace: width - 68 - spacing * (formatTag.visible ? 2 : 1)
-                - loadingSpace - (outputTag.visible ? outputTag.implicitWidth + spacing : 0)
-            readonly property real formatLimit: Math.max(40, titleAndFormatSpace - 32)
+            readonly property real sourceNameSpace: width - 74 - loadingSpace
+                - (outputTag.visible ? outputTag.implicitWidth + spacing : 0)
 
             // pages-pro.js data-srcbtn: what is playing, with a chevron for the menu.
             VButton {
@@ -321,25 +319,9 @@ VPage {
                 iconName: framedoubler.sourceKind === "file" ? "film" : "video"
                 text: framedoubler.sourceTitle.length > 0 ? framedoubler.sourceTitle : qsTr("片源")
                 tip: text
-                maxTextWidth: sourceLoading.visible
-                    ? Math.max(32, Math.min(260, sourceInfo.titleAndFormatSpace
-                        - (formatTag.visible ? Math.min(formatTag.implicitWidth, sourceInfo.formatLimit) : 0)))
-                    : Math.max(64, Math.min(260, sourceInfo.width - (formatTag.visible ? formatTag.implicitWidth : 0)
-                                           - (outputTag.visible ? outputTag.implicitWidth + 8 : 0) - 74))
+                maxTextWidth: Math.max(32, Math.min(260, sourceInfo.sourceNameSpace))
                 trailingIcon: "down"
                 onClicked: sourceMenu.openAt(this, "down")
-            }
-            // "1080p60 · YUY2 · SDR": reported values only.
-            VTag {
-                id: formatTag
-                objectName: "pro-format-tag"
-                text: framedoubler.sourceFormatText
-                visible: text.length > 0 && (framedoubler.captureState === "live" || framedoubler.captureState === "black")
-                Layout.maximumWidth: sourceLoading.visible ? sourceInfo.formatLimit : Infinity
-                elideText: sourceLoading.visible
-                ToolTip.visible: formatHover.hovered && width < implicitWidth
-                ToolTip.text: text
-                HoverHandler { id: formatHover }
             }
             Item {
                 id: sourceLoading
@@ -400,7 +382,7 @@ VPage {
                 objectName: "pro-output-summary"
                 visible: framedoubler.outputSummary.length > 0
                     && (!sourceLoading.visible || sourceInfo.width >= 100 + sourceInfo.spacing * 4
-                        + sourceLoading.implicitWidth + formatTag.implicitWidth + implicitWidth)
+                        + sourceLoading.implicitWidth + implicitWidth)
                 text: qsTr("输出 ") + framedoubler.outputSummary.replace("x", "×")
             }
             Item { Layout.fillWidth: true }
@@ -771,28 +753,115 @@ VPage {
             anchors.bottom: parent.bottom
             readonly property bool compact: fileTransport && width < 520
             readonly property bool fileTransport: framedoubler.hasSource && !framedoubler.isCapture
-            height: compact ? 68 : 34
+            readonly property bool captureActive: !fileTransport && (framedoubler.captureState === "live" || framedoubler.captureState === "black")
+            readonly property real captureRoom: Math.max(0, width - playbackActions.width - 10)
+            readonly property real metricsStart: Math.min((width - captureMetrics.width) / 2, captureRoom - captureMetrics.width)
+            readonly property real inputPreferred: captureStatus.implicitWidth
+                + (captureFormat.visible ? captureInfo.spacing + Math.min(captureFormat.implicitWidth, 110) : 0)
+            readonly property bool twoCaptureRows: captureActive && metricsStart < inputPreferred + 12
+            property var captureStats: ({})
+            height: compact || twoCaptureRows ? 68 : 34
             anchors.leftMargin: 10
             anchors.rightMargin: 10
+            Timer {
+                interval: 500
+                repeat: true
+                triggeredOnStart: true
+                running: transport.visible && transport.captureActive
+                onTriggered: transport.captureStats = framedoubler.fdLiveStats()
+                onRunningChanged: if (!running) transport.captureStats = ({})
+            }
             RowLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.rightMargin: transport.compact ? 0 : playbackActions.width + 10
+                id: captureInfo
+                visible: !transport.fileTransport
                 height: 34
+                width: Math.min(implicitWidth, Math.max(0, transport.captureActive && !transport.twoCaptureRows
+                    ? transport.metricsStart - 12 : transport.captureRoom))
                 spacing: 10
                 VTag {
+                    id: captureStatus
                     objectName: "pro-capture-status"
-                    visible: !transport.fileTransport
                     live: framedoubler.captureState === "live"
                     text: framedoubler.captureStateText
                     kind: framedoubler.captureStateLevel === "ok" ? "ok"
                         : framedoubler.captureStateLevel === "warn" || framedoubler.captureStateLevel === "err" ? "warn" : ""
                     elideText: true
-                    Layout.maximumWidth: Math.max(0, transport.width - playbackActions.width - 10)
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: Math.min(implicitWidth, captureInfo.width)
                     HoverHandler { id: captureStatusHover }
                     ToolTip.visible: captureStatusHover.hovered && framedoubler.captureStateHint.length > 0
                     ToolTip.text: framedoubler.captureStateHint
                 }
+                Text {
+                    id: captureFormat
+                    objectName: "pro-format-tag"
+                    visible: transport.captureActive && text.length > 0
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: framedoubler.sourceFormatText ?? ""
+                    elide: Text.ElideRight
+                    color: Theme.t2
+                    font.pixelSize: 12
+                    textFormat: Text.PlainText
+                    ToolTip.visible: formatHover.hovered && truncated
+                    ToolTip.text: text
+                    HoverHandler { id: formatHover }
+                }
+            }
+            Row {
+                id: captureMetrics
+                objectName: "pro-preview-metrics"
+                visible: transport.captureActive
+                spacing: 8
+                width: outputValue.width + latencyValue.width + metricsSeparator.width + spacing * 2
+                x: Math.max(0, transport.twoCaptureRows ? (transport.width - width) / 2 : transport.metricsStart)
+                y: (transport.twoCaptureRows ? 34 : 0) + Math.round((34 - height) / 2)
+                readonly property var fps: transport.captureStats.running ? transport.captureStats.submitFps : null
+                readonly property var latency: transport.captureStats.running ? transport.captureStats.latencyMs : null
+                readonly property string outputLabel: qsTr("输出")
+                readonly property string latencyLabel: FdHelpCatalog.local("지연", "Latency")
+                function valueText(value, unit) { return typeof value === "number" ? Math.round(value) + " " + unit : "—" }
+                function openHelp() { FdHelpCatalog.requested("latency") }
+                activeFocusOnTab: visible
+                Accessible.role: Accessible.Button
+                Accessible.name: outputValue.text + " · " + latencyValue.text
+                Accessible.onPressAction: openHelp()
+                Keys.onReturnPressed: openHelp()
+                Keys.onEnterPressed: openHelp()
+                Keys.onSpacePressed: openHelp()
+                HoverHandler { id: metricsHover; cursorShape: Qt.WhatsThisCursor }
+                TapHandler { onTapped: captureMetrics.openHelp() }
+                ToolTip.visible: metricsHover.hovered || activeFocus
+                ToolTip.text: FdHelpCatalog.local("출력 FPS와 PC 내부 지연 도움말", "Help for output FPS and PC latency")
+                FontMetrics { id: captureMetricFont; font.pixelSize: 12 }
+                Text {
+                    id: outputValue
+                    objectName: "pro-preview-output"
+                    text: captureMetrics.outputLabel + " " + captureMetrics.valueText(captureMetrics.fps, "FPS")
+                    width: Math.ceil(captureMetricFont.advanceWidth(captureMetrics.outputLabel + " 0000 FPS"))
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignRight
+                    color: Theme.t1
+                    font.pixelSize: 12
+                }
+                Text { id: metricsSeparator; text: "·"; color: Theme.t3; font.pixelSize: 12 }
+                Text {
+                    id: latencyValue
+                    objectName: "pro-preview-latency"
+                    text: captureMetrics.latencyLabel + " " + captureMetrics.valueText(captureMetrics.latency, "ms")
+                    width: Math.ceil(captureMetricFont.advanceWidth(captureMetrics.latencyLabel + " 0000 ms"))
+                    elide: Text.ElideRight
+                    color: Theme.t1
+                    font.pixelSize: 12
+                }
+            }
+            RowLayout {
+                visible: transport.fileTransport
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.rightMargin: transport.compact ? 0 : playbackActions.width + 10
+                height: 34
+                spacing: 10
                 Item {
                     objectName: "pro-play"
                     visible: transport.fileTransport
@@ -1673,6 +1742,7 @@ VPage {
 
                             VRow {
                                 favoriteKey: "fg.backend"
+                                helpTopic: "fg"
                                 label: qsTr("补帧方式")
                                 hint: framedoubler.fgProviderText
                                 VSelect {
@@ -1723,6 +1793,7 @@ VPage {
                             }
                             VRow {
                                 favoriteKey: "fg.vfg-quality"
+                                helpTopic: "fg-quality"
                                 label: qsTr("VFG 质量")
                                 visible: framedoubler.fgBackendName === "vfg"
                                 hint: qsTr("高质量更耗时；混合档：每对原帧的中间帧用前一档，其余用后一档")

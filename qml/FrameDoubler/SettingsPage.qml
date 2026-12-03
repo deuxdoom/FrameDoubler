@@ -690,6 +690,7 @@ VPage {
                         }
                         VRow {
                             label: qsTr("截图保存格式")
+                            helpTopic: "screenshots"
                             hint: qsTr("HDR 截图会转换为 SDR 后保存。")
                             VSeg {
                                 objectName: "set-screenshot-format"
@@ -823,6 +824,7 @@ VPage {
                         }
                         VRow {
                             label: qsTr("录制帧率模式")
+                            helpTopic: "record"
                             hint: qsTr("恒定帧率供剪辑软件使用。缺帧时重复上一画面；下次录制生效。")
                             VSeg {
                                 objectName: "set-reccfr"
@@ -867,6 +869,7 @@ VPage {
                         // Microphone (#101): mixed into the sound, or a track of its own.
                         VRow {
                             label: qsTr("录制麦克风")
+                            helpTopic: "microphone"
                             hint: qsTr("同时录入麦克风；默认混进录制声音，也可以放在单独的音轨")
                             VSwitch {
                                 objectName: "set-recmic"

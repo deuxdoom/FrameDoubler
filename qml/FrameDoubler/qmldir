@@ -6,6 +6,7 @@ PlaybackRateButton 1.0 PlaybackRateButton.qml
 PlaybackRateDialog 1.0 PlaybackRateDialog.qml
 singleton Theme 1.0 Theme.qml
 singleton FdFavorites 1.0 FdFavorites.qml
+singleton FdHelpCatalog 1.0 FdHelpCatalog.qml
 FdFavoriteStar 1.0 FdFavoriteStar.qml
 VAccordion 1.0 VAccordion.qml
 VSubGroup 1.0 VSubGroup.qml
@@ -79,6 +80,7 @@ DialogTextField 1.0 DialogTextField.qml
 CaptureSourceDialog 1.0 CaptureSourceDialog.qml
 CaptureGuideDialog 1.0 CaptureGuideDialog.qml
 OnboardingGuide 1.0 OnboardingGuide.qml
+FdHelpDialog 1.0 FdHelpDialog.qml
 DynamicHudRow 1.0 DynamicHudRow.qml
 AudioSettingsDialog 1.0 AudioSettingsDialog.qml
 SavePresetDialog 1.0 SavePresetDialog.qml

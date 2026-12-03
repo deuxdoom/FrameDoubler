@@ -12,6 +12,8 @@ Item {
     property bool hintBelow: false
     // FrameDoubler (from PushFPS, todo P3-6): a short explanation behind a "?" beside the label (VHelp).
     property string help: ""
+    property string helpTopic: ""
+    readonly property bool hasHelp: help.length > 0 || helpTopic.length > 0
     // Pro panel favourites (FdFavorites). A row that only follows another row's star
     // (its detail rows) shares the key and sets favoriteStar false.
     property string favoriteKey: ""
@@ -79,12 +81,13 @@ Item {
                 text: row.label; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody; wrapMode: Text.Wrap
                 // FrameDoubler (from PushFPS VRow): the help mark follows the label's first line, placed by hand
                 // so the row's width never depends on itself.
-                rightPadding: (row.help.length > 0 ? helpMark.width + 5 : 0) + (row.starShown ? rowStar.width + 4 : 0)
+                rightPadding: (row.hasHelp ? helpMark.width + 5 : 0) + (row.starShown ? rowStar.width + 4 : 0)
                 VHelp {
                     id: helpMark
                     objectName: "vrow-help"
-                    visible: row.help.length > 0
+                    visible: row.hasHelp
                     text: row.help
+                    topicId: row.helpTopic
                     x: parent.leftPadding + Math.min(parent.contentWidth, Math.max(0, parent.width - parent.rightPadding)) + 5
                     y: parent.topPadding + Math.max(0, (labelMetrics.height - height) / 2)
                 }

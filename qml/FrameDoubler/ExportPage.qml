@@ -702,6 +702,7 @@ VPage {
                     Note { text: qsTr("30fps 영상은 60fps로 변환합니다. 30fps 움직임을 담은 60fps 녹화는 중복 프레임을 보간 프레임으로 채웁니다.") }
                     VRow {
                         label: qsTr("출력 프리셋")
+                        helpTopic: "export"
                         Choice {
                             objectName: "export-output-preset"
                             options: [{id: "1", label: qsTr("원본 (비트레이트 유지)")},

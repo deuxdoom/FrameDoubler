@@ -263,9 +263,9 @@ Window {
         anchors.left: parent.left
         anchors.top: titleBar.bottom
         anchors.bottom: statusStrip.top
-        current: root.page
+        current: dialogs.dialog === "help" ? "help" : root.page
         onRequestPage: p => root.goPage(p)
-        onRequestHelp: root.startOnboarding()
+        onRequestHelp: dialogs.openHelp()
     }
     FdStatusStrip {
         id: statusStrip
@@ -339,6 +339,17 @@ Window {
         id: dialogs
         anchors.fill: parent
         onboardingActive: root.onboardingActive
+        onHelpFeatureRequested: destination => {
+            if (destination.tab) proPage.tab = destination.tab
+            if (destination.section) settingsPage.section = destination.section
+            if (destination.page) root.goPage(destination.page)
+            if (destination.dialog === "capture") framedoubler.openCaptureDialog()
+            else if (destination.dialog) dialogs.open(destination.dialog)
+        }
+    }
+    Connections {
+        target: FdHelpCatalog
+        function onRequested(topicId) { if (!root.onboardingActive) dialogs.openHelp(topicId) }
     }
 
     FdRuntimeDialog {
@@ -803,7 +814,7 @@ Window {
     Shortcut { sequences: ["F12", "Alt+Return", "Alt+Enter"]; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
-        enabled: root.fullscreen && !maskInput.moving && !dialogs.captureGuideOpen
+        enabled: root.fullscreen && !maskInput.moving && !dialogs.captureGuideOpen && dialogs.dialog !== "help"
         onActivated: {
             // Visible editing operations own the first Escape. Hidden pages and
             // the hidden playlist must never compete with fullscreen's shortcut.
@@ -894,8 +905,8 @@ Window {
     // 5 s steps (field request 2026-10-02).
     Shortcut { sequence: "Left"; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.seek(framedoubler.filePreview.position - 5) }
     Shortcut { sequence: "Right"; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.seek(framedoubler.filePreview.position + 5) }
-    Shortcut { sequence: "Up"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.min(framedoubler.maximumVolume, framedoubler.volume + 0.05) }
-    Shortcut { sequence: "Down"; enabled: !dialogs.captureGuideOpen; onActivated: framedoubler.volume = Math.max(0, framedoubler.volume - 0.05) }
+    Shortcut { sequence: "Up"; enabled: !dialogs.captureGuideOpen && dialogs.dialog !== "help"; onActivated: framedoubler.volume = Math.min(framedoubler.maximumVolume, framedoubler.volume + 0.05) }
+    Shortcut { sequence: "Down"; enabled: !dialogs.captureGuideOpen && dialogs.dialog !== "help"; onActivated: framedoubler.volume = Math.max(0, framedoubler.volume - 0.05) }
     Shortcut { sequence: "Ctrl+E"; onActivated: root.page = "exp" }
     Shortcut {
         sequence: framedoubler.shortcuts.lock

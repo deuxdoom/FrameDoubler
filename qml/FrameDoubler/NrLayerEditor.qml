@@ -108,6 +108,7 @@ ColumnLayout {
     }
     VRow {
         label: qsTr("NR 版本")
+        helpTopic: "nr"
         hint: qsTr("全链共享 · 切换会重建 NR 管线")
         VSelect {
             objectName: "nr-runtime"
