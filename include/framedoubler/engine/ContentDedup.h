@@ -32,8 +32,8 @@ namespace framedoubler::engine {
 // sample; hitches and variable rates keep their sample times.
 //
 // Repetition in a quiet menu is not a measurement of its rendering cadence.
-// Keep feeding at transport cadence after the ordinary duplicate slots, and
-// train the content clock only on pictures that actually change.
+// Refresh a held picture at transport or at the learned content cadence.
+// Train the content clock only on pictures that actually change.
 class ContentDedup {
 public:
     struct Decision {
@@ -60,7 +60,8 @@ public:
     // captureSequence is supplied only with all-callback PictureReference ids:
     // their low 56 bits count new pictures even if the engine missed a sample.
     // Engine-only comparisons have no knowledge of skipped pictures, so pass 0.
-    Decision observe(const uint64_t* picture, int64_t pts, int64_t transport, bool boundary, int64_t hintPeriod = 0,uint64_t captureSequence=0) {
+    Decision observe(const uint64_t* picture, int64_t pts, int64_t transport, bool boundary,
+                     int64_t hintPeriod=0,uint64_t captureSequence=0,bool refreshAtContentRate=false) {
         Decision d;
         ++stats_.observed;
         if (transport <= 0) transport = 166667;
@@ -84,13 +85,25 @@ public:
             // Keep one normal 30 Hz source slot. At high transport rates wait at
             // least one 24 Hz content period, since a picture spans more samples.
             constexpr int64_t slowContentPeriod=416667;
-            const auto wait=transport>=250000?transport*7/8:std::max(transport*23/8,slowContentPeriod);
-            if(!holding_&&pts-lastKeptSample_<wait){
+            auto hold=transport;
+            auto wait=holding_?0:transport>=250000?transport*7/8:std::max(transport*23/8,slowContentPeriod);
+            if(refreshAtContentRate&&transport<250000){
+                const auto measured=measuredPeriod();
+                const auto period=measured>0?measured:hintPeriod;
+                if(period>=transport*7/4&&period<=transport*3){
+                    hold=std::llround(double(period)/double(transport)+.001)*transport;
+                    // First refresh lands on the content grid after the hitch window.
+                    const auto threshold=std::max({hold*5/2,transport*3,slowContentPeriod});
+                    const auto firstSlots=(threshold+hold-1)/hold;
+                    wait=hold*(holding_?1:firstSlots)-transport/4;
+                }
+            }
+            if(pts-lastKeptSample_<wait){
                 ++stats_.repeats;d.keep=false;d.reason="repeat";return d;
             }
             holding_=true;
             ++stats_.held;
-            d.holdInterval=transport;
+            d.holdInterval=hold;
             return keep(d,pts,previous,transport,picture,Timing::Sample,"hold");
         }
         holding_ = false;
