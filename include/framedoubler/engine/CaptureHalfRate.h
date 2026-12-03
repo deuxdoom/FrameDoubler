@@ -58,10 +58,13 @@ public:
         if(sequence&&!nextSequence_)nextSequence_=sequence;
         const bool beforeDue=sequence?sequence<nextSequence_:pts+transportInterval/4<next_;
         if(beforeDue){
-            if(!shift_||!picture||repeat||!adjacent)return false;
-            // The first copy of the next picture: move the grid onto it.
-            shift_=false;secondCopies_=0;next_=pts+transportInterval*2;nextSequence_=sequence?sequence+2:0;++shifts_;
-            holding_=false;kept(pts,picture,sequence);return true;
+            if(!picture||repeat||!adjacent)return false;
+            const bool resumed=holding_&&keptValid_&&*picture!=keptPicture_;
+            if(!shift_&&!resumed)return false;
+            // Start the next pair on the first changed sample after a hold.
+            if(resumed)++grid_;else ++shifts_;
+            shift_=false;secondCopies_=0;next_=pts+transportInterval*2;nextSequence_=sequence?sequence+2:0;
+            holding_=waiting_=false;kept(pts,picture,sequence);return true;
         }
         const bool repeatOfKept=picture&&keptValid_&&*picture==keptPicture_;
         if(skipRepeats_&&repeatOfKept&&!holding_){

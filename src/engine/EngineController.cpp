@@ -2743,22 +2743,23 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 }else if(halfRate&&!rereadCached){
                     const auto interval=capturePeriod;
                     const auto* upload=pipeline::captureUploadFrame(frame);
-                    const uint64_t* picture=upload&&upload->pictureValid?&upload->pictureId:nullptr;
-                    // Replay exercises the same selector using decoded file
-                    // pictures. Real capture still uses the callback's ID.
-                    pipeline::PictureReference::Result replayPicture;
-                    if(options.captureReplayForTest&&!picture&&pipeline::captureFramePicture(frame,enginePictures,false,replayPicture))
-                        picture=&replayPicture.id;
+                    const uint64_t* pictureId=upload&&upload->pictureValid?&upload->pictureId:nullptr;
+                    pipeline::PictureReference::Result decodedPicture;
+                    if(!pictureId&&(skipHalfRateRepeats||options.captureReplayForTest)){
+                        if(pictured)pictureId=&picture.id;
+                        else if(!checkStatic&&pipeline::captureFramePicture(frame,enginePictures,gd.packedInput==6||gd.packedInput==7,decodedPicture))
+                            pictureId=&decodedPicture.id;
+                    }
                     const auto shifts=captureSampler.shifts();
-                    const bool keep=pkt.pts.isUnknown()||captureSampler.accept(pkt.pts.to100ns(),interval,false,picture,pkt.sequence);
+                    const bool keep=pkt.pts.isUnknown()||captureSampler.accept(pkt.pts.to100ns(),interval,false,pictureId,pkt.sequence);
                     if(framedoubler::log::verboseFrameLogs())
                         framedoubler::log::info("capture-rate-sample",std::format("mode={} source={} pts100ns={} keep={} pictureValid={} picture={}",
-                            halfRateMode,pkt.sequence,pkt.pts.isUnknown()?0:pkt.pts.to100ns(),keep,picture!=nullptr,picture?*picture:0));
+                            halfRateMode,pkt.sequence,pkt.pts.isUnknown()?0:pkt.pts.to100ns(),keep,pictureId!=nullptr,pictureId?*pictureId:0));
                     if(!keep){
                         traceSourceSkip(pkt,"CaptureHalfRate",options.settings.revision);
                         std::lock_guard lock(mutex_);++snapshot_.captureRateSkipped;continue;
                     }
-                    if(captureSampler.shifts()!=shifts||(picture&&captureSampler.gridKept()%600==0))
+                    if(captureSampler.shifts()!=shifts||(pictureId&&captureSampler.gridKept()%600==0))
                         framedoubler::log::info("capture-rate",std::format("60->30 phase: mode={} shifts={} keptOnGrid={} secondCopiesKept={} repeatsSkipped={} repeatsHeld={}",
                             halfRateMode,captureSampler.shifts(),captureSampler.gridKept(),captureSampler.secondCopiesKept(),captureSampler.repeatsSkipped(),captureSampler.repeatsHeld()));
                     pkt.duration={interval*2,10000000};
