@@ -1,5 +1,9 @@
 #include "Lanczos2AA.hlsli"
 
+#ifndef FRAMEDOUBLER_WRITE_REDUCED
+#define FRAMEDOUBLER_WRITE_REDUCED(p, value) outputTex[p] = (value)
+#endif
+
 // Share a tile of linear samples from ReadLinear(), so the SR resolve
 // decodes/restores a texel once per group.
 // The separable pass needs no full-sized intermediate or extra dispatch.
@@ -131,9 +135,9 @@ void Reduce2x(uint2 origin, uint lane, uint2 thread, bool write, int2 sourceLast
 
     if (write) {
         const uint y = thread.y*2;
-        outputTex[origin+thread] = Filter2x(horizontalTile[y][thread.x], horizontalTile[y+1][thread.x],
+        FRAMEDOUBLER_WRITE_REDUCED(origin+thread, Filter2x(horizontalTile[y][thread.x], horizontalTile[y+1][thread.x],
             horizontalTile[y+2][thread.x], horizontalTile[y+3][thread.x], horizontalTile[y+4][thread.x],
-            horizontalTile[y+5][thread.x], horizontalTile[y+6][thread.x], horizontalTile[y+7][thread.x]);
+            horizontalTile[y+5][thread.x], horizontalTile[y+6][thread.x], horizontalTile[y+7][thread.x]));
     }
 }
 
@@ -151,7 +155,7 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex, uint3 thread : SV
 #else
     const float2 factor = float2(sourceW,sourceH)/float2(extent);
     if (all(factor == 1.0)) {
-        if (write) outputTex[pixel] = ReadLinear(pixel);
+        if (write) FRAMEDOUBLER_WRITE_REDUCED(pixel, ReadLinear(pixel));
         return;
     }
     if (all(uint2(sourceW,sourceH) == 2*extent)) {
@@ -165,7 +169,7 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex, uint3 thread : SV
     const FilterSpan sx = Span(pixel.x,factor.x);
     const FilterSpan sy = Span(pixel.y,factor.y);
     if (any(size > TileCapacity)) {
-        if (write) outputTex[pixel] = ReduceLarge(sx,sy,sourceLast);
+        if (write) FRAMEDOUBLER_WRITE_REDUCED(pixel, ReduceLarge(sx,sy,sourceLast));
         return;
     }
 
@@ -197,7 +201,7 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex, uint3 thread : SV
             const uint i = uint(y-first.y);
             column.add(horizontalTile[i][thread.x], verticalWeights[thread.y][i]);
         }
-        outputTex[pixel] = column.finish();
+        FRAMEDOUBLER_WRITE_REDUCED(pixel, column.finish());
     }
 #endif
 }

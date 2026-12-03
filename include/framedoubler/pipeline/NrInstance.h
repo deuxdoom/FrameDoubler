@@ -71,6 +71,7 @@ public:
     // True when input() is a texture the graph owns: no downsample is recorded
     // for this layer, exactly like the original single-layer aliasing path.
     bool inputIsBorrowed() const { return inputIsBorrowed_; }
+    bool halfSizeInput() const { return fullWidth() == 2 * width() && fullHeight() == 2 * height(); }
     uint32_t width() const { return width_; }
     uint32_t height() const { return height_; }
 

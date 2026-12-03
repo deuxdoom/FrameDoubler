@@ -2346,11 +2346,13 @@ bool EnhanceGraph::createComputePasses()
        !exclusionPass_.create(context_.device(),cs,kOutputPoolSlots*12,4,2,28,0,true)))return false;
     for(auto& instance:additionalColorInstances_)if(instance&&!instance->createPass(context_.device()))return false;
     for(auto& instance:nodeColorInstances_)if(instance&&!instance->createPass(context_.device()))return false;
-    {
-        const UINT downsampleLayers=UINT(std::max<size_t>(1,nrInstances_.size()));
-        const UINT downsampleRate=2*downsampleLayers;   // one (source, target) pair per layer
-        if(!downsamplePass_.loadShader(desc_.hdrWorking()?"NrDownsampleHdr.dxil":"NrDownsample.dxil",cs)||
-           !downsamplePass_.create(context_.device(),cs,2*downsampleRate,downsampleRate,downsampleRate))return false;
+    const UINT layerSlots=UINT(nrInstances_.size());
+    for(const auto& layer:nrInstances_){
+        if(layer->inputIsBorrowed())continue;
+        const bool half=layer->halfSizeInput();
+        auto& pass=half?downsampleEncode2xPass_:downsampleEncodePass_;
+        if(!pass.pso&&(!pass.loadShader(half?"NrDownsampleEncode2x.dxil":"NrDownsampleEncode.dxil",cs)||
+                       !pass.create(context_.device(),cs,3*layerSlots,1,2)))return false;
     }
     // The residual composite runs once per layer: layer 0 uses the fixed slots
     // (base, NR input, decoded output), later layers get a three-slot group each.
@@ -2488,23 +2490,15 @@ bool EnhanceGraph::createViews()
     }
     if(!preSrPasses_.empty())(void)chainSlotViews(preSrPasses_,preSrBaseInput(),"pre-SR");
     stagedSrv(srcRgba_.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, blitPass_, 15);
-    // Layer 0 downsamples the stage input; later layers downsample the previous
-    // layer's result, so each gets its own slot-0 source.
-    // Downsample descriptors, one (source, target) pair per layer that needs
-    // one: a borrowing layer is skipped entirely. Layer 0 reads the stage input;
-    // later layers read the previous layer's full-extent output. Slots 0/1 keep
-    // the original arrangement so the single-layer graph is unchanged.
-    {
-        const UINT layers = UINT(std::max<size_t>(1, nrInstances_.size()));
-        for (size_t layerIndex = 0; layerIndex < nrInstances_.size(); ++layerIndex) {
-            auto* layer = nrInstances_[layerIndex].get();
-            const UINT k = UINT(layerIndex);
-            ID3D12Resource* source = nrLayerBase(layerIndex);
-            stagedSrv(source, DXGI_FORMAT_R16G16B16A16_FLOAT, downsamplePass_, 2 * k);
-            if (!layer->inputIsBorrowed()) {
-                makeUav(context_.device(), layer->input(), DXGI_FORMAT_R16G16B16A16_FLOAT, cpu(downsamplePass_, 2 * layers + 2 * k));
-            }
-        }
+    // Reduced NR layers write the linear input and its proxy together.
+    for(size_t layerIndex=0;layerIndex<nrInstances_.size();++layerIndex){
+        const auto& layer=nrInstances_[layerIndex];
+        if(layer->inputIsBorrowed())continue;
+        auto& pass=layer->halfSizeInput()?downsampleEncode2xPass_:downsampleEncodePass_;
+        const UINT layers=UINT(nrInstances_.size()),k=UINT(layerIndex);
+        stagedSrv(nrLayerBase(layerIndex),DXGI_FORMAT_R16G16B16A16_FLOAT,pass,k);
+        makeUav(context_.device(),layer->input(),DXGI_FORMAT_R16G16B16A16_FLOAT,cpu(pass,layers+2*k));
+        makeUav(context_.device(),layer->proxy(),DXGI_FORMAT_R8G8B8A8_UNORM,cpu(pass,layers+2*k+1));
     }
     // The residual composite runs once per layer. Layer 0 keeps the original
     // slot triple (base, NR input, decoded output); every later layer owns the
@@ -3996,44 +3990,32 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
                 if(!runBoundaryColor(true)||!runSr()||!runBoundaryColor(false))return false;
             }
             auto* layer = nrInstances_[layerIndex].get();
-            const uint32_t sourceW=layer->fullWidth(),sourceH=layer->fullHeight();
-            if (layer->handle() == nullptr || !layer->enabled) continue;
+            if(layer->handle()==nullptr||!layer->enabled)continue;
             if(size_t(layerIndex)<interNrPasses_.size()&&!interNrPasses_[layerIndex].empty()){
                 if(!dispatchSlotPasses(list,interNrPasses_[layerIndex],slot,"inter-NR",!interNrColorExecutionLogged_,reset))return false;
                 if(desc_.stageMark)desc_.stageMark("inter-nr-color");
             }
             const uint32_t nrW=layer->width(),nrH=layer->height();
-            ID3D12Resource* stageInput = nrLayerBase(layerIndex);
+            const UINT layers=UINT(nrInstances_.size()),k=UINT(layerIndex);
+            const bool hdr=desc_.hdrWorking();
 
-            // 4a. Downsample (unless the layer borrows the graph's input) and
-            // the parity encode, on one list.
-            {
-                if (layer->inputIsBorrowed()) {
-                    tracker_.transition(list, layer->input(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                } else {
-                    tracker_.transition(list, layer->input(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                    const UINT layers = UINT(std::max<size_t>(1, nrInstances_.size()));
-                    const UINT layerSlot = 2u * UINT(layerIndex);
-                    recordLanczos2Reduce(list,downsamplePass_,sourceW,sourceH,nrW,nrH,
-                                         desc_.hdrWorking(),layerSlot,2u*layers+layerSlot);
-                    tracker_.uavBarrier(list, layer->input());
-                    tracker_.transition(list, layer->input(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                }
-                tracker_.transition(list, layer->proxy(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                const float constants[8] = {1.0f, 1.0f, 1.0f, desc_.hdrWorking() ? 1.0f : 0.0f,
-                    uintBits(nrW), uintBits(nrH), 0.0f, 0.0f};
-                {
-                    const UINT layers = UINT(std::max<size_t>(1, nrInstances_.size()));
-                    encPass_.bind(list, constants, gpuHandleOf(encPass_, UINT(layerIndex)).ptr,
-                                  gpuHandleOf(encPass_, layers + UINT(layerIndex)).ptr);
-                }
-                list->Dispatch((nrW + 15) / 16, (nrH + 15) / 16, 1);
-                tracker_.uavBarrier(list, layer->proxy());
-                tracker_.transition(list, layer->proxy(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                (void)stageInput;
-                if (layerIndex == 0 && desc_.stageMark) desc_.stageMark("encode");
-                cpuTrace.mark("nrPrepare");
+            tracker_.transition(list,layer->proxy(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            if(layer->inputIsBorrowed()){
+                tracker_.transition(list,layer->input(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                const float constants[8]={1.f,1.f,1.f,hdr?1.f:0.f,uintBits(nrW),uintBits(nrH),0.f,0.f};
+                encPass_.bind(list,constants,gpuHandleOf(encPass_,k).ptr,gpuHandleOf(encPass_,layers+k).ptr);
+                list->Dispatch((nrW+15)/16,(nrH+15)/16,1);
+            }else{
+                tracker_.transition(list,layer->input(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                auto& pass=layer->halfSizeInput()?downsampleEncode2xPass_:downsampleEncodePass_;
+                recordLanczos2Reduce(list,pass,layer->fullWidth(),layer->fullHeight(),nrW,nrH,hdr,k,layers+2*k);
+                tracker_.uavBarrier(list,layer->input());
+                tracker_.transition(list,layer->input(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             }
+            tracker_.uavBarrier(list,layer->proxy());
+            tracker_.transition(list,layer->proxy(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            if(layerIndex==0&&desc_.stageMark)desc_.stageMark("encode");
+            cpuTrace.mark("nrPrepare");
 
             // 4b. Evaluate on a FRESH list: a snippet constraint that the
             // single-layer path also honoured.
@@ -4871,7 +4853,7 @@ void EnhanceGraph::shutdown()
     decPass_ = ComputePass{};
     rgbPass_={};rgbTex_.Reset();
     for(unsigned i=0;i<2;++i){if(upRgb_[i]&&mappedRgb_[i])upRgb_[i]->Unmap(0,nullptr);mappedRgb_[i]=nullptr;upRgb_[i].Reset();}
-    downsamplePass_={};residualPass_={};stackProtectionPass_={};flowAdaptPass_={};
+    downsampleEncodePass_={};downsampleEncode2xPass_={};residualPass_={};stackProtectionPass_={};flowAdaptPass_={};
     for(auto& layer:nrInstances_)layer->close();
     nrInstances_.clear();
     for(auto& layer:nrAutoPool_)layer.reset();nrAutoLevel_=0;nrAutoPoolReady_=nrAutoResetPending_=false;

@@ -1014,7 +1014,8 @@ private:
     ComputePass srPrescalePass_,srResolvePass_;
     bool srResolveSrgb_ = false; // Sampling the SDR SR result decodes sRGB before filtering.
     ComputePass firstSrRestorePass_;
-    ComputePass downsamplePass_,residualPass_,stackProtectionPass_,flowAdaptPass_;
+    ComputePass residualPass_,stackProtectionPass_,flowAdaptPass_;
+    ComputePass downsampleEncodePass_,downsampleEncode2xPass_;
     ComputePass flowRefinePass_,flowFillPass_,fgFlowAdaptPass_;
     // Stage-5 output stabiliser (anti-flicker). Constructed only when the
     // setting is non-zero; a default (0) session never allocates it and the
