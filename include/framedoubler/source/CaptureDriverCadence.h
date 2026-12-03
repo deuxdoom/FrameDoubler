@@ -12,7 +12,7 @@ public:
 
     bool observe(int64_t host,int64_t pts,int64_t age,int64_t period,uint64_t drops){
         const auto delta=pts-lastPts_;
-        const bool continuous=window_&&host>lastHost_&&host-lastHost_<kSecond&&drops==drops_&&
+        const bool continuous=window_&&host>lastHost_&&host-lastHost_<3*kSecond&&drops==drops_&&
             period>0&&delta>=period*85/100&&delta<=period*115/100;
         lastPts_=pts;
         lastHost_=host;
@@ -27,7 +27,7 @@ public:
         ++intervals_;
         const auto elapsed=host-window_;
         if(elapsed<kSecond)return false;
-        const bool low=intervals_>=3&&int64_t(intervals_)*period*5<elapsed*3;
+        const bool low=int64_t(intervals_)*period*5<elapsed*3;
         if(!low)lowSince_=0;
         else if(!lowSince_)lowSince_=window_;
         window_=host;
