@@ -188,7 +188,7 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     desc.flowQuality=settings.flow;
     desc.contentRate=settings.content;
     desc.opticalFlowBackend=settings.opticalFlowBackend;
-    desc.fgMotionRefine=settings.fgMotionRefine;desc.dlssgLite=settings.dlssgLite;desc.vfgAutoRegulate=settings.vfgAutoRegulate;desc.hudLock=settings.hudLock;desc.hudProtect=settings.hudProtect;
+    desc.fgMotionRefine=settings.fgMotionRefine;desc.dlssgLite=settings.dlssgLite;desc.vfgAutoRegulate=settings.vfgAutoRegulate;desc.fgAntiFlicker=settings.fgAntiFlicker;desc.hudLock=settings.hudLock;desc.hudProtect=settings.hudProtect;
     desc.dynamicHud=settings.dynamicHud;
     // FrameDoubler (from PushFPS, todo P3-2): the still rule is a preference, read here (pipeline::hudstill::wanted()).
     desc.hudStill=desc.enableFg&&pipeline::hudstill::wanted();

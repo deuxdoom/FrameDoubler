@@ -292,6 +292,10 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const bool on = p.value(QStringLiteral("vfgAutoRegulate")).toBool();
             if (s.vfgAutoRegulate != on) { s.vfgAutoRegulate = on; changed = true; }
         }
+        if (p.contains(QStringLiteral("fgAntiFlicker"))) {
+            const bool on = p.value(QStringLiteral("fgAntiFlicker")).toBool();
+            if (s.fgAntiFlicker != on) { s.fgAntiFlicker = on; changed = true; }
+        }
         // Adaptive multiplier, frame pacing repair and Live HUD Lock (from PushFPS).
         if (p.contains(QStringLiteral("fgAdaptive"))) {
             const bool on = p.value(QStringLiteral("fgAdaptive")).toBool();

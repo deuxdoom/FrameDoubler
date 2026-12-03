@@ -519,6 +519,9 @@ struct EnhancementSettings {
     // chosen one would miss its refresh or the budget (LivePresentationTiming.h).
     // A global control kept in shell preferences.
     bool vfgAutoRegulate=false;
+    // UI "디테일 깜빡임 억제" (pipeline/FgAntiFlicker.h, from Veyra 2.2.3): moving fine detail
+    // keeps its brightness and sharpness in generated frames. A global control kept in shell preferences.
+    bool fgAntiFlicker=false;
     // UI "自适应倍率" (engine/AdaptiveFgMultiplier.h, from PushFPS): the multiplier is a
     // ceiling and each source pair uses the one whose output lands closest to the target.
     // Changes only the per-pair multiplier, never the graph, so the configuration
@@ -609,6 +612,7 @@ struct EnhancementSettings {
             active.fgMotionRefine=defaults.fgMotionRefine;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Dlss))active.dlssgLite=defaults.dlssgLite;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Vfg))active.vfgAutoRegulate=defaults.vfgAutoRegulate;
+        if(!(multiplier>1))active.fgAntiFlicker=defaults.fgAntiFlicker;
         if(!(multiplier>2))active.fgAdaptive=defaults.fgAdaptive;
         if(!(multiplier>1))active.pacingRepair=defaults.pacingRepair;
         if(!(multiplier>1)){

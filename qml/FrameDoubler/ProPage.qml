@@ -1729,6 +1729,17 @@ VPage {
                                 }
                             }
                             VRow {
+                                objectName: "list-fg-anti-flicker-row"
+                                favoriteKey: "fg.anti-flicker"
+                                label: qsTr("디테일 깜빡임 억제")
+                                hint: qsTr("움직이는 풀잎 같은 잔무늬가 생성 프레임에서 어두워지거나 흐려지는 깜빡임을 줄입니다 · 기본 끔")
+                                VSwitch {
+                                    objectName: "list-fg-anti-flicker"
+                                    checked: framedoubler.fgAntiFlicker
+                                    onToggled: checked => framedoubler.fgAntiFlicker = checked
+                                }
+                            }
+                            VRow {
                                 favoriteKey: "fg.strict"
                                 label: qsTr("严格补帧节奏")
                                 hint: qsTr("帧同步 · 默认关闭")

@@ -179,6 +179,16 @@ void QmlPlayerBridge::setVfgAutoRegulate(bool value) {
     if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "VFG auto regulation not saved");
     emit settingsChanged();
 }
+bool QmlPlayerBridge::fgAntiFlicker() const { return settings().fgAntiFlicker; }
+void QmlPlayerBridge::setFgAntiFlicker(bool value) {
+    auto s = settings();
+    if (s.fgAntiFlicker == value) return;
+    s.fgAntiFlicker = value;
+    if (!impl_->commit(std::move(s))) { emit notice(tr("엔진이 디테일 깜빡임 억제를 받지 않아 이전 설정을 유지합니다"), true); return; }
+    impl_->prefs[QStringLiteral("fgAntiFlicker")] = value;
+    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "FG anti-flicker not saved");
+    emit settingsChanged();
+}
 // Ported from PushFPS (GPL-3.0-or-later): adaptive multiplier, frame pacing repair and Live
 // HUD Lock. The first two only change what the engine loop reads per pair; HUD Lock
 // rebuilds the graph (EffectChain.cpp) because its passes exist only when it is on.

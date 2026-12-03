@@ -11,6 +11,7 @@
 #include "framedoubler/pipeline/Lanczos2Reduce.h"
 #include "framedoubler/engine/ProtectionCodec.h"
 #include "HudProtect.h"
+#include "FgAntiFlicker.h"
 #include "framedoubler/pipeline/VfgBackend.h"
 #include "framedoubler/engine/GraphDescription.h"
 #include "framedoubler/engine/ColorLut.h"
@@ -969,7 +970,8 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     const auto crosshairZone=overlay::zoneFor(workW_,workH_);
     const uint64_t crosshairBytes=desc_.crosshairHold&&crosshairZone.w?
         uint64_t(workW_)*workH_*2*outputBytes+uint64_t(crosshairZone.w)*crosshairZone.h*(34u+outputBytes):0;
-    const uint64_t estimate=hudBytes+crosshairBytes+spatialSrBytes+reuseBytes+temporalHdrBytes+dlaaBytes+vfxSrBytes+firstSrMotionBytes+dualBytes+supersampleBytes+uint64_t(workW_)*workH_*(76u+4u*generatedTextures)+vfgSharedBytes
+    const uint64_t antiFlickerBytes=fgEnabled_&&desc_.fgAntiFlicker?FgAntiFlicker::estimatedVramBytes(workW_,workH_,outputFormat()):0;
+    const uint64_t estimate=hudBytes+crosshairBytes+antiFlickerBytes+spatialSrBytes+reuseBytes+temporalHdrBytes+dlaaBytes+vfxSrBytes+firstSrMotionBytes+dualBytes+supersampleBytes+uint64_t(workW_)*workH_*(76u+4u*generatedTextures)+vfgSharedBytes
         +nrTextureBytes+fullLayerBytes
         +uint64_t(srcW_)*srcH_*(32u+(desc_.protectionBeforeSr()?8u:0u))+temporalBytes+tailColorBytes+interProtectionBytes
         +(flowRefine_?uint64_t(nvofW_)*nvofH_*(flowConsistency_?13u:12u)+uint64_t(workW_)*workH_*4u:0)
@@ -1020,6 +1022,7 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
         framedoubler::log::error("backend-recovery-test","test-only NR initialization rejection before SDK call; not a hardware failure");return false;
     }
     if (!initNgxFeatures()) return false;
+    initFgAntiFlicker();
     failedBackend_=engine::FailedBackend::Infrastructure;
     if(desc_.hdrWorking()){
         const bool finalTemporal=srBackend_&&srBackend_->created();
@@ -1656,6 +1659,27 @@ void EnhanceGraph::initCrosshairHold() {
 void EnhanceGraph::composeCrosshair(ID3D12GraphicsCommandList* list,unsigned slot,unsigned parity,float fraction) {
     if(crosshair_&&!crosshair_->compose(list,tracker_,slot,parity,fraction))
         framedoubler::log::warn("crosshair-hold",std::format("compose skipped slot={} parity={}",slot,parity));
+}
+
+void EnhanceGraph::initFgAntiFlicker() {
+    fgAntiFlicker_.reset();
+    if(!desc_.fgAntiFlicker||!fgEnabled_||!fgCreated())return;
+    if(desc_.hdrOutput&&!hdr10Output()){framedoubler::log::warn("fg-antiflicker","scRGB output unsupported; frame generation runs without it");return;}
+    auto pass=std::make_unique<FgAntiFlicker>();
+    if(!pass->initialize(context_.device(),outputFormat(),workW_,workH_,hdr10Output(),kGeneratedPoolSlots)){
+        framedoubler::log::warn("fg-antiflicker",std::format("unavailable at {}x{}; frame generation runs without it",workW_,workH_));
+        return;
+    }
+    fgAntiFlicker_=std::move(pass);
+}
+
+void EnhanceGraph::composeFgAntiFlicker(ID3D12GraphicsCommandList* list,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier,
+                                        ID3D12Resource* predication,UINT64 predicationOffset,ID3D12Resource* disableFlag) {
+    if(!fgAntiFlicker_)return;
+    if(subframe==1)gpuTimer_.mark(list,GpuStage::FgAntiFlicker);
+    fgAntiFlicker_->compose(list,tracker_,slot,genFrame_[slot].Get(),parity,float(subframe)/float(multiplier),
+                            predication,predicationOffset,disableFlag);
+    if(subframe==1)gpuTimer_.mark(list,GpuStage::FgAntiFlicker,true);
 }
 
 bool EnhanceGraph::initHudLock() {
@@ -2367,7 +2391,7 @@ bool EnhanceGraph::createViews()
 {
     bindSignedHdrRestore(firstSrHdrRestore_,srStageInput(),firstSrLinear_.Get());
     bindSignedHdrRestore(srHdrRestore_,desc_.dualSr?srPrescaled_.Get():srStageInput(),workRgba_.Get());
-    if(hudLock_||hudProtect_||crosshair_){
+    if(hudLock_||hudProtect_||crosshair_||fgAntiFlicker_){
         ID3D12Resource* const real[2]={videoFrame_[0].Get(),videoFrame_[1].Get()};
         std::array<ID3D12Resource*,kGeneratedPoolSlots> generated{};
         for(size_t i=0;i<kGeneratedPoolSlots;++i)generated[i]=genFrame_[i].Get();
@@ -2377,6 +2401,12 @@ bool EnhanceGraph::createViews()
         if(crosshair_){
             ID3D12Resource* const base[2]={hudProtect_?hudProtect_->input(0):real[0],hudProtect_?hudProtect_->input(1):real[1]};
             crosshair_->createViews(context_.device(),stager_,real,base,generated.data(),unsigned(generated.size()));
+        }
+        if(fgAntiFlicker_){
+            // The frames FG interpolated, without the crosshair hold's per-frame input.
+            ID3D12Resource* const fgReal[2]={hudProtect_?hudProtect_->input(0):real[0],hudProtect_?hudProtect_->input(1):real[1]};
+            ID3D12Resource* const disables[2]={vfgBackend_?nullptr:fgDisable_[0].Get(),vfgBackend_?nullptr:fgDisable_[1].Get()};
+            fgAntiFlicker_->createViews(context_.device(),stager_,fgReal,generated.data(),disables);
         }
     }
     // Descriptor initialization is DEFAULT ON since the RAW-upload-SRV removal
@@ -4239,6 +4269,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
     composeExclusion(list,parity,parity,!reset&&prevValid_);
     // Live HUD Lock learns from this real frame against the previous one (enhanced colours).
     if(hudLock_&&!hudLock_->update(list,tracker_,parity,!prevValid_))framedoubler::log::warn("hud-lock","update skipped");
+    if(fgAntiFlicker_)fgAntiFlicker_->recordReal(list,tracker_,parity,reset||!prevValid_);
     if(!runFg)gpuTimer_.resolve(list);
     if (!submitGraph(slot)) return false;
     if(hudProtect_)hudProtect_->submitted(ring_->lastSignaledValue());
@@ -4259,6 +4290,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
             auto* flist=ring_->acquireNext(slot,st);if(!flist)return false;
             tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COPY_DEST);
             if(!vfgBackend_->copyOutput(flist,genFrame_[generatedSlot].Get(),generatedSlot)){failedBackend_=engine::FailedBackend::Fg;return false;}
+            if(!resetFg)composeFgAntiFlicker(flist,generatedSlot,parity,sub,outputMultiplier,vfgBackend_->shotChangeResults(),UINT64(generatedSlot%2)*8u);
             if(crosshairReady&&!resetFg)composeCrosshair(flist,generatedSlot,parity,float(sub)/float(outputMultiplier));
             composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
             if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
@@ -4312,7 +4344,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         cpuTrace.mark("fgPrepare");
         if(previewCheckpoint&&!reset)previewCheckpoint();
         if(!fgBackend_->evaluate(flist,ngxParams_,fe,st)){failedBackend_=engine::FailedBackend::Fg;return false;}
-        if((desc_.exclusion.enabled||hudProtect_||hudLock_)&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Anr){
+        if((desc_.exclusion.enabled||hudProtect_||hudLock_||fgAntiFlicker_)&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Anr){
             // ANR's Vulkan bridge fulfills the recorded evaluation when this
             // list is submitted. Post-generation composition in the same list
             // runs before that output exists and is then overwritten. Submit
@@ -4329,6 +4361,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         tracker_.uavBarrier(flist,fgDisable_[parity].Get());
         tracker_.transition(flist,fgDisable_[parity].Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);
         flist->CopyBufferRegion(fgDisableReadback_[generatedSlot].Get(),0,fgDisable_[parity].Get(),0,4);
+        if(!resetFg)composeFgAntiFlicker(flist,generatedSlot,parity,sub,outputMultiplier,nullptr,0,fgDisable_[parity].Get());
         if(crosshairReady&&!resetFg)composeCrosshair(flist,generatedSlot,parity,float(sub)/float(outputMultiplier));
         composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
         if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
@@ -4477,6 +4510,7 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s){
     if(desc_.enableFg&&desc_.fgUsesFlow()&&s.fgMotionRefine!=desc_.fgMotionRefine)return false;
     // The DLSS-G performance mode selects the runtime and a create-time parameter.
     if(desc_.enableFg&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Dlss&&s.dlssgLite!=desc_.dlssgLite)return false;
+    if(desc_.enableFg&&s.fgAntiFlicker!=desc_.fgAntiFlicker)return false;
     // DLSS allocates multiplier-specific feature/output resources.
     if((desc_.enableNr&&s.nrRuntime!=desc_.nrRuntime)||
        (desc_.enableFg&&(std::max(2u,s.multiplier)!=desc_.fgMultiplier||s.frameGenerationBackend!=desc_.frameGenerationBackend||
@@ -4846,6 +4880,7 @@ void EnhanceGraph::shutdown()
     hudProtect_.reset();
     hudLock_.reset();
     crosshair_.reset();
+    fgAntiFlicker_.reset();
     for(auto& r:exclusionVideo_)r.Reset();
     for(auto& r:sourceReferences_)r.Reset();for(auto& r:baseReferences_)r.Reset();workRgba_.Reset();
     preGradeRgba_.Reset();srcRgba_.Reset();videoSrInput_.Reset();videoSrOutput_.Reset();srPrescaled_.Reset();

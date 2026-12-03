@@ -75,6 +75,7 @@ class NvOfSession;
 
 namespace framedoubler::pipeline {
 class HudProtect;
+class FgAntiFlicker;
 struct ColorDescription;
 // Decoded-surface view for the D3D11VA ingress (defined in FramePacket.h).
 struct HardwareSurfaceInput;
@@ -164,6 +165,7 @@ struct EnhanceGraphDesc {
     // still in front of a moving picture keeps its real pixels in generated frames.
     bool hudStill=false;
     bool crosshairHold=false;
+    bool fgAntiFlicker=false; // FgAntiFlicker.h, graph FG only
     uint64_t settingsRevision=1;
     engine::FlowQuality flowQuality=engine::FlowQuality::Balanced;
     engine::OpticalFlowBackend opticalFlowBackend=engine::OpticalFlowBackend::Nvidia;
@@ -1192,6 +1194,10 @@ private:
     bool initHudLock();
     std::unique_ptr<HudProtect> hudProtect_;
     bool initHudProtect();
+    std::unique_ptr<FgAntiFlicker> fgAntiFlicker_;
+    void initFgAntiFlicker();
+    void composeFgAntiFlicker(ID3D12GraphicsCommandList* list,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier,
+                              ID3D12Resource* predication=nullptr,UINT64 predicationOffset=0,ID3D12Resource* disableFlag=nullptr);
     void composeHudProtect(ID3D12GraphicsCommandList*,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier);
     void composeHudLock(ID3D12GraphicsCommandList* list,unsigned generatedSlot,unsigned heldParity,bool useNewerHud);
     // Double SR first pass on DLSS SR (the final pass keeps the members above).
