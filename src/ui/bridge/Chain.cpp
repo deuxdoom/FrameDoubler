@@ -624,6 +624,8 @@ bool QmlPlayerBridge::resetNode(uint id) {
         const engine::EnhancementSettings defaults;
         impl_->draftGlobals.srTarget = defaults.srTarget;
         impl_->draftGlobals.videoSrQuality = defaults.videoSrQuality;
+        impl_->draftGlobals.vsrStrength = defaults.vsrStrength;
+        impl_->draftGlobals.nisSharpness = defaults.nisSharpness;
         impl_->draftGlobals.dlssSrModel = defaults.dlssSrModel;
         impl_->draftGlobals.srPrescale = defaults.srPrescale;
         impl_->draftGlobals.srOutput = defaults.srOutput;

@@ -194,6 +194,8 @@ struct ChainExecutionRequest {
     pipeline::SrOutput srOutput = pipeline::SrOutput::Target;
     bool dualSrEnabled = false;
     pipeline::SrTarget dualSrTarget = pipeline::SrTarget::Uhd4K;
+    bool nativeSizeSr = false;
+    bool resizeNativeSr = false;
 };
 struct ChainExecutionStep {
     EffectType type = EffectType::NrEnhance;
@@ -222,6 +224,9 @@ ChainValidation compileChainExecutionPlan(const EffectChain&, const ChainExecuti
 struct ChainGlobalSettings {
     pipeline::SrTarget srTarget = pipeline::SrTarget::Uhd4K;
     uint32_t videoSrQuality = kDefaultVideoSrQuality;
+    uint32_t vsrStrength = 100;
+    uint32_t nisSharpness = 25;
+    bool usesExtendedSr() const { return deblurVideoSr(videoSrQuality) || vsrStrength != 100 || nisSharpness != 25; }
     uint32_t dlssSrModel = 0;   // EnhancementSettings::dlssSrModel
     pipeline::SrPrescale srPrescale = pipeline::SrPrescale::Off;   // EnhancementSettings::srPrescale
     pipeline::SrOutput srOutput = pipeline::SrOutput::Target;      // EnhancementSettings::srOutput

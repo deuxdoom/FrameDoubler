@@ -38,7 +38,7 @@ public:
     bool setOrientation(uint64_t id, unsigned quarterTurns, bool flipHorizontal);
     void setContainer(ExportContainer container);
     bool start(const std::wstring& directory,EnhancementSettings settings,bool hevc,sink::ExportRateControl rate,
-               std::wstring& error,ExportOutputPreset preset=ExportOutputPreset::SourceTimed);
+               std::wstring& error,ExportOutputPreset preset=ExportOutputPreset::SourceTimed,bool resizeDeblur=false);
     void cancel();bool tick();
     bool busy()const{return running_||snapshot_.active();}
     bool needsTick()const;

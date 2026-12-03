@@ -589,15 +589,15 @@ ChainValidation compileChainExecutionPlan(const EffectChain& chain, const ChainE
     nrFirst = nrFirst && !request.stillImage && !request.exportJob;
     // SR processing is its evaluated size; a supersample shrink makes the step
     // output smaller than that.
-    const auto resolved = pipeline::ResolutionPlan::make(request.source,true,pipeline::NrSizePolicy::Native,true,0,
+    const auto resolved = pipeline::ResolutionPlan::make(request.source,!request.nativeSizeSr||request.resizeNativeSr,pipeline::NrSizePolicy::Native,true,0,
         request.srTarget,false,0,request.srPrescale,request.srOutput,request.dualSrEnabled,request.dualSrTarget);
-    const pipeline::SrStageExtents srStage{resolved.srInput,resolved.srOutput,resolved.base};
+    const pipeline::SrStageExtents srStage{resolved.srInput,request.nativeSizeSr?request.source:resolved.srOutput,resolved.base};
     ChainExecutionPlan plan;
     auto cursor = request.source;
     const auto append = [&](uint32_t index) {
         const auto& node = chain.nodes[index];
         if (!node.enabled) return;
-        if (node.type == EffectType::SuperResolution && !srStage.enlarges() && cursor == srStage.output) return;
+        if (node.type == EffectType::SuperResolution && !request.nativeSizeSr && !srStage.enlarges() && cursor == srStage.output) return;
         ChainExecutionStep step;
         step.type = node.type; step.nodeIndex = index;
         step.parameterIndex = parameterIndices[index];
@@ -644,6 +644,7 @@ ChainValidation compileChainExecutionPlan(const EffectChain& chain, const ChainE
 ChainGlobalSettings ChainGlobalSettings::capture(const EnhancementSettings& s) {
     ChainGlobalSettings c;
     c.srTarget = s.srTarget; c.videoSrQuality = s.videoSrQuality; c.dlssSrModel = s.dlssSrModel;
+    c.vsrStrength = s.vsrStrength; c.nisSharpness = s.nisSharpness;
     c.srPrescale = s.srPrescale; c.srOutput = s.srOutput;
     c.dualSrEnabled=s.dualSrEnabled;c.dualSrTarget=s.dualSrTarget;c.dualSrQuality=s.dualSrQuality;
     c.fgBackend = s.frameGenerationBackend; c.flow = s.flow;
@@ -660,6 +661,7 @@ void ChainGlobalSettings::apply(EnhancementSettings& s) const {
     s.hdrOutputMode=hdrOutputMode;s.fgMotion=fgMotion;s.srMotion=srMotion;s.nrMotion=nrMotion;
     s.hdrCurve=hdrCurve;s.hdrMetadata=hdrMetadata;
     s.srTarget = srTarget; s.videoSrQuality = videoSrQuality; s.dlssSrModel = dlssSrModel;
+    s.vsrStrength = vsrStrength; s.nisSharpness = nisSharpness;
     s.srPrescale = srPrescale; s.srOutput = srOutput;
     s.dualSrEnabled=dualSrEnabled;s.dualSrTarget=dualSrTarget;s.dualSrQuality=dualSrQuality;
     s.frameGenerationBackend = fgBackend; s.flow = flow;

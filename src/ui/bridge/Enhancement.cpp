@@ -49,7 +49,7 @@ void QmlPlayerBridge::setDualSrEnabled(bool enabled){
     if(enabled){
         // Fall back to the base algorithm if the second pass is unavailable.
         const auto cap=effectCapabilities().value("sr"+QString::number(s.dualSrQuality)).toMap();
-        if(!cap.value("available").toBool())s.dualSrQuality=s.videoSrQuality;
+        if(!cap.value("available").toBool()&&!engine::deblurVideoSr(s.videoSrQuality))s.dualSrQuality=s.videoSrQuality;
         // A kept supersample shrink is inactive under double SR and returns when it is off.
         if(s.srPrescale==pipeline::SrPrescale::Off)s.srPrescale=pipeline::SrPrescale::P1080;
     }
@@ -65,7 +65,7 @@ void QmlPlayerBridge::setDualSrTargetIndex(int index){
 }
 int QmlPlayerBridge::dualSrQuality() const { return int(engine::currentVideoSrQuality(settings().dualSrQuality)); }
 void QmlPlayerBridge::setDualSrQuality(int quality){
-    if(quality<0||!engine::validVideoSrQuality(unsigned(quality)))return;
+    if(quality<0||!engine::validVideoSrQuality(unsigned(quality))||engine::deblurVideoSr(unsigned(quality)))return;
     quality=int(engine::currentVideoSrQuality(unsigned(quality)));
     const auto cap=effectCapabilities().value("sr"+QString::number(quality)).toMap();
     if(!cap.value("available").toBool()){emit notice(cap.value("reason").toString(),true);return;}
@@ -77,6 +77,7 @@ QString QmlPlayerBridge::srAlgorithmOf(int quality) const {
     if(quality>=0)quality=int(engine::currentVideoSrQuality(unsigned(quality)));
     if(quality<0||!engine::rtxVideoSr(unsigned(quality)))return QString::number(quality);
     switch(engine::videoSrFamily(unsigned(quality))){
+    case engine::VideoSrFamily::Deblur:return QStringLiteral("rtx-deblur");
     case engine::VideoSrFamily::HighBitrate:return QStringLiteral("rtx-hb");
     case engine::VideoSrFamily::Streaming:return QStringLiteral("rtx-st");
     default:return QStringLiteral("rtx");
@@ -88,6 +89,7 @@ int QmlPlayerBridge::srTierOf(int quality) const {
 // Use the default RTX Video SR tier when the old algorithm has no tiers.
 int QmlPlayerBridge::srQualityFor(const QString& algorithm,int tier) const {
     const auto family=algorithm==QLatin1String("rtx")?std::optional(engine::VideoSrFamily::Standard):
+        algorithm==QLatin1String("rtx-deblur")?std::optional(engine::VideoSrFamily::Deblur):
         algorithm==QLatin1String("rtx-hb")?std::optional(engine::VideoSrFamily::HighBitrate):
         algorithm==QLatin1String("rtx-st")?std::optional(engine::VideoSrFamily::Streaming):std::nullopt;
     if(family)return int(engine::videoSrQualityFor(*family,tier>=1&&tier<=4?unsigned(tier):engine::kDefaultVideoSrQuality));
@@ -108,7 +110,7 @@ QString QmlPlayerBridge::srQualityLabel(int quality,bool withFamily) const {
     const QString tier=tiers[engine::videoSrTier(unsigned(quality))-1];
     if(!withFamily)return tier;
     const auto family=engine::videoSrFamily(unsigned(quality));
-    return (family==engine::VideoSrFamily::HighBitrate?tr("高码率"):family==engine::VideoSrFamily::Streaming?tr("流媒体"):tr("标准"))+QLatin1Char(' ')+tier;
+    return (family==engine::VideoSrFamily::Deblur?tr("AI 디블러"):family==engine::VideoSrFamily::HighBitrate?tr("高码率"):family==engine::VideoSrFamily::Streaming?tr("流媒体"):tr("标准"))+QLatin1Char(' ')+tier;
 }
 int QmlPlayerBridge::srOutput() const { return int(settings().srOutput); }
 // The double SR reduction works with every SR backend; the supersample shrink
@@ -126,7 +128,7 @@ void QmlPlayerBridge::setSrOutput(int value) {
     if (value < 0 || !pipeline::validSrOutput(want)) return;
     auto s = settings();
     if (s.srOutput == want) return;
-    if (!engine::rtxVideoSr(s.videoSrQuality)) { emit notice(tr("超分后缩回目前仅 RTX 视频超分支持"), true); return; }
+    if (!engine::rtxVideoSr(s.videoSrQuality) || engine::deblurVideoSr(s.videoSrQuality)) { emit notice(tr("超分后缩回目前仅 RTX 视频超分支持"), true); return; }
     s.srOutput = want;
     if (impl_->commit(s)) emit settingsChanged();
 }
@@ -136,8 +138,25 @@ void QmlPlayerBridge::setVideoSrQuality(int value) {
     const auto cap = effectCapabilities().value("sr" + QString::number(value)).toMap();
     if (!cap.value("available").toBool()) { emit notice(cap.value("reason").toString(), true); return; }
     auto s = settings();
+    impl_->srDefaultPending = false;
     if (int(s.videoSrQuality) == value) return;
     s.videoSrQuality = unsigned(value);
+    if (impl_->commit(s)) emit settingsChanged();
+}
+int QmlPlayerBridge::vsrStrength() const { return int(settings().vsrStrength); }
+void QmlPlayerBridge::setVsrStrength(int value) {
+    auto s = settings();
+    const auto strength = uint32_t(std::clamp(value, 0, 100));
+    if (s.vsrStrength == strength) return;
+    s.vsrStrength = strength;
+    if (impl_->commit(s)) emit settingsChanged();
+}
+int QmlPlayerBridge::nisSharpness() const { return int(settings().nisSharpness); }
+void QmlPlayerBridge::setNisSharpness(int value) {
+    auto s = settings();
+    const auto sharpness = uint32_t(std::clamp(value, 0, 100));
+    if (s.nisSharpness == sharpness) return;
+    s.nisSharpness = sharpness;
     if (impl_->commit(s)) emit settingsChanged();
 }
 int QmlPlayerBridge::audioOffsetMs() const { return settings().audioOffsetMs; }

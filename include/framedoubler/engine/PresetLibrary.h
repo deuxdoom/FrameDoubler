@@ -141,7 +141,7 @@ private:
 class ChainSessionStore {
 public:
     explicit ChainSessionStore(std::filesystem::path path) : path_(std::move(path)) {}
-    bool load(ChainSession& session); // missing: keep the caller's initial state
+    bool load(ChainSession& session, bool* restored=nullptr); // missing: keep the caller's initial state
     bool save(const ChainSession& session);
     const std::wstring& error() const { return error_; }
 private:

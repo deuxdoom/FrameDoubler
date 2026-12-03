@@ -56,7 +56,7 @@ bool sameSnapshot(const framedoubler::engine::PlayerSnapshot& a, const framedoub
         a.applying == b.applying && a.captureEnhancementLoading == b.captureEnhancementLoading &&
         a.rejectedRevision == b.rejectedRevision &&
         a.desired == b.desired && a.applied == b.applied && a.nrActive == b.nrActive &&
-        a.srActive == b.srActive && a.fgActive == b.fgActive && a.failed == b.failed &&
+        a.srActive == b.srActive && a.effectiveVideoSrQuality == b.effectiveVideoSrQuality && a.fgActive == b.fgActive && a.failed == b.failed &&
         a.volume == b.volume && a.muted == b.muted && a.selectedAudioTrack == b.selectedAudioTrack &&
         a.audioTracks.size() == b.audioTracks.size() && a.running == b.running &&
         a.sourceWidth == b.sourceWidth && a.sourceHeight == b.sourceHeight &&
@@ -85,8 +85,8 @@ PlayerUiFacade::PlayerUiFacade(framedoubler::engine::EngineController& engine, s
       dataDirectory_(dataDirectory.empty() ? framedoubler::runtime::localDataDirectory() : dataDirectory),
       chainSessionStore_(dataDirectory_ / L"chain-session.v1") {}
 
-bool PlayerUiFacade::loadChainSession(framedoubler::engine::ChainSession& session) {
-    const bool loaded = chainSessionStore_.load(session);
+bool PlayerUiFacade::loadChainSession(framedoubler::engine::ChainSession& session, bool& restored) {
+    const bool loaded = chainSessionStore_.load(session, &restored);
     error_ = chainSessionStore_.error();
     return loaded;
 }

@@ -78,6 +78,7 @@ static QVariantMap scanEffectCapabilities() {
     const bool nativeVideoSr=!ngx::nativeVideoSrDirectory(nr.wstring()).empty();
     add("srNative", H::Nvidia, nativeVideoSr, QObject::tr("需要 NVIDIA RTX 显卡"));
     for (int i = 1; i <= 4; ++i) add("sr" + QString::number(i), H::Nvidia, nativeVideoSr||exists(nr / "nvngx_vsr.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
+    for (int q = 12; q <= 15; ++q) out["sr" + QString::number(q)] = out.value("srNative");
     const bool vfxSr = nativeVideoSr||pipeline::VfxSrBackend::runtimeAvailable(nr.wstring());
     for (int q : {16, 17, 18, 19}) add("sr" + QString::number(q), H::Nvidia, vfxSr, QObject::tr("需要 NVIDIA RTX 显卡"));
     for (int q : {21, 23}) add("sr" + QString::number(q), H::NvidiaAmpere, vfxSr, QObject::tr("需要 NVIDIA RTX 30 及更新显卡"));
@@ -120,7 +121,7 @@ QString unavailableEffects(const engine::EnhancementSettings& settings) {
     if (settings.nr) requested << "nr" + QString::number(int(engine::currentNrRuntime(settings.nrRuntime)));
     if (settings.sr) requested << "sr" + QString::number(settings.videoSrQuality);
     // Double SR runs a second pass with its own backend (any SR algorithm).
-    if (settings.sr && settings.dualSrEnabled) requested << "sr" + QString::number(settings.dualSrQuality);
+    if (settings.sr && settings.dualSrEnabled && !engine::deblurVideoSr(settings.videoSrQuality)) requested << "sr" + QString::number(settings.dualSrQuality);
     if (settings.multiplier > 1) requested << fgEffectId(settings.frameGenerationBackend);
     if (settings.videoHdr.enabled) requested << "hdr";
     for (const auto& id : requested) {
@@ -175,7 +176,7 @@ QString disableUnavailableEffects(engine::ChainConfiguration& configuration) {
         // A double SR second algorithm this card cannot run (a profile moved from
         // an NVIDIA card) follows the base algorithm, or double SR turns off.
         const auto runs = [&](uint32_t quality) { return caps.value("sr" + QString::number(quality)).toMap().value("available").toBool(); };
-        if (globals.dualSrEnabled && !runs(globals.dualSrQuality)) {
+        if (globals.dualSrEnabled && !engine::deblurVideoSr(globals.videoSrQuality) && !runs(globals.dualSrQuality)) {
             const auto saved = globals.dualSrQuality;
             if (runs(globals.videoSrQuality)) globals.dualSrQuality = globals.videoSrQuality;
             else globals.dualSrEnabled = false;
@@ -216,6 +217,11 @@ QVariantList QmlPlayerBridge::nrRuntimeChoices() const {
 QVariantList QmlPlayerBridge::srBackendChoices() const {
     QVariantList choices;
     const auto caps = effectCapabilities();
+    if (caps.value("srNative").toMap().value("available").toBool() || engine::deblurVideoSr(settings().videoSrQuality)) {
+        const auto cap = caps.value("srNative").toMap();
+        choices << QVariantMap{{"id", "rtx-deblur"}, {"label", tr("AI 디블러")},
+            {"disabled", !cap.value("available").toBool()}, {"note", cap.value("reason")}};
+    }
     // RTX Video SR families take string ids (srAlgorithmOf); the tier is chosen
     // separately. Availability follows each family's runtime.
     struct Entry { QString id; int capability; QString label; };

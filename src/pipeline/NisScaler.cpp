@@ -12,7 +12,6 @@ namespace framedoubler::pipeline {
 namespace {
 constexpr DXGI_FORMAT kWorking = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr DXGI_FORMAT kWeights = DXGI_FORMAT_R32G32B32A32_FLOAT;
-constexpr float kSharpness = 0.25f;
 constexpr unsigned kBlockWidth = 32;
 constexpr unsigned kBlockHeight = 24;
 }
@@ -24,18 +23,23 @@ Extent NisScaler::inputExtent(Extent input, Extent output) {
             std::clamp(input.height, (output.height + 1) / 2, output.height)};
 }
 
-bool NisScaler::initialize(ID3D12Device* device, gfx::CommandSlotRing& ring, Extent source, Extent output, bool hdr) {
+bool NisScaler::setSharpness(float sharpness) {
+    NISConfig config{};
+    if (!NVScalerUpdateConfig(config, std::clamp(sharpness,0.f,1.f), 0, 0, input_.width, input_.height, input_.width, input_.height,
+                             0, 0, output_.width, output_.height, output_.width, output_.height,
+                             hdr_ ? NISHDRMode::Linear : NISHDRMode::None)) return false;
+    static_assert(offsetof(NISConfig, reserved1) + sizeof(float) == sizeof(constants_));
+    std::memcpy(constants_.data(), &config, sizeof(constants_));
+    return true;
+}
+
+bool NisScaler::initialize(ID3D12Device* device, gfx::CommandSlotRing& ring, Extent source, Extent output, bool hdr,float sharpness) {
     device_ = device;
     source_ = source;
     output_ = output;
     input_ = inputExtent(source_, output_);
     hdr_ = hdr;
-    NISConfig config{};
-    if (!NVScalerUpdateConfig(config, kSharpness, 0, 0, input_.width, input_.height, input_.width, input_.height,
-                             0, 0, output_.width, output_.height, output_.width, output_.height,
-                             hdr_ ? NISHDRMode::Linear : NISHDRMode::None)) return false;
-    static_assert(offsetof(NISConfig, reserved1) + sizeof(float) == sizeof(constants_));
-    std::memcpy(constants_.data(), &config, sizeof(constants_));
+    if (!setSharpness(sharpness)) return false;
 
     const unsigned slots = ring.slotCount();
     std::vector<uint8_t> bytes;
@@ -61,7 +65,7 @@ bool NisScaler::initialize(ID3D12Device* device, gfx::CommandSlotRing& ring, Ext
     }
     log::info("nis", std::format("ready {}x{} (filter input {}x{}) -> {}x{} {} {} sharpness={:.2f}",
         source_.width, source_.height, input_.width, input_.height, output_.width, output_.height,
-        hdr_ ? "linear HDR" : "SDR", fp16 ? "FP16" : "FP32", kSharpness));
+        hdr_ ? "linear HDR" : "SDR", fp16 ? "FP16" : "FP32", sharpness));
     return true;
 }
 

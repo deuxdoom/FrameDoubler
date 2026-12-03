@@ -10,22 +10,28 @@ ColumnLayout {
     // (standard / high bitrate / streaming); double SR takes every SR algorithm.
     readonly property bool srAvailable: Support.available(framedoubler,"sr")
     readonly property bool supported: framedoubler.srAlgorithmOf(framedoubler.videoSrQuality).startsWith("rtx") && srAvailable
+    readonly property bool deblur: framedoubler.srAlgorithmOf(framedoubler.videoSrQuality) === "rtx-deblur"
+    readonly property bool doubleSr: !deblur && framedoubler.dualSrEnabled
+    readonly property bool nativeVsr: Support.available(framedoubler, "srNative")
     readonly property bool secondRtx: framedoubler.srAlgorithmOf(framedoubler.dualSrQuality).startsWith("rtx")
     readonly property bool manual: framedoubler.srPrescale >= 150 && framedoubler.srPrescale <= 190
     readonly property var targets: [{id:"1",label:"2K"},{id:"2",label:"4K"},{id:"4",label:"5K"},{id:"5",label:"6K"},{id:"6",label:"7K"},{id:"3",label:"8K"}]
     VRow {
+        visible: !editor.deblur
         label: qsTr("目标尺寸")
         hint: qsTr("基础超分的尺寸；设置缩回时为中间尺寸。")
         VSeg { objectName: editor.namePrefix+"-sr-target"; options: editor.targets; current: String(framedoubler.srTargetIndex); onPicked: id => framedoubler.srTargetIndex=Number(id) }
     }
     VRow {
+        visible: !editor.deblur
         label: qsTr("超分运动来源")
         hint: qsTr("零运动会限制时序重建；RTX 视频超分不使用此输入")
         VSeg { options:[{id:"0",label:qsTr("零运动")},{id:"1",label:qsTr("光流")}]; current:String(framedoubler.srMotionSource); onPicked:id=>framedoubler.srMotionSource=Number(id) }
     }
     VRow {
         label: qsTr("档位")
-        hint: qsTr("越高越清晰、越耗时；流媒体只有中和超高两档。")
+        hint: editor.deblur ? qsTr("원본 크기에서 흐릿한 윤곽을 복원합니다.")
+                            : qsTr("越高越清晰、越耗时；流媒体只有中和超高两档。")
         enabled: editor.supported; opacity: enabled ? 1 : 0.4
         VSeg {
             objectName: editor.namePrefix+"-sr-quality"
@@ -34,8 +40,34 @@ ColumnLayout {
             onPicked: id => framedoubler.videoSrQuality = framedoubler.srQualityFor(framedoubler.srAlgorithmOf(framedoubler.videoSrQuality), Number(id))
         }
     }
+    VRow {
+        visible: editor.nativeVsr && (editor.supported || (editor.doubleSr && editor.secondRtx))
+        label: qsTr("RTX 비디오 강도")
+        value: Math.round(vsr.displayedValue) + "%"
+        VSlider {
+            id: vsr
+            objectName: editor.namePrefix + "-vsr-strength"
+            from: 0; to: 100; stepSize: 1; defaultValue: 100; resettable: true; valueFromModel: true; live: false
+            value: framedoubler.vsrStrength
+            onMoved: amount => framedoubler.vsrStrength = Math.round(amount)
+        }
+    }
+    VRow {
+        visible: framedoubler.srAlgorithmOf(framedoubler.videoSrQuality) === "24"
+            || (editor.doubleSr && framedoubler.srAlgorithmOf(framedoubler.dualSrQuality) === "24")
+        label: qsTr("NIS 선명도")
+        value: Math.round(nis.displayedValue) + "%"
+        VSlider {
+            id: nis
+            objectName: editor.namePrefix + "-nis-sharpness"
+            from: 0; to: 100; stepSize: 1; defaultValue: 25; resettable: true; valueFromModel: true; live: false
+            value: framedoubler.nisSharpness
+            onMoved: amount => framedoubler.nisSharpness = Math.round(amount)
+        }
+    }
     // Supersampling: a single RTX Video SR pass at the target, shrunk into this size.
     VRow {
+        visible: !editor.deblur
         label: qsTr("超分后缩回到")
         hint: !editor.supported ? qsTr("超分后缩回目前使用 RTX 视频超分")
             : framedoubler.dualSrEnabled ? qsTr("双重超分开启时不使用；关闭双重超分后恢复。")
@@ -50,6 +82,7 @@ ColumnLayout {
         }
     }
     VRow {
+        visible: !editor.deblur
         label: qsTr("双重超分")
         hint: qsTr("先完成基础超分，再将结果降低分辨率并执行第二次超分；两次执行独立，会增加耗时和显存。")
         enabled: editor.srAvailable
@@ -58,7 +91,7 @@ ColumnLayout {
     }
     ColumnLayout {
         objectName: editor.namePrefix+"-dual-sr-panel"
-        visible: framedoubler.dualSrEnabled
+        visible: editor.doubleSr
         enabled: editor.srAvailable
         Layout.fillWidth: true
         spacing: 6
@@ -93,7 +126,7 @@ ColumnLayout {
             VSelect {
                 objectName: editor.namePrefix+"-dual-sr-algorithm"
                 implicitWidth: 210
-                options: framedoubler.srBackendChoices || []
+                options: (framedoubler.srBackendChoices || []).filter(o => o.id !== "rtx-deblur")
                 value: options.find(o => o.id === framedoubler.srAlgorithmOf(framedoubler.dualSrQuality))?.label || ""
                 // Switching between RTX families keeps the tier; DLSS SR and FSR have none.
                 onPicked: id => framedoubler.dualSrQuality = framedoubler.srQualityFor(id, framedoubler.srTierOf(framedoubler.dualSrQuality))

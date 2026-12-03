@@ -80,6 +80,7 @@ struct PlayerSnapshot {
     EnhancementSettings desired,applied;bool applying=false;
     bool captureEnhancementLoading=false;
     bool nrActive=false,srActive=false,fgActive=false;
+    uint32_t effectiveVideoSrQuality=0;
     bool nrAutoActive=false;
     uint32_t nrAutoPercent=0,nrAutoWidth=0,nrAutoHeight=0;
     std::wstring nrAutoStatus;

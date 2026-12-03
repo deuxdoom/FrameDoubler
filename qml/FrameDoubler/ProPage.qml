@@ -1941,7 +1941,7 @@ VPage {
                             title: qsTr("超分辨率")
                             switchAvailable: Support.available(framedoubler, "sr")
                             summary: !switchAvailable ? Support.reason(framedoubler, "sr") : (framedoubler.srEnabled ? (framedoubler.srBackendChoices?.find(o => o.id === framedoubler.srAlgorithmOf(framedoubler.videoSrQuality))?.label || qsTr("RTX 视频超分")) : qsTr("已关闭"))
-                                     + " · " + framedoubler.srTargetLabel
+                                     + " · " + (deblur ? "1:1" : framedoubler.srTargetLabel)
                                      + (supersampleShown ? "→" + (framedoubler.srOutput === 1 ? qsTr("片源尺寸") : ["", "", "2K", "4K", "5K", "6K", "7K"][framedoubler.srOutput]) : "")
                                      + (dualShown ? "→" + (framedoubler.srPrescale >= 150 ? (framedoubler.srPrescale - 100) + "%" : ["", "720p", "900p", "1080p", "1440p"][framedoubler.srPrescale]) + "→" + ["", "2K", "4K", "8K", "5K", "6K", "7K"][framedoubler.dualSrTargetIndex] : "")
                                      + (rtxVideoSr ? " · " + framedoubler.srQualityLabel(framedoubler.videoSrQuality, false) + (dualShown ? " / " + secondLabel : "")
@@ -1950,8 +1950,9 @@ VPage {
                             // reduction and second target while double SR is on (any algorithm), then the
                             // tier and the second algorithm. Each kept value is hidden while its mode is off.
                             readonly property bool rtxVideoSr: framedoubler.srAlgorithmOf(framedoubler.videoSrQuality).startsWith("rtx")
-                            readonly property bool supersampleShown: !framedoubler.dualSrEnabled && framedoubler.srOutput > 0 && rtxVideoSr
-                            readonly property bool dualShown: framedoubler.dualSrEnabled && framedoubler.srPrescale > 0
+                            readonly property bool deblur: framedoubler.srAlgorithmOf(framedoubler.videoSrQuality) === "rtx-deblur"
+                            readonly property bool supersampleShown: !deblur && !framedoubler.dualSrEnabled && framedoubler.srOutput > 0 && rtxVideoSr
+                            readonly property bool dualShown: !deblur && framedoubler.dualSrEnabled && framedoubler.srPrescale > 0
                             // "高码率 超高" for an RTX family, the algorithm name for DLSS SR / FSR.
                             readonly property string secondLabel: framedoubler.srQualityLabel(framedoubler.dualSrQuality, true)
                                 || framedoubler.srBackendChoices?.find(o => o.id === framedoubler.srAlgorithmOf(framedoubler.dualSrQuality))?.label || ""
@@ -1974,7 +1975,7 @@ VPage {
                                 label: qsTr("DLSS 模型")
                                 hint: qsTr("K 保留原有模型；M、L 为 DLSS 4.5。L 针对较低输入分辨率，实际画质与耗时取决于片源。")
                                 // Also the model of a DLSS SR second pass under double SR.
-                                visible: framedoubler.videoSrQuality === 0 || (framedoubler.dualSrEnabled && framedoubler.dualSrQuality === 0)
+                                visible: framedoubler.videoSrQuality === 0 || (srCard.dualShown && framedoubler.dualSrQuality === 0)
                                 enabled: Support.available(framedoubler, "sr0")
                                 VSelect {
                                     objectName: "list-dlss-sr-model"

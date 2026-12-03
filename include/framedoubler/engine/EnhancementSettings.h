@@ -85,6 +85,7 @@ inline constexpr uint32_t kVideoSrNis=24;
 // Fresh SR selections use RTX Video SR medium; explicit saved selections retain
 // their numeric IDs.
 inline constexpr uint32_t kDefaultVideoSrQuality=2;
+inline constexpr uint32_t kDefaultVideoSrDeblurQuality=12;
 // RTX Video SR comes in three model families, each chosen by tier (1 low,
 // 2 medium, 3 high, 4 ultra). Stored values keep the SDK numbers:
 // - standard 1..4: RTX Video SDK through NGX, trained on compressed video;
@@ -93,18 +94,19 @@ inline constexpr uint32_t kDefaultVideoSrQuality=2;
 //   compression clean-up to keep clean detail; streaming cleans hardest.
 // Every family runs the supersample shrink; double SR takes every SR backend
 // (DLSS SR too). Only the standard family restores a source already at the target size.
-enum class VideoSrFamily : uint32_t { Standard = 0, HighBitrate = 1, Streaming = 2 };
-inline constexpr uint32_t kVideoSrFamilyCount=3;
+enum class VideoSrFamily : uint32_t { Standard = 0, HighBitrate = 1, Streaming = 2, Deblur = 3 };
+inline constexpr uint32_t kVideoSrFamilyCount=4;
 constexpr bool ngxVideoSr(uint32_t q){return q>=1&&q<=4;}
+constexpr bool deblurVideoSr(uint32_t q){return q>=12&&q<=15;}
 constexpr bool vfxVideoSr(uint32_t q){return (q>=16&&q<=19)||q==21||q==23;}
 constexpr bool vfxVideoSrNeedsAmpere(uint32_t q){return q==21||q==23;}
-constexpr bool rtxVideoSr(uint32_t q){return ngxVideoSr(q)||vfxVideoSr(q);}
+constexpr bool rtxVideoSr(uint32_t q){return ngxVideoSr(q)||vfxVideoSr(q)||deblurVideoSr(q);}
 // Retired SR IDs: 5 (FSR) reads as the default, 25 and 26 (AMD VideoSR) as NIS.
 constexpr uint32_t currentVideoSrQuality(uint32_t quality) {
     return quality == 5 ? kDefaultVideoSrQuality : quality == 25 || quality == 26 ? kVideoSrNis : quality;
 }
 constexpr bool spatialVideoSr(uint32_t q){return currentVideoSrQuality(q)==kVideoSrNis;}
-constexpr bool validVideoSrQuality(uint32_t q){return currentVideoSrQuality(q)<=4||vfxVideoSr(q)||spatialVideoSr(q);}
+constexpr bool validVideoSrQuality(uint32_t q){return currentVideoSrQuality(q)<=4||rtxVideoSr(q)||spatialVideoSr(q);}
 constexpr bool videoSrRunsOn(uint32_t q,bool nvidia){
     return validVideoSrQuality(q) && (nvidia || spatialVideoSr(q));
 }
@@ -112,13 +114,13 @@ constexpr bool videoSrRunsOn(uint32_t q,bool nvidia){
 constexpr bool temporalVideoSr(uint32_t q){return q==0;}
 inline constexpr uint32_t kVfxVideoSrQualities[]={16,17,18,19,21,23};
 constexpr VideoSrFamily videoSrFamily(uint32_t q){
-    return q>=16&&q<=19?VideoSrFamily::HighBitrate:q==21||q==23?VideoSrFamily::Streaming:VideoSrFamily::Standard;
+    return deblurVideoSr(q)?VideoSrFamily::Deblur:q>=16&&q<=19?VideoSrFamily::HighBitrate:q==21||q==23?VideoSrFamily::Streaming:VideoSrFamily::Standard;
 }
-constexpr uint32_t videoSrTier(uint32_t q){return q>=16&&q<=19?q-15:q==21?2u:q==23?4u:q;}
+constexpr uint32_t videoSrTier(uint32_t q){return deblurVideoSr(q)?q-11:q>=16&&q<=19?q-15:q==21?2u:q==23?4u:q;}
 // Streaming has no low or high tier: low and medium give medium, high and ultra give ultra.
 constexpr uint32_t videoSrQualityFor(VideoSrFamily family,uint32_t tier){
     tier=tier<1?1u:tier>4?4u:tier;
-    return family==VideoSrFamily::HighBitrate?15u+tier:family==VideoSrFamily::Streaming?(tier<=2?21u:23u):tier;
+    return family==VideoSrFamily::Deblur?11u+tier:family==VideoSrFamily::HighBitrate?15u+tier:family==VideoSrFamily::Streaming?(tier<=2?21u:23u):tier;
 }
 // DLSS SR model (videoSrQuality 0 only): 0 = DLSS 4 transformer (preset K,
 // what DLSS SR always used here), 1 = DLSS 4.5 second-generation transformer
@@ -448,6 +450,8 @@ struct EnhancementSettings {
     bool useHdrPreview(bool hdrInput,bool hdrDisplayActive)const{return (hdrInput||videoHdr.enabled)&&hdrDisplayActive&&!forceSdrPreview;}
     pipeline::SrTarget srTarget=pipeline::SrTarget::Uhd4K;
     uint32_t videoSrQuality=kDefaultVideoSrQuality; // DLSS SR, RTX Video SR family/tier, or NIS
+    uint32_t vsrStrength=100;
+    uint32_t nisSharpness=25;
     uint32_t dlssSrModel=0;    // DLSS SR only; see kDlssSrModelCount
     // Base SR uses srTarget; the optional second SR has its own target/quality.
     // srPrescale now lowers the first AI result only when dualSrEnabled.
@@ -574,14 +578,19 @@ struct EnhancementSettings {
         if(!nr||!protection.enabled)active.protection=defaults.protection;
         if(!exclusion.enabled)active.exclusion=defaults.exclusion;
         if(!sr){active.srTarget=defaults.srTarget;active.videoSrQuality=defaults.videoSrQuality;active.srMotion=defaults.srMotion;}
+        const bool deblur=deblurVideoSr(videoSrQuality);
+        const bool secondSr=sr&&dualSrEnabled&&!deblur;
+        if(deblur)active.srTarget=defaults.srTarget;
+        if(!sr||(!rtxVideoSr(videoSrQuality)&&!(secondSr&&rtxVideoSr(dualSrQuality))))active.vsrStrength=defaults.vsrStrength;
+        if(!sr||(!spatialVideoSr(videoSrQuality)&&!(secondSr&&spatialVideoSr(dualSrQuality))))active.nisSharpness=defaults.nisSharpness;
         // The DLSS SR model serves every DLSS SR pass, the second of a double SR too.
-        if(!usesDlaa()&&(!sr||(videoSrQuality!=0&&!(dualSrEnabled&&dualSrQuality==0))))active.dlssSrModel=defaults.dlssSrModel;
-        if(!sr||!dualSrEnabled){
+        if(!usesDlaa()&&(!sr||(videoSrQuality!=0&&!(secondSr&&dualSrQuality==0))))active.dlssSrModel=defaults.dlssSrModel;
+        if(!secondSr){
             active.srPrescale=defaults.srPrescale;
             active.dualSrEnabled=false;active.dualSrTarget=defaults.dualSrTarget;active.dualSrQuality=defaults.dualSrQuality;
         }
         // The supersample shrink belongs to a single RTX Video SR pass.
-        if(!sr||!rtxVideoSr(videoSrQuality)||dualSrEnabled)active.srOutput=defaults.srOutput;
+        if(!sr||!rtxVideoSr(videoSrQuality)||dualSrEnabled||deblur)active.srOutput=defaults.srOutput;
         if(multiplier<=1){
             active.frameGenerationBackend=defaults.frameGenerationBackend;active.vfgQuality=defaults.vfgQuality;
             active.fgMotion=defaults.fgMotion;active.fgStrictAdmission=defaults.fgStrictAdmission;
@@ -682,6 +691,7 @@ struct EnhancementSettings {
         for(size_t i=0;i<additionalBeauty.size();++i)
             if(video.additionalBeauty[i].sameStructure(target.additionalBeauty[i]))video.additionalBeauty[i]=target.additionalBeauty[i];
         video.beautyDetection=target.beautyDetection;
+        video.vsrStrength=target.vsrStrength;video.nisSharpness=target.nisSharpness;
         return video==target;
     }
     void rejectVideoRequest(const EnhancementSettings& attempted,const EnhancementSettings& previous) {
@@ -739,11 +749,12 @@ struct EnhancementSettings {
         if(vfgQuality>=kVfgQualityCount)return "invalid VFG quality";
         if(!validVfgFlowResolution(vfgFlowResolution))return "invalid VFG flow resolution";
         if(!validVideoSrQuality(videoSrQuality))return "invalid video SR quality";
+        if(vsrStrength>100||nisSharpness>100)return "invalid SR strengths";
         if(dlssSrModel>=kDlssSrModelCount)return "invalid DLSS SR model";
         if(!pipeline::validSrTarget(srTarget))return "invalid SR target";
         if(!pipeline::validSrPrescale(srPrescale))return "invalid SR prescale";
         if(!pipeline::validSrOutput(srOutput))return "invalid SR output";
-        if(!pipeline::validSrTarget(dualSrTarget)||!validVideoSrQuality(dualSrQuality))return "invalid second SR target or quality";
+        if(!pipeline::validSrTarget(dualSrTarget)||!validVideoSrQuality(dualSrQuality)||deblurVideoSr(dualSrQuality))return "invalid second SR target or quality";
         if(opticalFlowBackend!=OpticalFlowBackend::Nvidia&&opticalFlowBackend!=OpticalFlowBackend::GpuDis)return "invalid optical flow backend";
         if(multiplier<1||multiplier>(frameGenerationBackend==FrameGenerationBackend::Vfg?8u:6u))return "unsupported multiplier";
         // 0 = auto quality; explicit values are capped at 300 Mbps so a typo

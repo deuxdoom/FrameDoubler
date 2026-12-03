@@ -15,7 +15,7 @@ DialogLayer {
     // node, with the parameters that matter.
     function nodeSummary(n) {
         switch (n.type) {
-        case "sr": return framedoubler.srTargetLabel + (framedoubler.srQualityLabel(framedoubler.videoSrQuality, true) ? " · " + framedoubler.srQualityLabel(framedoubler.videoSrQuality, true) : "")
+        case "sr": return (framedoubler.srAlgorithmOf(framedoubler.videoSrQuality) === "rtx-deblur" ? "1:1" : framedoubler.srTargetLabel) + (framedoubler.srQualityLabel(framedoubler.videoSrQuality, true) ? " · " + framedoubler.srQualityLabel(framedoubler.videoSrQuality, true) : "")
         case "nr": { const l = framedoubler.nrLayers.find(x => x.index === n.index); return l ? qsTr("强度 ") + l.intensity.toFixed(2) : "NR" }
         case "video-hdr": return qsTr("峰值 ") + (framedoubler.videoHdrParams.peakNits || 1000) + " nits"
         case "protection": return framedoubler.protectionRegions.length + qsTr(" / 4 个区域")

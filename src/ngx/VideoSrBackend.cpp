@@ -53,8 +53,8 @@ bool VideoSrBackend::create(NgxCoreHost& core,ID3D12GraphicsCommandList* list,un
     if(duplicateCreation_){handle_=nullptr;log::info("video-sr","create key already exists; no ownership acquired");return false;}
     return result(0,r,seh)&&handle_;
 }
-bool VideoSrBackend::evaluate(ID3D12GraphicsCommandList* list,ID3D12Resource* input,ID3D12Resource* output,unsigned quality){
-    const bool validQuality=(quality>=1&&quality<=4)||(quality>=16&&quality<=19)||quality==21||quality==23;
+bool VideoSrBackend::evaluate(ID3D12GraphicsCommandList* list,ID3D12Resource* input,ID3D12Resource* output,unsigned quality,float modelStrength){
+    const bool validQuality=(quality>=1&&quality<=4)||(quality>=12&&quality<=19)||quality==21||quality==23;
     if(!handle_||!input||!output||!validQuality)return false;
     const auto a=input->GetDesc(),b=output->GetDesc();
     if(a.Format!=b.Format||(a.Format!=DXGI_FORMAT_R8G8B8A8_UNORM&&a.Format!=DXGI_FORMAT_R10G10B10A2_UNORM))return false;
@@ -62,6 +62,7 @@ bool VideoSrBackend::evaluate(ID3D12GraphicsCommandList* list,ID3D12Resource* in
     params_->Set("Rect.X",0u);params_->Set("Rect.Y",0u);params_->Set("Rect.W",unsigned(a.Width));params_->Set("Rect.H",a.Height);
     params_->Set("OutRect.X",0u);params_->Set("OutRect.Y",0u);params_->Set("OutRect.W",unsigned(b.Width));params_->Set("OutRect.H",b.Height);
     params_->Set("VSR.QualityLevel",quality);
+    if(modelStrength>=0.f)params_->Set("VSR.ModelStrength",modelStrength);
     unsigned seh=0;auto r=invoke(1,list,params_,&handle_,seh);return result(1,r,seh);
 }
 bool VideoSrBackend::release(){

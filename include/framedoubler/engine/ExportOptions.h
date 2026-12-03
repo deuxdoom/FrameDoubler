@@ -39,6 +39,7 @@ struct ExportMediaOptions {
     ExportOutputPreset outputPreset = ExportOutputPreset::SourceTimed;
     uint32_t quarterTurns = 0;
     bool flipHorizontal = false;
+    bool resizeDeblur = false;
     bool conversion() const { return outputPreset != ExportOutputPreset::SourceTimed; }
     bool matchSource() const { return outputPreset == ExportOutputPreset::Source || outputPreset == ExportOutputPreset::SourceScaled; }
     bool valid() const { return container <= ExportContainer::Matroska && outputPreset <= ExportOutputPreset::Custom && quarterTurns < 4 && audio.valid() && subtitles.valid(); }

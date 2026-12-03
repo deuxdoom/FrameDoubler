@@ -82,7 +82,7 @@ bool ExportQueue::needsTick()const{
     return busy()||probe_.valid()||std::any_of(items_.begin(),items_.end(),[](const auto& i){return i.state!=ExportItemState::Missing&&i.inspected!=i.revision;});
 }
 bool ExportQueue::start(const std::wstring& directory,EnhancementSettings settings,bool hevc,sink::ExportRateControl rate,
-                       std::wstring& error,ExportOutputPreset preset){
+                       std::wstring& error,ExportOutputPreset preset,bool resizeDeblur){
     if(busy()){error=L"上一批任务仍在执行或回收";return false;}
     if(!readyCount()){error=L"没有待导出文件；失败项请先点击重试";return false;}
     std::error_code ec;
@@ -99,6 +99,7 @@ bool ExportQueue::start(const std::wstring& directory,EnhancementSettings settin
         if(item.state!=ExportItemState::Ready&&item.state!=ExportItemState::Cancelled)continue;
         item.batch=batch_;item.frozen=settings;item.hevc=hevc;item.rate=rate;
         item.media.outputPreset=preset;
+        item.media.resizeDeblur=resizeDeblur;
         item.state=ExportItemState::Queued;item.progress=0;item.note.clear();
         if(item.output.empty()){
             const auto stem=std::filesystem::path(item.input).stem().wstring()+L"_"+brand::kFilePrefixW;

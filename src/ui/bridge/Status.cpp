@@ -36,11 +36,12 @@ QString QmlPlayerBridge::srStageNote() const {
     QStringList notes;
     if (plan.srPrescaleIneffective) notes << tr("第二次超分未执行：再次降低后的尺寸须小于基础超分结果及第二次目标。");
     if (plan.srOutputIneffective) notes << tr("超分后缩回未生效：超分须先放大画面，且缩回尺寸要小于超分结果。");
-    // Only the standard family restores a source already at the target size.
-    if (s.applied.sr && engine::vfxVideoSr(s.applied.videoSrQuality) && !plan.srApplied)
-        notes << tr("高码率和流媒体只做放大：片源已达到目标尺寸，所以没有运行；同尺寸修复请用标准。");
-    if (s.applied.sr && engine::spatialVideoSr(s.applied.videoSrQuality) && !plan.srApplied)
-        notes << tr("片源已达到目标尺寸。调高目标尺寸可启用此算法。");
+    if (s.applied.sr && !plan.srApplied && !engine::deblurVideoSr(s.applied.videoSrQuality) && !s.srActive)
+        notes << tr("입력이 목표 크기 이상이라 원본 크기로 표시합니다.");
+    if (s.srActive && engine::deblurVideoSr(s.applied.videoSrQuality) && engine::deblurVideoSr(s.effectiveVideoSrQuality) &&
+        s.effectiveVideoSrQuality != s.applied.videoSrQuality)
+        notes << tr("실시간 처리 시간을 맞추기 위해 %1 품질로 작동 중입니다.")
+            .arg(srQualityLabel(int(s.effectiveVideoSrQuality), false));
     return notes.join(QStringLiteral("；"));
 }
 

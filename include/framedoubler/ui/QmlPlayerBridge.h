@@ -388,6 +388,8 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool nrAutoMask READ nrAutoMask WRITE setNrAutoMask NOTIFY settingsChanged)
     Q_PROPERTY(bool nrUiCorrection READ nrUiCorrection WRITE setNrUiCorrection NOTIFY settingsChanged)
     Q_PROPERTY(int videoSrQuality READ videoSrQuality WRITE setVideoSrQuality NOTIFY settingsChanged)
+    Q_PROPERTY(int vsrStrength READ vsrStrength WRITE setVsrStrength NOTIFY settingsChanged)
+    Q_PROPERTY(int nisSharpness READ nisSharpness WRITE setNisSharpness NOTIFY settingsChanged)
     Q_PROPERTY(int dlssSrModel READ dlssSrModel WRITE setDlssSrModel NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList dlssSrModelChoices READ dlssSrModelChoices CONSTANT)
     // Three-step SR (RTX Video SR). srPrescale: 0 off, 1..4 720p/900p/1080p/1440p,
@@ -1049,6 +1051,10 @@ public:
     void setNrUiCorrection(bool value);
     int videoSrQuality() const;
     void setVideoSrQuality(int value);
+    int vsrStrength() const;
+    void setVsrStrength(int value);
+    int nisSharpness() const;
+    void setNisSharpness(int value);
     int dlssSrModel() const;
     void setDlssSrModel(int value);
     QVariantList dlssSrModelChoices() const;

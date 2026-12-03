@@ -37,8 +37,8 @@ struct Shared {
     // 15: final exclusion mask and independent output-control node payloads.
     // 16: the spatial video-denoise stage and strength controls.
     // 17: fixed-rate file conversion and source-matching output presets.
-    // 19: fgAntiFlicker. 20: vfgFlowResolution.
-    static constexpr DWORD kVersion=20;
+    // 19: fgAntiFlicker. 20: vfgFlowResolution. 21: SR strengths.
+    static constexpr DWORD kVersion=21;
     DWORD signature=magic,version=kVersion,bytes=sizeof(Shared);
     EnhancementSettings settings;
     EffectChain chain;

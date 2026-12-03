@@ -171,13 +171,20 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         framedoubler::log::error("ui", "preferences not loaded: " + utf8Of(impl_->facade.error()).toStdString());
     auto restored = impl_->session;
     QString restoreError;
-    if (!impl_->facade.loadChainSession(restored)) {
+    bool haveSavedSession = false;
+    if (!impl_->facade.loadChainSession(restored, haveSavedSession)) {
         restoreError = uiText(impl_->facade.error());
     } else {
         const auto migrationNotice = uiText(impl_->facade.error());
         if (!migrationNotice.isEmpty())
             QTimer::singleShot(0, this, [this, migrationNotice] { emit notice(migrationNotice, false); });
         const auto savedConfiguration = restored;
+        if (!haveSavedSession) {
+            if (effectAvailability(QStringLiteral("srNative")).value("available").toBool())
+                restored.configurations[size_t(restored.active)].videoSrQuality = engine::kDefaultVideoSrDeblurQuality;
+            else
+                impl_->srDefaultPending = true;
+        }
         QStringList disabled;
         for (auto& configuration : restored.configurations) {
             const auto reason = disableUnavailableEffects(configuration);
@@ -246,6 +253,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                                                     engine::runtimeOrder(candidate.configurations[size_t(candidate.active)].chain))) {
                 error = tr("引擎未接受默认预设，已保留恢复会话");
             } else {
+                if (entry.contents & engine::presetContentMask(engine::PresetContent::Chain))
+                    impl_->srDefaultPending = false;
                 candidate.originalHalfRate = settings.content == engine::ContentRate::Capture60To30Original;
                 impl_->session = candidate;
                 impl_->restoreConfiguration(candidate.configurations[size_t(candidate.active)]);
@@ -266,6 +275,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 QTimer::singleShot(0, this, [this, error] { emit notice(error, true); });
         }
     }
+    connect(this, &QmlPlayerBridge::runtimeInstallChanged, this, [this] {
+        if (impl_->srDefaultPending &&
+            currentEffectCapabilities(true).value("srNative").toMap().value("available").toBool())
+            setVideoSrQuality(engine::kDefaultVideoSrDeblurQuality);
+    });
     // These controls are global, outside either effect chain. Restore them
     // from shell preferences after the session; old profiles keep defaults.
     {

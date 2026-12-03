@@ -451,7 +451,7 @@ void QmlPlayerBridge::startExport() {
     const bool custom=impl_->exportOutputPreset==engine::ExportOutputPreset::Custom;
     const auto rate=custom?impl_->exportRateControl:sink::ExportRateControl::Cq;
     std::wstring reason;
-    if(!impl_->exportQueue.queue().start(wideOf(folder),*settings,custom&&impl_->exportHevc,rate,reason,impl_->exportOutputPreset)){
+    if(!impl_->exportQueue.queue().start(wideOf(folder),*settings,custom&&impl_->exportHevc,rate,reason,impl_->exportOutputPreset,custom&&impl_->exportResolutionIndex>0)){
         emit notice(uiText(reason),true);emit exportChanged();return;
     }
     framedoubler::log::info("qml-export",std::format("export frozen outputPreset={} backend={} bitrateMbps={} rateControl={}",

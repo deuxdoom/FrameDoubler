@@ -91,6 +91,8 @@ struct EnhanceGraphDesc {
     uint32_t workWidth = 3840;
     uint32_t workHeight = 2160;
     uint32_t videoSrQuality=0;
+    uint32_t vsrStrength=100,nisSharpness=25;
+    double liveSourceFps=0;
     uint32_t dlssSrModel=0;      // engine::EnhancementSettings::dlssSrModel (DLSS SR only)
     bool enableSr = false;       // upscale source -> work extent (1:1 bypass otherwise)
     bool enableNr = true;
@@ -732,7 +734,8 @@ public:
     uint32_t flowHeight() const {return nvofH_;}
     uint32_t actualFlowPerf() const;
     diagnostics::FrameMetrics gpuMetrics(){gpuTimer_.collect(contextFence());return gpuTimer_.last();}
-    std::vector<diagnostics::GpuFrameTiming> takeGpuTimings(){gpuTimer_.collect(contextFence());return gpuTimer_.takeCompleted();}
+    std::vector<diagnostics::GpuFrameTiming> takeGpuTimings();
+    unsigned effectiveVideoSrQuality()const{return effectiveVideoSrQuality_;}
     void recordGpuTimings(){gpuTimer_.recordCompleted();}
     ID3D12Fence* contextFence() const;
     ID3D12Resource* baseReference(unsigned slot=0)const{return baseReferences_[slot%2].Get();}
@@ -945,6 +948,7 @@ private:
     ComPtr<ID3D12Resource> workRgba_;
     std::wstring nativeVideoSrDirectory_;
     bool hdrVideoSrPq_=false;
+    unsigned effectiveVideoSrQuality_=0,slowDeblurFrames_=0;
     DXGI_FORMAT videoSrFormat()const{return hdrVideoSrPq_?DXGI_FORMAT_R10G10B10A2_UNORM:DXGI_FORMAT_R8G8B8A8_UNORM;}
     ComPtr<ID3D12Resource> videoSrInput_,videoSrOutput_;
     ComPtr<ID3D12Resource> srPrescaled_; // linear second-SR input: the double SR reduction of the first result

@@ -76,7 +76,7 @@ float uintBits(uint32_t v) { return std::bit_cast<float>(v); }
 // RTX Video SR pass.
 uint32_t finalVideoSrQuality(const EnhanceGraphDesc& d){return d.finalSrQuality();}
 bool ngxVideoSrQuality(uint32_t quality,bool native){
-    return engine::ngxVideoSr(quality)||(native&&engine::vfxVideoSr(quality));
+    return engine::ngxVideoSr(quality)||(native&&(engine::vfxVideoSr(quality)||engine::deblurVideoSr(quality)));
 }
 bool ngxFirstVideoSrPass(const EnhanceGraphDesc& d,bool native){
     return d.dualSr&&(engine::ngxVideoSr(d.videoSrQuality)||
@@ -858,7 +858,12 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
        !Extent{desc.firstSrWidth,desc.firstSrHeight}.valid()||!srPrescaleActive())){
         framedoubler::log::error("dual-sr","invalid independent SR stages or missing reduction");return false;
     }
-    if(srPrescaleActive()||srResolveActive()){
+    const bool deblur=engine::deblurVideoSr(desc_.videoSrQuality);
+    if(deblur&&(desc_.dualSr||srInW_!=srcW_||srInH_!=srcH_||srOutW_!=srcW_||srOutH_!=srcH_)){
+        log::error("resolution","deblur requires native dimensions");
+        return false;
+    }
+    if(!deblur&&(srPrescaleActive()||srResolveActive())){
         // Staged SR: double SR reduces before its second pass; supersampling
         // enlarges with RTX Video SR and then shrinks into the work extent.
         if(!Extent{srInW_,srInH_}.valid()||!Extent{srOutW_,srOutH_}.valid()||srInW_>(desc.dualSr?desc.firstSrWidth:srcW_)||srInH_>(desc.dualSr?desc.firstSrHeight:srcH_)||
@@ -870,7 +875,7 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     framedoubler::log::info("resolution",std::format("source={}x{} base={}x{} nr={}x{} flow={}x{} fg={}x{} output={}x{}",srcW_,srcH_,workW_,workH_,nrW_,nrH_,nvofW_,nvofH_,workW_,workH_,workW_,workH_));
     framedoubler::log::info("pipeline-order",desc.splitNrAcrossSr()?"NR(source) -> SR -> NR(work) -> FG (node preview)":desc.nrBeforeSr?"NR -> residual(source) -> SR -> FG (experimental preview)":"SR -> NR -> residual -> FG");
     if(!desc.videoHdr.valid()||(desc.hdrOutput&&!desc.hdrInput&&!desc.convertVideoHdr())){framedoubler::log::error("hdr","HDR output requires native HDR input or explicit Video HDR conversion");return false;}
-    const bool videoRestore=!desc.stillImage&&desc.videoSrQuality>=1&&desc.videoSrQuality<=4;
+    const bool videoRestore=deblur||(!desc.stillImage&&engine::ngxVideoSr(desc_.videoSrQuality));
     srEnabled_ = desc.enableSr && (srcW_ != workW_ || srcH_ != workH_ || videoRestore || srPrescaleActive() || srResolveActive());
     nrEnabled_ = desc.enableNr && !desc.noFeatures && !desc.noNgx;
     fgEnabled_ = desc.enableFg && !desc.noFeatures && !desc.stillImage &&
@@ -878,6 +883,8 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     if(context_.adapter().isNvidia&&!desc_.noFeatures&&!desc_.noNgx)
         nativeVideoSrDirectory_=ngx::nativeVideoSrDirectory(desc_.runtimeAbsPath);
     const bool nativeVideoSr=!nativeVideoSrDirectory_.empty();
+    if(srEnabled_&&deblur&&!nativeVideoSr){failedBackend_=engine::FailedBackend::Sr;return false;}
+    effectiveVideoSrQuality_=desc_.videoSrQuality;
     hdrVideoSrPq_=nativeVideoSr&&srEnabled_&&desc_.hdrWorking()&&ngxVideoSrPass(desc_,true);
     nvofStandalone_ = desc.enableNvofStandalone && !desc.noFeatures;
     wchar_t refine[4]{};
@@ -1599,7 +1606,7 @@ bool EnhanceGraph::initSpatialSr()
     const auto create = [&](unsigned index, uint32_t quality, Extent input, Extent output) {
         if (quality == engine::kVideoSrNis) {
             nisSr_[index] = std::make_unique<NisScaler>();
-            return nisSr_[index]->initialize(context_.device(), *ring_, input, output, desc_.hdrWorking());
+            return nisSr_[index]->initialize(context_.device(), *ring_, input, output, desc_.hdrWorking(),desc_.nisSharpness/100.f);
         }
         return true;
     };
@@ -1707,6 +1714,27 @@ void EnhanceGraph::composeHudLock(ID3D12GraphicsCommandList* list,unsigned gener
     (void)useNewerHud;  // FrameDoubler's dynamic HUD protection only
     if(hudLock_&&!hudLock_->compose(list,tracker_,generatedSlot,heldParity))
         framedoubler::log::warn("hud-lock",std::format("compose skipped slot={} held={}",generatedSlot,heldParity));
+}
+
+std::vector<diagnostics::GpuFrameTiming> EnhanceGraph::takeGpuTimings(){
+    gpuTimer_.collect(contextFence());
+    auto samples=gpuTimer_.takeCompleted();
+    if(engine::deblurVideoSr(effectiveVideoSrQuality_)&&effectiveVideoSrQuality_>12&&
+       srcW_>=3840&&srcH_>=2160&&desc_.liveSourceFps>0&&std::isfinite(desc_.liveSourceFps)){
+        const double limitMs=850.0/desc_.liveSourceFps;
+        for(const auto& sample:samples){
+            const auto& sr=sample.gpu[size_t(GpuStage::Sr)];
+            if(sample.identity.settingsRevision!=desc_.settingsRevision||!sr.milliseconds)continue;
+            slowDeblurFrames_=*sr.milliseconds>limitMs?slowDeblurFrames_+1:0;
+            if(slowDeblurFrames_>=4){
+                effectiveVideoSrQuality_=effectiveVideoSrQuality_>13?13:12;
+                slowDeblurFrames_=0;
+                log::info("video-sr",std::format("deblur requested={} effective={} gpuMs={:.2f} budgetMs={:.2f}",desc_.videoSrQuality,effectiveVideoSrQuality_,*sr.milliseconds,limitMs));
+                break;
+            }
+        }
+    }
+    return samples;
 }
 
 bool EnhanceGraph::initVfg()
@@ -3525,6 +3553,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         tracker_.transition(list,output,D3D12_RESOURCE_STATE_COMMON);
         return true;
     };
+    const float vsrStrength=nativeVideoSrDirectory_.empty()?-1.f:desc_.vsrStrength/100.f;
     // First double SR pass on RTX Video SR: encode the stage input, evaluate,
     // then leave the linear first result (HDR restored against the source).
     auto firstVideoSr=[&]()->bool{
@@ -3543,7 +3572,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
                 tracker_.transition(list,firstSrInput_.Get(),D3D12_RESOURCE_STATE_COMMON);tracker_.transition(list,firstSrOutput_.Get(),D3D12_RESOURCE_STATE_COMMON);
             }else{
                 auto* first=firstVideoSrBackend_?firstVideoSrBackend_.get():videoSrBackend_.get();
-                if(!first||!first->evaluate(list,firstSrInput_.Get(),firstSrOutput_.Get(),desc_.videoSrQuality)){failedBackend_=engine::FailedBackend::Sr;return false;}
+                if(!first||!first->evaluate(list,firstSrInput_.Get(),firstSrOutput_.Get(),desc_.videoSrQuality,vsrStrength)){failedBackend_=engine::FailedBackend::Sr;return false;}
             }
             tracker_.uavBarrier(list,firstSrOutput_.Get());tracker_.transition(list,firstSrOutput_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             tracker_.transition(list,firstSrLinear_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -3576,7 +3605,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         blitPass_.bind(list,enc,gpuHandleOf(blitPass_,prescaled?21:desc_.nrBeforeSr||sourcePostOutput_?18:0).ptr,gpuHandleOf(blitPass_,16).ptr);list->Dispatch((srInW_+15)/16,(srInH_+15)/16,1);tracker_.uavBarrier(list,videoSrInput_.Get());
         tracker_.transition(list,videoSrInput_.Get(),D3D12_RESOURCE_STATE_COMMON);tracker_.transition(list,videoSrOutput_.Get(),D3D12_RESOURCE_STATE_COMMON);
         if(vfxSrBackend_){if(!runVfx(*vfxSrBackend_,videoSrInput_.Get(),videoSrOutput_.Get()))return false;}
-        else if(!videoSrBackend_->evaluate(list,videoSrInput_.Get(),videoSrOutput_.Get(),desc_.dualSr?desc_.dualSrQuality:desc_.videoSrQuality)){failedBackend_=engine::FailedBackend::Sr;return false;}
+        else if(!videoSrBackend_->evaluate(list,videoSrInput_.Get(),videoSrOutput_.Get(),desc_.dualSr?desc_.dualSrQuality:effectiveVideoSrQuality_,vsrStrength)){failedBackend_=engine::FailedBackend::Sr;return false;}
         tracker_.uavBarrier(list,videoSrOutput_.Get());tracker_.transition(list,videoSrOutput_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);tracker_.transition(list,workRgba_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         // HDR restore and the resolve take the base that was encoded.
         const UINT restoreSet=prescaled?7:desc_.nrBeforeSr||sourcePostOutput_?4:0;
@@ -4569,6 +4598,11 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s){
         pausedNrResidualOnly_=residualEdit==s;
     }
     if(!pausedNrResidualOnly_)pausedNrCacheValid_=false;
+    if(s.nisSharpness!=desc_.nisSharpness){
+        for(auto& scaler:nisSr_)if(scaler&&!scaler->setSharpness(s.nisSharpness/100.f))return false;
+        desc_.nisSharpness=s.nisSharpness;
+    }
+    desc_.vsrStrength=s.vsrStrength;
     lastAppliedSettings_=s;
     desc_.videoHdr=s.videoHdr;
     // The static HDR output tuning is live - the present blit reads the curve and
@@ -4894,7 +4928,7 @@ void EnhanceGraph::shutdown()
     for(auto& r:exclusionVideo_)r.Reset();
     for(auto& r:sourceReferences_)r.Reset();for(auto& r:baseReferences_)r.Reset();workRgba_.Reset();
     preGradeRgba_.Reset();srcRgba_.Reset();videoSrInput_.Reset();videoSrOutput_.Reset();srPrescaled_.Reset();
-    nativeVideoSrDirectory_.clear();hdrVideoSrPq_=false;
+    nativeVideoSrDirectory_.clear();hdrVideoSrPq_=false;slowDeblurFrames_=0;effectiveVideoSrQuality_=0;
     firstSrInput_.Reset();firstSrOutput_.Reset();firstSrLinear_.Reset();firstSrFlow_.Reset();srAuxW_=srAuxH_=0;
     nrHoldPass_.reset();
     nrReusePass_.reset();

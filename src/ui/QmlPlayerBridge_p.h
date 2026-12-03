@@ -233,6 +233,7 @@ struct QmlPlayerBridge::Impl {
     engine::ChainValidation validation;
     engine::ChainSession session;
     engine::ChainSession savedSession;
+    bool srDefaultPending = false;
     QTimer* sessionSaveTimer = nullptr;
     // 音量 is a shell preference (2026-11-08); a drag is written once it settles.
     QTimer* volumeSaveTimer = nullptr;
@@ -937,6 +938,7 @@ struct QmlPlayerBridge::Impl {
             if (!projected->firstOf(engine::EffectType::SuperResolution)) {
                 s.srTarget = previous.srTarget; s.videoSrQuality = previous.videoSrQuality;
                 s.dlssSrModel = previous.dlssSrModel;
+                s.vsrStrength = previous.vsrStrength; s.nisSharpness = previous.nisSharpness;
                 s.srPrescale = previous.srPrescale; s.srOutput = previous.srOutput;
                 s.dualSrEnabled=previous.dualSrEnabled;s.dualSrTarget=previous.dualSrTarget;s.dualSrQuality=previous.dualSrQuality;
             }

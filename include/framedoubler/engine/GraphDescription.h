@@ -63,12 +63,14 @@ struct StageRequest {
     // Raw capture-card or screen frames: nothing compressed for native-size RTX Video SR to repair.
     bool uncompressedSource=false;
     const ChainRuntimeOrder* nodeOrder=nullptr; // paired with this settings transaction
+    double liveSourceFps=0;
+    bool resizeDeblur=false;
 };
 
 // Both passes must be supported by the graph adapter. An inactive second pass
 // keeps its saved settings.
 inline bool dualSrRuns(const EnhancementSettings& s,bool nvidiaAdapter,bool /*stillImage*/=false){
-    return s.dualSrEnabled&&videoSrRunsOn(s.videoSrQuality,nvidiaAdapter)&&
+    return s.dualSrEnabled&&!deblurVideoSr(s.videoSrQuality)&&!deblurVideoSr(s.dualSrQuality)&&videoSrRunsOn(s.videoSrQuality,nvidiaAdapter)&&
         videoSrRunsOn(s.dualSrQuality,nvidiaAdapter);
 }
 inline pipeline::SrPrescale runningSrPrescale(const EnhancementSettings& s,bool nvidiaAdapter,bool stillImage=false){
@@ -78,7 +80,7 @@ inline pipeline::SrPrescale runningSrPrescale(const EnhancementSettings& s,bool 
 // and the result is area-shrunk into srOutput before every later effect. Double
 // SR has its own second target, so the shrink is inactive there.
 inline pipeline::SrOutput runningSrOutput(const EnhancementSettings& s,bool nvidiaAdapter){
-    return nvidiaAdapter&&rtxVideoSr(s.videoSrQuality)&&!s.dualSrEnabled?s.srOutput:pipeline::SrOutput::Target;
+    return nvidiaAdapter&&rtxVideoSr(s.videoSrQuality)&&!deblurVideoSr(s.videoSrQuality)&&!s.dualSrEnabled?s.srOutput:pipeline::SrOutput::Target;
 }
 
 // Fills the stage, size and parameter fields of `desc` from `settings`.
@@ -124,10 +126,14 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     }
     // The NR budget controls NR. AMD optical flow keeps its source extent
     // and applies its own optional half-resolution setting in the graph.
-    auto plan=pipeline::ResolutionPlan::make({request.width,request.height},request.sr,
+    const bool deblur=deblurVideoSr(settings.videoSrQuality);
+    const bool resizeDeblur=deblur&&request.exportJob&&request.resizeDeblur;
+    const bool srScale=request.sr&&(!deblur||resizeDeblur);
+    auto plan=pipeline::ResolutionPlan::make({request.width,request.height},srScale,
         policy,request.stillImage||request.exportJob,settings.revision,settings.srTarget,lowLatency,
         0u,srPrescale,srOutput,
         dualSrRuns(settings,request.nvidiaAdapter,request.stillImage),settings.dualSrTarget);
+    if(deblur)plan.srOutput=plan.source;
     if(request.exportJob&&!request.stillImage)
         plan.nr=exportNrProcessingExtent(plan.base,settings.nrRuntime,policy);
     desc.sourceWidth=request.width;desc.sourceHeight=request.height;
@@ -144,7 +150,8 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     // (5090 field log 57: 4K->4K VSR cost ~8.7 ms a frame and pushed 60 fps over budget).
     const bool nativeVideoRestore=request.sr&&!request.stillImage&&!request.uncompressedSource&&request.nvidiaAdapter&&
         ngxVideoSr(settings.videoSrQuality);
-    desc.enableSr=(plan.srApplied||nativeVideoRestore)&&videoSrRunsOn(settings.videoSrQuality,request.nvidiaAdapter);
+    desc.enableSr=(plan.srApplied||nativeVideoRestore||(request.sr&&deblur))&&videoSrRunsOn(settings.videoSrQuality,request.nvidiaAdapter);
+    desc.liveSourceFps=request.liveSourceFps;
     desc.enableNr=request.nr&&request.nvidiaAdapter&&(!settings.nrLayerCount||settings.activeNrLayerCount()>0);
     if(!desc.enableNr||!request.nvidiaAdapter||settings.opticalFlowBackend!=OpticalFlowBackend::Nvidia)
         plan.flow=plan.source;
@@ -158,6 +165,8 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
         : request.nvidiaAdapter||crossVendorFrameGeneration(settings.frameGenerationBackend));
     desc.fgMultiplier=request.fgMultiplier;
     desc.videoSrQuality=currentVideoSrQuality(settings.videoSrQuality);
+    desc.vsrStrength=settings.vsrStrength;
+    desc.nisSharpness=settings.nisSharpness;
     desc.dlssSrModel=settings.dlssSrModel;
     describeNrLayers(settings,desc);
     desc.frameGenerationBackend=settings.frameGenerationBackend;
@@ -210,7 +219,7 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     ChainExecutionPlan execution;
     const auto validation=compileChainExecutionPlan(chain,{{request.width,request.height},settings.srTarget,
         request.stillImage,request.exportJob,desc.dualSr?srPrescale:pipeline::SrPrescale::Off,
-        desc.dualSr?pipeline::SrOutput::Target:srOutput,desc.dualSr,settings.dualSrTarget},execution);
+        desc.dualSr?pipeline::SrOutput::Target:srOutput,desc.dualSr,settings.dualSrTarget,deblur,resizeDeblur},execution);
     if(!validation.accepted){desc.fixedExecutionPlanError=validation.message;return plan;}
     if(request.nodeOrder){
         // Node order owns the first NR stage, even for an ordinary resize or
@@ -229,7 +238,7 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     if(!desc.enableNr)for(const auto size:desc.nrLayersSizePolicy){
         desc.nrLayersExtent.push_back(request.exportJob&&!request.stillImage?
             exportNrProcessingExtent(plan.base,settings.nrRuntime,size):
-            pipeline::ResolutionPlan::make({request.width,request.height},request.sr,size,request.stillImage,
+            pipeline::ResolutionPlan::make({request.width,request.height},srScale,size,request.stillImage,
             settings.revision,settings.srTarget,lowLatency,
                 0u,srPrescale,srOutput,
                 desc.dualSr,settings.dualSrTarget).nr);

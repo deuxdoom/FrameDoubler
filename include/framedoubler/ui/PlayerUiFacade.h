@@ -107,7 +107,7 @@ public:
     // --- persistence -------------------------------------------------------
     bool loadPreferences();
     bool savePreferences();
-    bool loadChainSession(framedoubler::engine::ChainSession&);
+    bool loadChainSession(framedoubler::engine::ChainSession&, bool& restored);
     bool saveChainSession(const framedoubler::engine::ChainSession&);
     const std::wstring& error() const { return error_; }
 
