@@ -66,7 +66,7 @@ const english = {
   "hudTitle": "HUD and crosshair protection",
   "hudBody": "Lock the HUD and keep overlays sharp with game presets, automatic HUD detection, and crosshair preservation.",
   "qualityTitle": "Image quality and color",
-  "qualityBody": "Combine NR enhancement, DLSS SR, RTX Video SR or NIS upscaling, RTX Video HDR, and color correction.",
+  "qualityBody": "Combine NR enhancement, AI deblur, DLSS SR, RTX Video SR or NIS upscaling, RTX Video HDR, and color correction.",
   "recHeadline": "Keep the moments you played.",
   "recCfr": "CFR recording and Instant Replay",
   "recBody": "Record generated frames in H.264 or HEVC, include your microphone, or save a recent moment with Instant Replay.",

@@ -105,9 +105,9 @@ FrameDoubler의 평균 지연은 Veyra보다 약 14~16ms 짧았습니다. NR 화
 
 ## 🚀 다운로드 및 실행
 
-[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 Windows용 `FrameDoubler_v314.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드입니다.
+[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 Windows용 `FrameDoubler_v315.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드입니다.
 
-3.1.0~3.1.3에서는 앱의 업데이트 알림으로 설치할 수 있습니다. 기존 사용자 설정과 NVIDIA 런타임은 유지됩니다.
+3.1.0~3.1.4에서는 앱의 업데이트 알림으로 설치할 수 있습니다. 기존 사용자 설정과 NVIDIA 런타임은 유지됩니다.
 
 1. NVIDIA 런타임이 없으면 첫 실행 안내에서 [Veyra 릴리스](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)(약 750MB, 런타임만 설치)에서 내려받습니다. 받지 못하면 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)(약 600MB)에서 한 번 더 받습니다. 경로는 설정 → 구성 요소와 라이선스에서 바꿀 수 있고, 한 번 설치하면 앱을 업데이트해도 유지됩니다.
 2. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
@@ -148,7 +148,9 @@ PS5에서 Dolby Audio를 쓰려면 호환 캡처 카드의 다중 채널 모드�
 <summary><b>프로 모드</b>: 효과를 조절하고 성능을 확인합니다</summary>
 <br>
 
-프레임 생성, 중복 프레임 제거, NR 화질 개선, 초해상도(DLSS SR·RTX Video SR·NIS), RTX Video HDR, 색 보정, 안티에일리어싱을 한 화면에서 다룹니다. 아래쪽에는 제출 프레임률, 1% low, 단계별 GPU 처리 시간, 지연이 실시간으로 표시됩니다. 빠른 설정과 캡처 진단이 원인에 맞는 설정을 제안합니다. 프레임 생성 배율은 1X·2X·3X·4X 버튼으로 고릅니다.
+프레임 생성, 중복 프레임 제거, NR 화질 개선, 초해상도(AI 디블러·DLSS SR·RTX Video SR·NIS), RTX Video HDR, 색 보정, 안티에일리어싱을 한 화면에서 다룹니다. 아래쪽에는 제출 프레임률, 1% low, 단계별 GPU 처리 시간, 지연이 실시간으로 표시됩니다. 빠른 설정과 캡처 진단이 원인에 맞는 설정을 제안합니다. 프레임 생성 배율은 1X·2X·3X·4X 버튼으로 고릅니다.
+
+초해상도의 기본 방식인 **AI 디블러**는 영상 크기를 유지한 채 흐려진 윤곽을 복원합니다. GPU 자원을 많이 사용하고 영상에 따라 샤프닝이 과하게 들어갈 수 있으므로, 낮은 단계에서 시작해 화면과 GPU 처리 시간을 확인하며 조절하세요.
 
 오디오 탭에서 캡처 입력과 PC 출력의 채널별 피크를 따로 봅니다. `이 PC에서 듣기`를 꺼도 캡처 입력이 들어오는지 확인할 수 있습니다.
 
