@@ -14,6 +14,19 @@ inline bool captureClockBreak(double previous,double current,double nominalFps){
     return !std::isfinite(previous)||!std::isfinite(current)||current<=previous||
         current-previous>captureMaximumContinuousGap(nominalFps);
 }
+inline bool captureSampleContinuous(bool completeTime,bool havePrevious,
+                                    double ptsDelta,double arrivalDelta,double nominalFps){
+    const double interval=nominalFps>0?1.0/nominalFps:0;
+    const double maxGap=captureMaximumContinuousGap(nominalFps);
+    return completeTime&&havePrevious&&interval>0&&
+        std::isfinite(ptsDelta)&&std::isfinite(arrivalDelta)&&
+        ptsDelta>=interval*.5&&ptsDelta<maxGap&&arrivalDelta>0&&arrivalDelta<maxGap&&
+        std::abs(ptsDelta-arrivalDelta)<=std::max(.005,ptsDelta*.5);
+}
+inline bool captureMjpegDriverBreak(bool flagged,bool completeTime,bool havePrevious,
+                                    double ptsDelta,double arrivalDelta,double nominalFps){
+    return flagged&&!captureSampleContinuous(completeTime,havePrevious,ptsDelta,arrivalDelta,nominalFps);
+}
 class CaptureDriverDiscontinuity {
     unsigned continuousFlags_=0;
 public:
@@ -22,13 +35,9 @@ public:
                  double ptsDelta,double arrivalDelta,double nominalFps){
         // Some raw-video drivers leave the flag set on every sample. Only
         // discount a sustained flag when both clocks demonstrate continuity.
-        const double interval=nominalFps>0?1.0/nominalFps:0;
-        const bool continuous=native&&completeTime&&havePrevious&&interval>0&&
-            std::isfinite(ptsDelta)&&std::isfinite(arrivalDelta)&&
-            ptsDelta>=interval*.5&&ptsDelta<captureMaximumContinuousGap(nominalFps)&&
-            arrivalDelta>0&&arrivalDelta<captureMaximumContinuousGap(nominalFps)&&
-            std::abs(ptsDelta-arrivalDelta)<=std::max(.005,ptsDelta*.5);
-        if(!flagged||!continuous){reset();return flagged;}
+        if(!flagged||!native||!captureSampleContinuous(completeTime,havePrevious,ptsDelta,arrivalDelta,nominalFps)){
+            reset();return flagged;
+        }
         if(continuousFlags_<3)++continuousFlags_;
         return continuousFlags_<3;
     }

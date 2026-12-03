@@ -45,6 +45,7 @@ extern "C" {
 }
 #include <vector>
 #include <algorithm>
+#include <cwchar>
 #include <deque>
 #include <thread>
 #include <array>
@@ -1043,17 +1044,29 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
             else {
                 const double previous=compressedPath?lastCallbackTime:pendingTime;
                 if(received){arrivalDeltaMs=std::chrono::duration<double,std::milli>(arrival-latestArrival).count();ptsDeltaMs=(time-previous)*1000;}
-                const bool driverFlag=sample->IsDiscontinuity()==S_OK;
-                const bool driverBreak=driverDiscontinuity.observe(driverFlag,!compressedPath,
-                    sampleTime&&sampleEnd>sampleStart,received>0,time-previous,arrivalDeltaMs/1000,info.averageFps);
+                const bool mjpeg=compressedPath&&codec==CaptureCodec::Mjpeg;
+                static const unsigned testFlagPeriod=[] {
+                    wchar_t text[12]{};
+                    const auto size=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_DRIVER_FLAG",text,DWORD(std::size(text)));
+                    if(!size||size>=std::size(text))return 0u;
+                    wchar_t* end=nullptr;
+                    const auto period=std::wcstoul(text,&end,10);
+                    return *end==L'\0'&&period>=2&&period<=10000?unsigned(period):0u;
+                }();
+                const bool driverFlag=sample->IsDiscontinuity()==S_OK||
+                    (mjpeg&&testFlagPeriod&&(received+1)%testFlagPeriod==0);
+                const bool completeTime=sampleTime&&sampleEnd>sampleStart;
+                const bool driverBreak=mjpeg
+                    ?captureMjpegDriverBreak(driverFlag,completeTime,received>0,time-previous,arrivalDeltaMs/1000,info.averageFps)
+                    :driverDiscontinuity.observe(driverFlag,!compressedPath,completeTime,received>0,time-previous,arrivalDeltaMs/1000,info.averageFps);
                 if(driverFlag&&!driverBreak){
                     ++suppressedDriverDiscontinuities;
                     if(suppressedDriverDiscontinuities==1||suppressedDriverDiscontinuities%600==0)
-                        log::warn("capture-driver-flag",std::format("suppressed={} persistent raw-video discontinuity flag with continuous timestamps; ptsDeltaMs={:.4f} arrivalDeltaMs={:.4f}",suppressedDriverDiscontinuities,ptsDeltaMs,arrivalDeltaMs));
+                        log::warn("capture-driver-flag",std::format("suppressed={} {} discontinuity flag with continuous timestamps; ptsDeltaMs={:.4f} arrivalDeltaMs={:.4f}",suppressedDriverDiscontinuities,mjpeg?"MJPEG":"persistent raw-video",ptsDeltaMs,arrivalDeltaMs));
                 }
                 // Interframe packet PTS may move backwards in decode order.
                 // Apply cadence checks to decoded output, not B-frame packets.
-                const bool clockBreak=received&&(!compressedPath||codec==CaptureCodec::Mjpeg)&&
+                const bool clockBreak=received&&(!compressedPath||mjpeg)&&
                     captureClockBreak(previous,time,info.averageFps);
                 if(driverBreak||clockBreak){
                     ++discontinuitySamples;
