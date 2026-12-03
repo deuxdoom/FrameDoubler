@@ -1039,10 +1039,12 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         }
         int rc=avio_open(&mux->pb,utf8(destination).c_str(),AVIO_FLAG_WRITE);
         if(rc<0){fail(L"无法创建录制文件："+avError(rc));return false;}
-        // Fragmented MP4: every fragment is playable on its own, so an
-        // interrupted recording keeps what was written.
+        // Keep recoverable fragments during recording and index them on close.
         AVDictionary* options=nullptr;
-        av_dict_set(&options,"movflags",(cfr||originUs)?"frag_keyframe+delay_moov+default_base_moof":"frag_keyframe+empty_moov+default_base_moof",0);
+        const char* flags=(cfr||originUs)
+            ?"hybrid_fragmented+frag_keyframe+delay_moov+default_base_moof"
+            :"hybrid_fragmented+frag_keyframe+empty_moov+default_base_moof";
+        av_dict_set(&options,"movflags",flags,0);
         if(cfr){
             // Keep video starting at frame zero; an edit list trims negative
             // AAC priming without lengthening the first video sample.
@@ -1060,8 +1062,8 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     }
     bool finishFile(OutputFile& out){
         if(!out.mux)return true;
-        const bool ok=!out.headerWritten||av_write_trailer(out.mux)>=0;
-        const auto at=out.mux->pb?avio_tell(out.mux->pb):0;
+        const bool ok=!out.headerWritten||(av_write_trailer(out.mux)>=0&&out.mux->pb->error>=0);
+        const auto bytes=out.mux->pb?avio_size(out.mux->pb):0;
         freeOutput(out);
         if(ok&&out.frames){
             ++savedFiles;
@@ -1071,7 +1073,7 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
             std::filesystem::remove(out.path,code);
         }
         framedoubler::log::info("live-recorder",std::format("part closed path={} originUs={} frames={} bytes={} ok={}",
-            utf8(out.path),out.originUs,out.frames,at,ok));
+            utf8(out.path),out.originUs,out.frames,bytes,ok));
         return ok;
     }
     bool rotateFile(const std::vector<uint8_t>& extradata,const VideoPacket& next){
