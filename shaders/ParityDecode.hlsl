@@ -119,7 +119,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     const float3 proxy = SrgbDecode(proxyTex[dispatchThreadId.xy].rgb);
     const float3 neural = SrgbDecode(neuralTex[dispatchThreadId.xy].rgb);
     if(paritySettings.w>0.5){
-        finalTex[dispatchThreadId.xy]=float4(HdrRestore(originalSample.rgb,proxy,neural),originalSample.a);return;
+        finalTex[dispatchThreadId.xy]=float4(HdrRestoreNr(originalSample.rgb,proxy,neural),originalSample.a);return;
     }
 
     const float originalY = Luminance(original);

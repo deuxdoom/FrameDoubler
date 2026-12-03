@@ -30,6 +30,20 @@ float3 HdrRestore(float3 base,float3 proxy,float3 enhanced) {
     return base+clamp(delta,-.5,.5)*(203.0/80.0)*gate;
 }
 
+float3 HdrRestoreNr(float3 base,float3 proxy,float3 enhanced) {
+    if (all(enhanced == proxy)) return base;
+    const float3 delta = clamp(enhanced - proxy, -0.5, 0.5);
+    const float peak = max(proxy.r, max(proxy.g, proxy.b));
+    const float gate = 1.0 - smoothstep(0.75, 0.995, peak);
+    const float3 wideBase = HdrTo2020(base);
+    const float3 b = max(wideBase, 0.0);
+    const float3 d = HdrTo2020(delta * ((203.0 / 80.0) * gate));
+    // Darkening approaches zero continuously for each BT.2020 channel.
+    const float3 dark = b / (1.0 + max(-d, 0.0) / max(b, 1e-5));
+    const float3 bright = b + max(d, 0.0) * smoothstep(0.0, 0.0005, max(b.r, max(b.g, b.b)));
+    return base + HdrTo709(select(d < 0.0, dark, bright) - wideBase);
+}
+
 // Triangular (TPDF) output dither keyed by the destination pixel. Two
 // independent uniform hashes give a triangular distribution instead of a
 // visible ordered pattern, so the quantisation error of an 8/10-bit write

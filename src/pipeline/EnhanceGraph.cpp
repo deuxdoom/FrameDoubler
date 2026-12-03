@@ -2349,7 +2349,7 @@ bool EnhanceGraph::createComputePasses()
     {
         const UINT downsampleLayers=UINT(std::max<size_t>(1,nrInstances_.size()));
         const UINT downsampleRate=2*downsampleLayers;   // one (source, target) pair per layer
-        if(!downsamplePass_.loadShader("NrDownsample.dxil",cs)||
+        if(!downsamplePass_.loadShader(desc_.hdrWorking()?"NrDownsampleHdr.dxil":"NrDownsample.dxil",cs)||
            !downsamplePass_.create(context_.device(),cs,2*downsampleRate,downsampleRate,downsampleRate))return false;
     }
     // The residual composite runs once per layer: layer 0 uses the fixed slots

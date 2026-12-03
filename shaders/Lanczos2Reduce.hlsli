@@ -62,7 +62,11 @@ struct FilterSum {
         float4 filtered = value/weight;
         // Keep HDR highlights inside the positive lobe's range. This also
         // preserves negative wide-gamut components already in the source.
+#if defined(FRAMEDOUBLER_NR_SHADOW_CLAMP)
+        if (hdr > 0.5) filtered.rgb = clamp(filtered.rgb, lo, hi);
+#else
         if (peak > 1.0) filtered.rgb = clamp(filtered.rgb, lo, hi);
+#endif
         return filtered;
     }
 };
@@ -100,7 +104,9 @@ float4 Filter2x(float4 a, float4 b, float4 c, float4 d, float4 e, float4 f, floa
     if (hdr <= 0.5) return value;
     const float3 centerHi = max(max(c.rgb, d.rgb), max(e.rgb, f.rgb));
     const float3 hi = max(centerHi, max(max(a.rgb, b.rgb), max(g.rgb, h.rgb)));
+#if !defined(FRAMEDOUBLER_NR_SHADOW_CLAMP)
     if (!any(hi > 1.0)) return value;
+#endif
     const float3 centerLo = min(min(c.rgb, d.rgb), min(e.rgb, f.rgb));
     return float4(clamp(value.rgb, centerLo, centerHi), value.a);
 }
