@@ -251,10 +251,6 @@ Window {
         anchors.top: parent.top
         pageTitle: root.pageTitles[root.page] || ""
         maximized: root.maximized
-        statusText: framedoubler.captureStateText
-                    + (framedoubler.captureState === "live" && framedoubler.sourceFormatText.length > 0 ? " · " + framedoubler.sourceFormatText : "")
-        statusColor: framedoubler.captureStateLevel === "ok" ? Theme.ok : framedoubler.captureStateLevel === "warn" ? Theme.warn
-                     : framedoubler.captureStateLevel === "err" ? Theme.err : Theme.t3
         onRequestMinimize: root.showMinimized()
         onRequestMaximize: root.toggleMaximized()
         onRequestClose: root.close()

@@ -324,7 +324,7 @@ VPage {
                 maxTextWidth: sourceLoading.visible
                     ? Math.max(32, Math.min(260, sourceInfo.titleAndFormatSpace
                         - (formatTag.visible ? Math.min(formatTag.implicitWidth, sourceInfo.formatLimit) : 0)))
-                    : Math.max(64, Math.min(260, sourceInfo.width - formatTag.implicitWidth
+                    : Math.max(64, Math.min(260, sourceInfo.width - (formatTag.visible ? formatTag.implicitWidth : 0)
                                            - (outputTag.visible ? outputTag.implicitWidth + 8 : 0) - 74))
                 trailingIcon: "down"
                 onClicked: sourceMenu.openAt(this, "down")
@@ -333,9 +333,8 @@ VPage {
             VTag {
                 id: formatTag
                 objectName: "pro-format-tag"
-                text: (framedoubler.captureState === "live" || framedoubler.captureState === "black") && framedoubler.sourceFormatText.length > 0
-                      ? framedoubler.sourceFormatText : framedoubler.captureStateText
-                visible: framedoubler.openingSource !== true || framedoubler.sourceFormatText.length > 0
+                text: framedoubler.sourceFormatText
+                visible: text.length > 0 && (framedoubler.captureState === "live" || framedoubler.captureState === "black")
                 Layout.maximumWidth: sourceLoading.visible ? sourceInfo.formatLimit : Infinity
                 elideText: sourceLoading.visible
                 ToolTip.visible: formatHover.hovered && width < implicitWidth
@@ -763,14 +762,14 @@ VPage {
             FdCaptureStatePill { objectName: "pro-capture-state"; runningOnly: true; anchors.centerIn: parent }
         }
 
-        // Transport controls; source/output details are in the header.
+        // Capture status and preview controls.
         Item {
             id: transport
             objectName: "pro-transport"
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            readonly property bool compact: width < 520
+            readonly property bool compact: fileTransport && width < 520
             readonly property bool fileTransport: framedoubler.hasSource && !framedoubler.isCapture
             height: compact ? 68 : 34
             anchors.leftMargin: 10
@@ -781,6 +780,18 @@ VPage {
                 anchors.rightMargin: transport.compact ? 0 : playbackActions.width + 10
                 height: 34
                 spacing: 10
+                VTag {
+                    objectName: "pro-capture-status"
+                    visible: !transport.fileTransport
+                    text: framedoubler.captureStateText
+                    kind: framedoubler.captureStateLevel === "ok" ? "ok"
+                        : framedoubler.captureStateLevel === "warn" || framedoubler.captureStateLevel === "err" ? "warn" : ""
+                    elideText: true
+                    Layout.maximumWidth: Math.max(0, transport.width - playbackActions.width - 10)
+                    HoverHandler { id: captureStatusHover }
+                    ToolTip.visible: captureStatusHover.hovered && framedoubler.captureStateHint.length > 0
+                    ToolTip.text: framedoubler.captureStateHint
+                }
                 Item {
                     objectName: "pro-play"
                     visible: transport.fileTransport
@@ -794,7 +805,7 @@ VPage {
                     TapHandler { onTapped: framedoubler.togglePlayPause() }
                 }
                 Text {
-                    visible: framedoubler.hasSource
+                    visible: transport.fileTransport
                     text: framedoubler.positionText
                     color: Theme.t2
                     font.family: Theme.fontMono
@@ -905,13 +916,12 @@ VPage {
                     id: barBtn
                     property string glyph: ""
                     property string tip: ""
-                    property bool highlighted: false
                     signal tapped()
                     implicitWidth: 28; implicitHeight: 28
                     VIcon {
                         anchors.centerIn: parent
                         name: barBtn.glyph
-                        color: barBtn.highlighted ? Theme.warn : barHover.hovered ? Theme.t1 : Theme.t2
+                        color: barHover.hovered ? Theme.t1 : Theme.t2
                     }
                     HoverHandler { id: barHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: barBtn.tapped() }
@@ -921,11 +931,20 @@ VPage {
                 BarButton {
                     id: proAudioButton
                     objectName: "pro-audio-tracks"
-                    glyph: proAudioMenu.captureSource ? "vol" : "music"
+                    glyph: proAudioMenu.captureSource ? (proAudioMenu.monitorOff ? "vol-off" : "vol") : "music"
                     tip: proAudioMenu.buttonLabel
-                    highlighted: proAudioMenu.monitorOff
                     visible: framedoubler.hasSource && (!framedoubler.isCapture || proAudioMenu.captureSource)
-                    onTapped: proAudioMenu.openAt(proAudioButton, "up")
+                    onTapped: {
+                        if (proAudioMenu.captureSource)
+                            framedoubler.setPreference("captureAudioMonitor", proAudioMenu.monitorOff)
+                        else
+                            proAudioMenu.openAt(proAudioButton, "up")
+                    }
+                    TapHandler {
+                        enabled: proAudioMenu.captureSource
+                        acceptedButtons: Qt.RightButton
+                        onTapped: proAudioMenu.openAt(proAudioButton, "up")
+                    }
                 }
                 // Fullscreen, at the picture's bottom-right corner where players put it.
                 Item {

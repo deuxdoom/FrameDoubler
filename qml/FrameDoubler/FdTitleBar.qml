@@ -1,5 +1,4 @@
-// FrameDoubler title bar (assets/ui/ui-direction.md 1): symbol + wordmark, the current page name,
-// a status pill and the window buttons. Drag moves the frameless window; a double click maximizes.
+// Drag the title bar to move the window. Double-click to maximize.
 // Page names come from Main.qml: 홈, 간단 모드, 프로 모드, 파일 변환, 설정 (user decision 2026-11-27).
 import QtQuick
 import QtQuick.Window
@@ -8,8 +7,6 @@ import QtQuick.Controls
 Rectangle {
     id: bar
     property string pageTitle: ""
-    property string statusText: ""
-    property color statusColor: Theme.t3
     property bool maximized: false
     signal requestMinimize()
     signal requestMaximize()
@@ -76,38 +73,6 @@ Rectangle {
             font.pixelSize: 13
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
-        }
-    }
-
-    Rectangle {
-        id: pill
-        objectName: "fd-status-pill"
-        visible: bar.statusText.length > 0
-        anchors.right: windowButtons.left
-        anchors.rightMargin: 10
-        anchors.verticalCenter: parent.verticalCenter
-        height: 24
-        radius: 12
-        width: pillRow.implicitWidth + 22
-        color: Theme.card2
-        Row {
-            id: pillRow
-            anchors.centerIn: parent
-            spacing: 7
-            Rectangle {
-                width: 7
-                height: 7
-                radius: 3.5
-                color: bar.statusColor
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: bar.statusText
-                color: Theme.t2
-                font.family: Theme.fontUi
-                font.pixelSize: 12
-                anchors.verticalCenter: parent.verticalCenter
-            }
         }
     }
 
