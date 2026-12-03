@@ -97,11 +97,10 @@ VPage {
     // Design's st.tab: quality / fg / color / audio / display, and fav (favourites).
     property string tab: "fav"
     // Favourites: the stars live in preference proFavorites; the
-    // fav tab shows every tab's block with only the starred cards and rows. Before anything
-    // is saved, the frame generation method, multiplier, duplicate removal, VFG quality and NR are starred.
+    // fav tab shows only starred cards and rows. Saved selections take precedence.
     Binding {
         target: FdFavorites; property: "text"
-        value: framedoubler.preferences.proFavorites === undefined ? "fg.backend,fg.multiplier,fg.dedup,fg.vfg-quality,quality.nr"
+        value: framedoubler.preferences.proFavorites === undefined ? "fg.backend,fg.multiplier,fg.dedup,fg.vfg-quality,quality.nr,quality.sr"
              : String(framedoubler.preferences.proFavorites)
     }
     Binding { target: FdFavorites; property: "filtering"; value: root.tab === "fav" }
