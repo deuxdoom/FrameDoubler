@@ -623,6 +623,10 @@ struct QmlPlayerBridge::Impl {
     int suggestedCaptureAudio() const {
         const auto video=std::find_if(captureVideo.begin(),captureVideo.end(),[this](const auto& d){return d.path==captureDevice;});
         if(video==captureVideo.end())return source::kCaptureAudioDisabled;
+        if(const auto pnp=source::CaptureCardSource::recommendPnpCaptureAudio(video->path,captureAudio)){
+            framedoubler::log::info("capture-audio-match",std::format("PnP input={} wasapi={}",*pnp,captureAudio[size_t(*pnp)].wasapi));
+            return *pnp;
+        }
         // Elgato: the audio filter on the same PCI instance, or the one input named for a unique model.
         if(const auto elgato=source::CaptureCardSource::recommendElgatoCaptureAudio(video->path,captureVideo,captureAudio))return *elgato;
         // AVerMedia: the card's own inputs by device tree, whatever they are named.

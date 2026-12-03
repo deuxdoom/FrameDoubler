@@ -1190,6 +1190,45 @@ bool sameCaptureHardwareInstance(std::wstring_view lhs, std::wstring_view rhs) {
         CompareStringOrdinal(lhs.data(), int(lhs.size()), rhs.data(), int(rhs.size()), TRUE) == CSTR_EQUAL;
 }
 
+std::wstring lowerDeviceId(std::wstring id) {
+    std::ranges::transform(id,id.begin(),[](wchar_t ch){return wchar_t(std::towlower(ch));});
+    return id;
+}
+
+std::wstring pnpCaptureInstance(std::wstring_view path) {
+    const auto instance=captureHardwareInstance(path);
+    if(instance.empty())return {};
+    auto id=lowerDeviceId(std::wstring(instance.substr(4)));
+    std::ranges::replace(id,L'#',L'\\');
+    return id;
+}
+
+std::wstring audioPnpInstance(const CaptureDevice& audio) {
+    if(!audio.wasapi){
+        if(auto id=pnpCaptureInstance(audio.path);!id.empty())return id;
+        const auto path=lowerDeviceId(audio.path);
+        constexpr std::wstring_view wave=L"\\wave:";
+        const auto tag=path.rfind(wave);
+        if(tag==std::wstring::npos)return {};
+        const auto guid=std::wstring_view(path).substr(tag+wave.size());
+        if(guid.size()!=38||guid.front()!=L'{'||guid.back()!=L'}')return {};
+        return L"swd\\mmdevapi\\{0.0.1.00000000}."+std::wstring(guid);
+    }
+    if(!audio.path.starts_with(L"{0.0.1."))return {};
+    return L"swd\\mmdevapi\\"+lowerDeviceId(audio.path);
+}
+
+std::wstring capturePnpParent(std::wstring_view id) {
+    if(id.empty())return {};
+    std::wstring writable(id);
+    DEVINST device=0,parent=0;
+    if(CM_Locate_DevNodeW(&device,writable.data(),CM_LOCATE_DEVNODE_NORMAL)!=CR_SUCCESS||
+       CM_Get_Parent(&parent,device,0)!=CR_SUCCESS)return {};
+    wchar_t parentId[MAX_DEVICE_ID_LEN]{};
+    if(CM_Get_Device_IDW(parent,parentId,MAX_DEVICE_ID_LEN,0)!=CR_SUCCESS)return {};
+    return lowerDeviceId(parentId);
+}
+
 std::wstring elgatoAudioModel(std::wstring name) {
     std::ranges::transform(name, name.begin(), [](wchar_t ch) { return wchar_t(std::towlower(ch)); });
     std::wstring_view model = name;
@@ -1206,6 +1245,33 @@ std::wstring elgatoAudioModel(std::wstring name) {
     if (model.ends_with(L" audio")) model.remove_suffix(6);
     return std::wstring(model);
 }
+}
+
+std::optional<int> CaptureCardSource::recommendPnpCaptureAudio(std::wstring_view videoPath,
+    std::span<const CaptureDevice> audioDevices, DeviceParentLookup parentLookup) {
+    const auto video=pnpCaptureInstance(videoPath);
+    if(video.empty())return {};
+    const auto parentOf=parentLookup?parentLookup:capturePnpParent;
+    const auto videoParent=video.starts_with(L"usb\\vid_")&&video.find(L"&mi_")!=std::wstring::npos?parentOf(video):std::wstring{};
+    const bool composite=videoParent.starts_with(L"usb\\vid_")&&videoParent.find(L"&mi_")==std::wstring::npos;
+
+    int bestScore=0;
+    std::optional<int> selected;
+    for(size_t i=0;i<audioDevices.size();++i){
+        const auto& audio=audioDevices[i];
+        if(audio.virtualSpeaker)continue;
+        const auto id=audioPnpInstance(audio);
+        if(id.empty())continue;
+        const auto parent=parentOf(id);
+        const bool sameFunction=id==video||parent==video;
+        const bool sameComposite=!sameFunction&&composite&&(parent==videoParent||(!parent.empty()&&parentOf(parent)==videoParent));
+        if(!sameFunction&&!sameComposite)continue;
+        const int score=(audio.wasapi?1:3)+(sameFunction?1:0);
+        if(score>bestScore){bestScore=score;selected=int(i);}
+        else if(score==bestScore)selected.reset();
+    }
+    if(bestScore&&!selected)log::info("capture-audio-match","ambiguous PnP inputs, using the device selection rules");
+    return selected;
 }
 
 std::optional<int> CaptureCardSource::recommendElgatoCaptureAudio(std::wstring_view videoPath,

@@ -55,6 +55,9 @@ public:
     CaptureCardSource();~CaptureCardSource()override;
     static std::vector<CaptureDevice> deviceDetails(bool audio=false,bool probePcmChannels=false);
     static std::vector<std::wstring> devices(bool audio=false);
+    using DeviceParentLookup = std::wstring (*)(std::wstring_view);
+    static std::optional<int> recommendPnpCaptureAudio(std::wstring_view videoPath,
+        std::span<const CaptureDevice> audioDevices, DeviceParentLookup parentLookup=nullptr);
     // Uses the existing enumeration. The result is an audio input index or
     // kCaptureAudioFromVideoDevice, and may be absent if the match is ambiguous.
     static std::optional<int> recommendElgatoCaptureAudio(std::wstring_view videoPath,
