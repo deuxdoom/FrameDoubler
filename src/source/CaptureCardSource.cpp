@@ -2472,7 +2472,9 @@ bool CaptureCardSource::start(){
     }
     auto refreshClock=[&]{
         const bool graphAudio=p.audioSink||(p.audioFilter&&p.audioFilter.Get()!=p.device.Get());
-        p.watchDriverCadence=!graphAudio&&!p.compressedPath;
+        const bool sharedPcm=p.audioSink&&p.audioSession&&!p.audioBitstream&&!p.audioPassthrough;
+        p.watchDriverCadence=!p.compressedPath&&(!graphAudio||sharedPcm);
+        if(sharedPcm&&p.watchDriverCadence)log::info("capture-driver-rate","watching uncompressed video with shared DirectShow PCM");
         ComPtr<IFilterGraph> graphFilter;
         ComPtr<IMediaFilter> mediaFilter;
         if(FAILED(p.graph.As(&graphFilter))||FAILED(p.graph.As(&mediaFilter)))return;
@@ -2581,7 +2583,7 @@ bool CaptureCardSource::audioRecoveryNeeded(){
     {
         // Audio-only recovery stops the shared graph; when video stopped too, video reconnect owns it.
         std::lock_guard lock(p.mutex);
-        if(p.received==0||Impl::Clock::now()-p.latestArrival>=Impl::videoGapTimeout)return false;
+        if(p.driverCadenceLost||p.received==0||Impl::Clock::now()-p.latestArrival>=Impl::videoGapTimeout)return false;
     }
     if(p.carrierAltered.load()&&!p.carrierExact&&selection.audio>=0)return true;
     const auto state=p.audioSession?p.audioSession->snapshot():sink::CaptureAudioState{};

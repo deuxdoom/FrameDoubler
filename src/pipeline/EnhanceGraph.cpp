@@ -1140,8 +1140,7 @@ bool EnhanceGraph::createResources()
     }
     const bool directBase=!srEnabled_&&srcW_==workW_&&srcH_==workH_&&!desc_.splitNrAcrossSr()&&!desc_.sourcePostActive();
     workRgba_=directBase?srcRgba_:makeTexture(context_.device(),workW_,workH_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
-    const bool anyColor=desc_.color.enabled||std::any_of(desc_.additionalColors.begin(),desc_.additionalColors.begin()+desc_.additionalColorCount,[](const auto& s){return s.enabled;});
-    for(unsigned i=0;i<2;++i){sourceReferences_[i]=makeTexture(context_.device(),srcW_,srcH_,DXGI_FORMAT_R16G16B16A16_FLOAT,false);baseReferences_[i]=(directBase&&!anyColor)?sourceReferences_[i]:makeTexture(context_.device(),workW_,workH_,DXGI_FORMAT_R16G16B16A16_FLOAT,false);if(!sourceReferences_[i]||!baseReferences_[i])return false;}
+    if(!workRgba_||(desc_.exclusion.enabled&&!ensureComparisonReferences()))return false;
     // The residual composite runs once, after the last NR layer, at the working
     // extent (or the source extent in the NR-first preview order).
     residualRgba_=makeTexture(context_.device(),desc_.finalNrAfterSr()?workW_:srcW_,desc_.finalNrAfterSr()?workH_:srcH_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
@@ -1283,6 +1282,31 @@ bool EnhanceGraph::createResources()
         return false;
     }
     framedoubler::log::info("graph", "NV12 upload ring persistently mapped (2 buffer sets)");
+    return true;
+}
+
+bool EnhanceGraph::ensureComparisonReferences()
+{
+    if(sourceReferences_[0])return true;
+    if(comparisonReferenceAllocationFailed_)return false;
+
+    const bool anyColor=desc_.color.enabled||std::any_of(desc_.additionalColors.begin(),
+        desc_.additionalColors.begin()+desc_.additionalColorCount,[](const auto& color){return color.enabled;});
+    const bool shareBase=workRgba_.Get()==srcRgba_.Get()&&!anyColor;
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>,2> source,base;
+    for(size_t i=0;i<source.size();++i){
+        source[i]=makeTexture(context_.device(),srcW_,srcH_,DXGI_FORMAT_R16G16B16A16_FLOAT,false);
+        base[i]=shareBase?source[i]:makeTexture(context_.device(),workW_,workH_,DXGI_FORMAT_R16G16B16A16_FLOAT,false);
+        if(!source[i]||!base[i]){
+            comparisonReferenceAllocationFailed_=true;
+            framedoubler::log::warn("comparison","could not allocate frame references");
+            return false;
+        }
+    }
+    std::move(source.begin(),source.end(),sourceReferences_);
+    std::move(base.begin(),base.end(),baseReferences_);
+    framedoubler::log::info("comparison",std::format("allocated frame references source={}x{} base={}x{} shared={}",
+        srcW_,srcH_,workW_,workH_,shareBase));
     return true;
 }
 
@@ -2994,6 +3018,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         std::memcpy(p7Curve_, doviP7->curve, sizeof(p7Curve_));
     }
     retainReferences=retainReferences||desc_.exclusion.enabled;
+    if(retainReferences)retainReferences=ensureComparisonReferences();
+    else comparisonReferenceAllocationFailed_=false;
     reset=reset||nrAutoResetPending_;nrAutoResetPending_=false;
     frameFlowValid_=false;
     // Whole-chain duplicate reuse failed the unchanged-output experiment.
@@ -4260,6 +4286,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
     out.fgReduced=reduced;
     out.fgFast=vfgBackend_&&!resetFg&&(decision==FgDecision::Fast||decision==FgDecision::FastForBudget);
     out.fgFastForBudget=out.fgFast&&decision==FgDecision::FastForBudget;
+    out.fgMixedForBudget=vfgBackend_&&!resetFg&&fgMultiplier==3&&decision==FgDecision::MixedForBudget;
     // A reset has no usable A/B pair. Seed one complete 2X evaluation group;
     // all later subframes would repeat reset work and cannot be presented.
     const uint32_t fgCalls=(resetFg||reduced)?1:fgMultiplier-1;
@@ -4307,7 +4334,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         if(vfgBackend_){
             // GPU producer -> CUDA interpolation -> GPU consumer. No per-frame
             // CPU fence waits/readback; the bounded command ring owns reuse.
-            if(!vfgBackend_->generate(parity,sub,resetFg?2u:outputMultiplier,resetFg,out.fgFast)){failedBackend_=engine::FailedBackend::Fg;return false;}
+            const bool fast=out.fgFast||(out.fgMixedForBudget&&sub!=engine::vfgPrimarySubframe(outputMultiplier));
+            if(!vfgBackend_->generate(parity,sub,resetFg?2u:outputMultiplier,resetFg,fast)){failedBackend_=engine::FailedBackend::Fg;return false;}
             auto* flist=ring_->acquireNext(slot,st);if(!flist)return false;
             tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COPY_DEST);
             if(!vfgBackend_->copyOutput(flist,genFrame_[generatedSlot].Get(),generatedSlot)){failedBackend_=engine::FailedBackend::Fg;return false;}
@@ -4909,6 +4937,7 @@ void EnhanceGraph::shutdown()
     fgAntiFlicker_.reset();
     for(auto& r:exclusionVideo_)r.Reset();
     for(auto& r:sourceReferences_)r.Reset();for(auto& r:baseReferences_)r.Reset();workRgba_.Reset();
+    comparisonReferenceAllocationFailed_=false;
     preGradeRgba_.Reset();srcRgba_.Reset();videoSrInput_.Reset();videoSrOutput_.Reset();srPrescaled_.Reset();
     nativeVideoSrDirectory_.clear();hdrVideoSrPq_=false;slowDeblurFrames_=0;effectiveVideoSrQuality_=0;
     firstSrInput_.Reset();firstSrOutput_.Reset();firstSrLinear_.Reset();firstSrFlow_.Reset();srAuxW_=srAuxH_=0;

@@ -85,6 +85,23 @@ OVERRIDES = {
     "1% low": ("하위 1%", "1% low"),
     "Profile %1（%2）%3": ("프로필 %1(%2)%3", "Profile %1 (%2)%3"),
     "캡처 진단": ("캡처 진단", "Capture diagnostics"),
+    "VFG 3배 · 높음+보통 자동 전환": ("VFG 3배 · 높음+보통 자동 전환", "VFG 3X · Auto High+Medium"),
+    "PC 지연 추이": ("PC 지연 추이", "PC latency trend", {
+        "zh-CN": "PC 延迟趋势", "zh-TW": "PC 延遲趨勢", "ja": "PC 遅延の推移",
+        "nl": "Pc-latentietrend", "de": "PC-Latenzverlauf", "es": "Evolución de la latencia del PC",
+        "fr": "Évolution de la latence du PC", "it": "Andamento della latenza del PC",
+        "pt-BR": "Histórico de latência do PC", "tr": "PC gecikme eğilimi",
+        "ar": "اتجاه زمن الاستجابة في الكمبيوتر", "pl": "Przebieg opóźnienia PC", "ru": "Динамика задержки ПК",
+    }),
+    "최근 %1초 · 최근값 %2 · 최고 %3": ("최근 %1초 · 최근값 %2 · 최고 %3", "Last %1 s · Latest %2 · Peak %3", {
+        "zh-CN": "最近 %1 秒 · 最新 %2 · 峰值 %3", "zh-TW": "最近 %1 秒 · 最新 %2 · 峰值 %3",
+        "ja": "直近 %1 秒 · 最新 %2 · 最大 %3", "nl": "Afgelopen %1 s · Laatste %2 · Piek %3",
+        "de": "Letzte %1 s · Zuletzt %2 · Maximum %3", "es": "Últimos %1 s · Último %2 · Máximo %3",
+        "fr": "%1 dernières s · Dernière mesure %2 · Pic %3", "it": "Ultimi %1 s · Ultimo %2 · Picco %3",
+        "pt-BR": "Últimos %1 s · Mais recente %2 · Pico %3", "tr": "Son %1 sn · En son %2 · Zirve %3",
+        "ar": "آخر %1 ث · أحدث قيمة %2 · الذروة %3", "pl": "Ostatnie %1 s · Ostatni pomiar %2 · Maks. %3",
+        "ru": "Последние %1 с · Последнее %2 · Максимум %3",
+    }),
     "녹화 내용": ("녹화 내용", "Recording contents"),
     "캡처 카드 소리에 사용할 DirectShow 입력을 선택하세요.":
         ("캡처 카드 소리에 사용할 DirectShow 입력을 선택하세요.", "Select the DirectShow input for capture card audio."),

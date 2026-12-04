@@ -491,6 +491,7 @@ void QmlPlayerBridge::updateRunStatus() {
             // Adaptive multiplier (from PushFPS): the multiplier the last pair used.
             if (s.applied.fgAdaptive && s.previewFgMultiplier > 1 && s.applied.multiplier > 2)
                 detail << tr("自适应 · 现在 %1X").arg(s.previewFgMultiplier);
+            if (s.previewVfgMixed) detail << tr("VFG 3배 · 높음+보통 자동 전환");
         }
         else detail << tr("未补帧");
         if (s.applied.multiplier > 1 && (impl_->compareMode != 0 || s.captureStaticPreview || s.captureFgCapped)) detail << tr("补帧暂停");
@@ -509,7 +510,7 @@ void QmlPlayerBridge::updateRunStatus() {
             // A mixed tier runs its first model once per pair (the middle
             // subframe) and the second model for the others; Fg1 is then a
             // second-model subframe whenever the group has more than one.
-            const bool mixed = engine::vfgMixedQuality(s.applied.vfgQuality) && s.applied.multiplier > 2;
+            const bool mixed = s.previewVfgMixed||(engine::vfgMixedQuality(s.applied.vfgQuality)&&s.applied.multiplier>2);
             const auto middleStage = diagnostics::GpuStage(unsigned(diagnostics::GpuStage::Fg1) + engine::vfgPrimarySubframe(s.applied.multiplier) - 1);
             const auto middle = mixed ? f.gpuTiming[size_t(middleStage)].p95 : perRun;
             if (s.fgBudgetLimited && (!rate.policyLimited()||i.history.overloaded) && source > 1 && perRun && *perRun > 0 && middle && *middle > 0 && batch && whole) {

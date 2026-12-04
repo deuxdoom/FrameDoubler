@@ -1753,9 +1753,12 @@ VPage {
                                 favoriteKey: "fg.vfg-auto"
                                 label: qsTr("VFG 自动调控")
                                 visible: framedoubler.fgBackendName === "vfg"
-                                enabled: framedoubler.vfgQuality !== 0 && framedoubler.fgMultiplier === 2
+                                enabled: (framedoubler.fgQuality !== 0 && framedoubler.fgMultiplier === 2)
+                                    || (framedoubler.vfgQuality === 2 && framedoubler.fgMultiplier === 3)
                                 opacity: enabled ? 1 : 0.5
-                                hint: qsTr("实时采集 2X 时，当前档来不及赶上屏幕刷新，这一对帧就改用下一档，不丢帧也不加延迟。多占约 2 GB 显存，显存不够时不生效")
+                                hint: framedoubler.fgMultiplier === 3
+                                    ? qsTr("높음 3배가 밀리면 높음과 보통을 섞어 3배를 유지합니다. VRAM을 약 2GB 더 씁니다.")
+                                    : qsTr("实时采集 2X 时，当前档来不及赶上屏幕刷新，这一对帧就改用下一档，不丢帧也不加延迟。多占约 2 GB 显存，显存不够时不生效")
                                 VSwitch {
                                     objectName: "list-vfg-auto-regulate"
                                     checked: framedoubler.vfgAutoRegulate

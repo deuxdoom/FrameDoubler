@@ -138,6 +138,7 @@ private:
     diagnostics::GpuTimer gpuTimer_;
     gfx::PresentSink sink_;
     pipeline::GraphicsPass pass_;
+    bool comparisonViewsReady_=false;
     pipeline::FdAmbientPass ambient_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvs_;
     // One bounded GPU-only composition surface, shared by sequential lists on

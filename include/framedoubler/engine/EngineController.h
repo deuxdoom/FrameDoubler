@@ -177,6 +177,7 @@ struct PlayerSnapshot {
     double playbackSpeed=0;
     double playbackRate=1; // requested file-preview transport rate; separate from measurement
     bool fgBudgetLimited=false;
+    bool previewVfgMixed=false;
     unsigned previewFgMultiplier=0;
     // Frame pacing repair (FramePacingRepair.h): kept frames seen and re-timed.
     uint64_t pacingFrames=0,pacingRepaired=0;

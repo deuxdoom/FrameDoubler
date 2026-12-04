@@ -101,7 +101,7 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
     inc_=ctx.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);if(!refresh(ctx.device()))return false;
     framedoubler::log::info("present-copy",std::format("enabled={} format={} extent={}x{} (GPU-only final composition; no pixel readback)",copyBeforePresent_,unsigned(graph.outputFormat()),sink_.bufferWidth(),sink_.bufferHeight()));
     for(unsigned i=0;i<pipeline::kOutputPoolSlots;++i)pipeline::makeSrv(ctx.device(),i<2?graph.videoFrameResource(i):graph.generatedFrameResource(i-2),graph.outputFormat(),{pass_.heap->GetCPUDescriptorHandleForHeapStart().ptr+size_t(i)*pass_.increment});
-    for(unsigned i=0;i<4;++i)pipeline::makeSrv(ctx.device(),i<2?graph.sourceReference(i):graph.baseReference(i-2),DXGI_FORMAT_R16G16B16A16_FLOAT,{pass_.heap->GetCPUDescriptorHandleForHeapStart().ptr+size_t(i+pipeline::kOutputPoolSlots)*pass_.increment});
+    comparisonViewsReady_=false;
     if(ambient_.initialize(ctx.device(),pipeline::kOutputPoolSlots)){
         for(unsigned i=0;i<pipeline::kOutputPoolSlots;++i)
             ambient_.setSource(ctx.device(),i,i<2?graph.videoFrameResource(i):graph.generatedFrameResource(i-2),graph.outputFormat());
@@ -438,6 +438,15 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         probeCurve_=hdrCurve;probeIdentity_=identity;probeIssued=true;
     }
     if(comparison&&!generated&&referencesValid){
+        if(!comparisonViewsReady_){
+            const auto start=pass_.heap->GetCPUDescriptorHandleForHeapStart().ptr;
+            for(unsigned i=0;i<4;++i){
+                auto* resource=i<2?graph.sourceReference(i):graph.baseReference(i-2);
+                pipeline::makeSrv(ctx.device(),resource,DXGI_FORMAT_R16G16B16A16_FLOAT,
+                    {start+size_t(i+pipeline::kOutputPoolSlots)*pass_.increment});
+            }
+            comparisonViewsReady_=true;
+        }
         auto* reference=baseReference?graph.baseReference(slot):graph.sourceReference(slot);
         D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=reference;b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_COMMON;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;list->ResourceBarrier(1,&b);
         dims[2]=samplingFlags+curveFlag+(graph.hdr10Output()?4:graph.hdrOutput()?0:1)+(graph.videoHdrActive()?8:0);list->SetGraphicsRoot32BitConstants(0,16,dims,0);list->SetGraphicsRootDescriptorTable(1,{pass_.heap->GetGPUDescriptorHandleForHeapStart().ptr+size_t(pipeline::kOutputPoolSlots+slot+(baseReference?2:0))*pass_.increment});

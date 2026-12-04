@@ -186,6 +186,23 @@
   "pl": "Klatki, które nie zdążą, używają szybszego poziomu. Około 2 GB więcej VRAM.",
   "ru": "Не успевающие кадры обрабатываются на более быстром уровне. Около 2 ГБ дополнительной VRAM."
  },
+ "높음 3배가 밀리면 높음과 보통을 섞어 3배를 유지합니다. VRAM을 약 2GB 더 씁니다.": {
+  "ko": "부하가 높으면 높음과 보통을 섞어 3배를 유지합니다. VRAM을 약 2GB 더 씁니다.",
+  "en": "Mixes High and Medium under load to keep 3X. Uses about 2 GB more VRAM.",
+  "zh-CN": "高负载时混合高和中档以保持 3X。多用约 2 GB 显存。",
+  "zh-TW": "高負載時混合高和中檔以維持 3X。多用約 2 GB 顯示記憶體。",
+  "ja": "高負荷時は高と中を混ぜて 3 倍を維持します。VRAM を約 2 GB 多く使います。",
+  "nl": "Combineert Hoog en Normaal onder belasting voor 3×. Kost ca. 2 GB extra VRAM.",
+  "de": "Mischt Hoch und Mittel unter Last für 3×. Benötigt etwa 2 GB mehr VRAM.",
+  "es": "Combina Alto y Medio con carga alta para mantener 3×. Usa unos 2 GB más de VRAM.",
+  "fr": "Mélange Élevé et Moyen sous forte charge pour garder 3×. Environ 2 Go de VRAM en plus.",
+  "it": "Combina Alta e Media sotto carico per mantenere 3×. Usa circa 2 GB di VRAM in più.",
+  "pt-BR": "Combina Alta e Média sob carga para manter 3×. Usa cerca de 2 GB a mais de VRAM.",
+  "tr": "Yük altında 3× için Yüksek ve Orta kaliteyi karıştırır. Yaklaşık 2 GB ek VRAM kullanır.",
+  "ar": "يمزج الجودة العالية والمتوسطة عند الضغط للحفاظ على 3×. يستخدم نحو 2 غيغابايت إضافية من VRAM.",
+  "pl": "Łączy wysoką i średnią jakość pod obciążeniem, aby utrzymać 3×. Zużywa około 2 GB więcej VRAM.",
+  "ru": "Смешивает высокое и среднее качество под нагрузкой для 3×. Расходует ещё около 2 ГБ VRAM."
+ },
  "按源帧率和输出上限自动选档；源帧率超过上限时关闭补帧": {
   "ko": "소스 FPS와 출력 상한으로 배율을 고르고, 상한을 넘으면 프레임 생성을 끕니다.",
   "en": "Picks the multiplier from source FPS and the output cap; off above the cap.",

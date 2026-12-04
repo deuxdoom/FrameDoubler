@@ -159,7 +159,7 @@ struct EnhanceGraphDesc {
     uint32_t vfgQuality=1;
     bool vfgAsyncSubmission=false; // preview-only; export retains synchronous SDK verdicts
     bool vfgAutoRegulate=false;
-    bool vfgFastFallback=false; // live 2X with vfgAutoRegulate: also load the next faster VFG model
+    bool vfgFastFallback=false; // Live capture can also load the next faster VFG model.
     uint32_t vfgFlowResolution=engine::kDefaultVfgFlowResolution;
     bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), graph frame generation only
     engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
@@ -622,6 +622,7 @@ public:
         FrameBatch batch;
         uint32_t fgCandidates=0,fgEvaluated=0,fgSkippedBeforeEval=0,fgSkippedForReset=0;
         bool historyReset=false,fgRecovery=false,fgBudgetSeed=false,fgReduced=false,fgFast=false,fgFastForBudget=false;
+        bool fgMixedForBudget=false;
         ResetReason detectedReset=ResetReason::None;
         int measuredContentRate=0;
         double ptsMs = 0.0;
@@ -652,7 +653,7 @@ public:
     // number of outputs changes, and it is reported as previewFgMultiplier.
     // Fast: the faster VFG model for this pair, its frame would miss the refresh.
     // FastForBudget: the same because the budget rejected the chosen model.
-    enum class FgDecision { Skip, Evaluate, Seed, Reduced, Fast, FastForBudget };
+    enum class FgDecision { Skip, Evaluate, Seed, Reduced, Fast, FastForBudget, MixedForBudget };
     using FgAdmission=std::function<FgDecision(const FrameBatch&,bool warmingHistory)>;
     // `hardwareSurface` carries the decoded texture for paths whose surface
     // does not travel inside the AVFrame (D3D11VA). It must be provided exactly
@@ -899,6 +900,7 @@ private:
     engine::FailedBackend failedBackend_=engine::FailedBackend::None;
     bool createResources();
     bool initZeroAndDepthTextures();
+    bool ensureComparisonReferences();
     bool initNvof();
     Extent firstSrMotionExtent() const;
     bool initNgxFeatures();
@@ -1173,6 +1175,7 @@ private:
     bool uploadColorTables(ID3D12GraphicsCommandList* list,uint32_t slot);
     DescriptorStager stager_;
     Microsoft::WRL::ComPtr<ID3D12Resource> sourceReferences_[2],baseReferences_[2];
+    bool comparisonReferenceAllocationFailed_ = false;
     StateTracker tracker_;
     engine::ContentCadence cadence_;
     diagnostics::GpuTimer gpuTimer_;

@@ -81,6 +81,9 @@ bool usesVfgMedium(const EnhancementSettings& s) {
         (vfgUsesMedium(s.vfgQuality)||
             (s.vfgQuality==2&&s.vfgAutoRegulate));
 }
+bool vfgAutoModelForCapture(const EnhancementSettings& s){
+    return s.vfgAutoRegulate&&(s.multiplier==2||(s.multiplier==3&&s.vfgQuality==2));
+}
 std::filesystem::path vfgFaultRecord(const gfx::AdapterInfo& adapter) {
     if(!adapter.isNvidia||adapter.driverVersion.empty()||adapter.driverVersion.size()>64||
        adapter.driverVersion.find_first_not_of(L"0123456789.")!=std::wstring::npos)return {};
@@ -325,6 +328,7 @@ PlayerSnapshot EngineController::snapshot()const{
         copy.metrics.flow=cached;
     }
     copy.fgBudgetLimited=playing&&copy.metrics.flow.lastFgRejected100ns>0&&monotonic100ns()-copy.metrics.flow.lastFgRejected100ns<10000000;
+    copy.previewVfgMixed=playing&&copy.previewVfgMixed;
     auto& flow=copy.metrics.flow;
     if(!playing){flow.sourceCompletedFps=flow.outputCompletedFps=flow.validGeneratedFps=flow.presentSubmitFps=0;flow.presentLow1Fps.reset();flow.presentHitches=0;flow.presentMaxIntervalMs=0;}
     copy.fps=flow.sourceCompletedFps;copy.submissionFps=flow.presentSubmitFps;copy.submissionLow1Fps=flow.presentLow1Fps;
@@ -710,7 +714,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     if(stop_)return false;
                     desc.vfgAsyncSubmission=!isImage&&selected.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
                         GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_VFG_SYNC_SUBMIT",nullptr,0)==0;
-                    desc.vfgFastFallback=desc.vfgAsyncSubmission&&selected.settings.vfgAutoRegulate&&cardTiming&&selected.settings.multiplier==2&&
+                    desc.vfgFastFallback=desc.vfgAsyncSubmission&&cardTiming&&vfgAutoModelForCapture(selected.settings)&&
                         GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_LIVE_PACING",nullptr,0)==0;
                     // NR inference reuse belongs to the realtime preview only:
                     // export, the image path and the paused frame infer every frame.
@@ -898,7 +902,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 desc.nrReusePreview=true;
                 desc.vfgAsyncSubmission=settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
                     GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_VFG_SYNC_SUBMIT",nullptr,0)==0;
-                desc.vfgFastFallback=desc.vfgAsyncSubmission&&settings.vfgAutoRegulate&&settings.multiplier==2&&
+                desc.vfgFastFallback=desc.vfgAsyncSubmission&&vfgAutoModelForCapture(settings)&&
                     GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_LIVE_PACING",nullptr,0)==0;
                 startupRequest=StartupRequest{target,order,std::move(next),desc};
                 if(!capturePreparation.start(ctx,ring,coreCache,std::move(desc),stop_,
@@ -1177,6 +1181,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             bool capturePacerActive=false;
             FgCostSettling vfgCostSettling;
             double vfgChosenFgMs=0,vfgFastFgMs=0;uint64_t vfgFastPairs=0,vfgFastBudgetPairs=0,vfgChosenPairs=0;int64_t vfgChosenAt=0,nextVfgFastLog=0;
+            double vfgMixedFgMs=0;
+            uint64_t vfgMixedPairs=0;
+            int64_t nextVfgMixedLog=0;
             uint64_t generatedDropDeadline=0,generatedDropCapacity=0,generatedDropCap=0;
             LivePairLatency pairLatency;
             // Capture-card FG pairs: automatic deadline margin (0-1 ms) on top of the phase.
@@ -1370,15 +1377,16 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // Each model's own time. The steady time is the low envelope: an
                     // evaluation after skips can cost 1.7x (see FgCostSettling).
                     if(currentCost&&watch.fgExecutionMs&&batch.fgEvaluated>0&&!batch.fgReduced&&!batch.historyReset&&!batch.fgRecovery&&!costSettling){
-                        auto& cost=batch.fgFast?vfgFastFgMs:vfgChosenFgMs;const double ms=*watch.fgExecutionMs;
+                        auto& cost=batch.fgMixedForBudget?vfgMixedFgMs:batch.fgFast?vfgFastFgMs:vfgChosenFgMs;
+                        const double ms=*watch.fgExecutionMs;
                         cost=cost>0&&ms>=cost?cost+.1*(ms-cost):ms;
-                        if(!batch.fgFast){vfgChosenAt=host100ns();++vfgChosenPairs;}
+                        if(!batch.fgFast&&!batch.fgMixedForBudget){vfgChosenAt=host100ns();++vfgChosenPairs;}
                     }
                     if(vfgCostSettling.holdUntil()!=vfgHeldUntil)framedoubler::log::info("vfg-probe",std::format("revision={} retryInMs={} (a VFG probe after a long skip stayed over budget; failed probes retry after 2, 4, then every 8 s)",options.settings.revision,(vfgCostSettling.holdUntil()-host100ns())/10000));
-                    if(currentCost)fgBudget.complete(watch.gpuExecutionMs,batch.fgEvaluated>0,batch.historyReset||batch.fgRecovery||costSettling,host100ns(),watch.fgExecutionMs,!batch.fgReduced&&!batch.fgFast);
+                    if(currentCost)fgBudget.complete(watch.gpuExecutionMs,batch.fgEvaluated>0,batch.historyReset||batch.fgRecovery||costSettling,host100ns(),watch.fgExecutionMs,!batch.fgReduced&&!batch.fgFast&&!batch.fgMixedForBudget);
                     if(options.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&currentCost){
                         if(batch.historyReset)vfgOverload.reset();
-                        if(!batch.historyReset&&!batch.fgRecovery&&!batch.fgReduced&&!costSettling&&batch.fgEvaluated+1==options.fgMultiplier)
+                        if(!batch.historyReset&&!batch.fgRecovery&&!batch.fgReduced&&!batch.fgMixedForBudget&&!costSettling&&batch.fgEvaluated+1==options.fgMultiplier)
                             vfgOverload.observe(watch.fgExecutionMs,watch.firstFgExecutionMs,host100ns());
                     }
                     // A group whose frames were all evaluated but then marked a content
@@ -1393,7 +1401,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     const bool phaseSample=phaseValidOnly?valid==batch.fgCandidates&&batch.hasGenerated:
                         batch.fgCandidates>0&&valid+invalid==batch.fgCandidates&&!failed;
                     if(adaptiveCapturePhase&&watch.phaseAnchor>0&&phaseSample&&
-                       !batch.historyReset&&!batch.fgRecovery&&!costSettling&&!batch.fgFast&&
+                       !batch.historyReset&&!batch.fgRecovery&&!costSettling&&!batch.fgFast&&!batch.fgMixedForBudget&&
                        batch.batch.identity.settingsRevision==fgBudgetRevision&&watch.presentationGeneration==presentationGeneration.load()){
                         int64_t requiredDelay=0;
                         const auto observed=host100ns();
@@ -2888,7 +2896,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     nextFgAdmissionLog=now+10000000;if(!admitted)nextFgRejectionLog=now+10000000;
                     framedoubler::log::info("live-fg-admission",std::format("timeline={} revision={} source={} multiplier={} requestedMultiplier={} admitted={} admittedPairs={} rejectedPairs={} remainingDeadlineMs={:.3f} firstDeadlineMs={:.3f} queuedGpuMs={:.3f} predictedMs={:.3f} elapsedMs={:.3f} blitGpuP95Ms={:.3f} presentCpuP95Ms={:.3f} warmingHistory={} (CPU Present is backpressure, not added GPU cost; firstDeadlineMs=-1 when unused)",timeline,batch.identity.settingsRevision,batch.identity.sourceFrameId,previewFgMultiplier,options.fgMultiplier,admitted,fgAdmittedPairs,fgRejectedPairs,double(deadline-now)/10000,firstDeadline?double(firstDeadline-now)/10000:-1,queuedMs,fgBudget.predicted(now,warmingHistory).value_or(-1),elapsed,blit,livePresent.p95(),warmingHistory));
                 };
-                if(fgBudgetRevision!=options.settings.revision||hardFrameReset){fgBudget.reset();vfgOverload.reset();vfgCostSettling.reset();vfgChosenFgMs=vfgFastFgMs=0;liveArrival.reset();pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();fgBudgetRevision=options.settings.revision;displayFgGate.reset();}
+                if(fgBudgetRevision!=options.settings.revision||hardFrameReset){fgBudget.reset();vfgOverload.reset();vfgCostSettling.reset();vfgChosenFgMs=vfgFastFgMs=vfgMixedFgMs=0;liveArrival.reset();pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();fgBudgetRevision=options.settings.revision;displayFgGate.reset();}
                 previewFgMultiplier=options.fgMultiplier;
                 // An output cap used to only drop candidates at present time, so
                 // the GPU still generated frames that were thrown away: at 6X on
@@ -3053,9 +3061,31 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         }
                         const auto deadline=liveTimeline.deadline(lastGenerated);
                         const bool admitted=!held&&fgBudget.admitBy(deadline,earliest);
-                        if(adjustPhase&&!admitted)pairLatency.observe(now,neededPhase);
-                        logAdmission(batch,now,deadline,elapsed,presentP95,admitted,warmingHistory,pairAnchoredLive?"capture-pair":"continuous");
                         auto decision=admitted?pipeline::EnhanceGraph::FgDecision::Evaluate:pipeline::EnhanceGraph::FgDecision::Skip;
+                        if(smoothAnchor&&!held&&!historyReset&&!warmingHistory&&previewFgMultiplier==3&&
+                            options.settings.vfgQuality==2&&options.settings.vfgAutoRegulate&&vfgChosenFgMs>0&&graph->vfgFastReady()){
+                            const auto base=fgBudget.baseCost(now);
+                            const auto whole=fgBudget.predicted(now);
+                            const double intervalMs=double(interval)/10000,blit=std::max(0.0,presentP95);
+                            const bool fullOverBudget=whole&&*whole+blit>intervalMs;
+                            if(base&&(!admitted||fullOverBudget)){
+                                const double mixed=vfgMixedFgMs>0?vfgMixedFgMs:vfgChosenFgMs*.75;
+                                const double total=*base+mixed+blit;
+                                const double remaining=total-std::clamp(elapsed,0.0,*base);
+                                if(mixed<vfgChosenFgMs&&total<=intervalMs&&double(deadline-now)/10000+10>=remaining){
+                                    decision=pipeline::EnhanceGraph::FgDecision::MixedForBudget;
+                                    ++vfgMixedPairs;
+                                    if(now>=nextVfgMixedLog){
+                                        nextVfgMixedLog=now+10000000;
+                                        framedoubler::log::info("vfg-mixed-fallback",std::format("revision={} pairs={} highFgMs={:.2f} mixedFgMs={:.2f} intervalMs={:.2f}",
+                                            options.settings.revision,vfgMixedPairs,vfgChosenFgMs,mixed,intervalMs));
+                                    }
+                                }
+                            }
+                        }
+                        if(adjustPhase&&decision==pipeline::EnhanceGraph::FgDecision::Skip)pairLatency.observe(now,neededPhase);
+                        logAdmission(batch,now,deadline,elapsed,presentP95,decision!=pipeline::EnhanceGraph::FgDecision::Skip,
+                            warmingHistory,pairAnchoredLive?"capture-pair":"continuous");
                         if(smoothTransportAnchor&&options.settings.vfgAutoRegulate&&previewFgMultiplier==2&&!warmingHistory&&graph->vfgFastReady()){
                             const double base=fgBudget.baseCost(now).value_or(0),progress=std::clamp(elapsed,0.0,base),blit=std::max(0.0,presentP95);
                             if(!admitted){
@@ -3853,6 +3883,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     }
                     snapshot_.previewSkipped=measured.flow.counters.previewSkippedBeforeGraph;
                     snapshot_.fgBudgetLimited=measured.flow.lastFgRejected100ns>0&&host100ns()-measured.flow.lastFgRejected100ns<10000000;
+                    snapshot_.previewVfgMixed=capturePairDecision==pipeline::EnhanceGraph::FgDecision::MixedForBudget;
                     // Reuse the existing snapshot lock, rather than locking once
                     // more for every generated Present.
                     const auto& coverage=presenter->liveCurveCoverage();
