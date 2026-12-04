@@ -154,13 +154,6 @@ ColumnLayout {
         border.color:Theme.stroke
         property real motionDy:0
         transform:Translate {y:colourTop.motionDy}
-        // The tool row at its full labels. A layout whose children need more than
-        // its width grows past its anchors, which pushed the 调色 switch out of the
-        // card once the inspector scrollbar took its gutter (field report 2026-10-05,
-        // 125-150 % scale); narrower than this, 一键还原 keeps only its icon.
-        TextMetrics {id:holdMetrics;font.family:Theme.fontUi;font.pixelSize:Theme.fsBody;font.weight:Font.Medium;text:qsTr("按住看原图")}
-        TextMetrics {id:resetMetrics;font.family:Theme.fontUi;font.pixelSize:Theme.fsBody;font.weight:Font.Medium;text:qsTr("一键还原")}
-        readonly property bool compactTools:topCol.width<4*28+5*2+holdMetrics.advanceWidth+resetMetrics.advanceWidth+2*47+8
         ColumnLayout {
             id:topCol
             anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top
@@ -188,40 +181,62 @@ ColumnLayout {
                 VSwitch {objectName:"colour-master";checked:panel.state.enabled;onToggled:checked=>panel.api.colorEnabled=checked}
             }
             RowLayout {
+                id: tools
                 objectName:"colour-tools"
                 Layout.fillWidth:true
                 Layout.bottomMargin:6
                 spacing:2
+
+                readonly property int iconButtonSize: 28
+                readonly property int labelButtonPadding: 49 // VButton's horizontal padding and leading icon.
+                readonly property bool compactReset: topCol.width < 4 * iconButtonSize + 6 * spacing
+                    + originalButton.implicitWidth + Math.ceil(resetMetrics.advanceWidth) + labelButtonPadding
+
+                TextMetrics {
+                    id: holdMetrics
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fsBody
+                    font.weight: Font.Medium
+                    text: qsTr("按住看原图")
+                }
+                TextMetrics { id: releaseMetrics; font: holdMetrics.font; text: qsTr("松开恢复") }
+                TextMetrics { id: resetMetrics; font: holdMetrics.font; text: qsTr("一键还原") }
+
                 VButton {
                     objectName:"colour-undo"
-                    icon:true;ghost:true;iconName:"undo";implicitWidth:28;implicitHeight:28
+                    icon:true;ghost:true;iconName:"undo";implicitWidth:tools.iconButtonSize;implicitHeight:28
                     tip:qsTr("撤销");enabled:panel.api.colourCanUndo
                     onClicked:panel.api.colourUndo()
                 }
                 VButton {
                     objectName:"colour-redo"
-                    icon:true;ghost:true;iconName:"refresh";implicitWidth:28;implicitHeight:28
+                    icon:true;ghost:true;iconName:"refresh";implicitWidth:tools.iconButtonSize;implicitHeight:28
                     tip:qsTr("重做");enabled:panel.api.colourCanRedo
                     onClicked:panel.api.colourRedo()
                 }
                 VButton {
                     objectName:"colour-copy"
-                    icon:true;ghost:true;iconName:"copy";implicitWidth:28;implicitHeight:28
+                    icon:true;ghost:true;iconName:"copy";implicitWidth:tools.iconButtonSize;implicitHeight:28
                     tip:qsTr("复制调色参数");enabled:panel.state.index>=0
                     onClicked:panel.api.colourCopy()
                 }
                 VButton {
                     objectName:"colour-paste"
-                    icon:true;ghost:true;iconName:"import";implicitWidth:28;implicitHeight:28
+                    icon:true;ghost:true;iconName:"import";implicitWidth:tools.iconButtonSize;implicitHeight:28
                     tip:qsTr("粘贴调色参数");enabled:panel.api.colourCanPaste&&panel.state.index>=0
                     onClicked:panel.api.colourPaste()
                 }
                 Item {Layout.fillWidth:true}
                 VButton {
+                    id: originalButton
                     objectName:"colour-original-hold"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: tools.labelButtonPadding
+                    Layout.maximumWidth: implicitWidth
+                    implicitWidth: Math.ceil(Math.max(holdMetrics.advanceWidth, releaseMetrics.advanceWidth)) + tools.labelButtonPadding
                     implicitHeight:28
                     iconName:"eye"
-                    text:panel.originalHeld?qsTr("松开恢复"):qsTr("按住看原图")
+                    text: panel.originalHeld ? releaseMetrics.text : holdMetrics.text
                     Accessible.name:qsTr("按住查看原图，松开恢复增强画面")
                     MouseArea {
                         anchors.fill:parent
@@ -235,10 +250,10 @@ ColumnLayout {
                     objectName:"colour-reset-all"
                     implicitHeight:28
                     ghost:true;iconName:"reset"
-                    icon:colourTop.compactTools
-                    text:icon?"":qsTr("一键还原")
-                    tip:icon?qsTr("一键还原"):""
-                    Accessible.name:qsTr("一键还原")
+                    icon:tools.compactReset
+                    text:icon?"":resetMetrics.text
+                    tip:icon?resetMetrics.text:""
+                    Accessible.name:resetMetrics.text
                     onClicked:panel.api.resetColourGroup(-1)
                 }
             }
