@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 
 Rectangle {
     id: dock
@@ -135,26 +136,27 @@ Rectangle {
             Layout.columnSpan: dock.minimal ? 1 : 2
             Layout.fillWidth: true
             spacing: 8
-            Rectangle {
+            Item {
                 Layout.preferredWidth: dock.minimal ? 30 : 40
                 Layout.preferredHeight: Layout.preferredWidth
-                radius: dock.minimal ? 7 : 9
-                color: Theme.videoBlack
-                border.width: 1
-                border.color: Theme.stroke2
                 Image {
                     id: cover
-                    anchors.centerIn: parent
-                    width: parent.width - 4
-                    height: width
+                    objectName: "capture-dock-game-cover"
+                    anchors.fill: parent
+                    visible: status === Image.Ready
                     fillMode: Image.PreserveAspectFit
+                    smooth: true
                     asynchronous: true
-                    source: framedoubler.gameCover.source
+                    source: dock.coverPreset.length > 0 ? framedoubler.gameCover.source : ""
                 }
-                VIcon {
-                    anchors.centerIn: parent
+                Image {
+                    objectName: "capture-dock-default-cover"
+                    anchors.fill: parent
                     visible: cover.status !== Image.Ready
-                    name: "gamepad"
+                    source: "fd-cover-default.png"
+                    sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+                    sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+                    smooth: true
                 }
             }
             ColumnLayout {

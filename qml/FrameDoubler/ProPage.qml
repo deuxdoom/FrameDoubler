@@ -755,105 +755,38 @@ VPage {
             readonly property bool fileTransport: framedoubler.hasSource && !framedoubler.isCapture
             readonly property bool captureActive: !fileTransport && (framedoubler.captureState === "live" || framedoubler.captureState === "black")
             readonly property real captureRoom: Math.max(0, width - playbackActions.width - 10)
-            readonly property real metricsStart: Math.min((width - captureMetrics.width) / 2, captureRoom - captureMetrics.width)
-            readonly property real inputPreferred: captureStatus.implicitWidth
-                + (captureFormat.visible ? captureInfo.spacing + Math.min(captureFormat.implicitWidth, 110) : 0)
-            readonly property bool twoCaptureRows: captureActive && metricsStart < inputPreferred + 12
-            property var captureStats: ({})
+            readonly property real trendStart: Math.min(Math.round((width - latencyTrend.width) / 2), captureRoom - latencyTrend.width)
+            readonly property bool twoCaptureRows: captureActive && trendStart < captureStatus.implicitWidth + 12
             height: compact || twoCaptureRows ? 68 : 34
             anchors.leftMargin: 10
             anchors.rightMargin: 10
-            Timer {
-                interval: 500
-                repeat: true
-                triggeredOnStart: true
-                running: transport.visible && transport.captureActive
-                onTriggered: transport.captureStats = framedoubler.fdLiveStats()
-                onRunningChanged: if (!running) transport.captureStats = ({})
-            }
-            RowLayout {
-                id: captureInfo
+            VTag {
+                id: captureStatus
+                objectName: "pro-capture-status"
                 visible: !transport.fileTransport
-                height: 34
-                width: Math.min(implicitWidth, Math.max(0, transport.captureActive && !transport.twoCaptureRows
-                    ? transport.metricsStart - 12 : transport.captureRoom))
-                spacing: 10
-                VTag {
-                    id: captureStatus
-                    objectName: "pro-capture-status"
-                    live: framedoubler.captureState === "live"
-                    text: framedoubler.captureStateText
-                    kind: framedoubler.captureStateLevel === "ok" ? "ok"
-                        : framedoubler.captureStateLevel === "warn" || framedoubler.captureStateLevel === "err" ? "warn" : ""
-                    elideText: true
-                    Layout.minimumWidth: 0
-                    Layout.maximumWidth: Math.min(implicitWidth, captureInfo.width)
-                    HoverHandler { id: captureStatusHover }
-                    ToolTip.visible: captureStatusHover.hovered && framedoubler.captureStateHint.length > 0
-                    ToolTip.text: framedoubler.captureStateHint
-                }
-                Text {
-                    id: captureFormat
-                    objectName: "pro-format-tag"
-                    visible: transport.captureActive && text.length > 0
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: framedoubler.sourceFormatText ?? ""
-                    elide: Text.ElideRight
-                    color: Theme.t2
-                    font.pixelSize: 12
-                    textFormat: Text.PlainText
-                    ToolTip.visible: formatHover.hovered && truncated
-                    ToolTip.text: text
-                    HoverHandler { id: formatHover }
-                }
+                width: Math.min(implicitWidth, transport.captureRoom)
+                y: Math.round((34 - height) / 2)
+                live: framedoubler.captureState === "live"
+                text: framedoubler.captureStateText
+                kind: framedoubler.captureStateLevel === "ok" ? "ok"
+                    : framedoubler.captureStateLevel === "warn" || framedoubler.captureStateLevel === "err" ? "warn" : ""
+                elideText: true
+                readonly property string formatText: transport.captureActive && framedoubler.sourceFormatText.length > 0
+                    ? qsTr("입력 형식: %1").arg(framedoubler.sourceFormatText) : ""
+                readonly property string details: [framedoubler.captureStateHint, formatText].filter(s => s.length > 0).join("\n")
+                Accessible.name: text
+                Accessible.description: details
+                HoverHandler { id: captureStatusHover }
+                ToolTip.visible: captureStatusHover.hovered && details.length > 0
+                ToolTip.text: details
             }
-            Row {
-                id: captureMetrics
-                objectName: "pro-preview-metrics"
-                visible: transport.captureActive
-                spacing: 8
-                width: outputValue.width + latencyValue.width + metricsSeparator.width + spacing * 2
-                x: Math.max(0, transport.twoCaptureRows ? (transport.width - width) / 2 : transport.metricsStart)
+            FdLatencyTrend {
+                id: latencyTrend
+                sampling: transport.captureActive
+                visible: sampling
+                width: Math.min(implicitWidth, transport.width)
+                x: Math.max(0, transport.twoCaptureRows ? Math.round((transport.width - width) / 2) : transport.trendStart)
                 y: (transport.twoCaptureRows ? 34 : 0) + Math.round((34 - height) / 2)
-                readonly property var fps: transport.captureStats.running ? transport.captureStats.submitFps : null
-                readonly property var latency: transport.captureStats.running ? transport.captureStats.latencyMs : null
-                readonly property string outputLabel: qsTr("输出")
-                readonly property string latencyLabel: FdHelpCatalog.local("지연", "Latency")
-                function valueText(value, unit) { return typeof value === "number" ? Math.round(value) + " " + unit : "—" }
-                function openHelp() { FdHelpCatalog.requested("latency") }
-                activeFocusOnTab: visible
-                Accessible.role: Accessible.Button
-                Accessible.name: outputValue.text + " · " + latencyValue.text
-                Accessible.onPressAction: openHelp()
-                Keys.onReturnPressed: openHelp()
-                Keys.onEnterPressed: openHelp()
-                Keys.onSpacePressed: openHelp()
-                HoverHandler { id: metricsHover; cursorShape: Qt.WhatsThisCursor }
-                TapHandler { onTapped: captureMetrics.openHelp() }
-                ToolTip.visible: metricsHover.hovered || activeFocus
-                ToolTip.text: FdHelpCatalog.local("출력 FPS와 PC 내부 지연 도움말", "Help for output FPS and PC latency")
-                FontMetrics { id: captureMetricFont; font.pixelSize: 12 }
-                Text {
-                    id: outputValue
-                    objectName: "pro-preview-output"
-                    text: captureMetrics.outputLabel + " " + captureMetrics.valueText(captureMetrics.fps, "FPS")
-                    width: Math.ceil(captureMetricFont.advanceWidth(captureMetrics.outputLabel + " 0000 FPS"))
-                    elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignRight
-                    color: Theme.t1
-                    font.pixelSize: 12
-                }
-                Text { id: metricsSeparator; text: "·"; color: Theme.t3; font.pixelSize: 12 }
-                Text {
-                    id: latencyValue
-                    objectName: "pro-preview-latency"
-                    text: captureMetrics.latencyLabel + " " + captureMetrics.valueText(captureMetrics.latency, "ms")
-                    width: Math.ceil(captureMetricFont.advanceWidth(captureMetrics.latencyLabel + " 0000 ms"))
-                    elide: Text.ElideRight
-                    color: Theme.t1
-                    font.pixelSize: 12
-                }
             }
             RowLayout {
                 visible: transport.fileTransport

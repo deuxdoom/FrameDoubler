@@ -91,6 +91,7 @@ FdStatusStrip 1.0 FdStatusStrip.qml
 FdRuntimeDialog 1.0 FdRuntimeDialog.qml
 FdPerfMeters 1.0 FdPerfMeters.qml
 FdFrameStrip 1.0 FdFrameStrip.qml
+FdLatencyTrend 1.0 FdLatencyTrend.qml
 FdDock 1.0 FdDock.qml
 FdHomePage 1.0 FdHomePage.qml
 FdGamePresetsDialog 1.0 FdGamePresetsDialog.qml
