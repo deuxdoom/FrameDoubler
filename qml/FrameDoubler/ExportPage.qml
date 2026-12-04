@@ -247,6 +247,35 @@ VPage {
             clip: true
             spacing: 4
             model: framedoubler.exportQueueModel
+            activeFocusOnTab: count > 0
+            keyNavigationEnabled: false
+            Keys.onShortcutOverride: event => {
+                if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) event.accepted = true
+            }
+            Keys.onUpPressed: moveSelection(-1)
+            Keys.onDownPressed: moveSelection(1)
+
+            function moveSelection(direction) {
+                const selectedId = model.selectedId
+                let next = direction > 0 ? 0 : count - 1
+                if (selectedId) {
+                    let selectedIndex = currentIndex
+                    if (model.get(selectedIndex)?.itemId !== selectedId) {
+                        for (selectedIndex = 0; selectedIndex < count; ++selectedIndex)
+                            if (model.get(selectedIndex).itemId === selectedId) break
+                    }
+                    if (selectedIndex < count) next = selectedIndex + direction
+                }
+                for (; next >= 0 && next < count; next += direction) {
+                    const item = model.get(next)
+                    if (item.state === "missing" || item.inspecting || !item.info?.codec) continue
+                    currentIndex = next
+                    positionViewAtIndex(next, ListView.Contain)
+                    framedoubler.previewExportItem(item.itemId)
+                    return
+                }
+            }
+
             ScrollBar.vertical: ExportScrollBar {}
             delegate: Rectangle {
                 id: row
@@ -270,7 +299,10 @@ VPage {
                 Accessible.role: Accessible.ListItem
                 Accessible.name: name
                 Accessible.selected: current
-                function activate() { if (state !== "missing") root.preview(itemId) }
+                function activate() {
+                    queueList.currentIndex = index
+                    if (state !== "missing") root.preview(itemId)
+                }
                 Accessible.onPressAction: row.activate()
                 Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
                 Keys.onSpacePressed: row.activate()
@@ -280,7 +312,12 @@ VPage {
                 border.color: activeFocus || current ? Theme.accent : "transparent"
                 border.width: activeFocus ? 2 : 1
                 HoverHandler { id: rowHover }
-                TapHandler { onTapped: row.activate() }
+                TapHandler {
+                    onTapped: {
+                        row.forceActiveFocus(Qt.MouseFocusReason)
+                        row.activate()
+                    }
+                }
                 ToolTip.visible: rowHover.hovered && (note.length > 0 || output.length > 0)
                 ToolTip.text: note + (state === "missing" ? "\n" + input : output.length ? (note.length ? "\n" : "") + output : "")
                 RowLayout {
