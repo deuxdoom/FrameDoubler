@@ -617,6 +617,13 @@ struct QmlPlayerBridge::Impl {
         if (file.write(bytes) != bytes.size()) return false;
         return file.commit();
     }
+    void rememberAppliedPreset(const std::wstring& name) {
+        lastAppliedPresetName=name;
+        const auto key=QStringLiteral("lastAppliedPresetName");
+        if(name.empty())prefs.remove(key);
+        else prefs[key]=utf8Of(name);
+        if(!savePrefs())framedoubler::log::warn("ui-prefs","last applied preset not saved");
+    }
     int prefInt(const char* key, int fallback) const { return prefs.contains(key) ? prefs.value(key).toInt() : fallback; }
     bool prefBool(const char* key, bool fallback) const { return prefs.contains(key) ? prefs.value(key).toBool() : fallback; }
     QString prefString(const char* key) const { return prefs.value(key).toString(); }

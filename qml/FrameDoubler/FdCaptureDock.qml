@@ -35,6 +35,7 @@ Rectangle {
         : framedoubler.captureStateLevel === "err" ? Theme.err : Theme.t3
     readonly property color secondaryInk: Qt.darker(Theme.t1, 1.16)
     onCoverPresetChanged: framedoubler.gameCover.select(coverPreset)
+    Component.onCompleted: framedoubler.gameCover.select(coverPreset)
 
     function finishEditing() { volume.finishEditing() }
     function closeMenus() {

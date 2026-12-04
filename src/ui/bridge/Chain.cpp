@@ -304,8 +304,13 @@ QVariantList QmlPlayerBridge::presets() const {
 
 QString QmlPlayerBridge::currentPresetName() const {
     const auto& entries = impl_->facade.presets().entries();
-    const auto match=[&](const engine::PresetEntry& entry){
-        if(entry.kind!=impl_->chain.mode)return false;
+    const auto current = settings();
+    const auto match = [&](const engine::PresetEntry& entry) {
+        if (entry.kind != impl_->chain.mode) return false;
+        if (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration)) {
+            if (entry.fg.multiplier != current.multiplier || entry.fg.backend != current.frameGenerationBackend) return false;
+            if (entry.fg.backend == engine::FrameGenerationBackend::Vfg && entry.fg.vfgQuality != current.vfgQuality) return false;
+        }
         if(entry.nodeConfiguration&&entry.nodeConfiguration->editor){
             const auto& document=*entry.nodeConfiguration->editor;
             if(document.layout!=impl_->layout)return false;
@@ -317,12 +322,13 @@ QString QmlPlayerBridge::currentPresetName() const {
         return e.name==impl_->lastAppliedPresetName&&match(e);
     });
     if(preferred!=entries.end())return utf8Of(preferred->name);
-    const auto exact=std::find_if(entries.begin(),entries.end(),[&](const auto& e){
+    const auto exact=std::find_if(entries.rbegin(),entries.rend(),[&](const auto& e){
         const auto& chain=e.nodeConfiguration&&e.nodeConfiguration->editor?e.nodeConfiguration->editor->nodes:e.chain;
         return chain==impl_->chain&&match(e);
     });
-    if(exact!=entries.end())return utf8Of(exact->name);
-    for(const auto& e:entries)if(match(e))return utf8Of(e.name);
+    if(exact!=entries.rend())return utf8Of(exact->name);
+    const auto compatible=std::find_if(entries.rbegin(),entries.rend(),match);
+    if(compatible!=entries.rend())return utf8Of(compatible->name);
     return tr("自定义");
 }
 
@@ -963,11 +969,10 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
     }
     impl_->selectedNr = selectedNr;
     impl_->selectedColour = selectedColour;
-    impl_->lastAppliedPresetName=entry.name;
     if (entry.flow && (entry.contents & engine::presetContentMask(engine::PresetContent::Flow))) {
         impl_->prefs[QStringLiteral("contentRate")] = int(this->settings().content);
-        if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "preset content cadence not saved");
     }
+    impl_->rememberAppliedPreset(entry.name);
     emit settingsChanged();
     emitChainChanged();
     return true;
@@ -1033,8 +1038,7 @@ bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask, bool n
     const auto savedName = entry.name;
     const bool ok = impl_->facade.savePreset(entry, false);
     if (ok) {
-        // The saved preset is the one in use; currentPresetName is notified by settingsChanged.
-        impl_->lastAppliedPresetName = savedName;
+        impl_->rememberAppliedPreset(savedName);
         emit presetsChanged();
         emit settingsChanged();
     }
@@ -1050,7 +1054,7 @@ bool QmlPlayerBridge::deletePreset(int index) {
     const bool applied = impl_->lastAppliedPresetName == entry.name;
     const bool ok = impl_->facade.presets().erase(size_t(index));
     if (ok) {
-        if (applied) impl_->lastAppliedPresetName.clear();
+        if (applied) impl_->rememberAppliedPreset({});
         if (selected) { impl_->exportPresetName.clear(); emit exportChanged(); }
         emit presetsChanged();
     }
@@ -1063,7 +1067,7 @@ bool QmlPlayerBridge::renamePreset(int index, const QString& name) {
     const bool selected = impl_->exportPresetName == previous;
     const bool ok = impl_->facade.presets().rename(size_t(index), wideOf(name));
     if (ok) {
-        if (impl_->lastAppliedPresetName == previous) impl_->lastAppliedPresetName = impl_->facade.presets().entries()[size_t(index)].name;
+        if (impl_->lastAppliedPresetName == previous) impl_->rememberAppliedPreset(impl_->facade.presets().entries()[size_t(index)].name);
         if (selected) { impl_->exportPresetName = wideOf(name); emit exportChanged(); }
         emit presetsChanged();
     }

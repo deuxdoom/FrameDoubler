@@ -127,6 +127,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     // The compute GPU decides which effects exist, so it is settled before
     // anything below samples the capabilities or restores the saved chain.
     impl_->loadPrefs();
+    impl_->lastAppliedPresetName=wideOf(impl_->prefString("lastAppliedPresetName"));
     impl_->engine.setCaptureAudioMonitoring(impl_->prefBool("captureAudioMonitor",true));
     // Keep main's established key; also read the PR's key for users of its build.
     // Missing/invalid settings stay at unity, never an automatic boost.
@@ -300,8 +301,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                     (entry.contents & engine::presetContentMask(engine::PresetContent::Flow));
                 if (defaultFlowApplied) {
                     impl_->prefs[QStringLiteral("contentRate")] = int(settings.content);
-                    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "default preset content cadence not saved");
                 }
+                impl_->rememberAppliedPreset(entry.name);
                 if (candidate != before && !impl_->facade.saveChainSession(candidate))
                     error = tr("默认预设已应用，但会话保存失败：") + uiText(impl_->facade.error());
                 else impl_->savedSession = candidate;

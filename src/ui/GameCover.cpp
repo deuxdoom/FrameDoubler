@@ -33,6 +33,11 @@ QString titleKey(const QString& title) {
     key.replace(u'+', QStringLiteral(" plus ")).replace(u'&', QStringLiteral(" and "));
     key.remove(u'\'').remove(u'’').replace(punctuation, QStringLiteral(" "));
     key = key.trimmed();
+    if(key.endsWith(u"만자천홍")){
+        const auto compact=QString(key).remove(u' ');
+        if(compact==u"파엠만자천홍"||compact==u"파이어엠블렘만자천홍")
+            return QStringLiteral("fire emblem fortunes weave");
+    }
     key.replace(gta, QStringLiteral("grand theft auto "));
     auto words = key.split(u' ');
     for (qsizetype i = 1; i < words.size(); ++i) {
