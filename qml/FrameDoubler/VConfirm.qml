@@ -16,6 +16,7 @@ Item {
     property bool acceptEnabled: true
     property string rejectText: qsTr("取消")
     property bool dismissible: true
+    property bool focusCancel: false
     property bool shown: false
     // Wider cards and custom content (the design's 列表 / 节点 comparison) go
     // between the text and the buttons.
@@ -24,9 +25,12 @@ Item {
     default property alias extra: extraCol.data
     signal accepted()
     signal rejected()
-    function open() { shown = true }
+    function open() {
+        shown = true
+        if (focusCancel && dismissible) rejectButton.forceActiveFocus()
+    }
     function close() { shown = false }
-    visible: scrim.opacity > 0
+    visible: shown || scrim.opacity > 0
 
     Keys.onEscapePressed: { if (box.dismissible) { box.close(); box.rejected() } }
 
@@ -112,18 +116,24 @@ Item {
                 visible: box.dismissible || box.acceptText.length > 0
                 Item { Layout.fillWidth: true }
                 VButton {
+                    id: rejectButton
                     objectName: box.objectName + "-reject"
                     visible: box.dismissible
                     text: box.rejectText
+                    KeyNavigation.tab: box.focusCancel ? (acceptButton.enabled ? acceptButton : rejectButton) : null
+                    KeyNavigation.backtab: KeyNavigation.tab
                     onClicked: { box.close(); box.rejected() }
                 }
                 VButton {
+                    id: acceptButton
                     objectName: box.objectName + "-accept"
                     visible: box.acceptText.length > 0
                     text: box.acceptText
                     enabled: box.acceptEnabled
                     iconName: box.acceptIcon
                     primary: true
+                    KeyNavigation.tab: box.focusCancel ? rejectButton : null
+                    KeyNavigation.backtab: KeyNavigation.tab
                     onClicked: { box.close(); box.accepted() }
                 }
             }

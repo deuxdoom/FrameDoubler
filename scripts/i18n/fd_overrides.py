@@ -25,6 +25,15 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.": ("‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.", "Deleting the preset “%1” cannot be undone.", {
+        "zh-CN": "删除预设“%1”后将无法撤销。", "zh-TW": "刪除預設「%1」後將無法復原。",
+        "ja": "プリセット「%1」を削除すると元に戻せません。", "nl": "Het verwijderen van de voorinstelling ‘%1’ kan niet ongedaan worden gemaakt.",
+        "de": "Das Löschen der Voreinstellung „%1“ kann nicht rückgängig gemacht werden.", "es": "No se puede deshacer la eliminación del ajuste preestablecido «%1».",
+        "fr": "La suppression du préréglage « %1 » est irréversible.", "it": "L’eliminazione del preset «%1» è irreversibile.",
+        "pt-BR": "A exclusão da predefinição “%1” não pode ser desfeita.", "tr": "“%1” ön ayarını silme işlemi geri alınamaz.",
+        "ar": "لا يمكن التراجع عن حذف الإعداد المسبق «%1».", "pl": "Usunięcia ustawienia wstępnego „%1” nie można cofnąć.",
+        "ru": "Удаление предустановки «%1» нельзя отменить.",
+    }),
     "실제 저장 구간 %1–%2": ("실제 저장 구간 %1–%2", "Saved range %1–%2"),
     "저장 구간 확인 중…": ("저장 구간 확인 중…", "Checking clip range…"),
     "이전 신호 · %1": ("이전 신호 · %1", "Previous signal · %1"),

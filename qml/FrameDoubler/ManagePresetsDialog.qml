@@ -12,6 +12,9 @@ DialogLayer {
     dialogWidth: 620
     property string feedback: ""
     property bool feedbackError: false
+    function deletionTarget(name) {
+        return framedoubler.presets.find(p => p.name === name && !p.nodeMode && !p.builtin)
+    }
     function runAction(action, index, name) {
         let ok = false
         if (action === "rename") ok = framedoubler.renamePreset(index, name)
@@ -31,6 +34,36 @@ DialogLayer {
     }
     actions: [{ label: qsTr("完成"), primary: true }]
     onActionTriggered: dialogHost.close()
+
+    VConfirm {
+        id: deleteConfirm
+        parent: manageDialog.dialogHost
+        objectName: "preset-delete-confirm"
+        property string presetName: ""
+        property Item opener: null
+        title: qsTr("删除")
+        text: qsTr("‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.").arg(presetName)
+        glyph: "trash"
+        acceptText: qsTr("删除")
+        acceptEnabled: !!manageDialog.deletionTarget(presetName)
+        focusCancel: true
+        onAccepted: {
+            const current = manageDialog.deletionTarget(presetName)
+            if (current) manageDialog.runAction("delete", current.index)
+            if (manageDialog.shown) manageDialog.primaryAction?.forceActiveFocus()
+        }
+        onRejected: {
+            if (manageDialog.shown)
+                (opener && opener.visible && opener.enabled ? opener : manageDialog.primaryAction)?.forceActiveFocus()
+        }
+
+        Connections {
+            target: manageDialog
+            function onShownChanged() {
+                if (!manageDialog.shown) deleteConfirm.close()
+            }
+        }
+    }
 
     ColumnLayout {
         Layout.fillWidth: true
@@ -70,19 +103,6 @@ DialogLayer {
                 border.width: 1
                 border.color: Theme.stroke
                 readonly property bool isDefault: framedoubler.defaultPresetIndex === modelData.index
-                // .prow.bye (M41): shrink and fade over .25s, then delete.
-                property real motionS: 1
-                scale: motionS
-                ParallelAnimation {
-                    id: rowBye
-                    NumberAnimation { target: presetRow; property: "motionS"; to: 0.9; duration: Theme.d(250); easing.bezierCurve: Theme.easeOut }
-                    NumberAnimation { target: presetRow; property: "opacity"; to: 0; duration: Theme.d(250); easing.bezierCurve: Theme.easeOut }
-                    onFinished: manageDialog.runAction("delete", presetRow.modelData.index)
-                }
-                function remove() {
-                    if (Theme.d(250) <= 0) manageDialog.runAction("delete", modelData.index)
-                    else rowBye.restart()
-                }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -135,11 +155,16 @@ DialogLayer {
                         onClicked: manageDialog.runAction("duplicate", modelData.index)
                     }
                     VButton {
+                        id: removePresetButton
                         objectName: "preset-delete-" + modelData.index
                         icon: true; ghost: true; iconName: "trash"
                         tip: qsTr("删除")
                         enabled: !modelData.builtin
-                        onClicked: presetRow.remove()
+                        onClicked: {
+                            deleteConfirm.presetName = modelData.name
+                            deleteConfirm.opener = removePresetButton
+                            deleteConfirm.open()
+                        }
                     }
                 }
             }

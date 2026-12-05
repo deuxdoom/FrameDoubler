@@ -70696,6 +70696,25 @@
    "ar": "يمزج الجودة العالية والمتوسطة عند الضغط للحفاظ على 3×. يستخدم نحو 2 غيغابايت إضافية من VRAM.",
    "pl": "Łączy wysoką i średnią jakość pod obciążeniem, aby utrzymać 3×. Zużywa około 2 GB więcej VRAM.",
    "ru": "Смешивает высокое и среднее качество под нагрузкой для 3×. Расходует ещё около 2 ГБ VRAM."
+  },
+  {
+   "zh": "‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "删除预设“%1”后将无法撤销。",
+   "zh-TW": "刪除預設「%1」後將無法復原。",
+   "en": "Deleting the preset “%1” cannot be undone.",
+   "ja": "プリセット「%1」を削除すると元に戻せません。",
+   "ko": "‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.",
+   "nl": "Het verwijderen van de voorinstelling ‘%1’ kan niet ongedaan worden gemaakt.",
+   "de": "Das Löschen der Voreinstellung „%1“ kann nicht rückgängig gemacht werden.",
+   "es": "No se puede deshacer la eliminación del ajuste preestablecido «%1».",
+   "fr": "La suppression du préréglage « %1 » est irréversible.",
+   "it": "L’eliminazione del preset «%1» è irreversibile.",
+   "pt-BR": "A exclusão da predefinição “%1” não pode ser desfeita.",
+   "tr": "“%1” ön ayarını silme işlemi geri alınamaz.",
+   "ar": "لا يمكن التراجع عن حذف الإعداد المسبق «%1».",
+   "pl": "Usunięcia ustawienia wstępnego „%1” nie można cofnąć.",
+   "ru": "Удаление предустановки «%1» нельзя отменить."
   }
  ]
 }
