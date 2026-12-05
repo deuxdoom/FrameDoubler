@@ -70715,6 +70715,25 @@
    "ar": "لا يمكن التراجع عن حذف الإعداد المسبق «%1».",
    "pl": "Usunięcia ustawienia wstępnego „%1” nie można cofnąć.",
    "ru": "Удаление предустановки «%1» нельзя отменить."
+  },
+  {
+   "zh": "GitHub에서 %1 릴리스 보기",
+   "src": "FrameDoubler",
+   "zh-CN": "在 GitHub 上查看 %1 版本发布",
+   "zh-TW": "在 GitHub 上查看 %1 版本發行",
+   "en": "View release %1 on GitHub",
+   "ja": "GitHub で %1 のリリースを見る",
+   "ko": "GitHub에서 %1 릴리스 보기",
+   "nl": "Release %1 bekijken op GitHub",
+   "de": "Release %1 auf GitHub ansehen",
+   "es": "Ver la versión %1 en GitHub",
+   "fr": "Voir la version %1 sur GitHub",
+   "it": "Visualizza la release %1 su GitHub",
+   "pt-BR": "Ver a versão %1 no GitHub",
+   "tr": "%1 sürümünü GitHub'da görüntüle",
+   "ar": "عرض الإصدار %1 على GitHub",
+   "pl": "Zobacz wydanie %1 w serwisie GitHub",
+   "ru": "Открыть выпуск %1 на GitHub"
   }
  ]
 }

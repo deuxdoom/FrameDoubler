@@ -25,6 +25,15 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "GitHub에서 %1 릴리스 보기": ("GitHub에서 %1 릴리스 보기", "View release %1 on GitHub", {
+        "zh-CN": "在 GitHub 上查看 %1 版本发布", "zh-TW": "在 GitHub 上查看 %1 版本發行",
+        "ja": "GitHub で %1 のリリースを見る", "nl": "Release %1 bekijken op GitHub",
+        "de": "Release %1 auf GitHub ansehen", "es": "Ver la versión %1 en GitHub",
+        "fr": "Voir la version %1 sur GitHub", "it": "Visualizza la release %1 su GitHub",
+        "pt-BR": "Ver a versão %1 no GitHub", "tr": "%1 sürümünü GitHub'da görüntüle",
+        "ar": "عرض الإصدار %1 على GitHub", "pl": "Zobacz wydanie %1 w serwisie GitHub",
+        "ru": "Открыть выпуск %1 на GitHub",
+    }),
     "‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.": ("‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.", "Deleting the preset “%1” cannot be undone.", {
         "zh-CN": "删除预设“%1”后将无法撤销。", "zh-TW": "刪除預設「%1」後將無法復原。",
         "ja": "プリセット「%1」を削除すると元に戻せません。", "nl": "Het verwijderen van de voorinstelling ‘%1’ kan niet ongedaan worden gemaakt.",

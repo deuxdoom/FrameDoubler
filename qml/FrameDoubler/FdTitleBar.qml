@@ -24,14 +24,22 @@ Rectangle {
         color: Theme.stroke
     }
 
-    DragHandler {
-        target: null
-        grabPermissions: PointerHandler.CanTakeOverFromAnything
-        onActiveChanged: if (active) bar.requestMove()
-    }
-    TapHandler {
-        gesturePolicy: TapHandler.DragThreshold
-        onDoubleTapped: bar.requestMaximize()
+    // Qt delivers a press to the handlers of every item under it, so the caption stops at the badge.
+    Item {
+        objectName: "fd-title-drag"
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: versionBadge.visible ? versionBadge.left : windowButtons.left
+        DragHandler {
+            target: null
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onActiveChanged: if (active) bar.requestMove()
+        }
+        TapHandler {
+            gesturePolicy: TapHandler.DragThreshold
+            onDoubleTapped: bar.requestMaximize()
+        }
     }
 
     Row {
@@ -74,6 +82,72 @@ Rectangle {
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
+    }
+
+    // Drawn like VButton: the native style would paint a square highlight under the yellow text.
+    Rectangle {
+        id: versionBadge
+        objectName: "fd-title-version"
+        readonly property color ink: "#FFC83D"
+        readonly property string label: framedoubler.version
+        readonly property string tip: qsTr("GitHub에서 %1 릴리스 보기").arg(label)
+        readonly property bool hovered: badgeHover.hovered
+        property double lastOpen: 0
+        signal clicked()
+        anchors.right: windowButtons.left
+        anchors.rightMargin: 10
+        anchors.verticalCenter: windowButtons.verticalCenter
+        visible: label.length > 0
+        implicitWidth: badgeText.implicitWidth + 18
+        implicitHeight: 22
+        width: implicitWidth
+        height: implicitHeight
+        radius: height / 2
+        color: Qt.rgba(ink.r, ink.g, ink.b, badgeTap.pressed ? 0.30 : hovered ? 0.22 : 0.12)
+        border.width: 1
+        border.color: hovered || activeFocus ? ink : Qt.rgba(ink.r, ink.g, ink.b, 0.42)
+        Behavior on color { ColorAnimation { duration: Theme.d(Theme.durFast) } }
+        Text {
+            id: badgeText
+            anchors.centerIn: parent
+            text: versionBadge.label
+            color: versionBadge.ink
+            font.family: Theme.fontUi
+            font.pixelSize: Theme.fsSmall
+            font.weight: Font.DemiBold
+            font.variableAxes: Theme.axesDemiBold
+        }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: height / 2
+            visible: versionBadge.activeFocus
+            color: "transparent"
+            border.width: 2
+            border.color: versionBadge.ink
+        }
+        // A double-click clicks twice; one browser tab is enough.
+        onClicked: {
+            const now = Date.now()
+            if (now - lastOpen < Qt.styleHints.mouseDoubleClickInterval) return
+            lastOpen = now
+            framedoubler.openLink("release")
+        }
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: tip
+        Accessible.onPressAction: clicked()
+        Keys.onShortcutOverride: event => {
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) event.accepted = true
+        }
+        Keys.onSpacePressed: event => { if (!event.isAutoRepeat) clicked() }
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
+        HoverHandler { id: badgeHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { id: badgeTap; gesturePolicy: TapHandler.WithinBounds; onTapped: versionBadge.clicked() }
+        ToolTip.visible: hovered || activeFocus
+        ToolTip.delay: activeFocus && !hovered ? 0 : 600
+        ToolTip.text: tip
     }
 
     Row {

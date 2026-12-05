@@ -755,8 +755,11 @@ VPage {
             readonly property bool fileTransport: framedoubler.hasSource && !framedoubler.isCapture
             readonly property bool captureActive: !fileTransport && (framedoubler.captureState === "live" || framedoubler.captureState === "black")
             readonly property real captureRoom: Math.max(0, width - playbackActions.width - 10)
+            readonly property bool timeShown: !fileTransport && framedoubler.hasSource && framedoubler.isCapture
+            // Reserved for h:mm:ss so the row count, and with it the picture, stays put as the clock grows.
+            readonly property real timeRoom: timeShown ? 8 + Math.ceil(Math.max(captureTime.implicitWidth, captureTimeReserve.advanceWidth)) : 0
             readonly property real trendStart: Math.min(Math.round((width - latencyTrend.width) / 2), captureRoom - latencyTrend.width)
-            readonly property bool twoCaptureRows: captureActive && trendStart < captureStatus.implicitWidth + 12
+            readonly property bool twoCaptureRows: captureActive && trendStart < captureStatus.implicitWidth + timeRoom + 12
             height: compact || twoCaptureRows ? 68 : 34
             anchors.leftMargin: 10
             anchors.rightMargin: 10
@@ -764,7 +767,7 @@ VPage {
                 id: captureStatus
                 objectName: "pro-capture-status"
                 visible: !transport.fileTransport
-                width: Math.min(implicitWidth, transport.captureRoom)
+                width: Math.min(implicitWidth, Math.max(0, transport.captureRoom - transport.timeRoom))
                 y: Math.round((34 - height) / 2)
                 live: framedoubler.captureState === "live"
                 text: framedoubler.captureStateText
@@ -780,6 +783,20 @@ VPage {
                 ToolTip.visible: captureStatusHover.hovered && details.length > 0
                 ToolTip.text: details
             }
+            Text {
+                id: captureTime
+                objectName: "pro-capture-time"
+                visible: transport.timeShown
+                x: captureStatus.x + captureStatus.width + 8
+                y: Math.round((34 - height) / 2)
+                text: framedoubler.positionText
+                color: Theme.t2
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fsSmall
+                Accessible.role: Accessible.StaticText
+                Accessible.name: framedoubler.captureStateText + " · " + text
+            }
+            TextMetrics { id: captureTimeReserve; font: captureTime.font; text: "0:00:00" }
             FdLatencyTrend {
                 id: latencyTrend
                 sampling: transport.captureActive

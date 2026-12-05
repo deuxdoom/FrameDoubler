@@ -189,11 +189,14 @@ void QmlPlayerBridge::openLink(const QString& key) {
     else if (key == u"source") url = QUrl(QString::fromLatin1(brand::kRepositoryUrl));
     else if (key == u"veyra") url = QUrl(QString::fromLatin1(brand::kUpstreamUrl));
     else if (key == u"pushfps") url = QUrl(QString::fromLatin1(brand::kPushFpsUrl));
+    else if (key == u"release") url = QUrl(QString::fromLatin1(brand::kReleasesUrl) + QStringLiteral("/tag/v") + version());
     else if (key == u"license") {
         const QString local = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("licenses/LICENSE"));
         url = QFileInfo::exists(local) ? QUrl::fromLocalFile(local) : QUrl(QString::fromLatin1(brand::kLicenseUrl));
     }
     if (!url.isValid() || url.isEmpty()) return;
+    framedoubler::log::info("ui-link", std::format("open key={} url={}", key.toStdString(), url.toString().toStdString()));
+    if (qEnvironmentVariableIsSet("FRAMEDOUBLER_TEST_NO_BROWSER")) return;
     if (!QDesktopServices::openUrl(url)) emit notice(tr("无法打开浏览器"), true);
 }
 
