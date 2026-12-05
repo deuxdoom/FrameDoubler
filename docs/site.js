@@ -93,7 +93,7 @@ const english = {
   "q1": "Can I use it with a 60 fps game?",
   "a1": "Yes. Applying 2× frame generation to 60 fps gameplay outputs 120 fps. Use an adaptive multiplier or limit the output frame rate to suit your display.",
   "q2": "Where can I check video processing latency?",
-  "a2": "Pro mode displays video processing latency. The reading depends on the GPU, input resolution, generation quality, and enabled effects.",
+  "a2": "The graph below the Pro mode preview shows the last 12 seconds of in-PC latency. Hover over it to see the latest and highest readings. Latency depends on the GPU, input resolution, frame generation quality, and enabled effects.",
   "q3": "How do I install the NVIDIA runtime?",
   "a3": "Follow the prompts on first launch. To install the runtime manually, extract the downloaded ZIP next to FrameDoubler.exe.",
   "runtime": "NVIDIA runtime",
