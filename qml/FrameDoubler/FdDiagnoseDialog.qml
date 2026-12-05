@@ -164,7 +164,7 @@ DialogLayer {
     // The buttons of a finding: [{ label, arg }].
     function buttonsOf(f) {
         switch (f.id) {
-        case "still-on": return [{ label: qsTr("关闭"), arg: 0 }]
+        case "still-on": return [{ label: qsTr("关闭「保持 HUD 清晰」"), arg: 0 }]
         case "enhance-small": return (f.offer || []).map(id => ({ label: id === 1 ? qsTr("完整大小") : "1440p", arg: id }))
         case "upscale-off": return [{ label: qsTr("开启放大"), arg: 1 }]
         case "vfg-quality": return [{ label: qsTr("改用「高」"), arg: 2 }]

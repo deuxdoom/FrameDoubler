@@ -70734,6 +70734,25 @@
    "ar": "عرض الإصدار %1 على GitHub",
    "pl": "Zobacz wydanie %1 w serwisie GitHub",
    "ru": "Открыть выпуск %1 на GitHub"
+  },
+  {
+   "zh": "关闭「保持 HUD 清晰」",
+   "src": "FrameDoubler",
+   "zh-CN": "关闭「保持 HUD 清晰」",
+   "zh-TW": "關閉「保持 HUD 清晰」",
+   "en": "Turn off Keep the HUD sharp",
+   "ja": "「HUD をくっきり保つ」をオフにする",
+   "ko": "HUD 선명하게 유지 끄기",
+   "nl": "HUD scherp houden uitzetten",
+   "de": "HUD scharf halten ausschalten",
+   "es": "Desactivar Mantener el HUD nítido",
+   "fr": "Désactiver Garder le HUD net",
+   "it": "Disattiva Mantieni nitido l'HUD",
+   "pt-BR": "Desligar Manter o HUD nítido",
+   "tr": "HUD'yi keskin tut seçeneğini kapat",
+   "ar": "إيقاف الحفاظ على وضوح HUD",
+   "pl": "Wyłącz utrzymywanie ostrości HUD",
+   "ru": "Выключить сохранение чёткости HUD"
   }
  ]
 }

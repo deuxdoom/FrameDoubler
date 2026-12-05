@@ -738,6 +738,12 @@ OVERRIDES.update({
     "中+低": ("보통+낮음", "Medium+Low"),
 })
 KEEP_OTHER_LANGUAGES |= {"高+中", "中+低"}
+OVERRIDES["关闭「保持 HUD 清晰」"] = ("HUD 선명하게 유지 끄기", "Turn off Keep the HUD sharp", {
+    "zh-CN": "关闭「保持 HUD 清晰」", "zh-TW": "關閉「保持 HUD 清晰」", "ja": "「HUD をくっきり保つ」をオフにする",
+    "nl": "HUD scherp houden uitzetten", "de": "HUD scharf halten ausschalten", "es": "Desactivar Mantener el HUD nítido",
+    "fr": "Désactiver Garder le HUD net", "it": "Disattiva Mantieni nitido l'HUD", "pt-BR": "Desligar Manter o HUD nítido",
+    "tr": "HUD'yi keskin tut seçeneğini kapat", "ar": "إيقاف الحفاظ على وضوح HUD", "pl": "Wyłącz utrzymywanie ostrości HUD",
+    "ru": "Выключить сохранение чёткости HUD"})
 
 
 # Short right-panel descriptions in every language (2026-11-28).
