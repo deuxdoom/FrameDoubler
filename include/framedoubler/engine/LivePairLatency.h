@@ -74,7 +74,7 @@ class LiveDeadlineMargin {
 public:
     static constexpr int64_t kStart100ns=2500,kMax100ns=10000,kGuard100ns=500,kRise100ns=1000,kFall100ns=400;
     static constexpr int64_t kUpdate100ns=2500000,kFloor100ns=-20000,kAge100ns=40000000,kWarmup100ns=20000000;
-    static constexpr size_t kSamples=240,kMinSamples=100;
+    static constexpr size_t kSamples=240,kMinSamples=100,kMinFullWindowSamples=48;
     void reset(){samples_.clear();extra_=kStart100ns;nextUpdate_=0;start_=0;}
     int64_t extra()const{return extra_;}
     // deadline already includes `extra`, the margin this pair was given.
@@ -86,7 +86,8 @@ public:
         const auto slack=std::max(kFloor100ns,deadline-extra-ready);
         while(!samples_.empty()&&(samples_.size()>=kSamples||samples_.front().time<now-kAge100ns))samples_.pop_front();
         samples_.push_back({now,slack});
-        if(samples_.size()<kMinSamples||now<nextUpdate_)return;
+        const auto minimum=now-samples_.front().time>=kAge100ns-kUpdate100ns?kMinFullWindowSamples:kMinSamples;
+        if(samples_.size()<minimum||now<nextUpdate_)return;
         nextUpdate_=now+kUpdate100ns;
         std::vector<int64_t> values;values.reserve(samples_.size());
         for(const auto& sample:samples_)values.push_back(sample.slack);
