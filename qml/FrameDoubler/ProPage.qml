@@ -149,6 +149,76 @@ VPage {
             inspFlick.contentY = Math.max(0, Math.min(y, Math.max(0, inspFlick.contentHeight - inspFlick.height)))
         })
     }
+    // Help → 기능 위치 열기: open the cards above a control, scroll to it and mark its row.
+    function revealControl(name) { revealTimer.target = name; revealTimer.pass = 0; revealTimer.waits = 0; revealTimer.restart() }
+    Timer {
+        id: revealTimer
+        property string target: ""
+        property int pass: 0
+        property int waits: 0
+        property real settledHeight: -1
+        interval: 50
+        // The page shows 150 ms after the switch (Main.qml showTimer).
+        onTriggered: {
+            if (!root.current && waits++ < 40) { restart(); return }
+            root.revealStep(target, pass++)
+        }
+    }
+    function revealStep(name, pass) {
+        const find = item => {
+            if (!item) return null
+            if (item.objectName === name) return item
+            for (let i = 0; i < item.children.length; ++i) { const r = find(item.children[i]); if (r) return r }
+            return null
+        }
+        const control = find(body)
+        let item = control
+        while (item && item !== body && item.hasHelp === undefined && item.flash === undefined) item = item.parent
+        if (!item || item === body) return
+        if (pass === 0)
+            for (let p = item; p && p !== body; p = p.parent) if (p.flash !== undefined && p.open === false) p.open = true
+        // Cards grow with a spring after a page or tab switch; scroll once the height holds still.
+        if (pass < 3 || (body.implicitHeight !== revealTimer.settledHeight && pass < 30)) {
+            revealTimer.settledHeight = body.implicitHeight
+            revealTimer.restart()
+            return
+        }
+        // A row hidden for the current method or GPU points at its card instead.
+        while (item && item !== body && !(item.visible && item.height > 0)) {
+            item = item.parent
+            while (item && item !== body && item.flash === undefined) item = item.parent
+        }
+        if (!item || item === body) return
+        const y = item.mapToItem(body, 0, 0).y - (item.hasHelp !== undefined ? 48 : 4)
+        inspFlick.contentY = Math.max(0, Math.min(y, Math.max(0, inspFlick.contentHeight - inspFlick.height)))
+        if (item.hasHelp === undefined) { item.flash(); return }
+        revealMark.createObject(item)
+        if (control.activeFocusOnTab && control.visible && control.enabled) control.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    Component {
+        id: revealMark
+        Rectangle {
+            id: mark
+            objectName: "pro-reveal-mark"
+            property real level: 0
+            anchors.fill: parent
+            anchors.margins: -4
+            z: 20
+            radius: 8
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+            border.width: 2
+            border.color: Theme.accent
+            opacity: level
+            // Like VAccordion.flash(): the hold stays with reduced motion.
+            SequentialAnimation {
+                running: true
+                NumberAnimation { target: mark; property: "level"; to: 1; duration: Theme.d(160) }
+                PauseAnimation { duration: 1400 }
+                NumberAnimation { target: mark; property: "level"; to: 0; duration: Theme.d(520) }
+                ScriptAction { script: mark.destroy() }
+            }
+        }
+    }
     onSelectedEffectChanged: {
         framedoubler.selectedNrLayer = selectedEffect
         framedoubler.selectedColourLayer = selectedEffect
@@ -1706,12 +1776,14 @@ VPage {
                             }
                             VRow {
                                 favoriteKey: "fg.motion"
+                                helpTopic: "fg-dlss"
                                 label: qsTr("补帧运动来源")
                                 visible: framedoubler.fgBackendName !== "vfg"
                                 VSeg { objectName: "list-fg-motion"; options: [{id:"0",label:qsTr("零运动")},{id:"1",label:qsTr("光流")}]; current: String(framedoubler.fgMotionSource); onPicked: id => framedoubler.fgMotionSource = Number(id) }
                             }
                             VRow {
                                 favoriteKey: "fg.multiplier"
+                                helpTopic: "fg-multiplier"
                                 label: qsTr("倍率")
                                 // 档位与作者原版一致（只有数字档）；自动选择由下方独立开关控制。
                                 hint: framedoubler.fgDisplayHint.length > 0 ? framedoubler.fgDisplayHint : framedoubler.fgMaxMultiplier + qsTr("X 为上限")
@@ -1730,6 +1802,7 @@ VPage {
                             DedupModeRow { id: dedupRow; backend: framedoubler; namePrefix: "list"; favoriteKey: "fg.dedup" }
                             VRow {
                                 favoriteKey: "fg.dlss-lite"
+                                helpTopic: "fg-dlss"
                                 label: qsTr("DLSS 性能模式")
                                 visible: framedoubler.fgBackendName === "dlss"
                                 enabled: framedoubler.dlssgLiteAvailable
@@ -1756,6 +1829,7 @@ VPage {
                             }
                             VRow {
                                 favoriteKey: "fg.vfg-flow-res"
+                                helpTopic: "fg-quality"
                                 label: qsTr("VFG 흐름 해상도")
                                 visible: framedoubler.fgBackendName === "vfg" && [1, 3, 5].includes(framedoubler.vfgQuality)
                                 hint: qsTr("보통 품질이 움직임을 읽는 해상도 · 높을수록 잔무늬가 선명하고, 1080p는 아주 빠른 화면에 약함")
@@ -1768,9 +1842,10 @@ VPage {
                             }
                             VRow {
                                 favoriteKey: "fg.vfg-auto"
+                                helpTopic: "fg-quality"
                                 label: qsTr("VFG 自动调控")
                                 visible: framedoubler.fgBackendName === "vfg"
-                                enabled: (framedoubler.fgQuality !== 0 && framedoubler.fgMultiplier === 2)
+                                enabled: ([1, 2].includes(framedoubler.vfgQuality) && framedoubler.fgMultiplier === 2)
                                     || (framedoubler.vfgQuality === 2 && framedoubler.fgMultiplier === 3)
                                 opacity: enabled ? 1 : 0.5
                                 hint: framedoubler.fgMultiplier === 3
@@ -1785,6 +1860,7 @@ VPage {
                             VRow {
                                 objectName: "list-fg-anti-flicker-row"
                                 favoriteKey: "fg.anti-flicker"
+                                helpTopic: "fg-artifacts"
                                 label: qsTr("디테일 깜빡임 억제")
                                 hint: qsTr("움직이는 풀잎 같은 잔무늬가 생성 프레임에서 어두워지거나 흐려지는 깜빡임을 줄입니다 · 기본 끔")
                                 VSwitch {
@@ -1795,6 +1871,7 @@ VPage {
                             }
                             VRow {
                                 favoriteKey: "fg.strict"
+                                helpTopic: "pacing"
                                 label: qsTr("严格补帧节奏")
                                 hint: qsTr("帧同步 · 默认关闭")
                                 VSwitch {
@@ -1805,6 +1882,7 @@ VPage {
                             VRow {
                                 objectName: "list-fg-auto-multiplier"
                                 favoriteKey: "fg.auto-multiplier"
+                                helpTopic: "fg-auto"
                                 label: qsTr("自动选择倍率")
                                 visible: framedoubler.fgAutoMultiplierAvailable
                                 hint: framedoubler.fgAutoMultiplierEnabled
@@ -1819,6 +1897,7 @@ VPage {
                             VRow {
                                 objectName: "list-fg-adaptive"
                                 favoriteKey: "fg.adaptive"
+                                helpTopic: "fg-auto"
                                 label: qsTr("自适应倍率")
                                 visible: framedoubler.fgMultiplier > 2 && (framedoubler.fgBackendName === "dlss" || framedoubler.fgBackendName === "vfg")
                                 hint: qsTr("把所选倍率当上限，按游戏实时帧率逐对选用最接近目标帧率（输出上限或屏幕刷新率）的倍率，游戏掉帧时输出仍保持平稳；不重建补帧 · 默认关闭")
@@ -1831,6 +1910,7 @@ VPage {
                             VRow {
                                 objectName: "list-pacing-repair"
                                 favoriteKey: "fg.pacing-repair"
+                                helpTopic: "pacing"
                                 label: qsTr("帧节奏修复")
                                 hint: qsTr("锁 30 帧但送帧不均（17/50 ms 交替）的主机游戏，补帧前把真实帧排回均匀间隔；只处理能确认是不均匀送帧的情况，最多晚一个采集刷新 · 需自动去重 · 默认关闭")
                                 VSwitch {
@@ -1842,6 +1922,7 @@ VPage {
                             VRow {
                                 objectName: "list-hud-lock"
                                 favoriteKey: "fg.hud-lock"
+                                helpTopic: "fg-hud"
                                 label: qsTr("HUD 自动锁定")
                                 hint: qsTr("自动找出持续静止且有边缘的像素（文字、准星、血条、小地图），生成帧直接用真实帧的这些像素，减少 HUD 拖影和抖动，不需要画框 · 默认关闭")
                                 VSwitch {
@@ -1855,6 +1936,7 @@ VPage {
                             VRow {
                                 objectName: "list-fg-hudstill-row"
                                 favoriteKey: "fg.hud-still"
+                                helpTopic: "fg-hud"
                                 label: qsTr("保持 HUD 清晰")
                                 hint: framedoubler.preferences.fdHudStill === true ? qsTr("已开启：镜头移动时画面可能变糊，物体边缘可能破碎；出现这种情况请关闭") : qsTr("已关闭：HUD 交给补帧处理")
                                 VSwitch {
@@ -1867,6 +1949,7 @@ VPage {
                                 id: crosshairHold
                                 objectName: "list-fg-crosshair-row"
                                 favoriteKey: "fg.crosshair"
+                                helpTopic: "fg-hud"
                                 label: qsTr("准星保持")
                                 readonly property bool on: framedoubler.preferences.fdCrosshairHold === true
                                 readonly property bool methodOk: framedoubler.fgBackendName === "vfg" || framedoubler.fgBackendName === "dlss"
@@ -1883,12 +1966,13 @@ VPage {
                                     onToggled: checked => framedoubler.setPreference("fdCrosshairHold", checked)
                                 }
                             }
-                            HudProtectControl { objectName: "list-hud-protect"; favoriteKey: "fg.hud-protect" }
+                            HudProtectControl { objectName: "list-hud-protect"; favoriteKey: "fg.hud-protect"; helpTopic: "fg-hud" }
                             // FrameDoubler: FrameDoubler's dynamic HUD protection ran in FrameDoubler's own HUD lock pass, which the graph
                             // no longer uses (PushFPS's pass instead, user decision 2026-11-27).
                             DynamicHudRow { backend: framedoubler; namePrefix: "list"; visible: false }
                             VRow {
                                 favoriteKey: "fg.edge-aegis"
+                                helpTopic: "fg-dlss"
                                 label: qsTr("边缘神盾")
                                 hint: qsTr("减轻人物边缘的果冻抖动；用于 DLSS 补帧。")
                                 VSwitch {
@@ -1899,6 +1983,7 @@ VPage {
                             }
                             VRow {
                                 favoriteKey: "fg.flow-quality"
+                                helpTopic: "fg-dlss"
                                 label: qsTr("运动估算质量")
                                 VSeg {
                                     objectName: "list-flow-quality"
@@ -1907,10 +1992,11 @@ VPage {
                                     onPicked: id => framedoubler.flowQuality = Number(id)
                                 }
                             }
-                            NvidiaLowLatencyEditor { namePrefix: "list"; favoriteKey: "fg.nvidia-low-latency" }
+                            NvidiaLowLatencyEditor { namePrefix: "list"; favoriteKey: "fg.nvidia-low-latency"; helpTopic: "fg-latency" }
                             VRow {
                                 visible: !framedoubler.nvidiaLowLatencyAvailable
                                 favoriteKey: "fg.low-queue"
+                                helpTopic: "fg-latency"
                                 label: qsTr("低延迟队列")
                                 hint: qsTr("减少处理排队")
                                 VSwitch {

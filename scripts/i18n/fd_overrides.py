@@ -732,6 +732,13 @@ OVERRIDES.update({
     "无法保留解码帧": ("디코딩한 프레임을 보관하지 못했습니다.", "Could not retain the decoded frame."),
 })
 
+# VFG mixed levels use the single level's Korean word for Medium.
+OVERRIDES.update({
+    "高+中": ("높음+보통", "High+Medium"),
+    "中+低": ("보통+낮음", "Medium+Low"),
+})
+KEEP_OTHER_LANGUAGES |= {"高+中", "中+低"}
+
 
 # Short right-panel descriptions in every language (2026-11-28).
 for _key, _texts in json.loads(Path(__file__).with_name("fd_short_hints.json").read_text(encoding="utf-8")).items():

@@ -839,7 +839,7 @@ VPage {
                             hint: qsTr("编码器先快速分析一遍画面再分配码率，同样码率下快速运动和复杂画面更清晰；仅 NVIDIA（NVENC），四分之一分辨率首遍更轻，完整分辨率最好但更重 · 默认关闭")
                             VSeg {
                                 objectName: "set-recmultipass"
-                                options: [{ id: "0", label: qsTr("关闭") }, { id: "1", label: qsTr("四分之一") }, { id: "2", label: qsTr("完整") }]
+                                options: [{ id: "0", label: qsTr("关闭", "off") }, { id: "1", label: qsTr("四分之一") }, { id: "2", label: qsTr("完整") }]
                                 current: String(framedoubler.preferences.recordMultipass !== undefined ? framedoubler.preferences.recordMultipass : 0)
                                 onPicked: id => framedoubler.setPreference("recordMultipass", Number(id))
                             }
@@ -1155,6 +1155,7 @@ VPage {
                         }
                         VRow {
                             label: qsTr("HDR 补帧闪黑兼容")
+                            helpTopic: "fg-artifacts"
                             hint: qsTr("默认关闭。仅 NVIDIA HDR10 补帧时生效；4K 额外约 32 MiB 显存，可能增加 GPU 开销。切换时画面可能短暂停顿。")
                             VSwitch {
                                 objectName: "set-hdr-fg-compatibility"
@@ -1199,7 +1200,7 @@ VPage {
                                         : qsTr("界面始终用显卡绘制；小飞机 OSD 不在 FrameDoubler 里显示；开着 NVIDIA 信息浮窗或游戏加加时可能卡死")
                             VSeg {
                                 objectName: "set-overlay-compat"
-                                options: [{ id: "auto", label: qsTr("自动") }, { id: "off", label: qsTr("关闭") }]
+                                options: [{ id: "auto", label: qsTr("自动") }, { id: "off", label: qsTr("关闭", "off") }]
                                 current: framedoubler.preferences.overlayCompat || "auto"
                                 onPicked: id => {
                                     if (framedoubler.setPreference("overlayCompat", id) && !framedoubler.obsGameCaptureActive

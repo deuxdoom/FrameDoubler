@@ -6,7 +6,7 @@ VRow {
     VSelect {
         title: qsTr("准心/HUD 保护")
         options: [
-            {id:"0", label:qsTr("关闭")},
+            {id:"0", label:qsTr("关闭", "off")},
             {id:"1", label:qsTr("自动 · 画面中心")},
             {id:"2", label:qsTr("框内 · 使用剔除区域")}
         ]

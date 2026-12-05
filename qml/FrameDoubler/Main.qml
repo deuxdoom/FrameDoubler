@@ -343,6 +343,7 @@ Window {
             if (destination.tab) proPage.tab = destination.tab
             if (destination.section) settingsPage.section = destination.section
             if (destination.page) root.goPage(destination.page)
+            if (destination.page === "pro" && destination.target) proPage.revealControl(destination.target)
             if (destination.dialog === "capture") framedoubler.openCaptureDialog()
             else if (destination.dialog) dialogs.open(destination.dialog)
         }

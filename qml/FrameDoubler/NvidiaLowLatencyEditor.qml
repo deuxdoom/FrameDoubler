@@ -5,6 +5,7 @@ ColumnLayout {
     property string namePrefix: "list"
     property var backend: framedoubler
     property string favoriteKey: ""
+    property string helpTopic: ""
     // A layout whose rows are all hidden kept its old height in the favourites tab.
     visible: FdFavorites.shows(lowLatencyRow)
     readonly property bool available: root.backend.nvidiaLowLatencyAvailable === true
@@ -14,6 +15,7 @@ ColumnLayout {
         id: lowLatencyRow
         objectName: root.namePrefix+"-nvidia-low-latency-row"
         favoriteKey: root.favoriteKey
+        helpTopic: root.helpTopic
         label: qsTr("英伟达低延迟")
         hintBelow: true
         hint: !root.available ? qsTr("需要 NVIDIA 显卡") : ""

@@ -85,7 +85,7 @@ ColumnLayout {
         visible: editor.method === 1
         VSeg {
             objectName: editor.namePrefix + "-temporal"
-            options: [{id: "0", label: qsTr("关闭")}, {id: "1", label: "T2x"}, {id: "2", label: "4x"}]
+            options: [{id: "0", label: qsTr("关闭", "off")}, {id: "1", label: "T2x"}, {id: "2", label: "4x"}]
             current: String(editor.temporal)
             onPicked: id => editor.edited("temporal", Number(id))
         }

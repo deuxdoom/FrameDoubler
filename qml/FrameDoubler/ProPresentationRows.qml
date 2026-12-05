@@ -15,6 +15,7 @@ ColumnLayout {
     VRow {
         id: syncRow
         favoriteKey: "display.sync"
+        helpTopic: "display"
         label: qsTr("显示同步")
         // The explanation is long; keep it under the row so a short option strip
         // does not squeeze it into a narrow column beside the control.
@@ -33,6 +34,7 @@ ColumnLayout {
     VRow {
         id: vrrRow
         favoriteKey: "display.vrr"
+        helpTopic: "display"
         label: qsTr("可变刷新")
         hint: framedoubler.vrrHint
         VSwitch {
@@ -47,6 +49,7 @@ ColumnLayout {
     VRow {
         id: capRow
         favoriteKey: "display.output-cap"
+        helpTopic: "display"
         label: qsTr("输出上限")
         hint: framedoubler.presentationStatus
         VSeg {
