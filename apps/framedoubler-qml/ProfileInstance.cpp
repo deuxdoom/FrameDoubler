@@ -13,7 +13,8 @@ constexpr ULONGLONG startupTimeoutMs = 12000;
 
 std::filesystem::path sessionOwnerDirectory() {
     DWORD session = 0;
-    const auto data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    auto data = qEnvironmentVariable("FRAMEDOUBLER_TEST_INSTANCE_ROOT");
+    if (data.isEmpty()) data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     if (data.isEmpty() || !ProcessIdToSessionId(GetCurrentProcessId(), &session)) return {};
     return std::filesystem::path(data.toStdWString()) / L"FrameDoubler" / L"instance" / std::to_wstring(session);
 }
