@@ -386,7 +386,8 @@ QVariantMap QmlPlayerBridge::captureAudioMeters() const {
     const bool live = s.capture && s.running && audio.available && audio.inputChannels > 0;
     QVariantMap meters{{"format", captureAudioFormatText()}};
     QString input;
-    if (!live) input = tr("오디오를 받지 못하고 있습니다");
+    if (s.capture && s.running && !audio.notice.empty()) input = framedoubler::ui::i18n::text(audio.notice);
+    else if (!live) input = tr("오디오를 받지 못하고 있습니다");
     else if (audio.sourceAudioFormat == source::avermedia::kChipFormatNonPcm && audio.inputBitstream.empty())
         input = tr("돌비 신호를 PCM으로 읽지 못해 레벨을 잴 수 없습니다");
     else if (*std::max_element(audio.inputLevels.begin(), audio.inputLevels.end()) < 0.001f) input = tr("무음");

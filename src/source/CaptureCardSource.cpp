@@ -377,6 +377,7 @@ bool audioPcm(const AM_MEDIA_TYPE& type,sink::WavePcmFormat& pcm){
         sink::parseWavePcm(type.pbFormat,type.cbFormat,pcm);
 }
 constexpr auto kSurroundInputUnavailable=L"선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.";
+constexpr auto kCaptureAudioUnavailable=L"采集卡音频启动失败，画面继续。可在采集卡设置中选择其他音频输入或关闭音频。";
 
 std::vector<dshow::OwnedCaptureType> audioPinTypes(IPin* pin,bool includeCaps){
     std::vector<dshow::OwnedCaptureType> result;
@@ -719,6 +720,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     std::atomic<bool> carrierAltered{false};bool carrierExact=false;
     // The graph ran only without its DirectShow audio; restarting it for audio would stop the video again.
     bool audioStartFailed=false;
+    bool audioRecoveryExhausted=false;
     std::wstring directShowAudioName;
     // Test: a DirectShow audio pin that makes the shared graph fail to run (Live Gamer Ultra 2.1 report).
     bool testAudioRunFails() const {
@@ -778,6 +780,45 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     std::unique_ptr<decklink::Capture> decklink;
     std::wstring audioError;
     AudioInputRecovery audioRecovery;
+    bool hasGraphAudio() const {return audioSink||(audioFilter&&audioFilter.Get()!=device.Get());}
+    bool detachGraphAudio() {
+        const auto remove=[&](ComPtr<IBaseFilter>& filter) {
+            if(!filter)return true;
+            const HRESULT hr=graph->RemoveFilter(filter.Get());
+            if(FAILED(hr)){
+                log::warn("capture-audio-fallback",std::format("RemoveFilter hr=0x{:08X}",uint32_t(hr)));
+                return false;
+            }
+            filter.Reset();
+            return true;
+        };
+        if(!remove(audioSink)||(audioFilter.Get()!=device.Get()&&!remove(audioFilter)))return false;
+        if(audioSession)audioSession->stop();
+        audioSession.reset();
+        audioSessionDeferred=false;
+        if(audioPassthrough)audioPassthrough->close();
+        audioPassthrough.reset();
+        audioBitstream.reset();
+        audioBitstreamKind.clear();
+        carrierProbe.reset();
+        if(hdmiBitstream)hdmiBitstream->reset();
+        return true;
+    }
+    void refreshGraphClock() {
+        const bool graphAudio=hasGraphAudio();
+        const bool sharedPcm=audioSink&&audioSession&&!audioBitstream&&!audioPassthrough;
+        watchDriverCadence=!compressedPath&&(!graphAudio||sharedPcm);
+        if(sharedPcm&&watchDriverCadence)log::info("capture-driver-rate","watching uncompressed video with shared DirectShow PCM");
+        ComPtr<IFilterGraph> graphFilter;
+        ComPtr<IMediaFilter> mediaFilter;
+        if(FAILED(graph.As(&graphFilter))||FAILED(graph.As(&mediaFilter)))return;
+        if(nullFilter&&!graphAudio){
+            const auto hr=mediaFilter->SetSyncSource(nullptr);
+            log::info("capture-clock",std::format("video-only compatibility clock=none hr=0x{:08X}",uint32_t(hr)));
+            if(SUCCEEDED(hr))return;
+        }
+        if(!referenceClock)graphFilter->SetDefaultSyncSource();
+    }
     SourceInfo info;CaptureMediaLayout layout;Clock::time_point lastFrame;
     bool signalProbeEnabled=false;Clock::time_point nextSignalProbe{};CaptureSignalProbeState signalProbe;
     // SDK video and DirectShow use the same native mailbox. With separate audio the
@@ -1514,7 +1555,11 @@ sink::CaptureAudioState CaptureCardSource::audioState()const{
         if(!vendor.error.empty())state.error=vendor.error;
         else if(vendor.starting&&!state.inputBlocks)state.error=L"AVerMedia audio graph is initializing; waiting for actual audio samples";
     }
-    if(!p_->audioError.empty())state.error=p_->audioError;return state;
+    if(!p_->audioError.empty()){
+        state.error=p_->audioError;
+        if(p_->audioStartFailed||p_->audioRecoveryExhausted)state.notice=p_->audioError;
+    }
+    return state;
 }
 bool CaptureCardSource::open(const SourceOpenDesc& desc){return configure(desc)&&start();}
 bool CaptureCardSource::compressedVideo()const{return p_->compressedPath;}
@@ -1937,6 +1982,7 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
             p.audioError=selection.audioChannels?kSurroundInputUnavailable
                 :L"采集音频设备或 PCM 格式不可用；视频继续运行";
             p.audioStartFailed=selection.audioChannels!=0;
+            p.audioInputMissing=audio>=0&&selection.stable&&wantedPath.empty();
             log::warn("capture-audio","audio connection unavailable; retaining video capture");
             if(p.audioFilter)p.graph->RemoveFilter(p.audioFilter.Get());
             p.audioFilter.Reset();
@@ -2470,24 +2516,7 @@ bool CaptureCardSource::start(){
         if(p.wasapi&&!p.wasapi->start())p.audioError=L"WASAPI 音频启动失败；视频继续运行";
         return true;
     }
-    auto refreshClock=[&]{
-        const bool graphAudio=p.audioSink||(p.audioFilter&&p.audioFilter.Get()!=p.device.Get());
-        const bool sharedPcm=p.audioSink&&p.audioSession&&!p.audioBitstream&&!p.audioPassthrough;
-        p.watchDriverCadence=!p.compressedPath&&(!graphAudio||sharedPcm);
-        if(sharedPcm&&p.watchDriverCadence)log::info("capture-driver-rate","watching uncompressed video with shared DirectShow PCM");
-        ComPtr<IFilterGraph> graphFilter;
-        ComPtr<IMediaFilter> mediaFilter;
-        if(FAILED(p.graph.As(&graphFilter))||FAILED(p.graph.As(&mediaFilter)))return;
-        // Native/encoded inputs already terminate at our immediate mailbox.
-        // Only the RGB compatibility graph has a scheduled Null Renderer.
-        if(p.nullFilter&&!graphAudio){
-            const auto rc=mediaFilter->SetSyncSource(nullptr);
-            log::info("capture-clock",std::format("video-only compatibility clock=none hr=0x{:08X}",uint32_t(rc)));
-            if(SUCCEEDED(rc))return;
-        }
-        if(!p.referenceClock)graphFilter->SetDefaultSyncSource();
-    };
-    refreshClock();
+    p.refreshGraphClock();
     p.magewellDeferredGraph=false;
     if(p.magewellWanted){
         p.externalTimeAnchored=false;
@@ -2506,8 +2535,7 @@ bool CaptureCardSource::start(){
                 "choose the card's WASAPI audio endpoint for the full frame rate at 4K");
         }
     }
-    const bool separateAudioFilter=p.audioFilter&&p.audioFilter.Get()!=p.device.Get();
-    const auto started=startCaptureGraph(bool(p.audioSink)||separateAudioFilter,
+    const auto started=startCaptureGraph(p.hasGraphAudio(),
         [&]{
             if(p.magewellDeferredGraph)return HRESULT(S_OK);
             if(p.testAudioRunFails())return HRESULT(E_FAIL);
@@ -2518,28 +2546,9 @@ bool CaptureCardSource::start(){
             DriverCall stop(*this,CaptureDriverStage::Stop);
             const HRESULT stopped=p.control->Stop();
             log::warn("capture-audio-fallback",std::format("initial graph Stop hr=0x{:08X}",uint32_t(stopped)));
-            if(FAILED(stopped))return false;
-            const auto remove=[&](ComPtr<IBaseFilter>& filter) {
-                if(!filter)return true;
-                const HRESULT result=p.graph->RemoveFilter(filter.Get());
-                if(FAILED(result)){
-                    log::warn("capture-audio-fallback",std::format("RemoveFilter hr=0x{:08X}",uint32_t(result)));
-                    return false;
-                }
-                filter.Reset();
-                return true;
-            };
-            if(!remove(p.audioSink)||(separateAudioFilter&&!remove(p.audioFilter)))return false;
-            if(p.audioSession)p.audioSession->stop();
-            p.audioSession.reset();
-            p.audioSessionDeferred=false;
-            if(p.audioPassthrough)p.audioPassthrough->close();
-            p.audioPassthrough.reset();
-            p.audioBitstream.reset();
-            p.audioBitstreamKind.clear();
-            if(p.hdmiBitstream)p.hdmiBitstream->reset();
+            if(FAILED(stopped)||!p.detachGraphAudio())return false;
             p.averMediaSwitch.stop();
-            refreshClock();
+            p.refreshGraphClock();
             return true;
         });
     const auto hr=started.result;
@@ -2556,7 +2565,7 @@ bool CaptureCardSource::start(){
             }
             log::warn("capture-audio-fallback",std::format("device=\"{}\" wasapiEndpoint={}",narrowForLog(p.directShowAudioName),p.wasapi?"matched":"none"));
             p.audioError=selection.audioChannels?kSurroundInputUnavailable:p.wasapi?L"采集卡音频无法与画面一起启动，已改用该采集卡的 Windows 音频输入。"
-                                 :L"采集卡音频启动失败，画面继续。可在采集卡设置中选择其他音频输入或关闭音频。";
+                                 :kCaptureAudioUnavailable;
         }
     }
     p.info.opened=SUCCEEDED(hr);
@@ -2586,8 +2595,18 @@ bool CaptureCardSource::audioRecoveryNeeded(){
         if(p.driverCadenceLost||p.received==0||Impl::Clock::now()-p.latestArrival>=Impl::videoGapTimeout)return false;
     }
     if(p.carrierAltered.load()&&!p.carrierExact&&selection.audio>=0)return true;
-    const auto state=p.audioSession?p.audioSession->snapshot():sink::CaptureAudioState{};
-    return p.audioRecovery.due(state.inputBlocks,GetTickCount64());
+    if((!p.audioSession&&!p.audioInputMissing)||p.audioPassthrough)return false;
+    const auto now=GetTickCount64();
+    const bool retry=p.audioRecovery.due(p.audioSession?p.audioSession->snapshot().inputBlocks:0,now);
+    const bool exhausted=p.audioRecovery.exhausted(now);
+    if(exhausted!=p.audioRecoveryExhausted){
+        p.audioRecoveryExhausted=exhausted;
+        if(exhausted){
+            p.audioError=selection.audioChannels?kSurroundInputUnavailable:kCaptureAudioUnavailable;
+            log::warn("capture-audio-reconnect","PCM recovery exhausted; retaining the video graph");
+        }else p.audioError.clear();
+    }
+    return retry;
 }
 
 void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,bool due){
@@ -2615,6 +2634,7 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
             return;
         }
         reconnectDesc_.path=replaceCaptureAudioPath(reconnectDesc_.path,renamed);
+        selection.audioPath=renamed;
         log::info("capture-audio-reconnect",std::format("audio input \"{}\" re-created under a new id; rebinding by name",narrowForLog(p.directShowAudioName)));
     }
     p.audioInputMissing=false;
@@ -2627,23 +2647,20 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
         log::info("capture-audio-carrier",std::format("unchanged WASAPI read of \"{}\" endpoint={}",narrowForLog(p.directShowAudioName),exactEndpoint.empty()?"none":"found"));
     }
     // DirectShow audio/video pins share one graph. Retain the video filter.
-    HRESULT stopped;
-    {
+    const auto stopGraph=[&]{
         DriverCall driver(*this,CaptureDriverStage::Stop);
-        stopped=p.control->Stop();
-    }
+        return p.control->Stop();
+    };
+    p.audioRecovery.noteAttempt(GetTickCount64());
+    const auto stopped=stopGraph();
     log::warn("capture-audio-reconnect",std::format("{}; Stop hr=0x{:08X} videoFilterRetained=1",exactEndpoint.empty()?"PCM stalled":"switching to the unchanged WASAPI read",uint32_t(stopped)));
     if(FAILED(stopped)){p.audioError=L"音频恢复等待采集驱动停止；稍后重试";return;}
     if(p.cancelled&&p.cancelled->load())return;
-    if(p.hdmiBitstream)p.hdmiBitstream->reset();
     const bool connected=[&]{
-        if(p.audioSink){const HRESULT hr=p.graph->RemoveFilter(p.audioSink.Get());log::info("capture-audio-reconnect",std::format("Remove PCM sink hr=0x{:08X}",uint32_t(hr)));if(FAILED(hr))return false;p.audioSink.Reset();}
-        if(p.audioSession)p.audioSession->stop();
-        p.audioSession.reset();
-        if(p.audioFilter){const HRESULT hr=p.graph->RemoveFilter(p.audioFilter.Get());log::info("capture-audio-reconnect",std::format("Remove audio device hr=0x{:08X}",uint32_t(hr)));if(FAILED(hr))return false;p.audioFilter.Reset();}
+        if(!p.detachGraphAudio())return false;
         if(!exactEndpoint.empty()){
             p.wasapi=std::make_unique<WasapiAudioInput>();
-            p.wasapi->configureBitstream({exactEndpoint},{});
+            if(!p.wasapi->configureBitstream({exactEndpoint},{})){p.wasapi.reset();return false;}
             p.wasapi->setGain(gain);p.wasapi->setSync(syncMode,offsetMs);
             return true;
         }
@@ -2656,16 +2673,33 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
     {std::lock_guard lock(p.mutex);p.pending=false;p.forceDiscontinuity=true;}
     ++epoch_;p.lastFrame=Impl::Clock::now();
     if(p.cancelled&&p.cancelled->load())return;
-    p.markDriverRun();
-    HRESULT resumed;
-    {
-        DriverCall driver(*this,CaptureDriverStage::Run);
-        resumed=p.testAudioRunFails()?E_FAIL:p.control->Run();
+    if(!connected&&!p.detachGraphAudio()){
+        p.info.opened=false;
+        return;
     }
-    p.info.opened=SUCCEEDED(resumed);
-    if(p.info.opened&&p.wasapi&&!p.wasapi->start())p.audioError=L"WASAPI 音频启动失败；视频继续运行";
-    p.audioError=connected&&p.info.opened?p.audioError:L"采集音频暂不可用，正在重试原音频设备";
-    log::info("capture-audio-reconnect",std::format("connected={} Run hr=0x{:08X} epoch={} awaitingActualPCM=1",connected,uint32_t(resumed),epoch_));
+    p.refreshGraphClock();
+    p.audioRecovery.newSession(GetTickCount64());
+    const auto started=startCaptureGraph(p.hasGraphAudio(),[&]{
+        DriverCall driver(*this,CaptureDriverStage::Run);
+        if(p.testAudioRunFails())return HRESULT(E_FAIL);
+        p.markDriverRun();
+        return p.control->Run();
+    },[&]{
+        if(FAILED(stopGraph())||!p.detachGraphAudio())return false;
+        p.averMediaSwitch.stop();
+        p.refreshGraphClock();
+        return true;
+    });
+    p.info.opened=SUCCEEDED(started.result);
+    if(!p.info.opened)setFailure(L"DirectShow Run",started.result);
+    if(!connected||started.retried){
+        p.audioStartFailed=true;
+        p.audioError=selection.audioChannels?kSurroundInputUnavailable:kCaptureAudioUnavailable;
+    }else if(p.wasapi&&!p.wasapi->start()){
+        p.audioError=L"WASAPI 音频启动失败；视频继续运行";
+    }else p.audioError.clear();
+    log::info("capture-audio-reconnect",std::format("connected={} withAudio=0x{:08X} Run hr=0x{:08X} videoOnlyRetry={} epoch={}",
+        connected&&!started.retried,uint32_t(started.initial),uint32_t(started.result),started.retried,epoch_));
 }
 void CaptureCardSource::releaseForRetry() {
     {
@@ -2914,7 +2948,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
     p.elgatoHdr.reset();
     if(p.vendorDelivering)p.vendorDelivering->store(false);
     if(p.vendorAudio){p.vendorAudio->stop();p.vendorAudio.reset();}p.vendorDelivering.reset();
-    p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;p.audioStartFailed=false;p.directShowAudioName.clear();p.carrierAltered=false;p.carrierExact=false;
+    p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;p.audioStartFailed=false;p.audioRecoveryExhausted=false;p.directShowAudioName.clear();p.carrierAltered=false;p.carrierExact=false;
     if(p.audioSession)p.audioSession->stop();p.audioError.clear();
     if(p.audioPassthrough)p.audioPassthrough->close();
     p.events.Reset();p.control.Reset();p.grab.Reset();p.nullFilter.Reset();p.grabFilter.Reset();p.audioSink.Reset();p.audioFilter.Reset();p.config.Reset();p.device.Reset();p.builder.Reset();p.graph.Reset();p.referenceClock.Reset();p.driverRunAt={};p.driverCadence.reset();p.driverCadenceLost=false;p.watchDriverCadence=false;p.audioSession.reset();p.audioPassthrough.reset();

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(framedoubler VERSION 3.1.6 LANGUAGES C CXX)
+project(framedoubler VERSION 3.1.7 LANGUAGES C CXX)
 
 # The Windows runtime needs the resource compiler; Linux does not have one.
 if(WIN32)
