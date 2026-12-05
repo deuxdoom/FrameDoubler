@@ -282,10 +282,9 @@ bool PresentSink::initialize(ID3D12Device* device, ID3D12CommandQueue* queue,
     }
     tearingSupported_=tearingSupported_&&(actual.Flags&DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING)!=0;
     displayRefreshHz_=displayRefreshFps(hwnd_);
-    frameStatisticsBaseValid_=false;
     // New swap chain: present ids restart; FRAMEDOUBLER_TEST_NO_DISPLAY_STATS=1 disables the samples.
     displayLatencyEnabled_=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_NO_DISPLAY_STATS",nullptr,0)==0;
-    pendingPresents_={};lastDisplayedPresent_=0;lastSyncRefresh_=0;lastPresentRefresh_=0;replacedPresents_=0;lastSyncQpc_=0;refreshQpc_=0;displayLatencyMs_.clear();
+    resetDisplayStatistics();
     log::info("display-refresh",std::format("monitor refresh={:.3f} Hz at swapchain creation (0 = unknown); submissions above this rate cannot all be scanned out",displayRefreshHz_));
     log::info("present", std::format("present-sink: window {}x{} swapEffect={} buffers=3 vsync={} tearing={} captureCompatible={} (capture not verified)",
         width_, height_, actual.SwapEffect==DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL?"flip-sequential":"flip-discard", desc_.vsync ? 1 : 0, (desc_.tearing && tearingSupported_) ? 1 : 0, desc.captureCompatible));
@@ -427,6 +426,18 @@ bool PresentSink::present(Status& status)
     return false;
 }
 
+void PresentSink::resetDisplayStatistics(){
+    frameStatisticsBaseValid_=false;
+    pendingPresents_={};
+    pendingPresentNext_=0;
+    lastDisplayedPresent_=lastSyncRefresh_=lastPresentRefresh_=0;
+    namedPresents_=replacedPresents_=0;
+    lastSyncQpc_=0;
+    refreshQpc_=0;
+    latchMs_=2;
+    displayLatencyMs_.clear();
+}
+
 PresentSink::FrameStatisticsDelta PresentSink::sampleFrameStatistics(){
     FrameStatisticsDelta delta;
     if(!swapChain_)return delta;
@@ -434,15 +445,14 @@ PresentSink::FrameStatisticsDelta PresentSink::sampleFrameStatistics(){
     delta.result=swapChain_->GetFrameStatistics(&stats);
     // DXGI_ERROR_FRAME_STATISTICS_DISJOINT: mode change or first frames; a
     // proxy swapchain may also refuse the query. Restart the baseline.
-    if(FAILED(delta.result)){frameStatisticsBaseValid_=false;return delta;}
-    if(frameStatisticsBaseValid_){
+    if(FAILED(delta.result)||!stats.PresentCount||!stats.PresentRefreshCount||!stats.SyncRefreshCount||stats.SyncQPCTime.QuadPart<=0){
+        frameStatisticsBaseValid_=false;
+        return delta;
+    }
+    if(frameStatisticsBaseValid_&&stats.PresentCount>=frameStatisticsBaseDisplayed_&&
+       stats.PresentRefreshCount>=frameStatisticsBasePresentRefresh_&&stats.SyncRefreshCount>=frameStatisticsBaseSyncRefresh_){
         delta.supported=true;
         delta.presents=presentCount_-frameStatisticsBasePresents_;
-        // PresentCount is the one that counts frames the display actually
-        // showed. PresentRefreshCount is a vblank index: its delta is just the
-        // refresh count, so using it as "displayed" made every configuration
-        // look like it displayed exactly refreshHz frames and made
-        // refreshes-displayed structurally zero (bug found 2026-09-22).
         delta.displayed=uint64_t(stats.PresentCount-frameStatisticsBaseDisplayed_);
         delta.displayedRefresh=uint64_t(stats.PresentRefreshCount-frameStatisticsBasePresentRefresh_);
         delta.refreshes=uint64_t(stats.SyncRefreshCount-frameStatisticsBaseSyncRefresh_);
@@ -460,7 +470,13 @@ PresentSink::FrameStatisticsDelta PresentSink::sampleFrameStatistics(){
 void PresentSink::sampleDisplayLatency(){
     static const double frequency=[]{LARGE_INTEGER f{};QueryPerformanceFrequency(&f);return double(f.QuadPart);}();
     DXGI_FRAME_STATISTICS stats{};
-    if(!swapChain_||FAILED(swapChain_->GetFrameStatistics(&stats))||!stats.SyncQPCTime.QuadPart)return;
+    if(!swapChain_)return;
+    const auto result=swapChain_->GetFrameStatistics(&stats);
+    if(result==DXGI_ERROR_FRAME_STATISTICS_DISJOINT){resetDisplayStatistics();return;}
+    if(FAILED(result)||!stats.PresentCount||!stats.PresentRefreshCount||!stats.SyncRefreshCount||stats.SyncQPCTime.QuadPart<=0)return;
+    if(stats.PresentCount<lastDisplayedPresent_||stats.PresentRefreshCount<lastPresentRefresh_||
+       stats.SyncRefreshCount<lastSyncRefresh_||stats.SyncQPCTime.QuadPart<lastSyncQpc_)
+        resetDisplayStatistics();
     // Measured vblank period from successive statistics, else the monitor rate.
     if(lastSyncQpc_&&stats.SyncRefreshCount>lastSyncRefresh_&&stats.SyncQPCTime.QuadPart>lastSyncQpc_)
         refreshQpc_=double(stats.SyncQPCTime.QuadPart-lastSyncQpc_)/double(stats.SyncRefreshCount-lastSyncRefresh_);
@@ -491,6 +507,12 @@ void PresentSink::sampleDisplayLatency(){
     // the statistics trailed by one (two) presents (2026-10-14).
     double newestQpc=0;
     for(const auto& pending:pendingPresents_)if(pending.qpc&&pending.id==stats.PresentCount)newestQpc=double(pending.qpc);
+    if(newestQpc>0){
+        ++namedPresents_;
+        if(log::verboseFrameLogs())log::info("display-observation",std::format(
+            "presentId={} presentRefresh={} syncRefresh={} syncQpc={}",stats.PresentCount,
+            stats.PresentRefreshCount,stats.SyncRefreshCount,stats.SyncQPCTime.QuadPart));
+    }
     for(const auto& pending:pendingPresents_){
         if(!pending.qpc||pending.id>stats.PresentCount||(previous&&pending.id<=previous)||stats.PresentCount-pending.id>=pendingPresents_.size())continue;
         if(pending.replaceable&&pending.id!=stats.PresentCount)continue;
@@ -510,6 +532,7 @@ PresentSink::RefreshGrid PresentSink::refreshGrid()const{
 }
 PresentSink::DisplayLatencySummary PresentSink::takeDisplayLatency(){
     DisplayLatencySummary summary;
+    summary.namedPresentIds=namedPresents_;namedPresents_=0;
     summary.replacedAtLeast=replacedPresents_;replacedPresents_=0;
     auto& values=displayLatencyMs_;
     if(!values.empty()){
@@ -526,7 +549,10 @@ PresentSink::DisplayLatencySummary PresentSink::takeDisplayLatency(){
 }
 
 bool PresentSink::configurePacing(bool enabled,bool vsync,bool tearing){
-    if(desc_.vsync!=vsync||desc_.tearing!=tearing)presentContractDirty_=true;
+    if(desc_.vsync!=vsync||desc_.tearing!=tearing){
+        presentContractDirty_=true;
+        resetDisplayStatistics();
+    }
     const HRESULT hr=latencyHandle_?swapChain_->SetMaximumFrameLatency(enabled?1:3):enabled?E_NOTIMPL:S_OK;
     pacing_=enabled&&SUCCEEDED(hr);desc_.vsync=vsync;desc_.tearing=tearing;capacityAcquired_=false;
     unsigned stale=0;
@@ -640,7 +666,7 @@ void PresentSink::resize(uint32_t width, uint32_t height)
     bufferExtentW_ = width_;
     bufferExtentH_ = height_;
     pendingResize_ = true;
-    frameStatisticsBaseValid_=false;
+    resetDisplayStatistics();
     log::info("present", std::format("present-sink: resized to {}x{}", width_, height_));
 }
 

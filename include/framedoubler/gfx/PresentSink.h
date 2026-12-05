@@ -89,21 +89,8 @@ public:
         HRESULT result=S_OK;
     };
     const PresentTiming& lastPresentTiming()const{return presentTiming_;}
-    // Display-side evidence: DXGI frame statistics deltas since the previous
-    // sample. presents = successful Present calls in the window; refreshes =
-    // vertical refreshes elapsed (SyncRefreshCount); displayed = refreshes at
-    // which a NEW presented frame was scanned out (PresentRefreshCount delta).
-    // presents - displayed = submissions that never reached the screen (with
-    // tearing/vsync off, dropped by flip). Unsupported (proxy swapchain or
-    // pre-first-present) leaves supported=false; nothing is invented.
-    // Raw DXGI counters, deltas over the sampling window. NONE of these is a
-    // count of frames the panel actually showed, and no combination of them
-    // yields one on a tearing flip-discard swapchain (measured 2026-09-22:
-    // with 273 Present calls per second on a 100 Hz panel, PresentCount also
-    // reads 273 while both refresh counters read 100). Use PresentMon for
-    // scanout. presents: our own Present() calls. displayed: DXGI PresentCount
-    // (completed presents). refreshes: SyncRefreshCount (vblanks elapsed).
-    // displayedRefresh: PresentRefreshCount (vblank index, also ~= refreshes).
+    // Windowed deltas of Present calls and the three DXGI counters. Independent
+    // scanout measurements are needed to establish the panel's frame rate.
     struct FrameStatisticsDelta {
         bool supported=false;
         uint64_t presents=0,displayed=0,refreshes=0,displayedRefresh=0;
@@ -122,7 +109,7 @@ public:
     // compositionMode: DXGI_FRAME_PRESENTATION_MODE (0 composed, 1 overlay,
     // 2 none, 3 composition failure), -1 when the query is unavailable.
     struct DisplayLatencySummary {
-        uint64_t samples=0,replacedAtLeast=0;
+        uint64_t samples=0,namedPresentIds=0,replacedAtLeast=0;
         double p50Ms=-1,p95Ms=-1,maxMs=-1;
         int compositionMode=-1;
     };
@@ -213,13 +200,14 @@ private:
     uint64_t frameStatisticsBasePresents_=0;
     UINT frameStatisticsBasePresentRefresh_=0,frameStatisticsBaseSyncRefresh_=0,frameStatisticsBaseDisplayed_=0;
     void sampleDisplayLatency();
+    void resetDisplayStatistics();
     // replaceable: Present(0,0); only the frame a later sample names as shown
     // is dated, a newer present may have replaced the ones in between.
     struct PendingPresent { UINT id=0; int64_t qpc=0; bool replaceable=false; };
     std::array<PendingPresent,16> pendingPresents_{};
     unsigned pendingPresentNext_=0;
     UINT lastDisplayedPresent_=0,lastSyncRefresh_=0,lastPresentRefresh_=0;
-    uint64_t replacedPresents_=0;
+    uint64_t namedPresents_=0,replacedPresents_=0;
     int64_t lastSyncQpc_=0;
     double refreshQpc_=0,latchMs_=2;
     bool displayLatencyEnabled_=true;

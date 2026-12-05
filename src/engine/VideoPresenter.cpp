@@ -515,7 +515,9 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         const bool vrrCapable = gfx::vrrPresentationAvailable(vrr_);
         // ADL reports FreeSync availability in this mode, without a scanout-active flag.
         const bool vrrActive = (!vrr_.amd && vrrSync_) || vrr_.enabled || vrr_.inVrrMode;
-        if(scanout.samples||scanout.compositionMode>=0)framedoubler::log::info("display-latency",std::format("presentToScanoutP50Ms={:.3f} presentToScanoutP95Ms={:.3f} presentToScanoutMaxMs={:.3f} samples={} replacedAtLeast={} compositionMode={} refreshHz={:.3f} vrrCapable={} vrrActive={} (DXGI frame statistics: Present call to the vblank that showed it, VSync and Automatic DXGI presents; Automatic dates only frames named as shown; compositionMode 0 composed 1 overlay 2 none 3 failure -1 unknown; not a photon measurement)",scanout.p50Ms,scanout.p95Ms,scanout.maxMs,scanout.samples,scanout.replacedAtLeast,scanout.compositionMode,sink_.displayRefreshHz(),vrrCapable,vrrActive));
+        const bool fixedScanout=scanout.namedPresentIds>0&&!vrrActive&&
+            (scanout.compositionMode==1||scanout.compositionMode==2);
+        if(scanout.samples||scanout.compositionMode>=0)framedoubler::log::info("display-latency",std::format("presentToScanoutP50Ms={:.3f} presentToScanoutP95Ms={:.3f} presentToScanoutMaxMs={:.3f} samples={} replacedAtLeast={} namedPresentIds={} fixedScanout={} compositionMode={} refreshHz={:.3f} vrrCapable={} vrrActive={} (DXGI names sampled presents; the display FPS and frame times between them are unavailable here)",scanout.p50Ms,scanout.p95Ms,scanout.maxMs,scanout.samples,scanout.replacedAtLeast,scanout.namedPresentIds,fixedScanout?"observed":"unavailable",scanout.compositionMode,sink_.displayRefreshHz(),vrrCapable,vrrActive));
         const double sampleSeconds = scanoutSampleAt_.time_since_epoch().count() > 0
             ? std::chrono::duration<double>(presentEnd - scanoutSampleAt_).count() : 0;
         scanoutSampleAt_ = presentEnd;
