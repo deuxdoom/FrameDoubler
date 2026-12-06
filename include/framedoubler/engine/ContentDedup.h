@@ -113,6 +113,12 @@ public:
     // moving pictures separately, including genuinely varying game cadence.
     // Held static-screen refreshes do not manufacture new content observations.
     double contentFps() const { const auto period=measuredPeriod();return period > 0 ? 1e7 / double(period) : 0.0; }
+    double confirmedContentFps() const {
+        if (holding_ || rateCount_ < 8) return 0.0;
+        const auto newest = (rateHead_ + kTimes - 1) % kTimes;
+        const auto oldest = (rateHead_ + kTimes - rateCount_) % kTimes;
+        return rateCount_ >= 16 || rateTimes_[newest] - rateTimes_[oldest] >= 5000000 ? contentFps() : 0.0;
+    }
     int64_t intervalHint(int64_t transport) const {
         return std::max(transport, measuredPeriod() > 0 ? measuredPeriod() : transport);
     }

@@ -1,4 +1,5 @@
 #include "framedoubler/pipeline/VfgBackend.h"
+#include "framedoubler/pipeline/VfgDmlBackend.h"
 #include "framedoubler/pipeline/VfgAmpereCompat.h"
 #include "framedoubler/pipeline/FrameBatch.h"
 #include "framedoubler/pipeline/GpuPassUtils.h"
@@ -503,8 +504,16 @@ struct VfgBackend::Impl {
 VfgBackend::VfgBackend():impl_(std::make_unique<Impl>()){}
 VfgBackend::~VfgBackend(){shutdown();}
 
-bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring& root,unsigned width,unsigned height,DXGI_FORMAT format,unsigned multiplier,unsigned quality,bool asynchronousSubmission,bool fastFallback,unsigned mediumFlowResolution){
+bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring& root,unsigned width,unsigned height,DXGI_FORMAT format,unsigned multiplier,unsigned quality,bool asynchronousSubmission,bool fastFallback,unsigned mediumFlowResolution,ID3D12CommandQueue* dmlQueue){
     shutdown();
+    if(dmlQueue&&(quality==1||quality==2)){
+        auto dml=std::make_unique<VfgDmlBackend>();
+        if(dml->initialize(context,dmlQueue,root,width,height,format,multiplier,mediumFlowResolution,quality)){
+            dml_=std::move(dml);
+            return true;
+        }
+        log::warn("vfg","DirectML+HLSL initialization failed; using CUDA VFG");
+    }
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     auto& p=*impl_;
     if(context.adapter().vendorId!=0x10DE||!runtimeAvailable(root)||!width||!height||multiplier<2||multiplier>FrameBatch::Capacity||quality>=engine::kVfgQualityCount||
@@ -681,6 +690,7 @@ bool VfgBackend::adaMediumMemoryFault() const {
 #endif
 }
 bool VfgBackend::created()const{
+    if(dml_)return dml_->created();
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     return impl_->ready;
 #else
@@ -688,6 +698,12 @@ bool VfgBackend::created()const{
 #endif
 }
 bool VfgBackend::capture(ID3D12GraphicsCommandList* list,ID3D12Resource* texture,unsigned parity,CaptureMode mode){
+    if(dml_){
+        using DmlMode=VfgDmlBackend::CaptureMode;
+        const auto dmlMode=mode==CaptureMode::ResetPair?DmlMode::ResetPair:
+            mode==CaptureMode::HistoryOnly?DmlMode::HistoryOnly:DmlMode::ComparePair;
+        return dml_->capture(list,texture,parity,dmlMode);
+    }
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     auto& p=*impl_;if(!p.ready||p.failed.load()||!list||!texture||parity>1)return false;
     const auto desc=texture->GetDesc();if(desc.Width!=p.width||desc.Height!=p.height||desc.Format!=p.format)return false;
@@ -702,7 +718,7 @@ bool VfgBackend::capture(ID3D12GraphicsCommandList* list,ID3D12Resource* texture
     else{std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list->ResourceBarrier(1,&barrier);}
     ++p.inputRevision;return true;
 #else
-    (void)list;(void)texture;(void)parity;(void)comparePrevious;return false;
+    (void)list;(void)texture;(void)parity;(void)mode;return false;
 #endif
 }
 bool VfgBackend::fastReady()const{
@@ -712,7 +728,8 @@ bool VfgBackend::fastReady()const{
     return false;
 #endif
 }
-bool VfgBackend::generate(unsigned parity,unsigned sub,unsigned multiplier,bool reset,bool fast){
+bool VfgBackend::generate(unsigned parity,unsigned sub,unsigned multiplier,bool reset,bool fast,const std::function<void()>& checkpoint){
+    if(dml_)return reset||dml_->generate(parity,sub,multiplier,false,checkpoint);
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     auto& p=*impl_;if(!p.ready||p.failed.load()||parity>1||multiplier<2||multiplier>p.maxMultiplier||sub<1||sub>=multiplier)return false;
     return p.handoff(parity,sub,multiplier,reset,fast);
@@ -721,13 +738,15 @@ bool VfgBackend::generate(unsigned parity,unsigned sub,unsigned multiplier,bool 
 #endif
 }
 VfgBackend::SubmissionState VfgBackend::submissionState(unsigned slot)const{
+    if(dml_)return dml_->failed()?SubmissionState::Failed:SubmissionState::Succeeded;
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     return slot<kOutputs&&!impl_->failed.load()?impl_->states[slot].load():SubmissionState::Failed;
 #else
     (void)slot;return SubmissionState::Failed;
 #endif
 }
-bool VfgBackend::copyOutput(ID3D12GraphicsCommandList* list,ID3D12Resource* texture,unsigned slot){
+bool VfgBackend::copyOutput(ID3D12GraphicsCommandList* list,ID3D12Resource* texture,unsigned slot,bool reset){
+    if(dml_)return dml_->copyOutput(list,texture,slot%2,reset);
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     auto& p=*impl_;if(!p.ready||!list||!texture||slot>=2*(p.maxMultiplier-1))return false;
     const auto desc=texture->GetDesc();if(desc.Width!=p.width||desc.Height!=p.height||desc.Format!=p.format)return false;
@@ -766,6 +785,7 @@ bool VfgBackend::copyOutput(ID3D12GraphicsCommandList* list,ID3D12Resource* text
 #endif
 }
 ID3D12Resource* VfgBackend::shotChangeResults()const{
+    if(dml_)return dml_->shotChangeResults();
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     return impl_->gpuShotChange?impl_->cutResults.Get():nullptr;
 #else
@@ -773,6 +793,7 @@ ID3D12Resource* VfgBackend::shotChangeResults()const{
 #endif
 }
 void VfgBackend::shutdown(){
+    dml_.reset();
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     auto& p=*impl_;p.ready=false;p.stopWorker();
     if(p.cudaContext&&p.cuCtxPushCurrentFn&&p.cuCtxPopCurrentFn){

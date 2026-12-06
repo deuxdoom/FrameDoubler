@@ -1828,6 +1828,23 @@ VPage {
                                 }
                             }
                             VRow {
+                                favoriteKey: "fg.vfg-engine"
+                                helpTopic: "fg-quality"
+                                label: qsTr("VFG 처리 방식")
+                                visible: framedoubler.fgBackendName === "vfg"
+                                hint: ![1, 2].includes(framedoubler.vfgQuality) ? qsTr("DirectML + HLSL은 보통과 높음 품질에서 사용할 수 있습니다.")
+                                      : !framedoubler.vfgDirectMlAvailable ? qsTr("DirectML 구성 요소가 필요합니다. 현재 CUDA를 사용합니다.")
+                                      : framedoubler.vfgDirectMlFallback ? qsTr("DirectML을 시작하지 못해 CUDA로 처리 중입니다.")
+                                      : ""
+                                VSeg {
+                                    objectName: "list-vfg-engine"
+                                    options: [{id: "cuda", label: "CUDA"},
+                                              {id: "dml", label: "DirectML + HLSL", disabled: !framedoubler.vfgDirectMlAvailable}]
+                                    current: framedoubler.vfgDirectMl && framedoubler.vfgDirectMlAvailable && !framedoubler.vfgDirectMlFallback ? "dml" : "cuda"
+                                    onPicked: id => framedoubler.vfgDirectMl = id === "dml"
+                                }
+                            }
+                            VRow {
                                 favoriteKey: "fg.vfg-flow-res"
                                 helpTopic: "fg-quality"
                                 label: qsTr("VFG 흐름 해상도")
@@ -1845,8 +1862,9 @@ VPage {
                                 helpTopic: "fg-quality"
                                 label: qsTr("VFG 自动调控")
                                 visible: framedoubler.fgBackendName === "vfg"
-                                enabled: ([1, 2].includes(framedoubler.vfgQuality) && framedoubler.fgMultiplier === 2)
-                                    || (framedoubler.vfgQuality === 2 && framedoubler.fgMultiplier === 3)
+                                enabled: (!framedoubler.vfgDirectMl || !framedoubler.vfgDirectMlAvailable || framedoubler.vfgDirectMlFallback)
+                                    && (([1, 2].includes(framedoubler.vfgQuality) && framedoubler.fgMultiplier === 2)
+                                        || (framedoubler.vfgQuality === 2 && framedoubler.fgMultiplier === 3))
                                 opacity: enabled ? 1 : 0.5
                                 hint: framedoubler.fgMultiplier === 3
                                     ? qsTr("높음 3배가 밀리면 높음과 보통을 섞어 3배를 유지합니다. VRAM을 약 2GB 더 씁니다.")
@@ -1867,16 +1885,6 @@ VPage {
                                     objectName: "list-fg-anti-flicker"
                                     checked: framedoubler.fgAntiFlicker
                                     onToggled: checked => framedoubler.fgAntiFlicker = checked
-                                }
-                            }
-                            VRow {
-                                favoriteKey: "fg.strict"
-                                helpTopic: "pacing"
-                                label: qsTr("严格补帧节奏")
-                                hint: qsTr("帧同步 · 默认关闭")
-                                VSwitch {
-                                    checked: framedoubler.fgStrict
-                                    onToggled: checked => framedoubler.fgStrict = checked
                                 }
                             }
                             VRow {

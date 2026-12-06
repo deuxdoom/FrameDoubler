@@ -1766,7 +1766,8 @@ bool EnhanceGraph::initVfg()
     if(!fgEnabled_||desc_.frameGenerationBackend!=engine::FrameGenerationBackend::Vfg)return true;
     failedBackend_=engine::FailedBackend::Fg;
     vfgBackend_=std::make_unique<VfgBackend>();
-    if(!vfgBackend_->initialize(context_,desc_.runtimeAbsPath,workW_,workH_,outputFormat(),desc_.fgMultiplier,desc_.vfgQuality,desc_.vfgAsyncSubmission,desc_.vfgFastFallback,desc_.vfgFlowResolution))return false;
+    if(!vfgBackend_->initialize(context_,desc_.runtimeAbsPath,workW_,workH_,outputFormat(),desc_.fgMultiplier,desc_.vfgQuality,
+         desc_.vfgAsyncSubmission,desc_.vfgFastFallback,desc_.vfgFlowResolution,desc_.vfgDirectMl?ring_->queue():nullptr))return false;
     fgCapsAvailable_=true;fgMultiFrameMax_=int(FrameBatch::Capacity)-1;
     return true;
 }
@@ -4284,7 +4285,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
     // seed path already runs a single evaluation.
     const bool reduced=decision==FgDecision::Reduced&&!resetFg;
     out.fgReduced=reduced;
-    out.fgFast=vfgBackend_&&!resetFg&&(decision==FgDecision::Fast||decision==FgDecision::FastForBudget);
+    out.fgFast=vfgBackend_&&!vfgBackend_->directMl()&&!resetFg&&(decision==FgDecision::Fast||decision==FgDecision::FastForBudget);
     out.fgFastForBudget=out.fgFast&&decision==FgDecision::FastForBudget;
     out.fgMixedForBudget=vfgBackend_&&!resetFg&&fgMultiplier==3&&decision==FgDecision::MixedForBudget;
     // A reset has no usable A/B pair. Seed one complete 2X evaluation group;
@@ -4335,10 +4336,13 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
             // GPU producer -> CUDA interpolation -> GPU consumer. No per-frame
             // CPU fence waits/readback; the bounded command ring owns reuse.
             const bool fast=out.fgFast||(out.fgMixedForBudget&&sub!=engine::vfgPrimarySubframe(outputMultiplier));
-            if(!vfgBackend_->generate(parity,sub,resetFg?2u:outputMultiplier,resetFg,fast)){failedBackend_=engine::FailedBackend::Fg;return false;}
+            if(!vfgBackend_->generate(parity,sub,resetFg?2u:outputMultiplier,resetFg,fast,previewCheckpoint)){failedBackend_=engine::FailedBackend::Fg;return false;}
             auto* flist=ring_->acquireNext(slot,st);if(!flist)return false;
-            tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COPY_DEST);
-            if(!vfgBackend_->copyOutput(flist,genFrame_[generatedSlot].Get(),generatedSlot)){failedBackend_=engine::FailedBackend::Fg;return false;}
+            auto* generated=genFrame_[generatedSlot].Get();
+            const bool dml=vfgBackend_->directMl();
+            tracker_.transition(flist,generated,dml?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_COPY_DEST);
+            if(!vfgBackend_->copyOutput(flist,generated,generatedSlot,resetFg)){failedBackend_=engine::FailedBackend::Fg;return false;}
+            if(dml)tracker_.uavBarrier(flist,generated);
             if(!resetFg)composeFgAntiFlicker(flist,generatedSlot,parity,sub,outputMultiplier,vfgBackend_->shotChangeResults(),UINT64(generatedSlot%2)*8u);
             if(crosshairReady&&!resetFg)composeCrosshair(flist,generatedSlot,parity,float(sub)/float(outputMultiplier));
             composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
@@ -4563,7 +4567,7 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s){
     // DLSS allocates multiplier-specific feature/output resources.
     if((desc_.enableNr&&s.nrRuntime!=desc_.nrRuntime)||
        (desc_.enableFg&&(std::max(2u,s.multiplier)!=desc_.fgMultiplier||s.frameGenerationBackend!=desc_.frameGenerationBackend||
-        (desc_.frameGenerationBackend==engine::FrameGenerationBackend::Vfg&&(s.vfgQuality!=desc_.vfgQuality||s.vfgAutoRegulate!=desc_.vfgAutoRegulate||s.vfgFlowResolution!=desc_.vfgFlowResolution))))||
+        (desc_.frameGenerationBackend==engine::FrameGenerationBackend::Vfg&&(s.vfgQuality!=desc_.vfgQuality||s.vfgAutoRegulate!=desc_.vfgAutoRegulate||s.vfgFlowResolution!=desc_.vfgFlowResolution||s.vfgDirectMl!=desc_.vfgDirectMl))))||
        (desc_.enableSr&&(engine::currentVideoSrQuality(s.videoSrQuality)!=desc_.videoSrQuality||
          ((desc_.videoSrQuality==0||(desc_.dualSr&&desc_.dualSrQuality==0))&&s.dlssSrModel!=desc_.dlssSrModel)))||
        (dlaaRequested()&&s.dlssSrModel!=desc_.dlssSrModel)||
@@ -4717,6 +4721,7 @@ void EnhanceGraph::setNrEnabled(bool on)
 ID3D12Fence* EnhanceGraph::contextFence()const{return context_.fence();}
 uint32_t EnhanceGraph::actualFlowPerf()const{return nvof_?nvof_->caps().actualPerfLevel:0;}
 bool EnhanceGraph::vfgFastReady() const { return vfgBackend_&&vfgBackend_->fastReady(); }
+bool EnhanceGraph::vfgDirectMlActive() const { return vfgBackend_&&vfgBackend_->directMl(); }
 bool EnhanceGraph::fgCreated() const
 {
     return (vfgBackend_&&vfgBackend_->created()) || (fgBackend_ && fgBackend_->created());

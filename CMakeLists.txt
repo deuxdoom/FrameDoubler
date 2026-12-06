@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(framedoubler VERSION 3.1.7 LANGUAGES C CXX)
+project(framedoubler VERSION 3.1.8 LANGUAGES C CXX)
 
 # The Windows runtime needs the resource compiler; Linux does not have one.
 if(WIN32)
@@ -55,7 +55,6 @@ endif()
 set(FRAMEDOUBLER_RUNTIME_ROOT "" CACHE PATH "Local NVIDIA runtime root")
 set(FRAMEDOUBLER_FFMPEG_ROOT "" CACHE PATH "vcpkg-installed x64-windows root with FFmpeg (player deps)")
 option(FRAMEDOUBLER_ENABLE_DEINTERLACE "Enable optional LGPL FFmpeg deinterlacing module" ON)
-set(FRAMEDOUBLER_CLIP_TOOLS_ROOT "" CACHE PATH "vcpkg-installed x64-windows root with openh264-enabled FFmpeg (clip tooling only)")
 
 option(FRAMEDOUBLER_ENABLE_EXPERIMENTAL_DLSSNR
   "Enable local-only experimental Feature 18 adapter" OFF)
@@ -71,7 +70,6 @@ include(FrameDoublerShaders)
 # NVIDIA's static NGX core shim (nvsdk_ngx_s*.lib) is built against the
 # static CRT (MT/MTd); match it for the diagnostic tools that link it.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-
 
 # ---------------------------------------------------------------------------
 # Targets grow phase by phase; only what actually compiles is declared.
@@ -178,44 +176,12 @@ add_library(framedoubler_ngx STATIC
 
   # Diagnostic: exercises the Ada multi-frame unlock against the local DLSS-G
   # runtime image without involving NGX (works on any NVIDIA adapter).
-  add_executable(framedoubler_dlssg_unlock_probe tools/dlssg_unlock_probe/main.cpp)
-  target_compile_features(framedoubler_dlssg_unlock_probe PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_dlssg_unlock_probe PRIVATE /utf-8 /WX-)
-  target_compile_definitions(framedoubler_dlssg_unlock_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-  target_link_libraries(framedoubler_dlssg_unlock_probe PRIVATE framedoubler_ngx)
 
   # Diagnostic: exercises the RTX 30 (sm_86) Ampere unlock against the local
   # DLSS-G runtime image without involving NGX (works on any NVIDIA adapter).
-  add_executable(framedoubler_dlssg_ampere_probe tools/dlssg_ampere_probe/main.cpp)
-  target_compile_features(framedoubler_dlssg_ampere_probe PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_dlssg_ampere_probe PRIVATE /utf-8 /WX-)
-  target_compile_definitions(framedoubler_dlssg_ampere_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-  target_link_libraries(framedoubler_dlssg_ampere_probe PRIVATE framedoubler_ngx)
 endif()
 
-add_executable(framedoubler_runtime_probe
-  tools/runtime_probe/main.cpp
-)
-
-# Dolby/DTS endpoint passthrough capability probe (diagnostic, never shipped).
-add_executable(framedoubler_bitstream_probe tools/bitstream_audio_probe/main.cpp)
-target_compile_features(framedoubler_bitstream_probe PRIVATE cxx_std_20)
-target_compile_options(framedoubler_bitstream_probe PRIVATE /utf-8 /WX-)
-target_compile_definitions(framedoubler_bitstream_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-target_link_libraries(framedoubler_bitstream_probe PRIVATE ole32)
-
-# Isolated descriptor/Present diagnosis probe (user directive 2026-09-04 s3).
 # No NGX/FFmpeg/NVOF/WASAPI. Uses PresentBlit shaders for cases F/G.
-add_executable(framedoubler_descriptor_present_probe
-  tools/descriptor_present_probe/main.cpp
-)
-framedoubler_apply_warnings(framedoubler_descriptor_present_probe)
-target_compile_features(framedoubler_descriptor_present_probe PRIVATE cxx_std_20)
-target_compile_definitions(framedoubler_descriptor_present_probe PRIVATE
-  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-  FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-target_link_libraries(framedoubler_descriptor_present_probe PRIVATE d3d12 dxgi)
-add_dependencies(framedoubler_descriptor_present_probe framedoubler_shader_present_blit)
 
 # Presentation scaler check (2026-11-18): drives PresentBlit offscreen and
 # compares the fine path with a CPU model, the old bilinear blit and a
@@ -227,11 +193,6 @@ target_compile_options(framedoubler_present_scaling_tests PRIVATE /utf-8)
 target_compile_definitions(framedoubler_present_scaling_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(framedoubler_present_scaling_tests PRIVATE d3d12 dxgi)
 add_dependencies(framedoubler_present_scaling_tests framedoubler_shader_present_blit)
-framedoubler_apply_warnings(framedoubler_runtime_probe)
-target_compile_features(framedoubler_runtime_probe PRIVATE cxx_std_20)
-target_compile_definitions(framedoubler_runtime_probe PRIVATE
-  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(framedoubler_runtime_probe PRIVATE framedoubler_gfx)
 
 framedoubler_add_compute_shader(framedoubler_shader_parity_encode ParityEncode)
 framedoubler_add_compute_shader(framedoubler_shader_parity_decode ParityDecode)
@@ -248,46 +209,7 @@ if(FRAMEDOUBLER_ENABLE_EXPERIMENTAL_DLSSNR)
   target_compile_features(framedoubler_nvapi_lifetime_tests PRIVATE cxx_std_20)
   target_compile_definitions(framedoubler_nvapi_lifetime_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_link_libraries(framedoubler_nvapi_lifetime_tests PRIVATE framedoubler_ngx)
-  add_executable(framedoubler_nr_harness
-    tools/nr_harness/main.cpp
-    tools/nr_harness/frame_loop.cpp
-    tools/nr_harness/harness_util.cpp
-    tools/nr_harness/parity_compare.cpp
-    tools/nr_harness/sr_test.cpp
-  )
-  framedoubler_apply_warnings(framedoubler_nr_harness)
-  target_compile_features(framedoubler_nr_harness PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_nr_harness PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-    FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-  target_link_libraries(framedoubler_nr_harness PRIVATE framedoubler_gfx framedoubler_ngx framedoubler_parity)
-  add_dependencies(framedoubler_nr_harness framedoubler_shader_test_pattern
-    framedoubler_shader_parity_encode framedoubler_shader_parity_decode)
 
-  # NR stacking probe: several Feature-18 handles on one snippet session.
-  add_executable(framedoubler_nr_probe
-    tools/nr_probe/main.cpp
-    tools/nr_harness/harness_util.cpp
-  )
-  framedoubler_apply_warnings(framedoubler_nr_probe)
-  target_compile_features(framedoubler_nr_probe PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_nr_probe PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-    FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-  target_link_libraries(framedoubler_nr_probe PRIVATE framedoubler_gfx framedoubler_ngx)
-
-  # Phase 6: DLSSG truth harness + WASAPI audio probe.
-  add_executable(framedoubler_fg_harness
-    tools/fg_harness/main.cpp
-    tools/fg_harness/fg_test.cpp
-    tools/fg_harness/audio_test.cpp
-    tools/nr_harness/harness_util.cpp
-  )
-  framedoubler_apply_warnings(framedoubler_fg_harness)
-  target_compile_features(framedoubler_fg_harness PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_fg_harness PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(framedoubler_fg_harness PRIVATE framedoubler_gfx framedoubler_ngx ole32 mmdevapi avrt)
 endif()
 
 # YUV→RGB shader is shared between the media pipeline and the harness.
@@ -430,6 +352,7 @@ add_library(framedoubler_pipeline STATIC
   src/pipeline/SmaaLookupTables.cpp
   src/pipeline/NrInstance.cpp
   src/pipeline/VfgBackend.cpp
+  src/pipeline/VfgDmlBackend.cpp
   src/pipeline/VfgAmpereCompat.cpp
   src/pipeline/VfxSrBackend.cpp
 )
@@ -447,6 +370,25 @@ if(EXISTS "${FRAMEDOUBLER_CUDA_DRIVER_INCLUDE_DIR}/cuda.h")
   target_compile_definitions(framedoubler_pipeline PRIVATE FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS=1)
 endif()
 target_link_libraries(framedoubler_pipeline PUBLIC framedoubler_base framedoubler_gfx d3d12 dxgi dxguid d3dcompiler)
+set(FRAMEDOUBLER_ORT_DML_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/deps/ort-dml" CACHE PATH "ONNX Runtime and DirectML SDK")
+set(FRAMEDOUBLER_VFG_DML_RUNTIME "" CACHE PATH "Directory with the three VFG DirectML runtime DLLs")
+if(EXISTS "${FRAMEDOUBLER_ORT_DML_ROOT}/ort/build/native/include/dml_provider_factory.h" AND
+   EXISTS "${FRAMEDOUBLER_ORT_DML_ROOT}/dml/include/DirectML.h")
+  target_sources(framedoubler_pipeline PRIVATE src/pipeline/VfgEma32OnnxBuilder.cpp src/pipeline/VfgMediumOnnxBuilder.cpp)
+  target_include_directories(framedoubler_pipeline PRIVATE
+    "${FRAMEDOUBLER_ORT_DML_ROOT}/ort/build/native/include" "${FRAMEDOUBLER_ORT_DML_ROOT}/dml/include")
+  target_compile_definitions(framedoubler_pipeline PRIVATE FRAMEDOUBLER_HAS_VFG_DML=1)
+  foreach(shader IN ITEMS VfgDmlPreprocess VfgDmlWindowCrossAttn VfgDmlFlowMidWarp VfgDmlFinalMerge VfgDmlShotChange
+                         VfgDmlMedPreprocess VfgDmlMedMidWarp VfgDmlMedFinalWarp VfgDmlMedWindowAttn VfgDmlMedExactGelu)
+    framedoubler_add_compute_shader(framedoubler_shader_${shader} ${shader})
+    add_dependencies(framedoubler_pipeline framedoubler_shader_${shader})
+  endforeach()
+  if(FRAMEDOUBLER_VFG_DML_RUNTIME)
+    foreach(dll IN ITEMS DirectML.dll onnxruntime.dll onnxruntime_providers_shared.dll)
+      configure_file("${FRAMEDOUBLER_VFG_DML_RUNTIME}/${dll}" "${CMAKE_BINARY_DIR}/lib/vfg-dml/${dll}" COPYONLY)
+    endforeach()
+  endif()
+endif()
 add_dependencies(framedoubler_pipeline framedoubler_shader_color_grade framedoubler_shader_color_detail_reduce framedoubler_shader_color_detail_blur framedoubler_shader_color_detail_apply)
 # Spatial anti-aliasing (#53): FXAA / SMAA / MLAA ported from SAOG0721/Magpie
 # d687997 (source credits are in the shaders). Quality tiers of one
@@ -507,24 +449,6 @@ target_compile_definitions(framedoubler_scene_tests PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_include_directories(framedoubler_scene_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# Standalone scene analyzer tool (phase5 gate expects framedoubler_scene_analyzer.exe).
-if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/libavformat/avformat.h")
-  add_executable(framedoubler_scene_analyzer
-    tools/scene_analyzer/main.cpp
-    src/core/SceneCadenceAnalyzer.cpp
-  )
-  framedoubler_apply_warnings(framedoubler_scene_analyzer)
-  target_compile_options(framedoubler_scene_analyzer PRIVATE /WX-)
-  target_compile_features(framedoubler_scene_analyzer PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_scene_analyzer PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_include_directories(framedoubler_scene_analyzer PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_link_libraries(framedoubler_scene_analyzer PRIVATE framedoubler_media framedoubler_base)
-endif()
-
-# NVOF probe tool (phase5 gate expects framedoubler_nvof_probe.exe).
-set(FRAMEDOUBLER_NVOF_SDK_ROOT "" CACHE PATH "NVIDIA Optical Flow SDK root")
 if(FRAMEDOUBLER_NVOF_SDK_ROOT AND EXISTS "${FRAMEDOUBLER_NVOF_SDK_ROOT}/NvOFInterface/nvOpticalFlowCommon.h")
   # Reusable NVOF D3D12 session (Phase 6 motion guidance for DLSSG).
   add_library(framedoubler_nvof STATIC src/ngx/NvOfSession.cpp)
@@ -536,26 +460,7 @@ if(FRAMEDOUBLER_NVOF_SDK_ROOT AND EXISTS "${FRAMEDOUBLER_NVOF_SDK_ROOT}/NvOFInte
     "${FRAMEDOUBLER_NVOF_SDK_ROOT}/Common/NvOFBase")
   target_link_libraries(framedoubler_nvof PUBLIC framedoubler_base framedoubler_gfx)
 
-  add_executable(framedoubler_nvof_probe tools/nvof_probe/main.cpp)
-
   # s9-A3: table-driven null-argument fault injection for NvOfSession.
-  add_executable(framedoubler_nvof_fault_inject tools/nvof_fault_inject/main.cpp)
-  framedoubler_apply_warnings(framedoubler_nvof_fault_inject)
-  target_compile_options(framedoubler_nvof_fault_inject PRIVATE /WX-)
-  target_compile_features(framedoubler_nvof_fault_inject PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_nvof_fault_inject PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(framedoubler_nvof_fault_inject PRIVATE framedoubler_gfx framedoubler_nvof)
-  framedoubler_apply_warnings(framedoubler_nvof_probe)
-  target_compile_options(framedoubler_nvof_probe PRIVATE /WX-)
-  target_compile_features(framedoubler_nvof_probe PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_nvof_probe PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_include_directories(framedoubler_nvof_probe PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    "${FRAMEDOUBLER_NVOF_SDK_ROOT}/NvOFInterface"
-    "${FRAMEDOUBLER_NVOF_SDK_ROOT}/Common/NvOFBase")
-  target_link_libraries(framedoubler_nvof_probe PRIVATE framedoubler_gfx framedoubler_base)
 endif()
 
 # Resolve FFmpeg before any consumer, including the shared enhancement graph.
@@ -629,19 +534,6 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
     target_link_libraries(framedoubler_media PUBLIC framedoubler_libdovi)
     message(STATUS "libdovi external runtime: ${FRAMEDOUBLER_LIBDOVI_RUNTIME}")
   endif()
-
-  add_executable(framedoubler_media_probe
-    tools/media_probe/main.cpp
-    tools/nr_harness/harness_util.cpp
-  )
-  framedoubler_apply_warnings(framedoubler_media_probe)
-  target_compile_options(framedoubler_media_probe PRIVATE /WX-)
-  target_compile_features(framedoubler_media_probe PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_media_probe PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-    FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-  target_link_libraries(framedoubler_media_probe PRIVATE framedoubler_media framedoubler_gfx framedoubler_ngx framedoubler_parity psapi)
-  add_dependencies(framedoubler_media_probe framedoubler_shader_yuv_to_rgb)
 
   # framedoubler_sinks: product output sinks (Playbook R3). First member is the
   # WASAPI audio sink extracted verbatim from player_probe; D3D12PresentSink
@@ -766,9 +658,6 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
   # Matching FFmpeg imports and external libdovi propagate through framedoubler_media.
   target_link_libraries(framedoubler_sources PRIVATE d3d11 windowsapp dwmapi)
 
-
-
-
   add_executable(framedoubler_source_tests
     tests/integration/MediaFileSourceTests.cpp
   )
@@ -851,29 +740,6 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
 
   add_executable(framedoubler_repair_parameter_tests tests/integration/RepairParameterTests.cpp)
   add_executable(framedoubler_image_dimension_tests tests/integration/ImageDimensionTests.cpp)
-  add_executable(framedoubler_capture_color_probe tools/capture_color_probe/main.cpp)
-  add_executable(framedoubler_capture_copy_bench tools/capture_copy_bench/main.cpp)
-  target_compile_features(framedoubler_capture_copy_bench PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_capture_copy_bench PRIVATE /utf-8 /WX-)
-  target_compile_definitions(framedoubler_capture_copy_bench PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-  target_link_libraries(framedoubler_capture_copy_bench PRIVATE framedoubler_engine)
-  add_executable(framedoubler_decode_profile_probe tools/decode_profile_probe/main.cpp)
-  target_compile_features(framedoubler_decode_profile_probe PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_decode_profile_probe PRIVATE /utf-8 /WX-)
-  target_compile_definitions(framedoubler_decode_profile_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-  target_link_libraries(framedoubler_decode_profile_probe PRIVATE d3d12 dxgi dxguid)
-  # Custom (Dolby Vision profile 5): runs the shipped YuvToLinearRgb.dxil over a
-  # decoded frame with the player's own root constants and dumps the working
-  # signal, so the profile-5 colour conversion can be diffed against an
-  # independent reference decode instead of being taken on trust.
-  add_executable(framedoubler_dovi_p5_probe tools/dovi_p5_probe/main.cpp)
-  target_compile_features(framedoubler_dovi_p5_probe PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_dovi_p5_probe PRIVATE /utf-8 /WX-)
-  target_compile_definitions(framedoubler_dovi_p5_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE
-    FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-  target_include_directories(framedoubler_dovi_p5_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${FFMPEG_INCLUDE_DIRS})
-  target_link_libraries(framedoubler_dovi_p5_probe PRIVATE d3d12 dxgi dxguid ${FFMPEG_LIBRARIES})
-  add_dependencies(framedoubler_dovi_p5_probe framedoubler_shader_yuv_to_rgb)
 # Everything that touches media headers (NetworkInput, Dovi, the audio tests) needs these.
 # Upstream relies on its own build environment exporting them; we add them globally.
 include_directories(${FFMPEG_INCLUDE_DIRS})
@@ -988,14 +854,6 @@ include_directories(${FFMPEG_INCLUDE_DIRS})
   target_compile_features(framedoubler_iec61937_probe_tests PRIVATE cxx_std_20)
   target_compile_definitions(framedoubler_iec61937_probe_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
   target_link_libraries(framedoubler_iec61937_probe_tests PRIVATE framedoubler_sinks)
-  if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/libavcodec/avcodec.h")
-    add_executable(framedoubler_bitstream_audio_test tools/bitstream_audio_test/main.cpp)
-    target_compile_features(framedoubler_bitstream_audio_test PRIVATE cxx_std_20)
-    target_compile_options(framedoubler_bitstream_audio_test PRIVATE /utf-8 /WX-)
-    target_compile_definitions(framedoubler_bitstream_audio_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-    target_include_directories(framedoubler_bitstream_audio_test PRIVATE ${FFMPEG_INCLUDE_DIRS})
-    target_link_libraries(framedoubler_bitstream_audio_test PRIVATE framedoubler_sinks framedoubler_base ${FFMPEG_LIBRARIES})
-  endif()
   add_executable(framedoubler_audio_waveform_tests tests/integration/AudioWaveformTests.cpp)
   target_compile_features(framedoubler_audio_waveform_tests PRIVATE cxx_std_20)
   target_compile_definitions(framedoubler_audio_waveform_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -1021,24 +879,12 @@ include_directories(${FFMPEG_INCLUDE_DIRS})
   target_compile_definitions(framedoubler_capture_compressed_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_include_directories(framedoubler_capture_compressed_tests PRIVATE ${FFMPEG_INCLUDE_DIRS})
   target_link_libraries(framedoubler_capture_compressed_tests PRIVATE framedoubler_sources framedoubler_gfx ${FFMPEG_LIBRARIES})
-  add_executable(framedoubler_magewell_probe tools/magewell_probe/main.cpp)
-  target_compile_features(framedoubler_magewell_probe PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_magewell_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-  target_link_libraries(framedoubler_magewell_probe PRIVATE framedoubler_sources)
   add_executable(framedoubler_magewell_frame_pump_tests tests/unit/MagewellFramePumpTests.cpp)
   target_compile_features(framedoubler_magewell_frame_pump_tests PRIVATE cxx_std_20)
   target_include_directories(framedoubler_magewell_frame_pump_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/source)
-  add_executable(framedoubler_stream_decode_bench tools/stream_decode_bench/main.cpp)
-  target_compile_features(framedoubler_stream_decode_bench PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_stream_decode_bench PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-  target_include_directories(framedoubler_stream_decode_bench PRIVATE ${FFMPEG_INCLUDE_DIRS})
-  target_link_libraries(framedoubler_stream_decode_bench PRIVATE framedoubler_sources ${FFMPEG_LIBRARIES} d3d12 dxgi)
   add_executable(framedoubler_yuy2_color_tests tests/integration/Yuy2ColorTests.cpp)
   target_compile_features(framedoubler_yuy2_color_tests PRIVATE cxx_std_20)
   target_link_libraries(framedoubler_yuy2_color_tests PRIVATE framedoubler_engine)
-  target_compile_features(framedoubler_capture_color_probe PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_capture_color_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-  target_link_libraries(framedoubler_capture_color_probe PRIVATE framedoubler_engine)
   target_compile_features(framedoubler_image_dimension_tests PRIVATE cxx_std_20)
   target_include_directories(framedoubler_image_dimension_tests PRIVATE ${FFMPEG_INCLUDE_DIRS})
   target_compile_definitions(framedoubler_image_dimension_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN FRAMEDOUBLER_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -1362,78 +1208,10 @@ add_executable(framedoubler_sr_reconstruction_tests tests/integration/SrReconstr
   add_executable(framedoubler_nr_reuse_quality_probe tests/integration/NrReuseQualityProbe.cpp)
   target_compile_features(framedoubler_nr_reuse_quality_probe PRIVATE cxx_std_20)
   target_link_libraries(framedoubler_nr_reuse_quality_probe PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_dynamic_size_experiment tests/perf/NrDynamicSizeExperiment.cpp)
-  target_compile_features(framedoubler_nr_dynamic_size_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_dynamic_size_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_dynamic_size_experiment PRIVATE framedoubler_ngx)
 
-  add_executable(framedoubler_nr_model_preset_experiment tests/perf/NrModelPresetExperiment.cpp)
-  target_compile_features(framedoubler_nr_model_preset_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_model_preset_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_model_preset_experiment PRIVATE framedoubler_ngx)
-  add_executable(framedoubler_nr_concurrent_create_experiment tests/perf/NrConcurrentCreateExperiment.cpp)
-  target_compile_features(framedoubler_nr_concurrent_create_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_concurrent_create_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_concurrent_create_experiment PRIVATE framedoubler_ngx)
-  add_executable(framedoubler_nr_rebuild_benchmark tests/perf/NrRebuildBenchmark.cpp)
-  target_compile_features(framedoubler_nr_rebuild_benchmark PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_rebuild_benchmark PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_rebuild_benchmark PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_static_input_experiment tests/perf/NrStaticInputExperiment.cpp)
-  target_compile_features(framedoubler_nr_static_input_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_static_input_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_static_input_experiment PRIVATE framedoubler_engine bcrypt)
-  add_executable(framedoubler_nr_paused_residual_experiment tests/perf/NrPausedResidualExperiment.cpp)
-  target_compile_features(framedoubler_nr_paused_residual_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_paused_residual_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_paused_residual_experiment PRIVATE framedoubler_engine bcrypt)
-  add_executable(framedoubler_paused_present_experiment tests/perf/PausedPresentExperiment.cpp)
-  target_compile_features(framedoubler_paused_present_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_paused_present_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_paused_present_experiment PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_gpu_competition_load tests/perf/NrGpuCompetitionLoad.cpp)
-  target_compile_features(framedoubler_nr_gpu_competition_load PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_gpu_competition_load PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_gpu_competition_load PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_recent_cache_experiment tests/perf/NrRecentCacheExperiment.cpp)
-  add_executable(framedoubler_nr_prewarm_experiment tests/perf/NrPrewarmExperiment.cpp)
-  target_compile_features(framedoubler_nr_prewarm_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_prewarm_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_prewarm_experiment PRIVATE framedoubler_engine)
-  add_executable(framedoubler_ngx_compute_queue_experiment tests/perf/NgxComputeQueueExperiment.cpp)
-  target_compile_features(framedoubler_ngx_compute_queue_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_ngx_compute_queue_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_ngx_compute_queue_experiment PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_graph_queue_experiment tests/perf/NrGraphQueueExperiment.cpp)
-  target_compile_features(framedoubler_nr_graph_queue_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_graph_queue_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_graph_queue_experiment PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_mixed_resolution_experiment tests/perf/NrMixedResolutionExperiment.cpp)
-  target_compile_features(framedoubler_nr_mixed_resolution_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_mixed_resolution_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_mixed_resolution_experiment PRIVATE framedoubler_engine)
   add_executable(framedoubler_nr_auto_controller_tests tests/perf/AutoNrControllerTests.cpp)
   target_compile_features(framedoubler_nr_auto_controller_tests PRIVATE cxx_std_20)
   target_include_directories(framedoubler_nr_auto_controller_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  add_executable(framedoubler_nr_auto_pool_experiment tests/perf/NrAutoPoolExperiment.cpp)
-  target_compile_features(framedoubler_nr_auto_pool_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_auto_pool_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_auto_pool_experiment PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_letterbox_experiment tests/perf/NrLetterboxExperiment.cpp)
-  target_compile_features(framedoubler_nr_letterbox_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_letterbox_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_letterbox_experiment PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_queue_migration_experiment tests/perf/NrQueueMigrationExperiment.cpp)
-  target_compile_features(framedoubler_nr_queue_migration_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_queue_migration_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_queue_migration_experiment PRIVATE framedoubler_engine)
-  add_executable(framedoubler_nr_export_pipeline_experiment tests/perf/NrExportPipelineExperiment.cpp)
-  target_compile_features(framedoubler_nr_export_pipeline_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_export_pipeline_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_export_pipeline_experiment PRIVATE framedoubler_engine)
-  target_compile_features(framedoubler_nr_recent_cache_experiment PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_nr_recent_cache_experiment PRIVATE /utf-8)
-  target_link_libraries(framedoubler_nr_recent_cache_experiment PRIVATE framedoubler_engine bcrypt)
   add_executable(framedoubler_nr_core_cache_contract_tests tests/perf/NrCoreCacheContractTests.cpp)
   target_compile_features(framedoubler_nr_core_cache_contract_tests PRIVATE cxx_std_20)
   target_compile_options(framedoubler_nr_core_cache_contract_tests PRIVATE /utf-8)
@@ -1450,7 +1228,6 @@ add_executable(framedoubler_sr_reconstruction_tests tests/integration/SrReconstr
   target_compile_definitions(framedoubler_repair_fg_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN FRAMEDOUBLER_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(framedoubler_repair_fg_tests PRIVATE framedoubler_pipeline framedoubler_sinks framedoubler_nvof)
 
-  # Headless quality-core runner (Playbook R3.3): the phase5 gate's quality
   # FrameDoubler (todo P3-2): PushFPS automatic HUD detection, pure CPU code and its tests.
   add_executable(framedoubler_fd_hud_still_tests tests/unit/FdHudStillTests.cpp)
   target_compile_features(framedoubler_fd_hud_still_tests PRIVATE cxx_std_20)
@@ -1656,84 +1433,10 @@ target_link_options(framedoubler_hdr_tuning_tests PRIVATE /STACK:33554432)
   target_compile_features(framedoubler_hw_import_image_tests PRIVATE cxx_std_20)
   target_compile_definitions(framedoubler_hw_import_image_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_link_libraries(framedoubler_hw_import_image_tests PRIVATE framedoubler_engine)
-  # Headless export harness: verifies the frame-timestamp policy (tail snap,
-  # dropped-sample gap fill, hard refusal) without the GUI.
-  add_executable(framedoubler_export_probe tools/export_probe/main.cpp)
-  target_compile_features(framedoubler_export_probe PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_export_probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-  target_link_libraries(framedoubler_export_probe PRIVATE framedoubler_engine)
   target_compile_features(framedoubler_hdr_color_tests PRIVATE cxx_std_20)
   target_compile_definitions(framedoubler_hdr_color_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_link_libraries(framedoubler_hdr_color_tests PRIVATE framedoubler_engine)
 
-  # matrix executes through the shared product libraries only.
-  add_executable(framedoubler_quality_probe
-    tools/quality_probe/main.cpp
-    tools/nr_harness/harness_util.cpp
-  )
-  framedoubler_apply_warnings(framedoubler_quality_probe)
-  target_compile_options(framedoubler_quality_probe PRIVATE /WX-)
-  target_compile_features(framedoubler_quality_probe PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_quality_probe PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-    FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-  target_include_directories(framedoubler_quality_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_link_libraries(framedoubler_quality_probe PRIVATE
-    framedoubler_pipeline framedoubler_sources framedoubler_media framedoubler_ngx framedoubler_nvof framedoubler_sinks
-    ${FFMPEG_LIBRARIES} psapi dxgi shell32)
-  add_dependencies(framedoubler_quality_probe
-    framedoubler_shader_yuv_to_rgb framedoubler_shader_parity_encode
-    framedoubler_shader_parity_decode framedoubler_shader_scale_blit
-    framedoubler_shader_nv12_upload framedoubler_shader_nvof_densify)
-
-  # UI migration guard: per-frame output hashes for fixed stage configurations.
-  add_executable(framedoubler_chain_hash_probe tools/chain_hash_probe/main.cpp)
-  target_compile_features(framedoubler_chain_hash_probe PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_chain_hash_probe PRIVATE /WX-)
-  target_compile_definitions(framedoubler_chain_hash_probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_include_directories(framedoubler_chain_hash_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_link_libraries(framedoubler_chain_hash_probe PRIVATE
-    framedoubler_pipeline framedoubler_sources framedoubler_media framedoubler_ngx framedoubler_nvof framedoubler_sinks
-    ${FFMPEG_LIBRARIES} dxgi shell32)
-  add_dependencies(framedoubler_chain_hash_probe framedoubler_quality_probe)
-
-  # Phase 6 realtime engine probe: decode -> SR -> NR -> NVOF -> DLSSG -> present.
-  if(FRAMEDOUBLER_ENABLE_EXPERIMENTAL_DLSSNR AND EXISTS "${FRAMEDOUBLER_NVOF_SDK_ROOT}/NvOFInterface/nvOpticalFlowCommon.h")
-    add_executable(framedoubler_player_probe
-      tools/player_probe/main.cpp
-      tools/nr_harness/harness_util.cpp
-    )
-    framedoubler_apply_warnings(framedoubler_player_probe)
-    target_compile_options(framedoubler_player_probe PRIVATE /WX-)
-    target_compile_features(framedoubler_player_probe PRIVATE cxx_std_20)
-    target_compile_definitions(framedoubler_player_probe PRIVATE
-      UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-      FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
-    target_link_libraries(framedoubler_player_probe PRIVATE
-      framedoubler_media framedoubler_gfx framedoubler_ngx framedoubler_nvof framedoubler_parity framedoubler_sinks framedoubler_pipeline
-      ${FFMPEG_LIBRARIES} psapi ole32 mmdevapi avrt)
-    add_dependencies(framedoubler_player_probe
-      framedoubler_shader_yuv_to_rgb framedoubler_shader_parity_encode
-      framedoubler_shader_parity_decode framedoubler_shader_scale_blit framedoubler_shader_nv12_upload
-      framedoubler_shader_present_blit framedoubler_shader_nvof_densify)
-  endif()
-endif()
-
-# Clip generator: links the openh264-enabled toolchain FFmpeg ONLY.
-if(FRAMEDOUBLER_CLIP_TOOLS_ROOT AND EXISTS "${FRAMEDOUBLER_CLIP_TOOLS_ROOT}/include/libavcodec/avcodec.h")
-  add_executable(framedoubler_clip_gen tools/clip_generator/main.cpp)
-  framedoubler_apply_warnings(framedoubler_clip_gen)
-  target_compile_options(framedoubler_clip_gen PRIVATE /WX-)
-  target_compile_features(framedoubler_clip_gen PRIVATE cxx_std_20)
-  target_compile_definitions(framedoubler_clip_gen PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_include_directories(framedoubler_clip_gen PRIVATE "${FRAMEDOUBLER_CLIP_TOOLS_ROOT}/include")
-  target_link_directories(framedoubler_clip_gen PRIVATE "${FRAMEDOUBLER_CLIP_TOOLS_ROOT}/lib")
-  target_link_libraries(framedoubler_clip_gen PRIVATE
-    framedoubler_base
-    "${FRAMEDOUBLER_CLIP_TOOLS_ROOT}/lib/avcodec.lib"
-    "${FRAMEDOUBLER_CLIP_TOOLS_ROOT}/lib/avformat.lib"
-    "${FRAMEDOUBLER_CLIP_TOOLS_ROOT}/lib/avutil.lib")
 endif()
 
 # Layered protection overlays require a modern Windows compatibility manifest.

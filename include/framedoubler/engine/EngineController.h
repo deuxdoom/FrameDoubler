@@ -119,6 +119,9 @@ struct PlayerSnapshot {
     uint64_t seekRequested=0,seekPresented=0;double seekTarget=0;
     double position=0,duration=0,fps=0,lateMs=0,lateP95Ms=0;
     double nominalSourceFps=0;
+    double captureFgSourceFps=0;
+    uint64_t captureFgSourceRevision=0;
+    bool vfgDirectMlActive=false;
     // Source geometry for the UI: coded size and the container's display aspect
     // ratio (0 = use coded size). Known at open time, before the first frame.
     uint32_t sourceWidth=0,sourceHeight=0;

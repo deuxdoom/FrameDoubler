@@ -343,6 +343,10 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const bool on = p.value(QStringLiteral("vfgAutoRegulate")).toBool();
             if (s.vfgAutoRegulate != on) { s.vfgAutoRegulate = on; changed = true; }
         }
+        if (p.contains(QStringLiteral("vfgDirectMl"))) {
+            const bool on = p.value(QStringLiteral("vfgDirectMl")).toBool();
+            if (s.vfgDirectMl != on) { s.vfgDirectMl = on; changed = true; }
+        }
         if (p.contains(QStringLiteral("vfgFlowResolution"))) {
             const uint32_t r = uint32_t(std::max(0, p.value(QStringLiteral("vfgFlowResolution")).toInt()));
             if (engine::validVfgFlowResolution(r) && s.vfgFlowResolution != r) { s.vfgFlowResolution = r; changed = true; }
@@ -670,7 +674,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                     impl_->netLossNoticeAt = now;
                 }
             }
-            // 「自动」倍率：每个会话进入播放后决定一次（见 applyFgAutoMultiplier）。
             maybeApplyFgAutoMultiplier();
             emit snapshotChanged();
         }

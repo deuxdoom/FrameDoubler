@@ -527,6 +527,7 @@ struct EnhancementSettings {
     // chosen one would miss its refresh or the budget (LivePresentationTiming.h).
     // A global control kept in shell preferences.
     bool vfgAutoRegulate=false;
+    bool vfgDirectMl=false;
     // UI "VFG 흐름 해상도" (from Veyra 2.2.3): the Medium model's flow short edge, see
     // kDefaultVfgFlowResolution. A global control kept in shell preferences.
     uint32_t vfgFlowResolution=kDefaultVfgFlowResolution;
@@ -628,6 +629,7 @@ struct EnhancementSettings {
             active.fgMotionRefine=defaults.fgMotionRefine;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Dlss))active.dlssgLite=defaults.dlssgLite;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Vfg))active.vfgAutoRegulate=defaults.vfgAutoRegulate;
+        if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Vfg&&(vfgQuality==1||vfgQuality==2)))active.vfgDirectMl=defaults.vfgDirectMl;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Vfg&&vfgUsesMedium(vfgQuality)))
             active.vfgFlowResolution=defaults.vfgFlowResolution;
         if(!(multiplier>1))active.fgAntiFlicker=defaults.fgAntiFlicker;

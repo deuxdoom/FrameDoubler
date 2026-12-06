@@ -159,6 +159,7 @@ struct EnhanceGraphDesc {
     uint32_t vfgQuality=1;
     bool vfgAsyncSubmission=false; // preview-only; export retains synchronous SDK verdicts
     bool vfgAutoRegulate=false;
+    bool vfgDirectMl=false;
     bool vfgFastFallback=false; // Live capture can also load the next faster VFG model.
     uint32_t vfgFlowResolution=engine::kDefaultVfgFlowResolution;
     bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), graph frame generation only
@@ -894,6 +895,7 @@ public:
     void setFgEnabled(bool on) { fgEnabled_ = on && !desc_.stillImage; }
     bool fgCreated() const;
     bool vfgFastReady() const;
+    bool vfgDirectMlActive() const;
     engine::FailedBackend failedBackend() const { return failedBackend_; }
 
 private:

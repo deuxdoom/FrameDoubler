@@ -1,6 +1,7 @@
 // QML bridge: FrameGeneration responsibilities.
 #include "framedoubler/engine/DisplayFgBudget.h"
 #include "../QmlPlayerBridge_p.h"
+#include "framedoubler/pipeline/VfgDmlBackend.h"
 
 namespace framedoubler::ui {
 // --- frame generation --------------------------------------------------------
@@ -170,6 +171,27 @@ void QmlPlayerBridge::setDlssgLite(bool value) {
     emit settingsChanged();
 }
 bool QmlPlayerBridge::vfgAutoRegulate() const { return settings().vfgAutoRegulate; }
+bool QmlPlayerBridge::vfgDirectMl() const { return settings().vfgDirectMl; }
+void QmlPlayerBridge::setVfgDirectMl(bool value) {
+    auto s = settings();
+    if (s.vfgDirectMl == value || (value && !vfgDirectMlAvailable())) return;
+    s.vfgDirectMl = value;
+    if (!impl_->commit(std::move(s))) { emit notice(tr("引擎拒绝本次修改，设置已恢复"), true); return; }
+    impl_->prefs[QStringLiteral("vfgDirectMl")] = value;
+    if (!impl_->savePrefs()) emit notice(tr("设置无法保存，请检查配置目录是否可写"), true);
+    emit settingsChanged();
+}
+bool QmlPlayerBridge::vfgDirectMlAvailable() const {
+    const auto root = runtime::localRuntimeDirectory().wstring();
+    const auto quality = vfgQuality();
+    return quality == 1 ? pipeline::VfgDmlBackend::mediumRuntimeAvailable(root)
+         : quality == 2 && pipeline::VfgDmlBackend::runtimeAvailable(root);
+}
+bool QmlPlayerBridge::vfgDirectMlFallback() const {
+    const auto& s = impl_->snapshot;
+    return s.running && s.frames && !s.applying && s.applied.multiplier > 1 && s.applied.vfgDirectMl &&
+           s.applied.frameGenerationBackend == engine::FrameGenerationBackend::Vfg && !s.vfgDirectMlActive;
+}
 void QmlPlayerBridge::setVfgAutoRegulate(bool value) {
     auto s = settings();
     if (s.vfgAutoRegulate == value) return;
@@ -381,98 +403,44 @@ void QmlPlayerBridge::applyPresentation() {
 }
 
 
-namespace {
-double fgAutoTargetRate(const engine::PresentationSettings& effective,
-                               const engine::PresentationSettings& requested,
-                               double reportedRefreshHz) {
-    // 引擎解析过的有效值优先（跟随显示器时那里已经是真实 Hz）。
-    if (effective.outputRate == engine::OutputRateMode::Custom ||
-        effective.outputRate == engine::OutputRateMode::FollowDisplay)
-        return effective.customFps;
-    // 打开片源之前引擎还没解析过，用待下发的请求值。
-    if (requested.outputRate == engine::OutputRateMode::Custom)
-        return requested.customFps;
-    if (requested.outputRate == engine::OutputRateMode::FollowDisplay)
-        return requested.customFps > 0.01 ? requested.customFps : reportedRefreshHz;
-    // 两处都说「关闭」：按显示器实际刷新率算。
-    return reportedRefreshHz;
-}
-} // namespace
-
 void QmlPlayerBridge::maybeApplyFgAutoMultiplier() {
     const auto& s = impl_->snapshot;
-    if (!s.running || s.sessionId == 0) return;
-    // 本会话已经决定过：不再动。会话号变化才重新算。
-    if (impl_->fgAutoSession == s.sessionId) return;
-    if (!impl_->chain.fgAutoMultiplier) { impl_->fgAutoSession = s.sessionId; return; }
+    if (!s.running || !s.sessionId) return;
+    if (!impl_->chain.fgAutoMultiplier || !fgAutoMultiplierAvailable()) {
+        impl_->fgAutoSession = 0;
+        return;
+    }
+    const auto content = s.capture ? settings().content : engine::ContentRate::Transport;
+    if (impl_->fgAutoSession == s.sessionId && impl_->fgAutoContent == content) return;
     const auto backend = settings().frameGenerationBackend;
-    if (!fgAutoMultiplierAvailable()) { impl_->fgAutoSession = s.sessionId; return; }
-    // 补帧节点不存在才放弃；节点存在但被关着必须继续决策 —— 上一个片源可能按规则
-    // 把补帧关掉了（源帧率超过上限），下一个低帧率片源要能重新打开它。
-    const auto* node = impl_->chain.firstOf(engine::EffectType::FrameGeneration);
-    if (!node) { impl_->fgAutoSession = s.sessionId; return; }
+    if (!impl_->chain.firstOf(engine::EffectType::FrameGeneration)) return;
 
-    // 目标帧率：输出上限为自定义/跟随显示器时用它的值；关闭时用显示器实际刷新率，
-    // 自动选倍数照常工作（用户 2026-10-24 要求）。
-    const double targetFps = fgAutoTargetRate(s.presentationEffective, s.presentationEffective,
-                                              s.displayFgRefreshHz);
-    if (!(targetFps > 0.01)) {
-        // 显示器刷新率也没拿到：下一帧再试（不擅自改设置）。
-        framedoubler::log::info("fg-auto", std::format("waiting for a target rate cap={} refresh={:.3f}",
-            int(s.presentationEffective.outputRate), s.displayFgRefreshHz));
-        return;
-    }
-    const double sourceFps = s.nominalSourceFps;
-    if (!(sourceFps > 0.01)) {
-        // 源帧率还没就绪：下一帧再试。
-        framedoubler::log::info("fg-auto", std::format("waiting for source rate target={:.3f}", targetFps));
-        return;
-    }
+    const auto& presentation = s.presentationEffective;
+    const double targetFps = presentation.outputRate == engine::OutputRateMode::Off
+        ? s.displayFgRefreshHz : presentation.customFps;
+    // Wait for the current capture policy to establish its input cadence.
+    if (s.capture && (s.applied.content != content || s.captureFgSourceRevision != s.applied.revision)) return;
+    const double sourceFps = s.capture ? s.captureFgSourceFps : s.nominalSourceFps;
+    if (!(sourceFps > 0.01 && targetFps > 0.01)) return;
 
     impl_->fgAutoSession = s.sessionId;
+    impl_->fgAutoContent = content;
     const int before = fgMultiplier();
     const uint64_t session = s.sessionId;
-
-    // 源帧率高于/等于输出上限：补了也显示不出来，关闭补帧。
-    if (sourceFps >= targetFps / engine::kDisplayFgFitTolerance) {
-        framedoubler::log::info("fg-auto", std::format("session={} backend={} source={:.3f} target={:.3f} chosen=off previous={} (source at/above the cap: frame generation off)",
-            session, engine::frameGenerationBackendName(backend), sourceFps, targetFps, before));
-        QTimer::singleShot(0, this, [this, session] {
-            if (impl_->snapshot.sessionId != session) return;
-            if (!impl_->chain.fgAutoMultiplier) return;
-            framedoubler::log::info("fg-auto", std::format("turning frame generation off session={}", session));
-            applyFgMultiplier(1);
-        });
-        return;
-    }
-
-    // 源帧率低于上限：按公式挑档，让它刚好打满上限。
-    const unsigned ceiling = unsigned(std::clamp(fgMaxMultiplier(), 2, 8));
-    const unsigned wanted = engine::displayFgAutoMultiplier(backend, sourceFps, targetFps, ceiling);
-    if (wanted == 0) {
-        framedoubler::log::info("fg-auto", std::format("no usable step backend={} source={:.3f} target={:.3f} ceiling={} (multiplier kept)",
-            engine::frameGenerationBackendName(backend), sourceFps, targetFps, ceiling));
-        return;
-    }
-    const int target = int(wanted);
-    framedoubler::log::info("fg-auto", std::format("session={} backend={} source={:.3f} target={:.3f} ceiling={} chosen={} previous={}",
-        session, engine::frameGenerationBackendName(backend), sourceFps, targetFps, ceiling, target, before));
-    if (before == target && node->enabled) return;
-    QTimer::singleShot(0, this, [this, session, target] {
-        if (impl_->snapshot.sessionId != session) return;
-        if (!impl_->chain.fgAutoMultiplier) return;
-        framedoubler::log::info("fg-auto", std::format("applying {}X session={}", target, session));
+    const unsigned ceiling = unsigned(fgMaxMultiplier());
+    const int target = sourceFps >= targetFps / engine::kDisplayFgFitTolerance ? 1
+        : int(engine::displayFgAutoMultiplier(backend, sourceFps, targetFps, ceiling));
+    framedoubler::log::info("fg-auto", std::format("session={} backend={} content={} source={:.3f} target={:.3f} ceiling={} chosen={} previous={}",
+        session, engine::frameGenerationBackendName(backend), int(content), sourceFps, targetFps, ceiling, target, before));
+    if (target == 0 || before == target) return;
+    QTimer::singleShot(0, this, [this, session, backend, content, before, target] {
+        const auto& current = impl_->snapshot;
+        if (!current.running || current.sessionId != session || !impl_->chain.fgAutoMultiplier ||
+            settings().frameGenerationBackend != backend || fgMultiplier() != before ||
+            (current.capture && settings().content != content)) return;
         applyFgMultiplier(target);
     });
 }
-
-// 自动选择倍率 的运行时决策（用户 2026-10-24 定稿）。
-// 开关关闭：完全按作者原版逻辑，倍率就是用户选的那个数字档，这里什么都不做。
-// 开关开启：
-//   · 源帧率低于输出上限 → 按公式挑档（ceil(上限 ÷ (源帧率×1.02))，档位向上取）
-//   · 源帧率高于/等于输出上限 → 关闭补帧（节点 enabled=false，开关也跟着关）
-//   · 输出上限为「关闭」→ 用显示器实际刷新率当目标，照样自动选
-// 只在每个会话首次进入播放时算一次：改倍率要重建 GPU 管线，播放中改会卡顿。
 
 void QmlPlayerBridge::setFgAutoMultiplier(bool value) {
     if (!fgAutoMultiplierAvailable()) {
@@ -505,13 +473,6 @@ void QmlPlayerBridge::setFgAutoMultiplier(bool value) {
         value ? " (session decision reset)" : " (author-default multiplier logic)"));
     emit settingsChanged(); emitChainChanged();
 }
-
-// 目标帧率：输出上限 = 自定义/跟随显示器 时用它的值，关闭时用显示器实际刷新率。
-// 打开片源之前也要能算（那时 snapshot 还没有本会话的数据），所以两个入口共用它：
-// 一个读引擎已解析的 snapshot，一个读待下发的 presentation + 最近一次上报的刷新率。
-
-// 打开片源之前先把倍率定下来，避开播放中重建管线导致的 ~2 秒卡顿。
-// sourceFps 来自容器/DASH 元数据；拿不到就返回 false，由首帧后的决策兜底。
 
 void QmlPlayerBridge::applyFgMultiplier(int multiplier) {
     const auto choices=std::span<const uint32_t>(engine::kFgMultiplierChoices);

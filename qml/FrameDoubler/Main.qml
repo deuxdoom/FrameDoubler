@@ -1232,7 +1232,7 @@ Window {
         // After start-up, as a click would be: the pro page has already opened on its own tab.
         if (root.test.tab !== undefined) Qt.callLater(() => proPage.tab = root.test.tab)
         if (root.test.section !== undefined) settingsPage.section = root.test.section
-        // Test switch --fg <backend>[:<multiplier>][:q<vfgQuality>][:dedup[N]], e.g. vfg:2:q2:dedup (auto), dedup6 (fixed 60->30).
+        // Test switch --fg <backend>[:<multiplier>][:q<vfgQuality>][:dedup[N]][:auto].
         if (root.test.fg !== undefined) {
             const fg = String(root.test.fg).split(":")
             framedoubler.fgBackendName = fg[0]
@@ -1240,6 +1240,7 @@ Window {
                 if (/^[0-9]+$/.test(token)) framedoubler.fgMultiplier = Number(token)
                 else if (token.startsWith("q")) framedoubler.vfgQuality = Number(token.slice(1))
                 else if (token.startsWith("dedup")) framedoubler.contentRate = Number(token.slice(5) || 1)
+                else if (token === "auto") framedoubler.fgAutoMultiplierEnabled = true
             }
             framedoubler.fgEnabled = true
         }

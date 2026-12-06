@@ -35,11 +35,14 @@ Rectangle {
         property bool shrink: false
         readonly property bool known: value !== "" && value !== "—"
         readonly property alias truncated: cellValue.truncated
+        readonly property int naturalWidth: cellIcon.size + 2 * spacing
+                                            + Math.ceil(cellLabel.implicitWidth) + Math.ceil(cellValue.implicitWidth)
         spacing: 6
         Layout.fillWidth: shrink
-        Layout.minimumWidth: shrink ? Math.min(implicitWidth, cellLabel.implicitWidth + 13 + 2 * spacing + 28) : implicitWidth
-        Layout.maximumWidth: implicitWidth
-        VIcon { name: cell.icon; size: 13; color: cell.known ? cell.tint : Theme.t3; Layout.alignment: Qt.AlignVCenter }
+        Layout.minimumWidth: shrink ? Math.min(naturalWidth, cellIcon.size + 2 * spacing + Math.ceil(cellLabel.implicitWidth) + 28) : naturalWidth
+        Layout.preferredWidth: naturalWidth
+        Layout.maximumWidth: naturalWidth
+        VIcon { id: cellIcon; name: cell.icon; size: 13; color: cell.known ? cell.tint : Theme.t3; Layout.alignment: Qt.AlignVCenter }
         Text {
             id: cellLabel
             text: cell.label
@@ -50,8 +53,9 @@ Rectangle {
         Text {
             id: cellValue
             Layout.fillWidth: cell.shrink
-            Layout.minimumWidth: 0
-            elide: Text.ElideRight
+            Layout.preferredWidth: Math.ceil(implicitWidth)
+            Layout.minimumWidth: cell.shrink ? 0 : Layout.preferredWidth
+            elide: cell.shrink ? Text.ElideRight : Text.ElideNone
             text: cell.known ? cell.value : "—"
             color: cell.known ? cell.valueColor : Theme.t3
             font.family: Theme.fontUi

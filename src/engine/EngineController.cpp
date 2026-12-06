@@ -2155,7 +2155,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     backendRecoveryWarning.clear();
                     const bool preserveWorkingFg=previous.multiplier>1&&requested.multiplier>1&&
                         (previous.frameGenerationBackend!=requested.frameGenerationBackend||previous.multiplier!=requested.multiplier||previous.vfgQuality!=requested.vfgQuality||previous.vfgAutoRegulate!=requested.vfgAutoRegulate||
-                         previous.vfgFlowResolution!=requested.vfgFlowResolution);
+                         previous.vfgFlowResolution!=requested.vfgFlowResolution||previous.vfgDirectMl!=requested.vfgDirectMl);
                     const bool preserveWorkingNr=previous.nr&&requested.nr&&previous.nrRuntime!=requested.nrRuntime;
                     if(accepted&&rebuild){
                         if(!presenter->prepareGraphChange()){finishReset(diagnostics::ResetOutcome::Failed);status(L"设置切换呈现排空失败，已停止",true);break;}
@@ -3908,9 +3908,16 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     snapshot_.srActive=gd.enableSr&&graphStats.srEvaluateCount>0;
                     snapshot_.effectiveVideoSrQuality=graph->effectiveVideoSrQuality();
                     snapshot_.fgActive=options.fg&&graph->fgEnabled()&&measured.flow.counters.fgReadyValid>0;
+                    snapshot_.vfgDirectMlActive=graph->vfgDirectMlActive();
                     snapshot_.crosshairHoldPixels=graph->crosshairHoldPixels();
                     if(transaction&&backendRecoveryWarning.empty()&&nvidiaAdapter)snapshot_.backendWarning.clear();
                     snapshot_.captureHalfRateSuggested=dedupActive&&contentDedup.suggestHalfRate();
+                    if(isCapture){
+                        snapshot_.captureFgSourceRevision=options.settings.revision;
+                        snapshot_.captureFgSourceFps=dedupActive
+                            ? (dedupRevision==options.settings.revision?contentDedup.confirmedContentFps():0.0)
+                            : activeSource->info().averageFps*(halfRate?0.5:1.0);
+                    }
                     snapshot_.flowPerf=graph->actualFlowPerf();snapshot_.contentFps=isCapture&&!legacyCadence&&dedupContent(options.settings.content)&&contentDedup.contentFps()>0?int(std::lround(contentDedup.contentFps())):out.measuredContentRate;
                     snapshot_.nrEvaluated=graphStats.nrEvaluateCount;snapshot_.nvofExecuted=graphStats.nvofExecuteCount;
                     snapshot_.captureReceived=captureStats.received;snapshot_.captureDropped=captureStats.dropped;snapshot_.captureFps=captureStats.callbackFps;snapshot_.captureReadAgeMs=captureStats.readAgeMs;snapshot_.captureAgeMs=liveScheduler?completed.ageMs:captureStats.frameAgeMs;snapshot_.captureAgeP95Ms=ageP95;

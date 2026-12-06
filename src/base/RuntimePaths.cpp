@@ -50,6 +50,12 @@ std::filesystem::path userDataDirectory() {
     return root.empty() ? localDataDirectory() : root / "runtime_local";
 }
 std::filesystem::path logsDirectory() {
+    wchar_t overridePath[32768]{};
+    const DWORD length = GetEnvironmentVariableW(L"FRAMEDOUBLER_LOG_FILE", overridePath, static_cast<DWORD>(std::size(overridePath)));
+    if (length && length < std::size(overridePath)) {
+        const std::filesystem::path file(overridePath);
+        if (file.is_absolute()) return file.parent_path();
+    }
     const auto& root = managedRoot();
     return (root.empty() ? applicationRoot() : root) / "logs";
 }

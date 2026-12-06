@@ -1,10 +1,12 @@
 #pragma once
 #include <d3d12.h>
+#include <functional>
 #include <memory>
 #include <string>
 
 namespace framedoubler::gfx { class D3D12DeviceContext; }
 namespace framedoubler::pipeline {
+class VfgDmlBackend;
 // Public NvVFX 1.3 API. SDK metadata is allocated by NVCVImage.dll; no SDK
 // headers, models or implementation are vendored into the source repository.
 // Borrowed encoded textures stay in the graph's normal FrameLease pool.
@@ -23,8 +25,10 @@ public:
     // mediumFlowResolution: engine::validVfgFlowResolution(), Medium models only.
     bool initialize(gfx::D3D12DeviceContext&,const std::wstring& runtimeRoot,
                     unsigned width,unsigned height,DXGI_FORMAT,unsigned multiplier,unsigned quality,
-                    bool asynchronousSubmission=false,bool fastFallback=false,unsigned mediumFlowResolution=540);
+                    bool asynchronousSubmission=false,bool fastFallback=false,unsigned mediumFlowResolution=540,
+                    ID3D12CommandQueue* dmlQueue=nullptr);
     bool created() const;
+    bool directMl() const { return dml_ != nullptr; }
     bool adaMediumMemoryFault() const;
     // Caller transitions encoded texture to COPY_SOURCE and back to COMMON.
     // Submit this list before generate(). Normal frames never CPU-wait here;
@@ -37,14 +41,15 @@ public:
     // Preview offloads the serial CUDA wait/run/signal to a bounded worker;
     // synchronous/export callers retain the immediate SDK rejection verdict.
     // fast: this pair uses the second effect, see fastReady().
-    bool generate(unsigned parity,unsigned subframe,unsigned multiplier,bool reset,bool fast=false);
+    bool generate(unsigned parity,unsigned subframe,unsigned multiplier,bool reset,bool fast=false,
+                  const std::function<void()>& checkpoint={});
     // A second effect is loaded: a mixed tier's second model, or with fastFallback
     // the next faster model, for pairs the chosen one would finish too late for.
     bool fastReady() const;
     // Poll after the corresponding consumer fence. A submitted copy is not
     // proof that the SDK accepted the generated frame.
     SubmissionState submissionState(unsigned slot) const;
-    bool copyOutput(ID3D12GraphicsCommandList*,ID3D12Resource*,unsigned slot);
+    bool copyOutput(ID3D12GraphicsCommandList*,ID3D12Resource*,unsigned slot,bool reset=false);
     // Test diagnostics only: the shot-change result buffer (null when the SDK's
     // automatic detection is used instead). Between captures it is in
     // D3D12_RESOURCE_STATE_PREDICATION; uint32 layout: cut flag per parity at
@@ -54,5 +59,6 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    std::unique_ptr<VfgDmlBackend> dml_;
 };
 }
