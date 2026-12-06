@@ -86,18 +86,18 @@ flowchart LR
 
 ## 📊 4K60 캡처 성능 비교
 
-FrameDoubler의 평균 지연은 Veyra보다 약 14~16ms 짧았습니다. NR 화질 개선을 끄면 PushFPS보다 약 12ms 짧았고, 켜면 PushFPS와 1ms 이내였습니다. FrameDoubler는 NR 끔·켬 모두 약 60fps를 제출했습니다.
+NR 화질 개선을 켜면 세 앱의 평균 지연이 2.2ms 안쪽이었고, FrameDoubler는 PushFPS보다 0.6ms, Veyra보다 2.2ms 길었습니다. NR을 끄면 FrameDoubler는 Veyra보다 1.4ms 길었고, PushFPS는 5회 중 3회에서 GPU 클럭이 약 1,300MHz에 머물러 평균 지연이 길어졌습니다. Veyra를 FrameDoubler와 같은 CUDA VFG 엔진으로 바꿔 측정하면 FrameDoubler가 약 0.5~0.9ms 짧았습니다. 세 앱 모두 약 60fps를 제출했습니다.
 
-| 지표 | FrameDoubler 3.1.3 측정 빌드 | Veyra 2.2.2 | PushFPS 4.5.9 |
+| 지표 | FrameDoubler 3.1.7 | Veyra 2.2.4 | PushFPS 4.7.1 |
 | --- | ---: | ---: | ---: |
-| 평균 지연 · NR 끔 (ms) | 24.7 (24.2–25.1) | 38.5 (37.0–39.2) | 36.6 (33.6–37.4) |
-| 평균 지연 · NR 켬 (ms) | 30.0 (29.7–30.4) | 45.8 (43.2–47.7) | 29.4 (29.0–29.6) |
-| 평균 제출 프레임률 · NR 끔 (fps) | 59.9 | 59.9 | 58.6 |
-| 평균 제출 프레임률 · NR 켬 (fps) | 60.0 | 59.8 | 59.9 |
+| 평균 지연 · NR 끔 (ms) | 25.8 (25.7–26.2) | 24.5 (24.2–24.9) | 33.2 (25.4–38.6) |
+| 평균 지연 · NR 켬 (ms) | 31.0 (30.7–31.2) | 28.8 (28.4–29.2) | 30.4 (30.4–30.6) |
+| 평균 제출 프레임률 · NR 끔 (fps) | 59.9 | 59.8 | 59.9 |
+| 평균 제출 프레임률 · NR 켬 (fps) | 59.9 | 59.8 | 59.9 |
 
-세 앱 모두 4K60 NV12 캡처에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했습니다. 앱마다 NR 끔·켬을 각각 5회 실행했습니다. 지연은 5회 평균이고 괄호 안은 가장 짧은 회차와 가장 긴 회차입니다. 첫 캡처 10초 이후를 측정했으며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 5회 평균을 소수 첫째 자리까지 표시했습니다.
+세 앱 모두 4K60 NV12 캡처에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했고, 거의 멈춘 GTA VI 캐릭터 선택 메뉴에서 측정했습니다. Veyra는 기본 VFG 엔진(DirectML+HLSL)을 썼습니다. 앱마다 NR 끔·켬을 각각 5회 실행했습니다. 지연은 5회 평균이고 괄호 안은 가장 짧은 회차와 가장 긴 회차입니다. 첫 캡처 10초 이후를 측정했으며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 5회 평균을 소수 첫째 자리까지 표시했습니다.
 
-측정 방법, 오차, 집계 기준, 통계 분석과 30회 전체 결과는 [측정 보고서(PDF)](docs/benchmark/FrameDoubler-3.1.3-4K60-benchmark-ko.pdf)에 정리했습니다([영어판](docs/benchmark/FrameDoubler-3.1.3-4K60-benchmark-en.pdf)). [원자료와 계산 스크립트(ZIP, 8.8MB)](docs/benchmark/FrameDoubler-3.1.3-4K60-benchmark-data.zip)로 같은 숫자를 직접 다시 계산할 수 있습니다.
+측정 방법, 오차, 집계 기준, 통계 분석, GPU 클럭 기록, Veyra CUDA 엔진 보조 측정과 40회 전체 결과는 [측정 보고서(PDF)](docs/benchmark/FrameDoubler-3.1.7-4K60-benchmark-ko.pdf)에 정리했습니다([영어판](docs/benchmark/FrameDoubler-3.1.7-4K60-benchmark-en.pdf)). [원자료와 계산 스크립트(ZIP, 11.8MB)](docs/benchmark/FrameDoubler-3.1.7-4K60-benchmark-data.zip)로 같은 숫자를 직접 다시 계산할 수 있습니다.
 
 ---
 
