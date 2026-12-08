@@ -67,6 +67,7 @@ public:
         return *base+p95(fg_,now,20000000).value_or(0);
     }
     std::optional<double> baseCost(int64_t now)const{return p95(base_,now,10000000);}
+    std::optional<double> fgCost(int64_t now)const{return p95(fg_,now,20000000);}
     // A/B interpolation needs B first; enhancement of B is additional work.
     // Schedule its measured base cost before the subframe cadence, bounded to
     // one source interval. Sample before submitting this pair, never at ready.

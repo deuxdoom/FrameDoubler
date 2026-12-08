@@ -32,6 +32,7 @@
 #include "framedoubler/engine/CaptureReconnectBudget.h"
 #include "framedoubler/engine/DisplayFgBudget.h"
 #include "framedoubler/engine/AdaptiveFgMultiplier.h"
+#include "framedoubler/engine/FgCostCap.h"
 #include "framedoubler/engine/FramePacingRepair.h"
 #include "framedoubler/source/MediaFileSource.h"
 #include "framedoubler/source/CaptureCardSource.h"
@@ -1183,6 +1184,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             LiveCapturePacer capturePacer;
             bool capturePacerActive=false;
             FgCostSettling vfgCostSettling;
+            // Live multiplier the GPU sustains. Costs of pairs before a change are
+            // not samples for the new multiplier (1 s bound).
+            FgCostCap fgCostCap;bool fgCostCapPending=false;uint64_t fgCostCapFirstSource=0;int64_t fgCostCapChangedAt=0;
             double vfgChosenFgMs=0,vfgFastFgMs=0;uint64_t vfgFastPairs=0,vfgFastBudgetPairs=0,vfgChosenPairs=0;int64_t vfgChosenAt=0,nextVfgFastLog=0;
             double vfgMixedFgMs=0;
             uint64_t vfgMixedPairs=0;
@@ -1372,7 +1376,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // recovery and a live VFG pair settling after a long skip
                     // (FgCostSettling) are warmup samples.
                     const bool currentCost=batch.batch.identity.settingsRevision==fgBudgetRevision&&
-                        watch.presentationGeneration==presentationGeneration.load();
+                        watch.presentationGeneration==presentationGeneration.load()&&
+                        !(batch.batch.identity.sourceFrameId<fgCostCapFirstSource&&host100ns()-fgCostCapChangedAt<10000000);
                     const auto vfgHeldUntil=vfgCostSettling.holdUntil();
                     const bool costSettling=currentCost&&isCapture&&!legacyLivePacing&&options.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
                         vfgCostSettling.observe((batch.fgCandidates>0&&batch.fgEvaluated==0)||batch.fgFastForBudget,
@@ -2902,7 +2907,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     nextFgAdmissionLog=now+10000000;if(!admitted)nextFgRejectionLog=now+10000000;
                     framedoubler::log::info("live-fg-admission",std::format("timeline={} revision={} source={} multiplier={} requestedMultiplier={} admitted={} admittedPairs={} rejectedPairs={} remainingDeadlineMs={:.3f} firstDeadlineMs={:.3f} queuedGpuMs={:.3f} predictedMs={:.3f} elapsedMs={:.3f} blitGpuP95Ms={:.3f} presentCpuP95Ms={:.3f} warmingHistory={} (CPU Present is backpressure, not added GPU cost; firstDeadlineMs=-1 when unused)",timeline,batch.identity.settingsRevision,batch.identity.sourceFrameId,previewFgMultiplier,options.fgMultiplier,admitted,fgAdmittedPairs,fgRejectedPairs,double(deadline-now)/10000,firstDeadline?double(firstDeadline-now)/10000:-1,queuedMs,fgBudget.predicted(now,warmingHistory).value_or(-1),elapsed,blit,livePresent.p95(),warmingHistory));
                 };
-                if(fgBudgetRevision!=options.settings.revision||hardFrameReset){fgBudget.reset();vfgOverload.reset();vfgCostSettling.reset();vfgChosenFgMs=vfgFastFgMs=vfgMixedFgMs=0;liveArrival.reset();pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();fgBudgetRevision=options.settings.revision;displayFgGate.reset();}
+                if(fgBudgetRevision!=options.settings.revision||hardFrameReset){fgBudget.reset();vfgOverload.reset();vfgCostSettling.reset();vfgChosenFgMs=vfgFastFgMs=vfgMixedFgMs=0;liveArrival.reset();pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();fgBudgetRevision=options.settings.revision;displayFgGate.reset();
+                    fgCostCap.reset();fgCostCapPending=false;fgCostCapFirstSource=0;}
+                // The multiplier changed: start its cost estimate and VFG probe state anew.
+                if(fgCostCapPending){fgCostCapPending=false;fgBudget.reset();vfgCostSettling.reset();pairLatency.reset();deadlineMargin.reset();}
                 previewFgMultiplier=options.fgMultiplier;
                 // An output cap used to only drop candidates at present time, so
                 // the GPU still generated frames that were thrown away: at 6X on
@@ -2973,6 +2981,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     snapshot_.displayFgSuggestion=hinted&&displayFgGate.valid()?displayFgGate.applied():0u;
                     snapshot_.displayFgRefreshHz=refreshHz;snapshot_.displayFgContentFps=contentFps;
                 }
+                const unsigned uncappedFgMultiplier=previewFgMultiplier;
+                if(isCapture&&!isImage&&options.fg)previewFgMultiplier=fgCostCap.apply(previewFgMultiplier);
                 if(qualityTrial&&quality_->running())previewFgMultiplier=2;
                 {std::lock_guard lock(mutex_);snapshot_.previewFgMultiplier=previewFgMultiplier;}
                 // A deduplicated packet spans the last kept frame. After OUR
@@ -3110,6 +3120,15 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             if(now>=nextVfgFastLog&&(vfgFastPairs||vfgFastBudgetPairs)){
                                 nextVfgFastLog=now+10000000;
                                 framedoubler::log::info("vfg-fast",std::format("revision={} refreshPairs={} budgetPairs={} chosenPairs={} chosenFgMs={:.2f} fastFgMs={:.2f} latchMs={:.2f} (session totals: pairs run with the next faster model because the chosen one would miss the refresh or the budget, and pairs run with the chosen one)",options.settings.revision,vfgFastPairs,vfgFastBudgetPairs,vfgChosenPairs,vfgChosenFgMs,vfgFastFgMs,presenter->refreshGrid().latch100ns/10000));
+                            }
+                        }
+                        if(!warmingHistory&&!historyReset&&!qualityTrial){
+                            const unsigned used=previewFgMultiplier;
+                            const auto base=fgBudget.baseCost(now),fg=fgBudget.fgCost(now);
+                            if(fgCostCap.observe(uncappedFgMultiplier,used,decision==pipeline::EnhanceGraph::FgDecision::Skip,base,fg,presentP95,double(interval)/10000,now)){
+                                fgCostCapPending=true;fgCostCapFirstSource=batch.identity.sourceFrameId+1;fgCostCapChangedAt=now;
+                                framedoubler::log::info("fg-cost-cap",std::format("revision={} source={} requested={}X from={}X to={}X baseP95Ms={:.2f} fgP95Ms={:.2f} intervalMs={:.2f} (live pairs: a multiplier whose groups miss most pairs steps down; it steps back up when the measured cost fits)",
+                                    options.settings.revision,batch.identity.sourceFrameId,uncappedFgMultiplier,used,fgCostCap.apply(uncappedFgMultiplier),base.value_or(-1),fg.value_or(-1),double(interval)/10000));
                             }
                         }
                         capturePairDecision=decision;
