@@ -109,7 +109,7 @@ NR 화질 개선을 켜면 세 앱의 평균 지연이 2.2ms 안쪽이었고, Fr
 
 3.1.0~3.1.6에서는 앱의 업데이트 알림으로 설치할 수 있습니다. 기존 사용자 설정과 NVIDIA 런타임은 유지됩니다.
 
-1. NVIDIA 런타임이 없으면 첫 실행 안내에서 [Veyra 릴리스](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)(약 750MB, 런타임만 설치)에서 내려받습니다. 받지 못하면 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)(약 600MB)에서 한 번 더 받습니다. 경로는 설정 → 구성 요소와 라이선스에서 바꿀 수 있고, 한 번 설치하면 앱을 업데이트해도 유지됩니다.
+1. NVIDIA 런타임이 없으면 첫 실행 안내에서 [Veyra 릴리스](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.5)(약 800MB, 런타임만 설치)에서 내려받습니다. 받지 못하면 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)(약 600MB)에서 한 번 더 받습니다. 경로는 설정 → 구성 요소와 라이선스에서 바꿀 수 있고, 한 번 설치하면 앱을 업데이트해도 유지됩니다.
 2. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
 3. **프로 모드**는 ⭐ 즐겨찾기 탭으로 열리며, 프레임 생성 방식·배율·중복 프레임 제거·VFG 품질·NR·초해상도가 처음부터 모여 있습니다. 프레임 생성을 켜고, 30fps 게임이면 중복 프레임 제거를 **자동 제거**로 둡니다. 다른 설정도 이름 옆의 별을 눌러 즐겨찾기에 넣을 수 있습니다.
 4. 실행 중에는 `F4`·`F5`로 프레임 생성과 중복 프레임 제거를 바로 전환하고, `F8`로 녹화를 시작합니다.

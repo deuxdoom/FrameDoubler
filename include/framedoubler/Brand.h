@@ -21,8 +21,8 @@ inline constexpr const char* kReleaseTagPathPrefix = "/deuxdoom/FrameDoubler/rel
 inline constexpr const char* kReleaseDownloadPathPrefix = "/deuxdoom/FrameDoubler/releases/download/v";
 
 // NVIDIA runtime: Veyra's portable release by default, FrameDoubler's own release as the backup.
-inline constexpr const char* kVeyraRuntimeReleaseUrl = "https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2";
-inline constexpr const char* kVeyraRuntimeDownloadUrl = "https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.2/Veyra-2.2.2-NVIDIA-win64-portable.zip";
+inline constexpr const char* kVeyraRuntimeReleaseUrl = "https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.5";
+inline constexpr const char* kVeyraRuntimeDownloadUrl = "https://github.com/Likely7/Veyra-NRVideo/releases/download/v2.2.5/Veyra-2.2.5-NVIDIA-win64-portable.zip";
 inline constexpr const char* kRuntimeReleaseUrl = "https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime";
 inline constexpr const char* kRuntimeDownloadUrl = "https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip";
 

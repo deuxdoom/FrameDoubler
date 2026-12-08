@@ -79,26 +79,38 @@ constexpr ModelAsset runtimeAsset{
     .allowAdditionalFiles = true,
 };
 
-// Veyra 2.2.2 carries the same 310.9.16 files; only its release manifest differs.
-constexpr auto veyraRuntimeFiles = [] {
+// Veyra releases carry the same 310.9.16 files; only their release manifest differs.
+constexpr auto withVeyraManifest(const char* sha256, qint64 bytes) {
     auto files = std::to_array(runtimeFiles);
     for (auto& file : files) {
         if (std::string_view(file.name) == "experimental/release-runtime-manifest.json") {
-            file.sha256 = "f3a85e24cbbe770bd6ba3fdbac26c62c86223baceedf6a0f0520d767ed71a641";
-            file.bytes = 30212;
+            file.sha256 = sha256;
+            file.bytes = bytes;
         }
     }
     return files;
-}();
+}
+constexpr auto veyraRuntimeFiles = withVeyraManifest("d8de602c607abaee2c9c0765527403e7ecc3f02979a9b6382736a1871d5a0760", 30199);
+// Veyra 2.2.5 also ships vfg-dml/; FrameDoubler has its own copy in lib/vfg-dml.
 constexpr ModelAsset veyraRuntimeAsset{
     .destination = runtimeAsset.destination,
     .url = brand::kVeyraRuntimeDownloadUrl,
-    .bytes = 753078836,
-    .sha256 = "f0cc58393401c72718a12c830f6dd60d1d924b937b0463eee1b2a9da3819c037",
+    .bytes = 801517967,
+    .sha256 = "33570e6958582fc73304f470ec5e0d1b88c1d7225cb042a5ee521b286eca5e4e",
     .members = veyraRuntimeFiles,
-    .archivePrefix = "Veyra-2.2.2-NVIDIA-win64-portable/versions/2.2.2/runtime/",
-    .stripComponents = 4,
+    .archivePrefix = "Veyra-2.2.5-NVIDIA-win64-portable/app/runtime/",
+    .stripComponents = 3,
     .verifyExisting = true,
+    .allowAdditionalFiles = true,
+};
+// Runtimes installed from Veyra 2.2.2 (FrameDoubler 3.1.x) stay current.
+constexpr auto veyra222RuntimeFiles = withVeyraManifest("f3a85e24cbbe770bd6ba3fdbac26c62c86223baceedf6a0f0520d767ed71a641", 30212);
+constexpr ModelAsset veyra222InstalledRuntime{
+    .destination = runtimeAsset.destination,
+    .url = "",
+    .bytes = 0,
+    .sha256 = "",
+    .members = veyra222RuntimeFiles,
     .allowAdditionalFiles = true,
 };
 // Test switch FRAMEDOUBLER_TEST_RUNTIME_VEYRA_FAIL: a missing Veyra asset, to exercise the backup.
@@ -156,7 +168,8 @@ QVariantMap QmlPlayerBridge::runtimeInstall() const {
     if (!impl_->runtimeChecked) {
         impl_->runtimeChecked = true;
         const auto root = runtimeRoot();
-        impl_->runtimeCurrent = ModelAssets::verify(root, runtimeAsset, false) || ModelAssets::verify(root, veyraRuntimeAsset, false);
+        impl_->runtimeCurrent = ModelAssets::verify(root, runtimeAsset, false) || ModelAssets::verify(root, veyraRuntimeAsset, false)
+            || ModelAssets::verify(root, veyra222InstalledRuntime, false);
         impl_->runtimeLegacy = !impl_->runtimeCurrent && ModelAssets::verify(root, legacyInstalledRuntime, false);
         impl_->runtimeInstalled = impl_->runtimeCurrent || impl_->runtimeLegacy;
         // Set by updateRuntime() before a restart; read once so a failed update cannot loop.
