@@ -1776,7 +1776,7 @@ bool EnhanceGraph::initNgxFeatures()
 {
     const auto& adapter = context_.adapter();
     const bool dlssFg = fgEnabled_ && desc_.frameGenerationBackend == engine::FrameGenerationBackend::Dlss;
-    const bool compatibilityGraph = dlssFg && ngx::FgCompatibilitySession::requested(adapter.vendorId, adapter.deviceId);
+    const bool compatibilityRequested = dlssFg && ngx::FgCompatibilitySession::requested(adapter.vendorId, adapter.deviceId);
     const bool anr=fgEnabled_&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Anr;
     if(anr){
         failedBackend_=engine::FailedBackend::Fg;
@@ -1789,16 +1789,20 @@ bool EnhanceGraph::initNgxFeatures()
     failedBackend_=engine::FailedBackend::NgxCore;
     // DLSS-G performance mode: its runtime directory is searched before the
     // default one, so the NGX core (and its cache key) depends on it.
-    dlssgLiteState_=0;dlssgDirectory_.clear();
+    dlssgLiteState_=ngx::kDlssgLiteNotRequested;dlssgDirectory_.clear();
     if(dlssFg&&desc_.dlssgLite){
-        if(compatibilityGraph)dlssgLiteState_=3;
-        else if(!ngx::dlssgLiteRuntimePresent(desc_.runtimeAbsPath))dlssgLiteState_=2;
-        else{dlssgLiteState_=1;dlssgDirectory_=std::filesystem::absolute(ngx::dlssgLiteDirectory(desc_.runtimeAbsPath)).lexically_normal().wstring();}
-        framedoubler::log::info("dlssg-lite",std::format("requested=1 state={} ({}) directory={}",dlssgLiteState_,
-            dlssgLiteState_==1?"active":dlssgLiteState_==2?"runtime missing":"GPU keeps the default runtime",
-            utf8Of(dlssgDirectory_)));
+        const bool adaNative2x=ngx::AdaMfgUnlock::adapterIsAda(adapter.vendorId,adapter.deviceId)&&desc_.fgMultiplier<=2;
+        dlssgLiteState_=ngx::admitDlssgLite(ngx::dlssgLiteRuntimePresent(desc_.runtimeAbsPath),compatibilityRequested,
+            adaNative2x,ngx::dlssgLiteRejected().load());
+        if(dlssgLiteState_==ngx::kDlssgLiteActive)
+            dlssgDirectory_=std::filesystem::absolute(ngx::dlssgLiteDirectory(desc_.runtimeAbsPath)).lexically_normal().wstring();
+        framedoubler::log::info("dlssg-lite",std::format("requested=1 state={} ({}) multiplier={} directory={}",dlssgLiteState_,
+            ngx::dlssgLiteStateName(dlssgLiteState_),desc_.fgMultiplier,utf8Of(dlssgDirectory_)));
     }
+    // 310.9.16 is a different DLL: the compatibility patches never touch it.
+    bool compatibilityGraph=compatibilityRequested&&dlssgLiteState_!=ngx::kDlssgLiteActive;
     const bool nativeVideoSr=!nativeVideoSrDirectory_.empty();
+    const auto prepareCoreCache=[&]()->bool{
     if(coreCache_){
         ngx::NgxCoreCache::Key key;
         key.device=context_.device();
@@ -1814,6 +1818,9 @@ bool EnhanceGraph::initNgxFeatures()
         const bool enabled=!GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_DISABLE_NGX_CORE_REUSE",nullptr,0);
         if(!coreCache_->prepare(std::move(key),enabled))return false;
     }
+    return true;
+    };
+    if(!prepareCoreCache())return false;
     if(desc_.convertVideoHdr()&&(desc_.noNgx||desc_.noFeatures)){failedBackend_=engine::FailedBackend::VideoHdr;return false;}
     if ((desc_.noNgx && !anr) || desc_.noFeatures || (!nrEnabled_&&!srEnabled_&&!fgEnabled_&&!desc_.convertVideoHdr()&&!dlaaRequested())) {
         framedoubler::log::info("graph", "NGX core/features skipped by disabled-feature configuration");
@@ -1854,8 +1861,11 @@ bool EnhanceGraph::initNgxFeatures()
         return false;
     }
     const bool freshCore = !coreHost_;
+    ngx::FgCompatibilitySession* compatibility = nullptr;
+    st = Status::Ok;
+    const auto openCore=[&]()->bool{
     if (freshCore) coreHost_ = std::make_shared<ngx::NgxCoreHost>();
-    auto* compatibility = coreHost_->fgCompatibility();
+    compatibility = coreHost_->fgCompatibility();
     if (compatibilityGraph) {
         failedBackend_=engine::FailedBackend::Fg;
         if (freshCore) {
@@ -1876,7 +1886,6 @@ bool EnhanceGraph::initNgxFeatures()
     }
 
     failedBackend_=engine::FailedBackend::NgxCore;
-    Status st = Status::Ok;
     if (freshCore) {
         if (compatibility && !compatibility->beginInitialization()) return false;
         const bool initialized = coreHost_->initialize(context_.device(), desc_.runtimeAbsPath,
@@ -1884,6 +1893,9 @@ bool EnhanceGraph::initNgxFeatures()
         const bool restored = !compatibility || compatibility->endInitialization(initialized);
         if (!initialized || !restored) return false;
     }
+    return true;
+    };
+    if(!openCore())return false;
 
     if(!vfgBackend_&&!anr){fgCapsAvailable_ = false;fgMultiFrameMax_ = 0;}
     if (dlssFg) {
@@ -1891,7 +1903,27 @@ bool EnhanceGraph::initNgxFeatures()
     fgBackend_ = std::make_unique<ngx::DlssFgBackend>();
     fgBackend_->setCompatibility(compatibility);
     ngx::DlssFgBackend::Capability fgCaps{};
-    const bool fgAvailable = fgBackend_->queryCapability(*coreHost_, fgCaps, st);
+    bool fgAvailable = fgBackend_->queryCapability(*coreHost_, fgCaps, st);
+    // 310.9.16 can load and still refuse this GPU or multiplier. Before any
+    // feature exists, reopen this fresh core once on the default runtime.
+    // FRAMEDOUBLER_TEST_DLSSG_LITE_REJECT takes this path on a GPU it accepts.
+    const bool liteRefused=!fgAvailable||fgCaps.multiFrameCountMax+1<desc_.fgMultiplier||
+        GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_DLSSG_LITE_REJECT",nullptr,0)>0;
+    if(dlssgLiteState_==ngx::kDlssgLiteActive&&freshCore&&liteRefused){
+        framedoubler::log::warn("dlssg-lite",std::format("performance runtime rejected available={} multiFrameMax={}; reopening on the default runtime",
+            fgAvailable,fgCaps.multiFrameCountMax));
+        fgBackend_.reset();coreHost_->shutdown();coreHost_.reset();
+        ngx::dlssgLiteRejected()=true;
+        dlssgLiteState_=ngx::kDlssgLiteRejectedUseStock;dlssgDirectory_.clear();
+        compatibilityGraph=compatibilityRequested;
+        st=Status::Ok;
+        if(!prepareCoreCache()||!openCore())return false;
+        failedBackend_=engine::FailedBackend::Fg;
+        fgBackend_=std::make_unique<ngx::DlssFgBackend>();
+        fgBackend_->setCompatibility(compatibility);
+        fgCaps={};
+        fgAvailable=fgBackend_->queryCapability(*coreHost_,fgCaps,st);
+    }
     fgInitResult_=uint64_t(fgCaps.featureInitResult);
     driverRequirementNotice_.clear();
     if(!fgAvailable){
@@ -2129,7 +2161,7 @@ bool EnhanceGraph::initNgxFeatures()
         fd.width = workW_; fd.height = workH_;
         fd.renderWidth = workW_; fd.renderHeight = workH_;
         fd.backbufferFormat = outputFormat();
-        fd.lite = dlssgLiteState_==1;
+        fd.lite = dlssgLiteState_==ngx::kDlssgLiteActive;
         ID3D12GraphicsCommandList* list = ring_->acquire(0, st);
         if (list == nullptr) { failedBackend_=engine::FailedBackend::Infrastructure; return false; }
         failedBackend_=engine::FailedBackend::Fg;

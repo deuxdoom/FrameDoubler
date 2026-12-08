@@ -211,7 +211,8 @@ struct PlayerSnapshot {
     int fgMultiFrameMax=0;
     bool fgCapabilityKnown=false;
     // DLSS-G performance mode of the active graph (EnhanceGraph::dlssgLiteState):
-    // 0 not requested, 1 active, 2 runtime missing, 3 GPU keeps the default runtime.
+    // 0 not requested, 1 active, 2 runtime missing, 3 GPU keeps the default
+    // runtime, 4 the runtime refused this GPU and the default one runs.
     uint32_t dlssgLiteState=0;
     bool running=false,failed=false,image=false,capture=false;
     // The session ended because the GPU stopped completing work (frame-ready timeout or a

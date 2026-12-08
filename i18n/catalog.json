@@ -70811,6 +70811,44 @@
    "ar": "تعذّر بدء DirectML. يُستخدم CUDA حاليًا.",
    "pl": "Nie udało się uruchomić DirectML. Używany jest CUDA.",
    "ru": "Не удалось запустить DirectML. Используется CUDA."
+  },
+  {
+   "zh": "RTX 40은 2X에서만 성능 모드를 씁니다. 3X 이상과 RTX 30은 기본 런타임을 씁니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "RTX 40 仅在 2X 时使用性能模式；3X 及以上和 RTX 30 使用默认运行时。",
+   "zh-TW": "RTX 40 僅在 2X 時使用效能模式；3X 以上與 RTX 30 使用預設執行階段。",
+   "en": "RTX 40 uses performance mode at 2X only. 3X and above, and RTX 30, use the default runtime.",
+   "ja": "RTX 40 は 2X のときだけパフォーマンスモードを使います。3X 以上と RTX 30 は標準ランタイムを使います。",
+   "ko": "RTX 40은 2X에서만 성능 모드를 씁니다. 3X 이상과 RTX 30은 기본 런타임을 씁니다.",
+   "nl": "RTX 40 gebruikt de prestatiemodus alleen bij 2X. 3X en hoger en RTX 30 gebruiken de standaardruntime.",
+   "de": "RTX 40 nutzt den Leistungsmodus nur bei 2X. Ab 3X und auf RTX 30 läuft die Standard-Laufzeit.",
+   "es": "RTX 40 usa el modo de rendimiento solo en 2X. 3X o más y RTX 30 usan el entorno predeterminado.",
+   "fr": "Les RTX 40 utilisent le mode performance seulement en 2X. À partir de 3X et sur RTX 30, le runtime par défaut est utilisé.",
+   "it": "RTX 40 usa la modalità prestazioni solo a 2X. Da 3X in su e su RTX 30 si usa il runtime predefinito.",
+   "pt-BR": "A RTX 40 usa o modo de desempenho apenas em 2X. 3X ou mais e a RTX 30 usam o runtime padrão.",
+   "tr": "RTX 40 performans modunu yalnızca 2X'te kullanır. 3X ve üstü ile RTX 30 varsayılan çalışma zamanını kullanır.",
+   "ar": "تستخدم RTX 40 وضع الأداء عند 2X فقط. أما 3X وما فوق وRTX 30 فتستخدم مكونات التشغيل الافتراضية.",
+   "pl": "RTX 40 używa trybu wydajności tylko przy 2X. Od 3X wzwyż i na RTX 30 działa domyślne środowisko.",
+   "ru": "RTX 40 использует режим производительности только при 2X. При 3X и выше и на RTX 30 работает стандартная среда выполнения."
+  },
+  {
+   "zh": "이 GPU에서 성능 모드 런타임을 시작하지 못해 기본 DLSS 프레임 생성을 씁니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "性能模式运行时无法在此 GPU 上启动，已改用标准 DLSS 帧生成。",
+   "zh-TW": "效能模式執行階段無法在此 GPU 上啟動，已改用標準 DLSS 幀生成。",
+   "en": "The performance mode runtime could not start on this GPU, so standard DLSS Frame Generation is used.",
+   "ja": "この GPU ではパフォーマンスモードのランタイムを起動できないため、標準の DLSS フレーム生成を使います。",
+   "ko": "이 GPU에서 성능 모드 런타임을 시작하지 못해 기본 DLSS 프레임 생성을 씁니다.",
+   "nl": "De runtime van de prestatiemodus kon niet starten op deze GPU, dus standaard DLSS-framegeneratie wordt gebruikt.",
+   "de": "Die Laufzeit des Leistungsmodus ließ sich auf dieser GPU nicht starten, daher läuft die normale DLSS-Frame-Generierung.",
+   "es": "El entorno del modo de rendimiento no pudo iniciarse en esta GPU, así que se usa la generación de fotogramas DLSS estándar.",
+   "fr": "Le runtime du mode performance n’a pas pu démarrer sur ce GPU ; la génération d’images DLSS standard est utilisée.",
+   "it": "Il runtime della modalità prestazioni non si è avviato su questa GPU, quindi si usa la generazione fotogrammi DLSS standard.",
+   "pt-BR": "O runtime do modo de desempenho não iniciou nesta GPU, então a geração de quadros DLSS padrão está em uso.",
+   "tr": "Performans modu çalışma zamanı bu GPU'da başlatılamadı; standart DLSS kare oluşturma kullanılıyor.",
+   "ar": "تعذر تشغيل مكونات تشغيل وضع الأداء على هذه GPU، لذا يُستخدم توليد إطارات DLSS القياسي.",
+   "pl": "Środowisko trybu wydajności nie uruchomiło się na tym GPU, więc używane jest standardowe generowanie klatek DLSS.",
+   "ru": "Среда режима производительности не запустилась на этом GPU, поэтому используется стандартная генерация кадров DLSS."
   }
  ]
 }

@@ -284,8 +284,11 @@ bool QmlPlayerBridge::dlssgLiteAvailable() const {
 QString QmlPlayerBridge::dlssgLiteHint() const {
     if (!dlssgLiteAvailable()) return tr("此软件包没有附带性能模式所需的 DLSS 帧生成 310.9.16 运行库");
     const auto& s = impl_->snapshot;
-    if (s.running && s.dlssgLiteState == 3) return tr("目前只支持 RTX 50 系列：40/30 系的多帧解锁只适用于原版运行库");
-    if (s.running && s.dlssgLiteState == 1) return tr("生效中：NVIDIA DLSS 帧生成性能模式（测试版）");
+    if (s.running && s.dlssgLiteState == ngx::kDlssgLiteUnlockKeepsStock)
+        return tr("RTX 40은 2X에서만 성능 모드를 씁니다. 3X 이상과 RTX 30은 기본 런타임을 씁니다.");
+    if (s.running && s.dlssgLiteState == ngx::kDlssgLiteRejectedUseStock)
+        return tr("이 GPU에서 성능 모드 런타임을 시작하지 못해 기본 DLSS 프레임 생성을 씁니다.");
+    if (s.running && s.dlssgLiteState == ngx::kDlssgLiteActive) return tr("生效中：NVIDIA DLSS 帧生成性能模式（测试版）");
     return tr("NVIDIA 新增的性能模式（测试版）：补帧更省 GPU，高倍率更稳，画质可能略降；导出仍用标准模式");
 }
 int QmlPlayerBridge::contentRate() const { return int(engine::currentContentRate(settings().content)); }
