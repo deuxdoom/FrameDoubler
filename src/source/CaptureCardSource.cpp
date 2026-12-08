@@ -440,16 +440,33 @@ std::vector<PcmPinFormat> surroundPcmFormats(IBaseFilter* filter){
     }
     return formats;
 }
+// Most PCM channels any type of the pin offers (current, capabilities, enumerated).
+unsigned maxPcmChannels(IPin* pin){
+    unsigned best=0;if(!pin)return best;
+    for(const auto& type:audioPinTypes(pin,true)){sink::WavePcmFormat pcm;if(audioPcm(*type,pcm))best=std::max(best,pcm.layout.channels);}
+    return best;
+}
+std::wstring pinName(IPin* pin){
+    PIN_INFO info{};if(!pin||FAILED(pin->QueryPinInfo(&info)))return {};if(info.pFilter)info.pFilter->Release();return info.achName;
+}
+// A filter may list a stereo-only pin first (GC573: "Audio Mixer" before an
+// 8-channel "Audio"). A later pin wins only with more PCM channels.
+void keepWidestAudioPin(ComPtr<IPin>& best,unsigned& bestChannels,const ComPtr<IPin>& candidate){
+    const unsigned channels=maxPcmChannels(candidate.Get());
+    if(!best||channels>bestChannels){best=candidate;bestChannels=channels;}
+}
 HRESULT findAudioOutputPin(IBaseFilter* filter,ComPtr<IPin>& result){
     result.Reset();if(!filter)return E_POINTER;ComPtr<IEnumPins> pins;HRESULT hr=filter->EnumPins(&pins);if(FAILED(hr))return hr;
-    ComPtr<IPin> fallback;
+    ComPtr<IPin> fallback,capture;unsigned fallbackChannels=0,captureChannels=0;
     for(;;){ComPtr<IPin> pin;hr=pins->Next(1,&pin,nullptr);if(hr!=S_OK)break;if(!audioOutputPin(pin.Get()))continue;
-        if(!fallback)fallback=pin;
+        keepWidestAudioPin(fallback,fallbackChannels,pin);
         // Prefer a pin explicitly classified as capture, but accept a driver
         // that omits the category and exposes only an audio output pin.
         ComPtr<IKsPropertySet> properties;if(SUCCEEDED(pin.As(&properties))){GUID category{};DWORD returned=0;
-            if(SUCCEEDED(properties->Get(AMPROPSETID_Pin,AMPROPERTY_PIN_CATEGORY,nullptr,0,&category,sizeof(category),&returned))&&category==PIN_CATEGORY_CAPTURE){result=pin;return S_OK;}}
+            if(SUCCEEDED(properties->Get(AMPROPSETID_Pin,AMPROPERTY_PIN_CATEGORY,nullptr,0,&category,sizeof(category),&returned))&&category==PIN_CATEGORY_CAPTURE)
+                keepWidestAudioPin(capture,captureChannels,pin);}
     }
+    if(capture){result=capture;return S_OK;}
     if(fallback){result=fallback;return S_OK;}return VFW_E_NOT_FOUND;
 }
 std::vector<ComPtr<IMoniker>> monikers(bool audio){std::vector<ComPtr<IMoniker>> out;ComPtr<ICreateDevEnum> de;ComPtr<IEnumMoniker> en;if(FAILED(CoCreateInstance(CLSID_SystemDeviceEnum,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&de)))||de->CreateClassEnumerator(audio?CLSID_AudioInputDeviceCategory:CLSID_VideoInputDeviceCategory,&en,0)!=S_OK)return out;for(;;){ComPtr<IMoniker> m;if(en->Next(1,&m,nullptr)!=S_OK)break;out.push_back(m);}return out;}
@@ -507,8 +524,15 @@ bool configuration(std::wstring_view path,ComPtr<IGraphBuilder>& g,ComPtr<ICaptu
     return videoConfiguration(g,b,f,c,status);
 }
 HRESULT audioPinFor(ICaptureGraphBuilder2* builder,IBaseFilter* filter,ComPtr<IPin>& pin){
-    if(!builder||!filter)return E_POINTER;const HRESULT categorized=builder->FindPin(filter,PINDIR_OUTPUT,&PIN_CATEGORY_CAPTURE,&MEDIATYPE_Audio,FALSE,0,&pin);
-    if(SUCCEEDED(categorized))return categorized;
+    if(!builder||!filter)return E_POINTER;
+    // FindPin index 0 is only the first audio capture pin; compare them all.
+    ComPtr<IPin> best;unsigned bestChannels=0;
+    for(int index=0;index<32;++index){
+        ComPtr<IPin> candidate;
+        if(FAILED(builder->FindPin(filter,PINDIR_OUTPUT,&PIN_CATEGORY_CAPTURE,&MEDIATYPE_Audio,FALSE,index,&candidate))||!candidate)break;
+        keepWidestAudioPin(best,bestChannels,candidate);
+    }
+    if(best){pin=best;return S_OK;}
     pin.Reset();return findAudioOutputPin(filter,pin);
 }
 std::wstring encodePath(std::wstring_view value){
@@ -2245,6 +2269,7 @@ bool CaptureCardSource::connectDirectShowAudio(const SourceOpenDesc& desc){
             embedded?" (this video filter exposes no audio pin; select the separate audio device)":""));
         return false;
     }
+    if(audioPin)log::info("capture-audio",std::format("audio pin=\"{}\" maxPcmChannels={}",narrowForLog(pinName(audioPin.Get())),maxPcmChannels(audioPin.Get())));
     std::vector<PcmPinFormat> audioTypes;
     if(selection.audioChannels){
         audioTypes=surroundPcmFormats(audioFilter.Get());
