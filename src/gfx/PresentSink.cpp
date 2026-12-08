@@ -87,26 +87,82 @@ std::optional<bool> PresentSink::queryHdrDisplayActive(HWND window,HMONITOR* que
     return std::nullopt;
 }
 
-double PresentSink::displayRefreshFps(HWND window){
+namespace {
+// The active display path that shows `monitor`.
+std::optional<DISPLAYCONFIG_PATH_INFO> activeDisplayPath(HMONITOR monitor){
     MONITORINFOEXW mi{};mi.cbSize=sizeof(mi);
-    const auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
-    if(!monitor||!GetMonitorInfoW(monitor,&mi))return 0;
+    if(!monitor||!GetMonitorInfoW(monitor,&mi))return std::nullopt;
     UINT32 pathCount=0,modeCount=0;
-    if(GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS,&pathCount,&modeCount)==ERROR_SUCCESS){
-        std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
-        std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
-        if(QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS,&pathCount,paths.data(),&modeCount,modes.data(),nullptr)==ERROR_SUCCESS){
-            for(UINT32 i=0;i<pathCount;++i){const auto& path=paths[i];
-                DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};name.header.type=DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;name.header.size=sizeof(name);name.header.adapterId=path.sourceInfo.adapterId;name.header.id=path.sourceInfo.id;
-                if(DisplayConfigGetDeviceInfo(&name.header)==ERROR_SUCCESS&&wcscmp(name.viewGdiDeviceName,mi.szDevice)==0&&path.targetInfo.refreshRate.Denominator&&path.targetInfo.refreshRate.Numerator)
-                    return double(path.targetInfo.refreshRate.Numerator)/path.targetInfo.refreshRate.Denominator;
-            }
-        }
+    if(GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS,&pathCount,&modeCount)!=ERROR_SUCCESS)return std::nullopt;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+    if(QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS,&pathCount,paths.data(),&modeCount,modes.data(),nullptr)!=ERROR_SUCCESS)return std::nullopt;
+    for(UINT32 i=0;i<pathCount;++i){
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};name.header.type=DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;name.header.size=sizeof(name);
+        name.header.adapterId=paths[i].sourceInfo.adapterId;name.header.id=paths[i].sourceInfo.id;
+        if(DisplayConfigGetDeviceInfo(&name.header)==ERROR_SUCCESS&&wcscmp(name.viewGdiDeviceName,mi.szDevice)==0)return paths[i];
     }
+    return std::nullopt;
+}
+// Windows 11 24H2 split HDR from advanced color: with automatic color management an SDR
+// desktop also reports advancedColorEnabled, so ask for the HDR state itself when Windows can.
+struct WindowsHdr{bool on=false,hdrState=false;};
+std::optional<WindowsHdr> windowsHdr(const DISPLAYCONFIG_PATH_INFO& path){
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 info2{};
+    info2.header.type=DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2;info2.header.size=sizeof(info2);
+    info2.header.adapterId=path.targetInfo.adapterId;info2.header.id=path.targetInfo.id;
+    if(DisplayConfigGetDeviceInfo(&info2.header)==ERROR_SUCCESS){
+        if(!info2.highDynamicRangeSupported)return std::nullopt;
+        return WindowsHdr{info2.highDynamicRangeUserEnabled!=0,true};
+    }
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO info{};
+    info.header.type=DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;info.header.size=sizeof(info);
+    info.header.adapterId=path.targetInfo.adapterId;info.header.id=path.targetInfo.id;
+    if(DisplayConfigGetDeviceInfo(&info.header)!=ERROR_SUCCESS||!info.advancedColorSupported||info.wideColorEnforced)return std::nullopt;
+    return WindowsHdr{info.advancedColorEnabled!=0,false};
+}
+} // namespace
+
+double PresentSink::displayRefreshFps(HWND window){
+    const auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
+    if(const auto path=activeDisplayPath(monitor);path&&path->targetInfo.refreshRate.Denominator&&path->targetInfo.refreshRate.Numerator)
+        return double(path->targetInfo.refreshRate.Numerator)/path->targetInfo.refreshRate.Denominator;
+    MONITORINFOEXW mi{};mi.cbSize=sizeof(mi);
+    if(!monitor||!GetMonitorInfoW(monitor,&mi))return 0;
     DEVMODEW mode{};mode.dmSize=sizeof(mode);
     if(!EnumDisplaySettingsExW(mi.szDevice,ENUM_CURRENT_SETTINGS,&mode,0)||mode.dmDisplayFrequency==0)return 0;
     // Older/remote drivers may expose only the integer fallback.
     return double(mode.dmDisplayFrequency);
+}
+
+std::optional<bool> PresentSink::windowsHdrEnabled(HMONITOR monitor){
+    const auto path=activeDisplayPath(monitor);
+    const auto hdr=path?windowsHdr(*path):std::nullopt;
+    if(!hdr)return std::nullopt;
+    return hdr->on;
+}
+
+bool PresentSink::setWindowsHdr(HMONITOR monitor,bool enable){
+    const auto path=activeDisplayPath(monitor);
+    const auto hdr=path?windowsHdr(*path):std::nullopt;
+    if(!hdr)return false;
+    if(hdr->on==enable)return true;
+    LONG rc=ERROR_SUCCESS;
+    if(hdr->hdrState){
+        DISPLAYCONFIG_SET_HDR_STATE request{};
+        request.header.type=DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE;request.header.size=sizeof(request);
+        request.header.adapterId=path->targetInfo.adapterId;request.header.id=path->targetInfo.id;
+        request.enableHdr=enable?1:0;
+        rc=DisplayConfigSetDeviceInfo(&request.header);
+    }else{
+        DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE request{};
+        request.header.type=DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE;request.header.size=sizeof(request);
+        request.header.adapterId=path->targetInfo.adapterId;request.header.id=path->targetInfo.id;
+        request.enableAdvancedColor=enable?TRUE:FALSE;
+        rc=DisplayConfigSetDeviceInfo(&request.header);
+    }
+    if(rc!=ERROR_SUCCESS){log::warn("display-color",std::format("Windows HDR {} failed rc={}",enable?"on":"off",rc));return false;}
+    return true;
 }
 
 PresentSink::~PresentSink()

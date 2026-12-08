@@ -556,6 +556,43 @@ void QmlPlayerBridge::updateRunStatus() {
     i.displayHdr=hdr;i.displayRefreshHz=refreshHz;
     if (changed) emit perfChanged();
     if (!recheckNotice.isEmpty()) emit notice(recheckNotice, recheckFailed);
+    syncAutoWindowsHdr();
+}
+
+void QmlPlayerBridge::syncAutoWindowsHdr(bool immediate) {
+    auto& i = *impl_;
+    const auto& s = i.snapshot;
+    const auto chosen = settings();
+    const auto now = AutoWindowsHdr::Clock::now();
+    const auto action = i.autoHdr.update({i.prefBool("autoWindowsHdr", false), i.presentation.fullscreen, s.running,
+        i.openingSource || s.transport == engine::TransportState::Opening, s.sourceHdr || chosen.videoHdr.enabled,
+        chosen.forceSdrPreview}, now, immediate);
+    if (action == AutoWindowsHdr::Action::TurnOn) {
+        HWND root = i.videoWindow ? GetAncestor(i.videoWindow, GA_ROOT) : nullptr;
+        if (!root) if (auto* focus = QGuiApplication::focusWindow()) root = reinterpret_cast<HWND>(focus->winId());
+        const HMONITOR monitor = root ? MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST) : nullptr;
+        const auto current = gfx::PresentSink::windowsHdrEnabled(monitor);
+        const auto switchStart = AutoWindowsHdr::Clock::now();
+        if (!current || *current || !gfx::PresentSink::setWindowsHdr(monitor, true)) {
+            i.autoHdr.leftAlone();
+            framedoubler::log::info("display-color", std::format("auto-windows-hdr left alone: {}",
+                !current ? "no HDR on this monitor" : *current ? "already on" : "switch refused"));
+            return;
+        }
+        i.autoHdrMonitor = monitor;
+        i.autoHdr.turnedOn(now);
+        i.engine.displayStates().invalidate("auto-windows-hdr-on");
+        framedoubler::log::info("display-color", std::format("auto-windows-hdr on (fullscreen HDR picture) switchMs={:.1f}",
+            std::chrono::duration<double, std::milli>(AutoWindowsHdr::Clock::now() - switchStart).count()));
+        emit notice(tr("Windows HDR을 켰습니다. 전체 화면에서 나오면 다시 끕니다"), false);
+    } else if (action == AutoWindowsHdr::Action::TurnOff) {
+        const bool off = gfx::PresentSink::setWindowsHdr(i.autoHdrMonitor, false);
+        const double switchMs = std::chrono::duration<double, std::milli>(AutoWindowsHdr::Clock::now() - now).count();
+        i.autoHdrMonitor = nullptr;
+        i.autoHdr.turnedOff(now);
+        i.engine.displayStates().invalidate("auto-windows-hdr-off");
+        framedoubler::log::info("display-color", std::format("auto-windows-hdr off restored={} switchMs={:.1f}", off, switchMs));
+    }
 }
 
 

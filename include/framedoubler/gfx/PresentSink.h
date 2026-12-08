@@ -48,6 +48,9 @@ public:
     // receives the same output description's luminance.
     static std::optional<bool> queryHdrDisplayActive(HWND,HMONITOR* queriedMonitor=nullptr,DisplayPeakInfo* peak=nullptr);
     static double displayRefreshFps(HWND);
+    // Windows HDR ("Use HDR") of a monitor: nullopt when it cannot do HDR or is not found.
+    static std::optional<bool> windowsHdrEnabled(HMONITOR);
+    static bool setWindowsHdr(HMONITOR,bool enable);
     PresentSink() = default;
     ~PresentSink();
 

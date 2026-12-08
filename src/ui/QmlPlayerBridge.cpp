@@ -822,6 +822,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
 }
 
 QmlPlayerBridge::~QmlPlayerBridge() {
+    // A Windows HDR this option turned on goes back off before anything closes.
+    if (impl_->autoHdr.held()) { impl_->presentation.fullscreen = false; syncAutoWindowsHdr(true); }
     impl_->microphoneCheckWanted = false;
     syncMicrophoneCheck();
     impl_->captureClipPreviewPool.clear();

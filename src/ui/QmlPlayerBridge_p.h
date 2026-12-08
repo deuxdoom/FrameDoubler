@@ -25,6 +25,7 @@
 #include "framedoubler/ui/PlaylistModel.h"
 #include "framedoubler/ui/UpdateChecker.h"
 #include "framedoubler/ui/UiLanguage.h"
+#include "framedoubler/ui/AutoWindowsHdr.h"
 #include <QQmlEngine>
 #include <QMetaMethod>
 #include <QMetaProperty>
@@ -274,6 +275,9 @@ struct QmlPlayerBridge::Impl {
 
     // The window the engine presents into, and the last file the UI opened.
     HWND videoWindow = nullptr;
+    // Settings -> Playback "Turn on Windows HDR in fullscreen" and the monitor it turned on.
+    AutoWindowsHdr autoHdr;
+    HMONITOR autoHdrMonitor = nullptr;
     std::wstring sourceLabel;
     int thumbnailGeneration = 0;
     // The live source kind and label ("" for a file), for the page headers.

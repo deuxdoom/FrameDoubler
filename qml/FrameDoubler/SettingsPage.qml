@@ -538,6 +538,15 @@ VPage {
                             VSeg { options: [{id:"0",label:"HDR10"},{id:"1",label:qsTr("scRGB 浮点")}]; current: String(framedoubler.hdrOutputMode); onPicked: id => framedoubler.hdrOutputMode = Number(id) }
                         }
                         VRow {
+                            label: qsTr("전체 화면에서 Windows HDR 자동 켜기")
+                            hint: qsTr("HDR 입력이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 켜고, 나오면 다시 끕니다. 직접 켜 둔 HDR은 그대로 둡니다.")
+                            VSwitch {
+                                objectName: "set-auto-windows-hdr"
+                                checked: framedoubler.preferences.autoWindowsHdr === true
+                                onToggled: checked => framedoubler.setPreference("autoWindowsHdr", checked)
+                            }
+                        }
+                        VRow {
                             label: qsTr("自动去隔行")
                             hint: framedoubler.deinterlaceAvailable ? qsTr("只处理标记为隔行的视频，优先使用 GPU；软解使用兼容算法。下次打开视频生效。") : qsTr("当前软件包未包含去隔行组件")
                             VSwitch { enabled: framedoubler.deinterlaceAvailable; checked: framedoubler.preferences.deinterlace !== false; onToggled: checked => framedoubler.setPreference("deinterlace",checked) }

@@ -697,6 +697,11 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
   target_compile_features(framedoubler_frame_pacing_repair_tests PRIVATE cxx_std_20)
   target_compile_options(framedoubler_frame_pacing_repair_tests PRIVATE /utf-8)
   target_include_directories(framedoubler_frame_pacing_repair_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  # Settings -> Playback "Turn on Windows HDR in fullscreen": header-only switch policy.
+  add_executable(framedoubler_auto_windows_hdr_tests tests/unit/AutoWindowsHdrTests.cpp)
+  target_compile_features(framedoubler_auto_windows_hdr_tests PRIVATE cxx_std_20)
+  target_compile_options(framedoubler_auto_windows_hdr_tests PRIVATE /utf-8)
+  target_include_directories(framedoubler_auto_windows_hdr_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   add_executable(framedoubler_adaptive_fg_multiplier_tests tests/unit/AdaptiveFgMultiplierTests.cpp)
   target_compile_features(framedoubler_adaptive_fg_multiplier_tests PRIVATE cxx_std_20)
   target_compile_options(framedoubler_adaptive_fg_multiplier_tests PRIVATE /utf-8)

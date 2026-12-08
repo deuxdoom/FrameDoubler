@@ -311,6 +311,7 @@ void QmlPlayerBridge::setPresentationFullscreen(bool value) {
     if(impl_->presentation.fullscreen==value)return;
     impl_->presentation.fullscreen=value;
     impl_->engine.requestPresentation(impl_->presentation);
+    syncAutoWindowsHdr();
     emit presentationChanged();
 }
 double QmlPlayerBridge::previewAspect() const {
