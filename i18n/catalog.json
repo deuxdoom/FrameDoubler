@@ -70849,6 +70849,44 @@
    "ar": "تعذر تشغيل مكونات تشغيل وضع الأداء على هذه GPU، لذا يُستخدم توليد إطارات DLSS القياسي.",
    "pl": "Środowisko trybu wydajności nie uruchomiło się na tym GPU, więc używane jest standardowe generowanie klatek DLSS.",
    "ru": "Среда режима производительности не запустилась на этом GPU, поэтому используется стандартная генерация кадров DLSS."
+  },
+  {
+   "zh": "HDR 하이라이트 보호",
+   "src": "FrameDoubler",
+   "zh-CN": "HDR 高光保护",
+   "zh-TW": "HDR 高光保護",
+   "en": "HDR highlight protection",
+   "ja": "HDRハイライト保護",
+   "ko": "HDR 하이라이트 보호",
+   "nl": "HDR-hooglichtbescherming",
+   "de": "HDR-Spitzlichterschutz",
+   "es": "Protección de luces altas HDR",
+   "fr": "Protection des hautes lumières HDR",
+   "it": "Protezione alte luci HDR",
+   "pt-BR": "Proteção de realces HDR",
+   "tr": "HDR parlak alan koruması",
+   "ar": "حماية الإضاءات العالية في HDR",
+   "pl": "Ochrona świateł HDR",
+   "ru": "Защита светлых участков HDR"
+  },
+  {
+   "zh": "켜면 밝은 곳일수록 NR 변화를 줄여 원래 밝기와 색을 지킵니다. HDR 입력에만 적용됩니다.",
+   "src": "FrameDoubler",
+   "zh-CN": "开启后，越亮的区域越少应用 NR 变化，保留原始亮度和颜色。仅对 HDR 输入生效。",
+   "zh-TW": "開啟後，越亮的區域越少套用 NR 變化，保留原始亮度與色彩。僅對 HDR 輸入生效。",
+   "en": "When on, brighter areas get less of the NR change and keep their original brightness and color. HDR input only.",
+   "ja": "オンにすると、明るい部分ほど NR の変化を抑えて元の明るさと色を保ちます。HDR 入力のみ。",
+   "ko": "켜면 밝은 곳일수록 NR 변화를 줄여 원래 밝기와 색을 지킵니다. HDR 입력에만 적용됩니다.",
+   "nl": "Indien aan krijgen heldere delen minder NR-wijziging en behouden ze hun oorspronkelijke helderheid en kleur. Alleen HDR-invoer.",
+   "de": "Wenn aktiv, erhalten hellere Bereiche weniger NR-Änderung und behalten ihre ursprüngliche Helligkeit und Farbe. Nur HDR-Eingang.",
+   "es": "Al activarla, las zonas más brillantes reciben menos cambio de NR y conservan su brillo y color originales. Solo entrada HDR.",
+   "fr": "Activée, les zones les plus lumineuses reçoivent moins l'effet NR et gardent leur luminosité et leur couleur d'origine. Entrée HDR uniquement.",
+   "it": "Se attiva, le aree più luminose ricevono meno modifica NR e mantengono luminosità e colore originali. Solo ingresso HDR.",
+   "pt-BR": "Quando ativada, as áreas mais claras recebem menos alteração do NR e mantêm o brilho e a cor originais. Somente entrada HDR.",
+   "tr": "Açıkken, daha parlak alanlara daha az NR değişikliği uygulanır ve özgün parlaklık ile renk korunur. Yalnızca HDR girişi.",
+   "ar": "عند التشغيل، تتلقى المناطق الأكثر سطوعًا تغييرًا أقل من NR وتحتفظ بسطوعها ولونها الأصليين. لإدخال HDR فقط.",
+   "pl": "Po włączeniu jaśniejsze obszary otrzymują mniej zmian NR i zachowują pierwotną jasność oraz kolor. Tylko wejście HDR.",
+   "ru": "Если включено, яркие области получают меньше изменений NR и сохраняют исходные яркость и цвет. Только для HDR-входа."
   }
  ]
 }

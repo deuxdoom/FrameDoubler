@@ -113,9 +113,21 @@ static bool hasVideoDenoise(const ChainConfiguration& config) {
         (config.editor && config.editor->nodes.firstOf(EffectType::VideoDenoise));
 }
 
+// v28 / session v23: per-layer HDR highlight protection, written only when on.
+static bool hasHdrHighlightProtection(const EffectChain& chain) {
+    return std::any_of(chain.nodes.begin(), chain.nodes.begin() + chain.nodeCount, [](const auto& n) {
+        return n.type == EffectType::NrEnhance && n.nr.model.hdrHighlightProtection;
+    });
+}
+
+static bool hasHdrHighlightProtection(const ChainConfiguration& config) {
+    return hasHdrHighlightProtection(config.chain) || (config.editor && hasHdrHighlightProtection(config.editor->nodes));
+}
+
 bool PresetLibrary::load() {
     error_.clear();
     addBuiltins();
+    const auto directHdrHighlight=std::filesystem::path(path_).concat(L".hdr-highlight");
     const auto directSrControls=std::filesystem::path(path_).concat(L".sr-controls");
     const auto directDenoise=std::filesystem::path(path_).concat(L".video-denoise");
     const auto directModes=std::filesystem::path(path_).concat(L".exclusion-modes");
@@ -202,6 +214,9 @@ bool PresetLibrary::load() {
     const auto srControlsPath=std::filesystem::path(path_).concat(L".sr-controls");
     if(std::filesystem::exists(directSrControls))path_=directSrControls;
     else if(std::filesystem::exists(srControlsPath))path_=srControlsPath;
+    const auto hdrHighlightPath=std::filesystem::path(path_).concat(L".hdr-highlight");
+    if(std::filesystem::exists(directHdrHighlight))path_=directHdrHighlight;
+    else if(std::filesystem::exists(hdrHighlightPath))path_=hdrHighlightPath;
     if (!std::filesystem::exists(path_)) return true;
     std::error_code ec;
     const auto size = std::filesystem::file_size(path_, ec);
@@ -294,13 +309,15 @@ bool PresetLibrary::save() {
     // v14 (anti-aliasing nodes, chains past 16 nodes) and v15 (beauty nodes) get their own files too.
     // v16 (three-step SR) as well.
     // v22 (「自动」倍率标记, local) gets its own file; v21 is upstream's output-controls.
-    const bool srControlsSidecar=path_.wstring().ends_with(L".sr-controls");
+    const bool hdrSidecar=path_.wstring().ends_with(L".hdr-highlight");
+    const bool upgradeHdr=!hdrSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 28\n");
+    const bool srControlsSidecar=hdrSidecar||path_.wstring().ends_with(L".sr-controls");
     const bool upgradeSrControls=!srControlsSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 27\n");
     const bool denoiseSidecar=path_.wstring().ends_with(L".video-denoise");
     const bool upgradeDenoise=!srControlsSidecar&&!denoiseSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 26\n");
     const bool separate=srControlsSidecar||denoiseSidecar||path_.wstring().ends_with(L".fg-options");
     const bool upgrade=!separate && data.starts_with("VEYRA_PRESET_LIBRARY 25\n");
-    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!path_.wstring().ends_with(L".exclusion-modes")&&
+    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!path_.wstring().ends_with(L".exclusion-modes")&&
        !path_.wstring().ends_with(L".half-rate-variants")){
     if(data.starts_with("VEYRA_PRESET_LIBRARY 22")&&!path_.wstring().ends_with(L".auto-fg"))path_=std::filesystem::path(path_).concat(L".auto-fg");
     if(data.starts_with("VEYRA_PRESET_LIBRARY 21")&&!path_.wstring().ends_with(L".output-controls"))path_=std::filesystem::path(path_).concat(L".output-controls");
@@ -350,7 +367,8 @@ bool PresetLibrary::save() {
     } // .auto-fg / .output-controls own subsequent edits.
     }
     auto destination=path_;
-    if(upgradeSrControls)destination+=L".sr-controls";
+    if(upgradeHdr)destination+=L".hdr-highlight";
+    else if(upgradeSrControls)destination+=L".sr-controls";
     else if(upgradeDenoise)destination+=L".video-denoise";
     else if(upgrade)destination+=L".fg-options";
     std::error_code ec;
@@ -884,7 +902,9 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
         const auto& c=*e.nodeConfiguration;
         return c.usesExtendedSr()||(c.editor&&c.editor->globals&&c.editor->globals->usesExtendedSr());
     });
-    const int version=std::max(minimumVersion, extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
+    const bool hdrProtection=std::any_of(entries_.begin(),entries_.end(),[](const auto& e){
+        return hasHdrHighlightProtection(e.chain)||(e.nodeConfiguration&&hasHdrHighlightProtection(*e.nodeConfiguration));});
+    const int version=std::max(minimumVersion, hdrProtection?28:extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
     o << "VEYRA_PRESET_LIBRARY " << version << '\n' << std::quoted(utf8(defaultName_)) << ' ' << entries_.size() << '\n';
     for (const auto& e : entries_) {
         o << std::quoted(utf8(e.name)) << ' ' << std::quoted(utf8(e.note)) << ' '
@@ -913,6 +933,7 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
             if(version>=3)o<<int(n.nr.sizePolicy)<<' ';
             if(version>=8){writeNrCorrection(o,n.nr.residual.correction,version>=9);o<<' ';}
             if(version>=13)o<<n.nr.model.performance<<' ';
+            if(version>=28)o<<n.nr.model.hdrHighlightProtection<<' ';
             if (version>=2 && n.type == EffectType::Color) {
                 writeColorSettings(o, n.color, utf8(n.color.lutNameString()));
                 o << ' ';
@@ -965,7 +986,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
     size_t count = 0;
     // v23 adds region modes and the standalone v24 adds cadence value 6.
     // v25 combines both layouts and adds RIFE as a provider.
-    const int allowedVersion=maxVersion>0?std::min(maxVersion,27):27;
+    const int allowedVersion=maxVersion>0?std::min(maxVersion,28):28;
     if (!(in >> magic >> version) || magic != "VEYRA_PRESET_LIBRARY" || version < 1 || version > allowedVersion) {
         error = L"预设库格式或版本不支持"; return false;
     }
@@ -1038,6 +1059,9 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
             if(version>=13){int performance=0;
                 if(!(in>>performance)||performance<0||performance>1){error=L"预设库 NR 模型字段损坏";return false;}
                 node.nr.model.performance=performance!=0;}
+            if(version>=28){int protect=0;
+                if(!(in>>protect)||protect<0||protect>1){error=L"预设库 HDR 高光保护字段损坏";return false;}
+                node.nr.model.hdrHighlightProtection=protect!=0;}
             if (version >= 2 && node.type == EffectType::Color) {
                 std::string lut;
                 if (!readColorSettings(in, node.color, lut, 19) ||
@@ -1183,7 +1207,9 @@ std::string ChainSessionStore::encode(const ChainSession& session) {
     const bool extendedSr=std::any_of(session.configurations.begin(),session.configurations.end(),[](const auto& c){
         return c.usesExtendedSr()||(c.editor&&c.editor->globals&&c.editor->globals->usesExtendedSr());
     });
-    const int version = extendedSr?22:denoise?21:(individualModes||session.originalHalfRate)?20:autoFg?17:outputControls?16:dlaa?15:anySr?14:videoAi?13:dual?12:srStage?11:beauty?10:effects?9:nrModel?8:dlss?7:tuning?6:vfg?5:rendering?4:editor ? (editor->globals ? 3 : 2) : 1;
+    const bool hdrProtection=std::any_of(session.configurations.begin(),session.configurations.end(),
+        [](const auto& c){return hasHdrHighlightProtection(c);});
+    const int version = hdrProtection?23:extendedSr?22:denoise?21:(individualModes||session.originalHalfRate)?20:autoFg?17:outputControls?16:dlaa?15:anySr?14:videoAi?13:dual?12:srStage?11:beauty?10:effects?9:nrModel?8:dlss?7:tuning?6:vfg?5:rendering?4:editor ? (editor->globals ? 3 : 2) : 1;
     out << "VEYRA_CHAIN_SESSION " << version << '\n' << int(session.active) << ' ' << session.initialized[0] << ' ' << session.initialized[1];
     if(version>=4)out<<' '<<bool(editor);
     if(version>=20)out<<' '<<session.originalHalfRate;
@@ -1239,14 +1265,14 @@ bool ChainSessionStore::decode(const std::string& data, ChainSession& session, b
     std::istringstream in(data); in.imbue(std::locale::classic());
     std::string magic, body; int version = 0, active = 0, list = 0, node = 0;
     if (!(in >> magic >> version >> active >> list >> node) || magic != "VEYRA_CHAIN_SESSION" ||
-        (version < 1 || version > 22) || active < 0 || active > 1 || list != 1 || node < 0 || node > 1) return false;
+        (version < 1 || version > 23) || active < 0 || active > 1 || list != 1 || node < 0 || node > 1) return false;
     int hasEditor=version>=2?1:0;
     if(version>=4&&(!(in>>hasEditor)||hasEditor<0||hasEditor>1))return false;
     ChainSession parsed; parsed.active = ChainMode(active); parsed.initialized = {true, node != 0};
     int original=version==19;
     if(version>=20&&(!(in>>original)||original<0||original>1))return false;
     parsed.originalHalfRate=original!=0;
-    const int presetVersion=version>=22?27:version>=21?26:version>=20?25:version==18?23:version>=17?22:
+    const int presetVersion=version>=23?28:version>=22?27:version>=21?26:version>=20?25:version==18?23:version>=17?22:
         version>=16?21:version>=15?20:version>=13?18:version>=10?15:version>=9?14:version>=8?13:11;
     for (auto& c : parsed.configurations) {
         int target, backend, flow, optical, half, policy;
@@ -1310,6 +1336,7 @@ bool ChainSessionStore::decode(const std::string& data, ChainSession& session, b
 
 bool ChainSessionStore::load(ChainSession& session, bool* restored) {
     if (restored) *restored = false;
+    const auto directHdrHighlight=std::filesystem::path(path_).concat(L".hdr-highlight");
     const auto directSrControls=std::filesystem::path(path_).concat(L".sr-controls");
     const auto directDenoise=std::filesystem::path(path_).concat(L".video-denoise");
     const auto directModes=std::filesystem::path(path_).concat(L".exclusion-modes");
@@ -1394,6 +1421,9 @@ bool ChainSessionStore::load(ChainSession& session, bool* restored) {
     const auto srControlsPath=std::filesystem::path(path_).concat(L".sr-controls");
     if(std::filesystem::exists(directSrControls,ec))path_=directSrControls;
     else if(std::filesystem::exists(srControlsPath,ec))path_=srControlsPath;
+    const auto hdrHighlightPath=std::filesystem::path(path_).concat(L".hdr-highlight");
+    if(std::filesystem::exists(directHdrHighlight,ec))path_=directHdrHighlight;
+    else if(std::filesystem::exists(hdrHighlightPath,ec))path_=hdrHighlightPath;
     const bool exists = std::filesystem::exists(path_, ec);
     if (!exists && !ec) return true;
     const auto size = std::filesystem::file_size(path_, ec);
@@ -1419,13 +1449,15 @@ bool ChainSessionStore::save(const ChainSession& session) {
     const auto data = encode(session);
     ChainSession checked;
     if (!decode(data, checked)) { error_ = L"模式会话编码校验失败，未保存"; return false; }
-    const bool srControlsSidecar=path_.wstring().ends_with(L".sr-controls");
+    const bool hdrSidecar=path_.wstring().ends_with(L".hdr-highlight");
+    const bool upgradeHdr=!hdrSidecar&&data.starts_with("VEYRA_CHAIN_SESSION 23\n");
+    const bool srControlsSidecar=hdrSidecar||path_.wstring().ends_with(L".sr-controls");
     const bool upgradeSrControls=!srControlsSidecar&&data.starts_with("VEYRA_CHAIN_SESSION 22\n");
     const bool denoiseSidecar=path_.wstring().ends_with(L".video-denoise");
     const bool upgradeDenoise=!srControlsSidecar&&!denoiseSidecar&&data.starts_with("VEYRA_CHAIN_SESSION 21\n");
     const bool separate=srControlsSidecar||denoiseSidecar||path_.wstring().ends_with(L".fg-options");
     const bool upgrade=!separate && data.starts_with("VEYRA_CHAIN_SESSION 20\n");
-    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!path_.wstring().ends_with(L".exclusion-modes")&&
+    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!path_.wstring().ends_with(L".exclusion-modes")&&
        !path_.wstring().ends_with(L".half-rate-variants")){
     if(data.starts_with("VEYRA_CHAIN_SESSION 16")&&!path_.wstring().ends_with(L".output-controls"))path_=std::filesystem::path(path_).concat(L".output-controls");
     if(!path_.wstring().ends_with(L".output-controls")){
@@ -1476,7 +1508,8 @@ bool ChainSessionStore::save(const ChainSession& session) {
     }
 
     auto destination=path_;
-    if(upgradeSrControls)destination+=L".sr-controls";
+    if(upgradeHdr)destination+=L".hdr-highlight";
+    else if(upgradeSrControls)destination+=L".sr-controls";
     else if(upgradeDenoise)destination+=L".video-denoise";
     else if(upgrade)destination+=L".fg-options";
     std::error_code ec;

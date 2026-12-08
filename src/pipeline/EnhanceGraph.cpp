@@ -4149,7 +4149,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
                 // 4c. Parity decode to the layer's own linear output.
                 tracker_.transition(nlist, layer->finalRgba(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                 const float constants[8] = {1.0f, 1.0f, 1.0f, desc_.hdrWorking() ? 1.0f : 0.0f,
-                    uintBits(nrW), uintBits(nrH), 0.0f, 0.0f};
+                    uintBits(nrW), uintBits(nrH), 0.0f, uintBits(layer->model.hdrHighlightProtection ? 1u : 0u)};
                 {
                     const UINT layers = UINT(std::max<size_t>(1, nrInstances_.size()));
                     decPass_.bind(nlist, constants, gpuHandleOf(decPass_, 3u * UINT(layerIndex)).ptr,

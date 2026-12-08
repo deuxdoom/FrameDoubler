@@ -275,7 +275,7 @@ ColumnLayout {
     VSubGroup {
         objectName: "nr-residual-group"
         Layout.fillWidth: true
-        label: qsTr("增强变化量"); count: 5
+        label: qsTr("增强变化量"); count: 6
         VRow {
             label: qsTr("调节方式")
             VSeg {
@@ -303,6 +303,15 @@ ColumnLayout {
             axes: editor.residualSpecs.slice(1)
             values: editor.layerData
             onEdited: (key, value) => { if (residualPad.visible && residualPad.enabled) editor.edited(editor.layerData.index, key, value) }
+        }
+        VRow {
+            label: qsTr("HDR 하이라이트 보호")
+            hint: qsTr("켜면 밝은 곳일수록 NR 변화를 줄여 원래 밝기와 색을 지킵니다. HDR 입력에만 적용됩니다.")
+            VSwitch {
+                objectName: "nr-hdr-highlight-protection"
+                checked: editor.layerData.hdrHighlightProtection ?? false
+                onToggled: checked => editor.edited(editor.layerData.index, "hdrHighlightProtection", checked ? 1 : 0)
+            }
         }
     }
     VSubGroup {

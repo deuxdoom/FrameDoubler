@@ -30,11 +30,13 @@ float3 HdrRestore(float3 base,float3 proxy,float3 enhanced) {
     return base+clamp(delta,-.5,.5)*(203.0/80.0)*gate;
 }
 
-float3 HdrRestoreNr(float3 base,float3 proxy,float3 enhanced) {
+float3 HdrRestoreNr(float3 base,float3 proxy,float3 enhanced,bool protectHighlights) {
     if (all(enhanced == proxy)) return base;
     const float3 delta = clamp(enhanced - proxy, -0.5, 0.5);
     const float peak = max(proxy.r, max(proxy.g, proxy.b));
-    const float gate = 1.0 - smoothstep(0.75, 0.995, peak);
+    // Optional: fading the change out above ~150 nits leaves a bright edge
+    // where NR darkened a smooth light falloff, so it is off by default.
+    const float gate = protectHighlights ? 1.0 - smoothstep(0.75, 0.995, peak) : 1.0;
     const float3 wideBase = HdrTo2020(base);
     const float3 b = max(wideBase, 0.0);
     const float3 d = HdrTo2020(delta * ((203.0 / 80.0) * gate));
