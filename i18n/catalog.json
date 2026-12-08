@@ -23879,6 +23879,24 @@
    "ru": "При средней настройке VFG на этом адаптере и драйвере произошла ошибка доступа к памяти. Выбрано низкое качество."
   },
   {
+   "zh": "当前显卡和驱动的 VFG 中档发生显存访问错误，已关闭 VFG 自动调控，继续使用高档。",
+   "src": "src/engine/EngineController.cpp",
+   "zh-TW": "目前顯卡與驅動的 VFG 中檔出現顯示記憶體存取錯誤，已關閉 VFG 自動調控，繼續使用高檔。",
+   "en": "VFG Medium reported a GPU memory access fault with this adapter and driver. FrameDoubler turned off VFG auto regulation and kept High.",
+   "ja": "現在の GPU とドライバーで VFG の中設定にメモリアクセスエラーが発生したため、VFG 自動調整をオフにして高設定を維持しました。",
+   "ko": "현재 GPU와 드라이버에서 VFG 중간 품질의 메모리 접근 오류가 발생해 VFG 자동 조절을 끄고 높은 품질을 유지했습니다.",
+   "nl": "VFG Gemiddeld meldde een geheugentoegangsfout met deze GPU en driver. FrameDoubler heeft de automatische VFG-regeling uitgeschakeld en Hoog behouden.",
+   "de": "VFG meldete mit dieser Grafikkarte und diesem Treiber im mittleren Modus einen Speicherzugriffsfehler. FrameDoubler hat die automatische VFG-Regelung ausgeschaltet und Hoch beibehalten.",
+   "es": "VFG en calidad media registró un error de acceso a la memoria con esta GPU y su controlador. Se desactivó la regulación automática VFG y se mantuvo la calidad alta.",
+   "fr": "VFG en qualité moyenne a rencontré une erreur d’accès mémoire avec ce GPU et son pilote. La régulation automatique VFG a été désactivée et la qualité haute conservée.",
+   "it": "VFG Media ha segnalato un errore di accesso alla memoria con questa GPU e questo driver. FrameDoubler ha disattivato la regolazione automatica VFG e mantenuto Alta.",
+   "pt-BR": "O VFG em qualidade média apresentou um erro de acesso à memória com esta GPU e seu driver. A regulação automática do VFG foi desativada e a qualidade alta foi mantida.",
+   "tr": "VFG Orta, bu GPU ve sürücüyle bellek erişim hatası bildirdi. FrameDoubler VFG otomatik düzenlemeyi kapattı ve Yüksek kaliteyi korudu.",
+   "ar": "أبلغ VFG بالجودة المتوسطة عن خطأ في الوصول إلى الذاكرة مع وحدة GPU وبرنامج التشغيل هذين. أوقف FrameDoubler ضبط VFG التلقائي وأبقى الجودة العالية.",
+   "pl": "VFG Średnia zgłosiła błąd dostępu do pamięci z tym GPU i sterownikiem. FrameDoubler wyłączył automatyczną regulację VFG i zachował jakość Wysoka.",
+   "ru": "При средней настройке VFG на этом адаптере и драйвере произошла ошибка доступа к памяти. Автоматическая регулировка VFG выключена, высокое качество сохранено."
+  },
+  {
    "zh": "当前最多支持 {}X 帧生成，已按 {}X 应用",
    "src": "src/engine/EngineController.cpp",
    "zh-TW": "當前最多支援 {}X 幀生成，已按 {}X 應用",

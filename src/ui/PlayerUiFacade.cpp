@@ -124,9 +124,23 @@ PlayerUiFacade::Frame PlayerUiFacade::poll() {
        pending_.vfgQuality==requestedVfgQuality_){
         pending_.frameGenerationBackend=snapshot.desired.frameGenerationBackend;
         pending_.multiplier=snapshot.desired.multiplier;
-        pending_.vfgQuality=snapshot.desired.vfgQuality;pendingFgRevision_=0;
+        pending_.vfgQuality=snapshot.desired.vfgQuality;pending_.vfgAutoRegulate=snapshot.desired.vfgAutoRegulate;pendingFgRevision_=0;
+        lastHandledFgRejection_=snapshot.rejectedRevision;
         framedoubler::log::info("ui-fg-rollback",std::format("rejectedRevision={} restoredBackend={} restoredMultiplier={}",
             snapshot.rejectedRevision,int(pending_.frameGenerationBackend),pending_.multiplier));
+    }else if(snapshot.rejectedRevision&&snapshot.rejectedRevision!=lastHandledFgRejection_&&
+             snapshot.rejectedRevision>=pendingFgRevision_&&!snapshot.backendWarning.empty()&&
+             snapshot.desired.frameGenerationBackend==framedoubler::engine::FrameGenerationBackend::Vfg&&
+             pending_.frameGenerationBackend==framedoubler::engine::FrameGenerationBackend::Vfg&&
+             (snapshot.desired.vfgQuality!=pending_.vfgQuality||snapshot.desired.vfgAutoRegulate!=pending_.vfgAutoRegulate||
+              (pending_.multiplier>1&&snapshot.desired.multiplier==1))){
+        // Ada Medium recovery at source open, capture start or run time lowers
+        // VFG under an engine revision. Take it once, never over a newer edit.
+        pending_.multiplier=snapshot.desired.multiplier;
+        pending_.vfgQuality=snapshot.desired.vfgQuality;pending_.vfgAutoRegulate=snapshot.desired.vfgAutoRegulate;
+        pendingFgRevision_=0;lastHandledFgRejection_=snapshot.rejectedRevision;
+        framedoubler::log::info("ui-fg-rollback",std::format("vfg-downgrade rejectedRevision={} quality={} autoRegulate={} multiplier={}",
+            snapshot.rejectedRevision,pending_.vfgQuality,pending_.vfgAutoRegulate?1:0,pending_.multiplier));
     }
     Frame frame;
     frame.snapshot = snapshot;

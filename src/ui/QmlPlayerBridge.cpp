@@ -472,6 +472,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         const uint64_t wasSession = impl_->snapshot.sessionId;
         const auto oldSourceAspect=sourceAspect();
         if(impl_->poll()){emit settingsChanged();emitChainChanged();}
+        if(!impl_->fgNotice.isEmpty())emit warningNotice(std::exchange(impl_->fgNotice,QString()));
         if (wasCapture != isCapture() || wasSession != impl_->snapshot.sessionId)
             impl_->engine.setReplayGameTag(captureGameTag().toStdWString());
         if(wasSession!=impl_->snapshot.sessionId||oldSourceAspect!=sourceAspect())emit compareChanged();

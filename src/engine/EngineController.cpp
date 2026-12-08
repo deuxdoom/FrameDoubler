@@ -676,9 +676,14 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             std::error_code vfgRecordError;
             bool avoidVfgMedium=!vfgFaultFile.empty()&&std::filesystem::is_regular_file(vfgFaultFile,vfgRecordError);
             constexpr auto vfgLowWarning=L"当前显卡和驱动的 VFG 中档发生显存访问错误，已改用低档。";
-            const auto lowerVfg=[&](EnhancementSettings& settings){
-                settings.vfgQuality=0;
+            constexpr auto vfgAutoOffWarning=L"当前显卡和驱动的 VFG 中档发生显存访问错误，已关闭 VFG 自动调控，继续使用高档。";
+            // Only Medium faulted. A tier without its own Medium model loads it
+            // solely as the auto-regulation fallback, so keep the tier.
+            const auto lowerVfg=[&](EnhancementSettings& settings)->const wchar_t*{
                 settings.vfgAutoRegulate=false;
+                if(!vfgUsesMedium(settings.vfgQuality))return vfgAutoOffWarning;
+                settings.vfgQuality=0;
+                return vfgLowWarning;
             };
             const auto rememberVfg=[&]{
                 avoidVfgMedium=true;
@@ -704,11 +709,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     framedoubler::log::warn("capability","normalized requested NVIDIA effects before graph creation; applied settings reflect actual disabled stages");
                 }
                 if(avoidVfgMedium&&usesVfgMedium(selected.snapshot())){
-                    auto safe=selected.snapshot();lowerVfg(safe);
+                    auto safe=selected.snapshot();const auto* lowered=lowerVfg(safe);
                     selected=PlayerOptions::from(safe,selected.nodeOrder,&selected);
                     describeStages(stageRequest(selected),selected.snapshot(),desc);
                     if(!backendRecoveryWarning.empty())backendRecoveryWarning+=L"；";
-                    backendRecoveryWarning+=vfgLowWarning;
+                    backendRecoveryWarning+=lowered;
                 }
                 for(unsigned attempt=0;attempt<6;++attempt){
                     if(stop_)return false;
@@ -797,12 +802,13 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     backendRecoveryWarning+=std::format(L"当前最多支持 {}X 帧生成，已按 {}X 应用",clamped,clamped);
                 }
                 if(FAILED(ctx.device()->GetDeviceRemovedReason()))return false;
-                if(retryLow)lowerVfg(reduced);
+                const wchar_t* lowered=nullptr;
+                if(retryLow)lowered=lowerVfg(reduced);
                 else if(!clampedOverCapability&&!disableFailedBackend(reduced,failure))return false;
                     framedoubler::log::warn("backend-recovery",std::format("initialization failed component={} attempt={} revision={} -> nr={} sr={} multiplier={}; original SDK error above",unsigned(failure),attempt+1,reduced.revision,reduced.nr,reduced.sr,reduced.multiplier));
                     if(!backendRecoveryWarning.empty())backendRecoveryWarning+=L"；";
                     const uint32_t ngxResult=uint32_t(graph->failedNgxResult());
-                    if(retryLow)backendRecoveryWarning+=vfgLowWarning;
+                    if(retryLow)backendRecoveryWarning+=lowered;
                     else if(selected.settings.frameGenerationBackend==FrameGenerationBackend::Anr&&failure==FailedBackend::Fg)
                         backendRecoveryWarning+=L"ANR 帧生成未能启用，已关闭补帧；请检查运行组件、驱动与工作尺寸（至少 640×360），详细原因见日志";
                     else if(selected.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&failure==FailedBackend::Fg)
@@ -889,10 +895,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 if(settings.revision!=target.revision){startupFallback.reset();settings=target;startupWarning.clear();startupFailures=0;}
                 if(disableUnsupportedNvidiaEffects(settings,nvidiaAdapter))
                     startupWarning=L"当前 GPU 不支持部分所选增强，已关闭不兼容的效果";
-                if(avoidVfgMedium&&usesVfgMedium(settings)){
-                    lowerVfg(settings);
-                    startupWarning=vfgLowWarning;
-                }
+                if(avoidVfgMedium&&usesVfgMedium(settings))startupWarning=lowerVfg(settings);
                 // Same fast-fallback and input contract as the interactive settings transaction.
                 auto next=PlayerOptions::from(settings,order,&options);
                 auto desc=gd;
@@ -2559,7 +2562,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             std::lock_guard lock(mutex_);
                             if(!startupWarning.empty()){
                                 desired_.rejectVideoRequest(target,options.snapshot());
-                                snapshot_.desired=desired_;snapshot_.backendWarning=startupWarning;
+                                snapshot_.desired=desired_;snapshot_.rejectedRevision=target.revision;snapshot_.backendWarning=startupWarning;
+                                // Outlive the transaction's first stats so the UI reads it.
+                                backendRecoveryWarning=startupWarning;
                             }
                         }
                         transaction=reset=pendingSettingsAck=true;
@@ -2592,11 +2597,12 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             auto fallback=startupRequest->selected.snapshot();
                             const bool clamp=maxGenerated>0&&failure==FailedBackend::Fg&&!retryVfg&&
                                 fallback.multiplier>unsigned(maxGenerated)+1;
-                            if(retryVfg){rememberVfg();lowerVfg(fallback);}
+                            const wchar_t* lowered=nullptr;
+                            if(retryVfg){rememberVfg();lowered=lowerVfg(fallback);}
                             if(clamp)fallback.multiplier=unsigned(maxGenerated)+1;
                             if(++startupFailures<6&&(retryVfg||clamp||disableFailedBackend(fallback,failure))){
                                 startupFallback=fallback;
-                                startupWarning=retryVfg?vfgLowWarning:clamp?std::format(L"当前最多支持 {}X 帧生成，已按 {}X 应用",fallback.multiplier,fallback.multiplier):
+                                startupWarning=retryVfg?lowered:clamp?std::format(L"当前最多支持 {}X 帧生成，已按 {}X 应用",fallback.multiplier,fallback.multiplier):
                                     std::format(L"{} 初始化失败，已改用兼容设置",backendFailureName(failure));
                             }else{
                                 captureStarting=false;
@@ -3229,7 +3235,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     if(retryVfgLow)rememberVfg();
                     if(!transaction){
                         auto reduced=options.snapshot();
-                        if(retryVfgLow)lowerVfg(reduced);
+                        const wchar_t* lowered=retryVfgLow?lowerVfg(reduced):nullptr;
                         if(SUCCEEDED(ctx.device()->GetDeviceRemovedReason())&&(retryVfgLow||disableFailedBackend(reduced,failedComponent))){
                             const auto attempted=options.snapshot();
                             drainLivePresentation();
@@ -3241,7 +3247,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             describeStages(stageRequest(options),options.snapshot(),gd);
                             if(!initializePreview(gd,options)){if(!stop_)status(L"增强故障后的基础图重建失败",true);break;}
                             publishFrameGenerationCapabilities();
-                            backendRecoveryWarning=(retryVfgLow?std::wstring(vfgLowWarning):
+                            backendRecoveryWarning=(retryVfgLow?std::wstring(lowered):
                                 std::wstring(backendFailureName(failedComponent))+L"运行失败，已关闭对应效果；错误码见日志")+(backendRecoveryWarning.empty()?L"":L"；"+backendRecoveryWarning);
                             {std::lock_guard lock(mutex_);desired_.rejectVideoRequest(attempted,options.snapshot());snapshot_.desired=desired_;snapshot_.applied=options.snapshot();snapshot_.rejectedRevision=attempted.revision;snapshot_.applying=desired_!=snapshot_.applied;snapshot_.backendWarning=backendRecoveryWarning;}
                             framedoubler::log::warn("backend-recovery",std::format("runtime component={} disabled; rebuilt revision={} nr={} sr={} multiplier={}; retry next source frame",unsigned(failedComponent),options.settings.revision,options.nr,options.sr,options.snapshot().multiplier));

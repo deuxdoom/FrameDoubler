@@ -201,6 +201,7 @@ struct QmlPlayerBridge::Impl {
     uint64_t openingSessionId = 0;
     uint64_t vramNoticeSession = 0;   // the session the video-memory warning was shown for
     uint64_t tearingNoticeSession = 0;
+    QString fgNotice;  // why the engine lowered or stopped VFG, shown once
 
     // The chain the UI edits, kept in step with the facade's pending settings.
     engine::EffectChain chain;
@@ -851,7 +852,8 @@ struct QmlPlayerBridge::Impl {
         const auto before=facade.pendingSettings();
         auto frame = facade.poll();
         const auto restored=facade.pendingSettings();
-        const bool fgRollback=before.frameGenerationBackend!=restored.frameGenerationBackend||before.multiplier!=restored.multiplier||before.vfgQuality!=restored.vfgQuality;
+        const bool fgRollback=before.frameGenerationBackend!=restored.frameGenerationBackend||before.multiplier!=restored.multiplier||
+            before.vfgQuality!=restored.vfgQuality||before.vfgAutoRegulate!=restored.vfgAutoRegulate;
         const bool nrRollback=before.nrRuntime!=restored.nrRuntime;
         if(nrRollback) {
             for(auto* c:{&chain,&acceptedChain})for(uint32_t i=0;i<c->nodeCount;++i)
@@ -866,7 +868,13 @@ struct QmlPlayerBridge::Impl {
             restoreFg(chain);restoreFg(acceptedChain);
             if(draftGlobals.fgBackend==before.frameGenerationBackend)draftGlobals.fgBackend=restored.frameGenerationBackend;
             if(draftGlobals.vfgQuality==before.vfgQuality)draftGlobals.vfgQuality=restored.vfgQuality;
+            // A switch the engine turned off stays off at the next start.
+            if(before.vfgAutoRegulate&&!restored.vfgAutoRegulate&&prefs.value(QStringLiteral("vfgAutoRegulate")).toBool()){
+                prefs[QStringLiteral("vfgAutoRegulate")]=false;savePrefs();
+            }
             options=engine::PlayerOptions::from(restored,engine::runtimeOrder(acceptedChain));
+            if(before.frameGenerationBackend==engine::FrameGenerationBackend::Vfg&&!frame.snapshot.backendWarning.empty())
+                fgNotice=uiText(frame.snapshot.backendWarning);
         }
         if (!frame.changed && haveSnapshot) return fgRollback||nrRollback;
         snapshot = frame.snapshot;

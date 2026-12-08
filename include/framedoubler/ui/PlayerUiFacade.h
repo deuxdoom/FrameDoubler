@@ -120,6 +120,7 @@ private:
     framedoubler::engine::PlayerSnapshot last_{};
     framedoubler::engine::EnhancementSettings pending_{};
     uint64_t pendingFgRevision_=0;
+    uint64_t lastHandledFgRejection_=0;
     uint64_t pendingNrRevision_=0;
     framedoubler::engine::NrRuntime requestedNrRuntime_=framedoubler::engine::NrRuntime::Ampere;
     framedoubler::engine::FrameGenerationBackend requestedFgBackend_=framedoubler::engine::FrameGenerationBackend::Dlss;

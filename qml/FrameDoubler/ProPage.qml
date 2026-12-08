@@ -1862,9 +1862,10 @@ VPage {
                                 helpTopic: "fg-quality"
                                 label: qsTr("VFG 自动调控")
                                 visible: framedoubler.fgBackendName === "vfg"
-                                enabled: (!framedoubler.vfgDirectMl || !framedoubler.vfgDirectMlAvailable || framedoubler.vfgDirectMlFallback)
-                                    && (([1, 2].includes(framedoubler.vfgQuality) && framedoubler.fgMultiplier === 2)
-                                        || (framedoubler.vfgQuality === 2 && framedoubler.fgMultiplier === 3))
+                                enabled: framedoubler.vfgAutoRegulate
+                                    || ((!framedoubler.vfgDirectMl || !framedoubler.vfgDirectMlAvailable || framedoubler.vfgDirectMlFallback)
+                                        && (([1, 2].includes(framedoubler.vfgQuality) && framedoubler.fgMultiplier === 2)
+                                            || (framedoubler.vfgQuality === 2 && framedoubler.fgMultiplier === 3)))
                                 opacity: enabled ? 1 : 0.5
                                 hint: framedoubler.fgMultiplier === 3
                                     ? qsTr("높음 3배가 밀리면 높음과 보통을 섞어 3배를 유지합니다. VRAM을 약 2GB 더 씁니다.")
