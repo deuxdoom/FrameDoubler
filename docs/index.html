@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="site.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FrameDoubler">
-<meta property="og:title" content="FrameDoubler 3.1.7 · Smoother console play">
+<meta property="og:title" content="FrameDoubler 3.1.8 · Smoother console play">
 <meta property="og:description" content="Real-time NVIDIA VFG and DLSS frame generation for capture-card console games, with CFR recording and file conversion.">
 <meta property="og:url" content="https://deuxdoom.github.io/FrameDoubler/">
 <meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
@@ -63,11 +63,11 @@
   <section class="hero">
     <div class="wrap hero-layout">
       <div class="hero-copy">
-        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.1.7" data-release-link>FrameDoubler <span data-version>3.1.7</span></a></p>
+        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.1.8" data-release-link>FrameDoubler <span data-version>3.1.8</span></a></p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
         <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.1.7/FrameDoubler_v317.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.1.8/FrameDoubler_v318.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
         <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
@@ -171,7 +171,7 @@
         <button class="tile" type="button" data-tile="fg">
           <span class="tile-media"><img src="img/ko-tile-fg.webp" alt="" loading="lazy"></span>
           <span class="tile-place" data-copy="placeProFg">프로 모드 · 프레임 생성</span>
-          <span class="tile-copy"><strong data-copy="tileFgTitle">1X~4X 프레임 생성</strong><span data-copy="tileFgBody">배율을 버튼으로 고르고 중복 프레임 제거와 VFG 품질을 함께 정합니다. 항목마다 도움말 버튼으로 설명을 엽니다.</span></span>
+          <span class="tile-copy"><strong data-copy="tileFgTitle">1X~4X 프레임 생성</strong><span data-copy="tileFgBody">배율과 중복 제거를 설정하고, VFG 보통·높음에서 CUDA 또는 DirectML + HLSL을 고릅니다.</span></span>
         </button>
         <button class="tile" type="button" data-tile="fav">
           <span class="tile-media"><img src="img/ko-tile-fav.webp" alt="" loading="lazy"></span>
@@ -196,7 +196,7 @@
         <button class="tile" type="button" data-tile="rec">
           <span class="tile-media"><img src="img/ko-tile-rec.webp" alt="" loading="lazy"></span>
           <span class="tile-place" data-copy="placeSetRec">설정 · 녹화</span>
-          <span class="tile-copy"><strong data-copy="tileRecTitle">고정 프레임률 녹화</strong><span data-copy="tileRecBody">H.264·HEVC, 비트레이트, 오디오와 즉시 리플레이를 정합니다.</span></span>
+          <span class="tile-copy"><strong data-copy="tileRecTitle">고정 프레임률 녹화</strong><span data-copy="tileRecBody">H.264·HEVC, 50·60Mbps를 포함한 비트레이트, 오디오와 즉시 리플레이를 정합니다.</span></span>
         </button>
         <button class="tile" type="button" data-tile="look">
           <span class="tile-media"><img src="img/ko-tile-look.webp" alt="" loading="lazy"></span>
@@ -239,9 +239,9 @@
         <article class="feature feature-main">
           <p class="section-label">NVIDIA VFG · DLSS FG</p>
           <h3 data-copy="fgTitle">실시간 프레임 생성</h3>
-          <p data-copy="fgBody">NVIDIA VFG와 DLSS 프레임 생성 모두 1X·2X·3X·4X 버튼으로 배율을 고르며, VFG는 세 가지 품질을 지원합니다. 적응형 배수와 프레임 페이싱 보정으로 모니터에 맞게 출력을 조정하세요.</p>
+          <p data-copy="fgBody">NVIDIA VFG와 DLSS 프레임 생성에서 1X~4X를 직접 고르거나, 자동 중복 제거와 자동 배율 선택을 켜 실제 게임 FPS에 맞춰 설정합니다. VFG 보통·높음 품질에선 CUDA(기본)와 DirectML + HLSL을 고를 수 있습니다.</p>
           <div class="frame-example" aria-hidden="true"><span>30</span><i></i><span>60</span><i></i><span>120</span><small>fps</small></div>
-          <p class="feature-note" data-copy="fgNote">2배 생성 예시 · 30fps → 60fps, 60fps → 120fps</p>
+          <p class="feature-note" data-copy="fgNote">30fps 게임의 자동 배율 예 · 60fps 목표는 2X, 120fps 목표는 4X</p>
         </article>
         <article class="feature">
           <h3 data-copy="hudTitle">HUD와 조준점 보호</h3>
@@ -249,12 +249,12 @@
         </article>
         <article class="feature">
           <h3 data-copy="qualityTitle">화질과 색상 조정</h3>
-          <p data-copy="qualityBody">NR 화질 개선, AI 디블러·DLSS SR·RTX Video SR·NIS 초해상도, RTX Video HDR과 색 보정을 조합할 수 있습니다.</p>
+          <p data-copy="qualityBody">NR 화질 개선, AI 디블러·DLSS SR·RTX Video SR·NIS 초해상도, RTX Video HDR과 색 보정을 조합할 수 있습니다. HDR 영상은 전체 화면에서 Windows HDR이 자동으로 켜지도록 설정할 수 있습니다.</p>
         </article>
       </div>
       <div class="recording" id="recording">
         <div><p class="section-label" data-copy="recTitle">녹화와 파일 변환</p><h3 data-copy="recHeadline">플레이한 순간을 파일로.</h3></div>
-        <article><h4 data-copy="recCfr">CFR 녹화와 즉시 리플레이</h4><p data-copy="recBody">생성된 프레임까지 포함해 H.264나 HEVC로 녹화합니다. 마이크를 함께 녹음하거나 즉시 리플레이로 지난 장면을 저장할 수 있습니다.</p></article>
+        <article><h4 data-copy="recCfr">CFR 녹화와 즉시 리플레이</h4><p data-copy="recBody">생성된 프레임까지 H.264나 HEVC로 녹화하고, 즉시 리플레이로 지난 장면을 저장합니다. 설정 → 오디오에서 녹화용 마이크의 장치, 별도 트랙과 필터를 조절합니다.</p></article>
         <article><h4 data-copy="shotConv">파일 변환</h4><p data-copy="convBody">기존 영상은 변환 대기열에 넣고 NVIDIA VFG 또는 DLSS FG로 30fps에서 60fps로 변환하세요.</p></article>
       </div>
     </div>
@@ -280,11 +280,11 @@
             <dt data-copy="capture">캡처</dt><dd data-copy="captureValue">호환 HDMI 캡처 카드</dd>
             <dt data-copy="storage">저장 공간</dt><dd data-copy="storageValue">앱 약 170MB · 런타임 약 600MB</dd>
           </dl>
-          <p data-copy="compat">VFG는 RTX 40·50 시리즈를 지원하며, RTX 30 시리즈에서는 실험 기능입니다. 지원 환경에 따라 DLSS FG를 선택할 수 있습니다.</p>
+          <p data-copy="compat">VFG는 RTX 40·50 시리즈를 지원하며, RTX 30 시리즈에서는 실험 기능입니다. 지원 환경에 따라 DLSS FG를 선택할 수 있으며, RTX 40의 DLSS FG 2X에서는 성능 모드(베타)를 쓸 수 있습니다.</p>
         </aside>
       </div>
       <div class="quick">
-        <div><h3 data-copy="quickTitle">키보드와 트레이에서 바로 제어</h3><p data-copy="quickBody">트레이 메뉴에서도 프레임 생성, 중복 제거, NR을 켜고 끌 수 있습니다. 창을 최소화할 때 트레이로 보내려면 설정의 시작 및 창에서 켜세요.</p></div>
+        <div><h3 data-copy="quickTitle">키보드와 트레이에서 바로 제어</h3><p data-copy="quickBody">F1·F2로 저장한 프리셋을 바꾸고 F3으로 1X~4X 배율을 순환합니다. 트레이 메뉴에서는 프레임 생성, 중복 제거, NR을 전환합니다. 최소화할 때 트레이로 보내는 옵션은 설정 → 시작 및 창에 있습니다.</p></div>
         <dl><div><dt><kbd>F4</kbd></dt><dd data-copy="toggleFg">프레임 생성</dd></div><div><dt><kbd>F5</kbd></dt><dd data-copy="dedup">중복 프레임 제거</dd></div><div><dt><kbd>F6</kbd></dt><dd data-copy="toggleNr">NR 화질 개선</dd></div><div><dt><kbd>F8</kbd></dt><dd data-copy="toggleRec">녹화</dd></div></dl>
       </div>
     </div>
@@ -305,9 +305,9 @@
 
   <section class="download-section" id="download">
     <div class="wrap download-panel">
-      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.1.7" data-release-link>FrameDoubler <span data-version>3.1.7</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.1.8" data-release-link>FrameDoubler <span data-version>3.1.8</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
       <div class="download-actions">
-        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.1.7/FrameDoubler_v317.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.1.8/FrameDoubler_v318.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>
       </div>
     </div>
