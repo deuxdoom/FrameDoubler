@@ -1234,7 +1234,10 @@ VPage {
                                 { id: "fullscreen", a: qsTr("全屏"), note: qsTr("F12 / Alt+Enter 也可以") },
                                 { id: "lock", a: qsTr("锁定全屏控制条") },
                                 { id: "hold", a: qsTr("按住查看原画") },
-                                // FrameDoubler (user request 2026-11-27): F4 / F5 / F6, in key order before F7~F10.
+                                // F1~F6 in key order before F7~F11.
+                                { id: "presetPrev", a: qsTr("이전 프리셋") },
+                                { id: "presetNext", a: qsTr("다음 프리셋"), note: qsTr("저장한 프리셋을 메뉴 순서대로 바꿉니다") },
+                                { id: "fgMultiplierCycle", a: qsTr("프레임 생성 배율 바꾸기"), note: qsTr("1X(끄기) → 2X → 3X → 4X 순서로 바꿉니다") },
                                 { id: "fgToggle", a: qsTr("프레임 생성 켜기 / 끄기") },
                                 { id: "dedupToggle", a: qsTr("중복 프레임 제거 켜기 / 끄기") },
                                 { id: "enhanceToggle", a: qsTr("NR 화질 개선 켜기 / 끄기"), note: qsTr("NR 레이어가 없으면 하나를 추가합니다") },
@@ -1299,7 +1302,7 @@ VPage {
                     Item {
                         id: keyCatcher
                         focus: false
-                        // FrameDoubler: a key already bound (F4~F10) went to its action instead of this row.
+                        // FrameDoubler: a key already bound (F1~F11) went to its action instead of this row.
                         Keys.onShortcutOverride: event => { if (root.capturingKey !== "") event.accepted = true }
                         Keys.onPressed: event => {
                             if (root.capturingKey === "") return

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "EffectSupport.js" as Support
+import "FdHotkeys.js" as Hotkeys
 
 Window {
     id: root
@@ -874,6 +875,56 @@ Window {
         }
         framedoubler.logUi("ui-shortcuts", "nr enabled=" + framedoubler.nrAnyEnabled + " layers=" + framedoubler.nrLayers.length)
         root.shortcutToast(qsTr("NR 画面增强"), framedoubler.nrAnyEnabled)
+    }
+    // F1 / F2: the saved presets in menu order. A preset the engine refuses is
+    // skipped (its notice shows if every other one is refused too).
+    function cyclePreset(step) {
+        const list = framedoubler.presets.filter(p => !p.nodeMode)
+        if (list.length === 0) { toast.show(qsTr("저장한 프리셋이 없습니다"), false); return }
+        const names = list.map(p => p.name)
+        const order = Hotkeys.presetOrder(list.length, names.indexOf(framedoubler.currentPresetName),
+                                          names.indexOf(String(framedoubler.preferences.lastAppliedPresetName || "")), step)
+        if (order.length === 0) { toast.show(qsTr("바꿀 다른 프리셋이 없습니다"), false); return }
+        for (const k of order) {
+            if (!framedoubler.applyPresetIndex(list[k].index)) continue
+            framedoubler.logUi("ui-shortcuts", "preset step=" + step + " index=" + list[k].index)
+            toast.show(qsTr("프리셋: %1").arg(list[k].name), false)
+            return
+        }
+        framedoubler.logUi("ui-shortcuts", "preset step=" + step + " refused=" + order.length)
+    }
+    // F3: the multiplier row's 1X (off) -> 2X -> 3X -> 4X, as far as the backend offers.
+    function cycleFgMultiplier() {
+        const current = Number(framedoubler.fgMultiplier || 1)
+        const next = Hotkeys.nextMultiplier((framedoubler.fgMultiplierChoices || []).map(o => parseInt(o.id)), current)
+        if (current === 1 && !Support.available(framedoubler, "frame-generation")) {
+            toast.show(Support.reason(framedoubler, "frame-generation") || qsTr("프레임 생성"), true)
+            return
+        }
+        if (next === current) return
+        framedoubler.fgMultiplier = next
+        framedoubler.logUi("ui-shortcuts", "fg multiplier " + current + "->" + next + " now=" + framedoubler.fgMultiplier)
+        if (framedoubler.fgMultiplier !== next) return  // the setter said why
+        if (next === 1) root.shortcutToast(qsTr("프레임 생성"), false)
+        else toast.show(qsTr("프레임 생성 %1X").arg(next), false)
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.presetPrev
+        autoRepeat: false
+        enabled: settingsPage.capturingKey === ""
+        onActivated: root.cyclePreset(-1)
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.presetNext
+        autoRepeat: false
+        enabled: settingsPage.capturingKey === ""
+        onActivated: root.cyclePreset(1)
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.fgMultiplierCycle
+        autoRepeat: false
+        enabled: settingsPage.capturingKey === ""
+        onActivated: root.cycleFgMultiplier()
     }
     Shortcut {
         sequence: framedoubler.shortcuts.fgToggle

@@ -902,6 +902,7 @@ const QVariantMap& shortcutDefaults() {
     // Screenshot was Ctrl+S before 2026-10-27; saved custom keys are kept.
     static const QVariantMap d{{"playPause", "Space"}, {"fullscreen", "F"}, {"lock", "Ctrl+L"},
                                {"hold", "V"}, {"screenshot", "F7"}, {"record", "F8"}, {"replay", "F9"}, {"fullscreenStats", "F10"}, {"latencyToggle", "F11"}, {"toggleMode", "Tab"},
+                               {"presetPrev", "F1"}, {"presetNext", "F2"}, {"fgMultiplierCycle", "F3"},
                                {"fgToggle", "F4"}, {"dedupToggle", "F5"}, {"enhanceToggle", "F6"}, {"clipMarker", QString{}}};
     return d;
 }
@@ -939,9 +940,10 @@ bool QmlPlayerBridge::setShortcut(const QString& action, const QString& sequence
     const QKeySequence seq(sequence, QKeySequence::PortableText);
     if (seq.isEmpty() || seq.count() != 1) { emit notice(tr("无效的按键"), true); return false; }
     const QString text = seq.toString(QKeySequence::PortableText);
-    // Keys the shell already owns cannot be taken over.
-    static const QStringList reserved{"Esc", "F12", "Home", "Left", "Right", "Up", "Down", "Ctrl+O", "Ctrl+E",
-                                      "B", "Z", "X", "T", "Y", "Shift+Z", "Shift+X", "Alt+Return"};
+    // Fixed keys in Main.qml, the help window and the file conversion trim: a binding
+    // to one of them would make both shortcuts ambiguous, so neither would fire.
+    static const QStringList reserved{"Esc", "F12", "Alt+Return", "Alt+Enter", "Home", "Left", "Right", "Up", "Down",
+                                      "Ctrl+E", "Ctrl+F", "Alt+Left", "Alt+Right", "I", "O"};
     if (reserved.contains(text)) { emit notice(tr("%1 已被固定功能占用").arg(text), true); return false; }
     const auto current = shortcuts();
     for (auto it = current.begin(); it != current.end(); ++it)
