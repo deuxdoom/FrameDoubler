@@ -28,9 +28,7 @@ cbuffer Settings : register(b0) {
     float Tolerance;      // relative box-luma delta that still counts as unchanged
     uint UseHistory;      // 0 on reset: publish current, seed history, hold nothing
 };
-// Perceptual luminance, matching the guide distance in NrTemporal.hlsl, so a
-// given tolerance means the same thing in shadows as in highlights. The stored
-// value is always linear, never mapped.
+// Linear luminance; DarkFloor below keeps the relative test usable in shadows.
 float Luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 int2 ClampBase(int2 p) { return clamp(p, int2(0, 0), int2(BaseSize) - int2(1, 1)); }
 // Mean luminance of the 3x3 neighbourhood, clamped at the frame edge. A mean
@@ -71,13 +69,16 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (!all(isfinite(previous)) || previous.a < .999) { Output[p] = current; return; }
     const float currentLuma = BoxLumaBase(p, scale);
     const float previousLuma = BoxLumaPreviousBase(p, scale);
-    // Relative difference, so one tolerance holds in both shadows and
-    // highlights. The epsilon keeps a near-black anchor from turning the
-    // smallest representable change into a large relative one.
-    const float delta = abs(currentLuma - previousLuma) / max(max(currentLuma, previousLuma), 1e-4);
+    // Relative above DarkFloor (linear 0.05, about sRGB 63), absolute below it.
+    // With a bare epsilon, 1-2 codes of capture noise near black were a 5-10%
+    // change and the hold never engaged in the shadows where NR flickers.
+    static const float DarkFloor = 0.05;
+    const float delta = abs(currentLuma - previousLuma) / max(max(currentLuma, previousLuma), DarkFloor);
     // Moved (or visibly changed) beyond tolerance: publish the new value and
     // hold nothing. This is what keeps motion from smearing.
     if (delta > Tolerance) { Output[p] = current; return; }
-    // Unchanged: blend toward the previous output.
-    Output[p] = float4(lerp(current.rgb, previous.rgb, HoldStrength), current.a);
+    // Unchanged: fade the hold out over the upper half of the tolerance. A hard
+    // switch toggled noise near the tolerance between held and current each frame.
+    const float hold = HoldStrength * (1.0 - smoothstep(0.5 * Tolerance, Tolerance, delta));
+    Output[p] = float4(lerp(current.rgb, previous.rgb, hold), current.a);
 }

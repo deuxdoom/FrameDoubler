@@ -209,7 +209,11 @@ groupshared float TileError[100];
             if(Route==4)historyValid=GatherHistory(previous,Guide(base.rgb),old);
             else old=Bilinear(History,previous);
             if(historyValid&&all(isfinite(old))&&old.a>=.999){
-                float3 margin=.02+q*abs(old.rgb);
+                // A fixed 0.02 floor (about sRGB 38 at black) exceeded the whole
+                // residual on dark surfaces and let stale history trail. Scale it
+                // with brightness; from linear 0.08 (about sRGB 80) it is unchanged.
+                const float floorMargin=clamp(.25*dot(base.rgb,float3(.2126,.7152,.0722)),.002,.02);
+                float3 margin=floorMargin+q*abs(old.rgb);
                 float3 safe=clamp(old.rgb,lo-margin,hi+margin);
                 if(Route==3){
                     // 60 ms attack / 180 ms release, derived from the same
