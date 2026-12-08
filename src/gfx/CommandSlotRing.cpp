@@ -169,8 +169,9 @@ ID3D12GraphicsCommandList* CommandSlotRing::acquire(uint32_t slot, Status& statu
         }
     }
 
+    // Slot timestamps are read only while profiling; GpuTimer keeps the stage times.
     static const bool profileSlots=GetEnvironmentVariableW(L"FRAMEDOUBLER_PROFILE_SLOTS",nullptr,0)>0;
-    if(target.timed && timingReadback_ && (profileSlots||framedoubler::log::verboseFrameLogs())) {
+    if(target.timed && timingReadback_) {
         uint64_t* data=nullptr;D3D12_RANGE range{slot*2*sizeof(uint64_t),(slot*2+2)*sizeof(uint64_t)};
         if(SUCCEEDED(timingReadback_->Map(0,&range,reinterpret_cast<void**>(&data)))) {
             const uint64_t begin=data[slot*2],end=data[slot*2+1];
@@ -191,7 +192,8 @@ ID3D12GraphicsCommandList* CommandSlotRing::acquire(uint32_t slot, Status& statu
         framedoubler::log::error("gfx", std::format("slot-ring: list reset slot={} failed hr={}", slot, framedoubler::hresultString(result)));
         return nullptr;
     }
-    target.recording=true;target.list->EndQuery(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2);
+    target.recording=true;target.timing=timingReadback_&&(profileSlots||framedoubler::log::verboseFrameLogs());
+    if(target.timing)target.list->EndQuery(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2);
     return target.list.Get();
 }
 
@@ -203,9 +205,11 @@ bool CommandSlotRing::submitAndSignal(uint32_t slot)
     }
     Slot& target = slots_[slot];
 
-    target.list->EndQuery(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2+1);
-    target.list->ResolveQueryData(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2,2,timingReadback_.Get(),slot*2*sizeof(uint64_t));
-    target.timed=true;
+    if(target.timing){
+        target.list->EndQuery(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2+1);
+        target.list->ResolveQueryData(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2,2,timingReadback_.Get(),slot*2*sizeof(uint64_t));
+        target.timed=true;
+    }
     const HRESULT closeResult = target.list->Close();target.recording=false;
     if (FAILED(closeResult)) {
         framedoubler::log::error("gfx", std::format("slot-ring: close slot={} failed hr={}", slot, framedoubler::hresultString(closeResult)));

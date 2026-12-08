@@ -97,7 +97,7 @@ private:
         ComPtr<ID3D12CommandAllocator> allocator;
         ComPtr<ID3D12GraphicsCommandList> list;
         uint64_t fenceValue = 0; // 0 means "never submitted"
-        bool timed = false,recording=false;
+        bool timed = false,recording=false,timing=false;
         std::string label;
     };
 
