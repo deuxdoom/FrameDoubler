@@ -7,7 +7,6 @@
 // a shader-visible heap corrupts flip-model Present; staged copies are safe).
 #include <windows.h>
 #include <d3d12.h>
-#include <d3dcompiler.h>
 #include <wrl/client.h>
 
 #include <cstdint>

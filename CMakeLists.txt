@@ -369,7 +369,7 @@ if(EXISTS "${FRAMEDOUBLER_CUDA_DRIVER_INCLUDE_DIR}/cuda.h")
   target_include_directories(framedoubler_pipeline PRIVATE "${FRAMEDOUBLER_CUDA_DRIVER_INCLUDE_DIR}")
   target_compile_definitions(framedoubler_pipeline PRIVATE FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS=1)
 endif()
-target_link_libraries(framedoubler_pipeline PUBLIC framedoubler_base framedoubler_gfx d3d12 dxgi dxguid d3dcompiler)
+target_link_libraries(framedoubler_pipeline PUBLIC framedoubler_base framedoubler_gfx d3d12 dxgi dxguid)
 set(FRAMEDOUBLER_ORT_DML_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/deps/ort-dml" CACHE PATH "ONNX Runtime and DirectML SDK")
 set(FRAMEDOUBLER_VFG_DML_RUNTIME "" CACHE PATH "Directory with the three VFG DirectML runtime DLLs")
 if(EXISTS "${FRAMEDOUBLER_ORT_DML_ROOT}/ort/build/native/include/dml_provider_factory.h" AND
