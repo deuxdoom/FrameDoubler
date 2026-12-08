@@ -158,7 +158,10 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     RECT rc{};GetClientRect(window_,&rc);if(rc.right<1||rc.bottom<1)return true;
     const auto now=std::chrono::steady_clock::now();
     bool resized=false;
-    const auto deferUntil=uint64_t(uintptr_t(GetPropW(window_,L"FrameDoubler.ResizeDeferUntil")));
+    // The UI marks the top-level window (DisplayEventFilter); tests mark window_.
+    const HWND root=GetAncestor(window_,GA_ROOT);
+    const auto windowMark=[&](const wchar_t* name){const HANDLE own=GetPropW(window_,name);return own||!root?own:GetPropW(root,name);};
+    const auto deferUntil=uint64_t(uintptr_t(windowMark(L"FrameDoubler.ResizeDeferUntil")));
     if(viewWidth_!=unsigned(rc.right)||viewHeight_!=unsigned(rc.bottom)){
         if(temporarySurface_)SetWindowPos(temporarySurface_,nullptr,0,0,rc.right,rc.bottom,
                                          SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
@@ -171,7 +174,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     // The UI keeps pumping messages during the native move loop. Retain and
     // stretch current buffers there instead of repeatedly draining the GPU
     // and rebuilding provider resources at monitor/DPI boundaries.
-    const bool windowChanging=GetPropW(window_,L"FrameDoubler.InteractiveMove")||GetPropW(window_,L"FrameDoubler.DpiTransition");
+    const bool windowChanging=windowMark(L"FrameDoubler.InteractiveMove")!=nullptr;
     view=filmPixelAlignedView(window_,rc.right,rc.bottom,graph.workWidth(),graph.workHeight(),view);
     auto hdrBaseline=graph.hdrCurve();
     const auto& metadataBaseline=graph.hdrMetadata();

@@ -1303,6 +1303,36 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         QTimer::singleShot(flip, &app, [send] { send(144); });
         QTimer::singleShot(flip + 3000, &app, [send] { send(96); });
     }
+    // Test only: FRAMEDOUBLER_TEST_RESIZE_DRAG=<ms> resizes the window as a 4 s edge drag would:
+    // the size-move loop's enter/exit messages around 240 sizes, one every 16 ms. A negative
+    // value leaves the messages out, as a resize the presenter is not told about.
+    if (const auto drag = qEnvironmentVariableIntValue("FRAMEDOUBLER_TEST_RESIZE_DRAG"); drag != 0) {
+        const bool sizeMove = drag > 0;
+        QTimer::singleShot(std::abs(drag), &app, [window, &app, sizeMove] {
+            const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+            RECT start{};
+            GetWindowRect(hwnd, &start);
+            framedoubler::log::info("resize-test", std::format("begin {}x{} sizeMove={}", start.right - start.left, start.bottom - start.top, sizeMove));
+            if (sizeMove) SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+            auto* timer = new QTimer(&app);
+            auto step = std::make_shared<int>(0);
+            QObject::connect(timer, &QTimer::timeout, &app, [hwnd, start, timer, step, sizeMove] {
+                if (++*step > 240) {
+                    timer->stop();
+                    timer->deleteLater();
+                    SetWindowPos(hwnd, nullptr, 0, 0, start.right - start.left, start.bottom - start.top,
+                                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    if (sizeMove) SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+                    framedoubler::log::info("resize-test", "end");
+                    return;
+                }
+                const int delta = int(240 * std::sin(*step * 0.05));
+                SetWindowPos(hwnd, nullptr, 0, 0, start.right - start.left + delta, start.bottom - start.top + delta * 9 / 16,
+                             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            });
+            timer->start(16);
+        });
+    }
     // Test only: FRAMEDOUBLER_TEST_UI_DEVICE_REMOVE=<ms> removes the interface's own D3D12 device
     // on its render thread, as a GPU reset does (logs 56: "Graphics device lost, cleaning up
     // scenegraph and releasing RHI"), so the interface's recovery can be checked without one.

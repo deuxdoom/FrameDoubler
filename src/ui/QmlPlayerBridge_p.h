@@ -166,12 +166,30 @@ namespace bridge_detail {
 // WM_DISPLAYCHANGE reaches every top-level window when a display mode, refresh
 // rate or HDR state, or the set of screens, changes: the 可变刷新 state is then
 // read once more (DisplayStateService) instead of on a timer.
+// A drag-resize or DPI change marks the top-level window; VideoPresenter then
+// stretches its buffers instead of reallocating them for every step.
 struct DisplayEventFilter final : QAbstractNativeEventFilter {
     bool* changed = nullptr;
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override {
         if (type != "windows_generic_MSG") return false;
         const auto* msg = static_cast<const MSG*>(message);
-        if (msg->message == WM_DISPLAYCHANGE && changed) *changed = true;
+        switch (msg->message) {
+        case WM_DISPLAYCHANGE: if (changed) *changed = true; break;
+        case WM_ENTERSIZEMOVE: SetPropW(msg->hwnd, L"FrameDoubler.InteractiveMove", HANDLE(1)); break;
+        case WM_EXITSIZEMOVE:
+            // The video host follows the layout a moment later; resize once, at its final size.
+            RemovePropW(msg->hwnd, L"FrameDoubler.InteractiveMove");
+            SetPropW(msg->hwnd, L"FrameDoubler.ResizeDeferUntil", HANDLE(uintptr_t(GetTickCount64() + 100)));
+            break;
+        case WM_DPICHANGED:
+            SetPropW(msg->hwnd, L"FrameDoubler.ResizeDeferUntil", HANDLE(uintptr_t(GetTickCount64() + 150)));
+            break;
+        case WM_DESTROY:
+            RemovePropW(msg->hwnd, L"FrameDoubler.InteractiveMove");
+            RemovePropW(msg->hwnd, L"FrameDoubler.ResizeDeferUntil");
+            break;
+        default: break;
+        }
         return false;
     }
 };
