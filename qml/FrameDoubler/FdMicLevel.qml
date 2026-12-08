@@ -12,13 +12,20 @@ ColumnLayout {
     property var reading: ({})
     property real peakDb: -100
     readonly property bool muted: framedoubler.preferences.micMuted === true
+    // Pro mode and 설정 → 오디오 each show one; the bridge counts the holders.
+    property bool held: false
+    function hold(on) {
+        if (held === on) return
+        held = on
+        framedoubler.setMicrophoneCheck(on)
+    }
 
     onCheckingChanged: {
-        framedoubler.setMicrophoneCheck(checking)
+        hold(checking)
         if (!checking) { peakDb = -100; reading = ({}) }
     }
-    Component.onCompleted: if (checking) framedoubler.setMicrophoneCheck(true)
-    Component.onDestruction: framedoubler.setMicrophoneCheck(false)
+    Component.onCompleted: hold(checking)
+    Component.onDestruction: hold(false)
 
     Timer {
         interval: 80

@@ -1112,9 +1112,10 @@ Window {
             }
             if (p === "runtime-update") { runtimeDialog.beginUpdate(); return }
             if (p === "runtime-install") { runtimeDialog.hiddenByUser = false; runtimeDialog.begin(); return }
+            if (p === "micsettings") { dialogs.close(); settingsPage.reveal("audio", "set-mic-heading"); root.goPage("set"); return }
             // A dialog key opens the dialog; anything else is a page.
             if (["capture", "audio", "save", "manage", "games", "hud", "capturetools", "optimize", "diagnose",
-                 "qualitytest", "latencyguide", "record", "archive", "micfilters", "quick", "update"].indexOf(p) >= 0) {
+                 "qualitytest", "latencyguide", "record", "archive", "quick", "update"].indexOf(p) >= 0) {
                 dialogs.open(p)
                 return
             }

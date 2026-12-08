@@ -1,23 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
-// Ported from PushFPS 4.5.5 (qml/FrameDoubler/FdMicFiltersDialog.qml) on 2026-11-27.
+// Ported from PushFPS 4.5.5 (qml/FrameDoubler/FdMicFiltersDialog.qml) on 2026-11-27; FrameDoubler shows it in
+// 설정 → 오디오 → 마이크.
 //
-// Microphone filters for recordings (FrameDoubler: opened from 설정 → 녹화 → 소리; PushFPS opens it from
-// its streaming mode's microphone channel; dialog key "micfilters"): rumble filter, 5-band EQ with presets, noise gate and
-// compressor, then a limiter that is always on. They run once on the microphone capture thread
-// (engine/FdAudioMix.h), so every recording, the instant replay and every stream get the same
-// voice. Preferences micHighPass, micEqOn, micEq ("a,b,c,d,e" dB), micGate, micGateDb, micCompressor.
+// Microphone filters for recordings and the instant replay: rumble filter, noise gate, compressor and a 5-band EQ
+// with presets, then a limiter that is always on. They run once on the microphone capture thread
+// (engine/FdAudioMix.h). Preferences micHighPass, micEqOn, micEq ("a,b,c,d,e" dB), micGate, micGateDb, micCompressor.
 import QtQuick
 import QtQuick.Layouts
 
-DialogLayer {
+ColumnLayout {
     id: filters
     objectName: "fd-mic-filters"
-    key: "micfilters"
-    glyph: "sliders"
-    title: qsTr("麦克风滤镜")
-    sub: qsTr("녹화와 즉시 리플레이에 들어가는 마이크 소리에만 적용되며, 내가 듣는 소리는 바뀌지 않습니다")
-    dialogWidth: 600
+    Layout.fillWidth: true
+    spacing: 12
 
     readonly property var bandLabels: ["100 Hz", "300 Hz", "1 kHz", "3.5 kHz", "10 kHz"]
     readonly property var bandHz: [100, 300, 1000, 3500, 10000]
@@ -26,6 +22,9 @@ DialogLayer {
         return parts.length === 5 && parts.every(v => isFinite(v)) ? parts : [0, 0, 0, 0, 0]
     }
     readonly property bool eqOn: framedoubler.preferences.micEqOn === true
+    readonly property bool highPass: framedoubler.preferences.micHighPass === true
+    readonly property bool anyOn: eqOn || highPass || framedoubler.preferences.micGate === true
+                                  || framedoubler.preferences.micCompressor === true
     // EQ presets for a voice: id, label, gains per band.
     readonly property var presets: [
         { id: "flat", label: qsTr("平直"), gains: [0, 0, 0, 0, 0] },
@@ -49,6 +48,9 @@ DialogLayer {
         if (!p) return
         framedoubler.setPreference("micEq", p.gains.join(","))
         framedoubler.setPreference("micEqOn", id !== "flat")
+    }
+    function turnAllOff() {
+        for (const key of ["micHighPass", "micGate", "micCompressor", "micEqOn"]) framedoubler.setPreference(key, false)
     }
     // RBJ biquad magnitude in dB (the same filters FdAudioMix.h runs), for the curve.
     function biquadDb(kind, hz0, q, gainDb, hz) {
@@ -79,7 +81,7 @@ DialogLayer {
     }
     function responseDb(hz) {
         let db = 0
-        if (framedoubler.preferences.micHighPass === true) db += filters.biquadDb("hp", 80, 0.707, 0, hz)
+        if (filters.highPass) db += filters.biquadDb("hp", 80, 0.707, 0, hz)
         if (filters.eqOn)
             for (let b = 0; b < 5; ++b) {
                 const g = filters.eq[b]
@@ -89,13 +91,13 @@ DialogLayer {
         return db
     }
 
-    DialogGroup {
+    VGroup {
         VRow {
             label: qsTr("低频滤除")
             hint: qsTr("去掉 80 Hz 以下的嗡嗡声、桌面震动和风扇声")
             VSwitch {
                 objectName: "mic-highpass"
-                checked: framedoubler.preferences.micHighPass === true
+                checked: filters.highPass
                 onToggled: v => framedoubler.setPreference("micHighPass", v)
             }
         }
@@ -154,44 +156,44 @@ DialogLayer {
         }
     }
 
-    // The rumble filter and EQ response, 20 Hz to 20 kHz, ±12 dB.
-    Canvas {
-        id: curve
-        objectName: "mic-eq-curve"
-        visible: filters.eqOn || framedoubler.preferences.micHighPass === true
-        Layout.fillWidth: true
-        Layout.topMargin: 8
-        implicitHeight: 64
-        property var points: {
-            const out = []
-            for (let i = 0; i <= 60; ++i) out.push(filters.responseDb(20 * Math.pow(1000, i / 60)))
-            return out
-        }
-        onPointsChanged: requestPaint()
-        onWidthChanged: requestPaint()
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.reset()
-            const w = width, h = height, mid = h / 2
-            ctx.strokeStyle = Theme.ink(0.08)
-            ctx.lineWidth = 1
-            ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke()
-            ctx.strokeStyle = Theme.accent
-            ctx.lineWidth = 2
-            ctx.beginPath()
-            for (let i = 0; i < points.length; ++i) {
-                const x = i / (points.length - 1) * w
-                const y = mid - Math.max(-12, Math.min(12, points[i])) / 12 * (mid - 4)
-                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+    // The rumble filter and EQ response, 20 Hz to 20 kHz, ±12 dB, above the band sliders.
+    VGroup {
+        visible: filters.eqOn || filters.highPass
+        Canvas {
+            id: curve
+            objectName: "mic-eq-curve"
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            Layout.bottomMargin: filters.eqOn ? 0 : 4
+            implicitHeight: 78
+            property var points: {
+                const out = []
+                for (let i = 0; i <= 60; ++i) out.push(filters.responseDb(20 * Math.pow(1000, i / 60)))
+                return out
             }
-            ctx.stroke()
+            onPointsChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                // The bottom 14 px hold the axis labels.
+                const w = width, h = height - 14, mid = h / 2
+                ctx.strokeStyle = Theme.ink(0.08)
+                ctx.lineWidth = 1
+                ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke()
+                ctx.strokeStyle = Theme.accent
+                ctx.lineWidth = 2
+                ctx.beginPath()
+                for (let i = 0; i < points.length; ++i) {
+                    const x = i / (points.length - 1) * w
+                    const y = mid - Math.max(-12, Math.min(12, points[i])) / 12 * (mid - 4)
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+                }
+                ctx.stroke()
+            }
+            Text { anchors.left: parent.left; anchors.bottom: parent.bottom; text: "20 Hz"; color: Theme.t3; font.pixelSize: 10; font.family: Theme.fontUi }
+            Text { anchors.right: parent.right; anchors.bottom: parent.bottom; text: "20 kHz"; color: Theme.t3; font.pixelSize: 10; font.family: Theme.fontUi }
         }
-        Text { anchors.left: parent.left; anchors.bottom: parent.bottom; text: "20 Hz"; color: Theme.t3; font.pixelSize: 10; font.family: Theme.fontUi }
-        Text { anchors.right: parent.right; anchors.bottom: parent.bottom; text: "20 kHz"; color: Theme.t3; font.pixelSize: 10; font.family: Theme.fontUi }
-    }
-
-    DialogGroup {
-        visible: filters.eqOn
         Repeater {
             model: filters.eqOn ? 5 : 0
             delegate: VRow {
@@ -214,23 +216,23 @@ DialogLayer {
         }
     }
 
-    Text {
+    RowLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 10
-        text: qsTr("마지막에는 항상 -1 dB 리미터가 있어 소리가 찢어지지 않습니다. 필터는 녹화에 마이크를 넣을 때 적용됩니다")
-        color: Theme.t3
-        font.family: Theme.fontUi
-        font.pixelSize: 12
-        wrapMode: Text.WordWrap
-    }
-
-    actions: [{ label: qsTr("全部关闭") }, { label: qsTr("完成"), primary: true }]
-    onActionTriggered: label => {
-        if (label === qsTr("全部关闭")) {
-            framedoubler.setPreference("micHighPass", false)
-            framedoubler.setPreference("micGate", false)
-            framedoubler.setPreference("micCompressor", false)
-            framedoubler.setPreference("micEqOn", false)
-        } else filters.dialogHost.close()
+        spacing: 12
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("마지막에는 항상 -1 dB 리미터가 있어 소리가 찢어지지 않습니다. 필터는 녹화에 마이크를 넣을 때 적용됩니다")
+            color: Theme.t3
+            font.family: Theme.fontUi
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
+        VButton {
+            objectName: "mic-filters-off"
+            visible: filters.anyOn
+            text: qsTr("全部关闭")
+            ghost: true
+            onClicked: filters.turnAllOff()
+        }
     }
 }

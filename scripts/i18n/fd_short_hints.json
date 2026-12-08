@@ -4725,40 +4725,6 @@
   "pl": "Nagrywanie trwa, ale bez mikrofonu.",
   "ru": "Запись продолжается, но без микрофона."
  },
- "2번 오디오 트랙에 따로 저장합니다. 일반 플레이어는 1번 트랙만 재생합니다.": {
-  "ko": "2번 오디오 트랙에 따로 저장합니다. 일반 플레이어는 1번 트랙만 재생합니다.",
-  "en": "Saved on audio track 2. Most players only play track 1.",
-  "zh-CN": "单独保存到第 2 条音轨；普通播放器通常只播放第 1 条。",
-  "zh-TW": "單獨儲存到第 2 條音軌；一般播放器通常只播放第 1 條。",
-  "ja": "音声トラック 2 に分けて保存します。一般的なプレーヤーはトラック 1 だけを再生します。",
-  "nl": "Opgeslagen op audiospoor 2. De meeste spelers spelen alleen spoor 1.",
-  "de": "Wird auf Tonspur 2 gespeichert. Die meisten Player spielen nur Spur 1.",
-  "es": "Se guarda en la pista de audio 2. La mayoría de reproductores solo reproduce la pista 1.",
-  "fr": "Enregistré sur la piste audio 2. La plupart des lecteurs ne lisent que la piste 1.",
-  "it": "Salvato sulla traccia audio 2. La maggior parte dei lettori riproduce solo la traccia 1.",
-  "pt-BR": "Salvo na faixa de áudio 2. A maioria dos players só reproduz a faixa 1.",
-  "tr": "Ses parçası 2'ye ayrı kaydedilir. Çoğu oynatıcı yalnızca 1. parçayı çalar.",
-  "ar": "يُحفظ في المسار الصوتي 2. معظم المشغلات تشغّل المسار 1 فقط.",
-  "pl": "Zapisywany na ścieżce audio 2. Większość odtwarzaczy odtwarza tylko ścieżkę 1.",
-  "ru": "Сохраняется на аудиодорожке 2. Большинство плееров воспроизводят только дорожку 1."
- },
- "저역 잡음 필터 · 이퀄라이저 · 노이즈 게이트 · 컴프레서": {
-  "ko": "저역 잡음 필터 · 이퀄라이저 · 노이즈 게이트 · 컴프레서",
-  "en": "Rumble filter · equalizer · noise gate · compressor",
-  "zh-CN": "低频滤除 · 均衡器 · 噪声门 · 压缩器",
-  "zh-TW": "低頻濾除 · 等化器 · 噪音閘 · 壓縮器",
-  "ja": "低域カット · イコライザー · ノイズゲート · コンプレッサー",
-  "nl": "Rumblefilter · equalizer · noise gate · compressor",
-  "de": "Trittschallfilter · Equalizer · Noise-Gate · Kompressor",
-  "es": "Filtro de graves · ecualizador · puerta de ruido · compresor",
-  "fr": "Filtre anti-grondement · égaliseur · noise gate · compresseur",
-  "it": "Filtro antirombo · equalizzatore · noise gate · compressore",
-  "pt-BR": "Filtro de ruído grave · equalizador · noise gate · compressor",
-  "tr": "Uğultu filtresi · ekolayzer · gürültü kapısı · kompresör",
-  "ar": "مرشح الهمهمة · المعادل · بوابة الضوضاء · الضاغط",
-  "pl": "Filtr dudnień · korektor · bramka szumów · kompresor",
-  "ru": "Фильтр гула · эквалайзер · шумовой гейт · компрессор"
- },
  "低频滤除": {
   "ko": "저역 잡음 필터",
   "en": "Rumble filter",
@@ -5064,7 +5030,8 @@
     "ar": "تُستخدم الجودة %1 للالتزام بمهل المعالجة الفورية.",
     "pl": "Używana jest jakość %1, aby nadążyć za przetwarzaniem w czasie rzeczywistym.",
     "ru": "Используется качество «%1» для обработки в реальном времени."
-  },
+  }
+,
  "VFG 처리 방식": {
   "ko": "VFG 처리 방식",
   "en": "VFG processing engine",
@@ -5200,5 +5167,22 @@
   "ar": "عند التشغيل، تتلقى المناطق الأكثر سطوعًا تغييرًا أقل من NR وتحتفظ بسطوعها ولونها الأصليين. لإدخال HDR فقط.",
   "pl": "Po włączeniu jaśniejsze obszary otrzymują mniej zmian NR i zachowują pierwotną jasność oraz kolor. Tylko wejście HDR.",
   "ru": "Если включено, яркие области получают меньше изменений NR и сохраняют исходные яркость и цвет. Только для HDR-входа."
+ },
+ "마이크 세부 설정": {
+  "ko": "마이크 세부 설정",
+  "en": "Microphone settings",
+  "zh-CN": "麦克风详细设置",
+  "zh-TW": "麥克風詳細設定",
+  "ja": "マイクの詳細設定",
+  "nl": "Microfooninstellingen",
+  "de": "Mikrofoneinstellungen",
+  "es": "Ajustes del micrófono",
+  "fr": "Réglages du micro",
+  "it": "Impostazioni microfono",
+  "pt-BR": "Configurações do microfone",
+  "tr": "Mikrofon ayarları",
+  "ar": "إعدادات الميكروفون",
+  "pl": "Ustawienia mikrofonu",
+  "ru": "Настройки микрофона"
  }
 }

@@ -7,7 +7,15 @@ QtObject {
     property string text: ""
     // True while the favourites tab shows only the starred items.
     property bool filtering: false
-    readonly property var keys: text.split(",").filter(key => key.length > 0 && key !== "fg.flow")
+    // Rows folded into another keep their stars (3.1.8: microphone device, track and filters).
+    readonly property var renamed: ({ "audio.mic-device": "audio.mic-detail", "audio.mic-track": "audio.mic-detail",
+                                      "audio.mic-filters": "audio.mic-detail" })
+    readonly property var keys: {
+        const out = []
+        for (const key of text.split(",").map(k => renamed[k] || k))
+            if (key.length > 0 && key !== "fg.flow" && out.indexOf(key) < 0) out.push(key)
+        return out
+    }
     readonly property color starColor: "#FFC83D"
     signal saveRequested(string text)
 

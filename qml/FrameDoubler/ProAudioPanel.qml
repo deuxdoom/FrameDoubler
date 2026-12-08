@@ -73,7 +73,7 @@ ColumnLayout {
     VGroup {
         FdSoundProfile { Layout.fillWidth: true }
     }
-    // Microphone for recordings and the instant replay: the same preferences as 설정 → 녹화 → 소리.
+    // Microphone for recordings and the instant replay: the quick controls of 설정 → 오디오 → 마이크.
     VEyebrow { text: qsTr("마이크"); visible: !FdFavorites.filtering; Layout.topMargin: 6 }
     VGroup {
         objectName: "pro-mic-group"
@@ -92,21 +92,6 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.topMargin: 4
             Layout.bottomMargin: 8
-        }
-        VRow {
-            visible: framedoubler.recordingMicrophone
-            onVisibleChanged: if (visible) framedoubler.refreshMicrophones()
-            favoriteKey: "audio.mic-device"
-            label: qsTr("麦克风设备")
-            hint: qsTr("需要在 Windows 设置 → 隐私和安全性 → 麦克风 中允许桌面应用访问")
-            VSelect {
-                objectName: "pro-mic-device"
-                implicitWidth: 180
-                options: [{ id: "", label: qsTr("系统默认麦克风") }].concat(framedoubler.microphoneDevices)
-                value: (options.find(o => o.id === framedoubler.recordingMicrophoneId)
-                        || { label: qsTr("已选设备（未连接）") }).label
-                onPicked: id => framedoubler.setPreference("recordMicDevice", id)
-            }
         }
         VRow {
             visible: framedoubler.recordingMicrophone
@@ -139,34 +124,28 @@ ColumnLayout {
                 onToggled: v => framedoubler.setPreference("micMuted", v)
             }
         }
+        // Device, separate track and filters: set once, in 설정 → 오디오 → 마이크.
         VRow {
             visible: framedoubler.recordingMicrophone
-            favoriteKey: "audio.mic-track"
-            label: qsTr("麦克风单独音轨")
-            hint: qsTr("2번 오디오 트랙에 따로 저장합니다. 일반 플레이어는 1번 트랙만 재생합니다.")
-            VSwitch {
-                objectName: "pro-mic-track"
-                checked: framedoubler.recordingMicrophoneTrack
-                onToggled: v => framedoubler.setPreference("recordMicTrack", v)
-            }
-        }
-        VRow {
-            visible: framedoubler.recordingMicrophone
-            favoriteKey: "audio.mic-filters"
-            label: qsTr("麦克风滤镜")
+            onVisibleChanged: if (visible) framedoubler.refreshMicrophones()
+            favoriteKey: "audio.mic-detail"
+            label: qsTr("마이크 세부 설정")
             hint: {
-                const on = []
-                if (framedoubler.preferences.micHighPass === true) on.push(qsTr("低频滤除"))
-                if (framedoubler.preferences.micEqOn === true) on.push(qsTr("均衡器"))
-                if (framedoubler.preferences.micGate === true) on.push(qsTr("噪声门"))
-                if (framedoubler.preferences.micCompressor === true) on.push(qsTr("压缩器"))
-                return on.length > 0 ? on.join(" · ") : qsTr("저역 잡음 필터 · 이퀄라이저 · 노이즈 게이트 · 컴프레서")
+                const id = framedoubler.recordingMicrophoneId
+                const parts = [id === "" ? qsTr("系统默认麦克风")
+                               : (framedoubler.microphoneDevices.find(o => o.id === id) || { label: qsTr("已选设备（未连接）") }).label]
+                if (framedoubler.recordingMicrophoneTrack) parts.push(qsTr("麦克风单独音轨"))
+                if (framedoubler.preferences.micHighPass === true) parts.push(qsTr("低频滤除"))
+                if (framedoubler.preferences.micEqOn === true) parts.push(qsTr("均衡器"))
+                if (framedoubler.preferences.micGate === true) parts.push(qsTr("噪声门"))
+                if (framedoubler.preferences.micCompressor === true) parts.push(qsTr("压缩器"))
+                return parts.join(" · ")
             }
             VButton {
-                objectName: "pro-mic-filters"
+                objectName: "pro-mic-more"
                 text: qsTr("设置")
                 ghost: true
-                onClicked: framedoubler.navigate("micfilters")
+                onClicked: framedoubler.navigate("micsettings")
             }
         }
     }

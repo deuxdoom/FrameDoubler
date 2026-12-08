@@ -383,16 +383,18 @@ struct MicrophoneCheckSink final : engine::MicrophoneSink {
     void microphonePcm(const float*, size_t, int64_t) override {}
 };
 }
+// Each level meter on screen holds the microphone open; the last one to hide releases it.
 void QmlPlayerBridge::setMicrophoneCheck(bool on) {
-    if (impl_->microphoneCheckWanted == on) return;
-    impl_->microphoneCheckWanted = on;
-    syncMicrophoneCheck();
+    auto& holders = impl_->microphoneCheckHolders;
+    const bool before = holders > 0;
+    holders = std::max(0, holders + (on ? 1 : -1));
+    if ((holders > 0) != before) syncMicrophoneCheck();
 }
 // A recorder already holding the microphone feeds the meter; switching its device
 // mid-recording is left to the recorder.
 void QmlPlayerBridge::syncMicrophoneCheck() {
     auto& i = *impl_;
-    const bool wanted = i.microphoneCheckWanted && recordingMicrophone();
+    const bool wanted = i.microphoneCheckHolders > 0 && recordingMicrophone();
     if (!wanted) {
         if (!i.microphoneCheck) return;
         engine::detachMicrophone(i.microphoneCheck.get());

@@ -108,7 +108,7 @@ FdRecordingSaved 1.0 FdRecordingSaved.qml
 FdSoundProfile 1.0 FdSoundProfile.qml
 FdAudioMeters 1.0 FdAudioMeters.qml
 FdMicLevel 1.0 FdMicLevel.qml
-FdMicFiltersDialog 1.0 FdMicFiltersDialog.qml
+FdMicFilters 1.0 FdMicFilters.qml
 FdSection 1.0 FdSection.qml
 FdToolTile 1.0 FdToolTile.qml
 VHelp 1.0 VHelp.qml

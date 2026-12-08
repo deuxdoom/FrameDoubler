@@ -30,6 +30,56 @@ VPage {
         Qt.callLater(() => stagger(sectionColumns[section] || null))
     }
     readonly property var sectionColumns: ({ look: secLook, window: secWindow, play: secPlay, rec: secRec, audio: secAudio, perf: secPerf, compat: secCompat, keys: secKeys, comp: secComp, about: secAbout })
+    // Opens a section and scrolls to one of its items (프로 모드 → 마이크 세부 설정).
+    function reveal(sectionId, name) {
+        section = sectionId
+        revealTimer.target = name
+        revealTimer.pass = 0
+        revealTimer.waits = 0
+        revealTimer.settledHeight = -1
+        revealTimer.restart()
+    }
+    Timer {
+        id: revealTimer
+        property string target: ""
+        property int pass: 0
+        property int waits: 0
+        property real settledHeight: -1
+        interval: 80
+        // A hidden page lays nothing out: wait for it to show (Main.qml showTimer), then scroll again until the
+        // section's height holds still while its groups rise in.
+        onTriggered: {
+            if (!root.current && waits++ < 40) { restart(); return }
+            const find = item => {
+                if (!item) return null
+                if (item.objectName === target) return item
+                for (let i = 0; i < item.children.length; ++i) { const r = find(item.children[i]); if (r) return r }
+                return null
+            }
+            const column = root.sectionColumns[root.section]
+            const item = find(column)
+            if (!item || !settingsBodyScroll) return
+            const settled = column.height === settledHeight
+            settledHeight = column.height
+            const y = item.mapToItem(settingsBodyScroll.contentItem, 0, 0).y - (item.motionDy || 0) - 12
+            const bottom = Math.max(0, settingsBodyScroll.contentHeight - settingsBodyScroll.height)
+            settingsBodyScroll.contentY = settingsBodyScroll.originY + Math.max(0, Math.min(y, bottom))
+            if (++pass < 4 || (!settled && pass < 20)) restart()
+        }
+    }
+    // What 설정 → 오디오 → 마이크 holds beyond the switch: device, separate track and filters.
+    function micSummary() {
+        const id = framedoubler.recordingMicrophoneId
+        const device = id === "" ? qsTr("系统默认麦克风")
+                     : (framedoubler.microphoneDevices.find(o => o.id === id) || { label: qsTr("已选设备（未连接）") }).label
+        const parts = [device]
+        if (framedoubler.recordingMicrophoneTrack) parts.push(qsTr("麦克风单独音轨"))
+        if (framedoubler.preferences.micHighPass === true) parts.push(qsTr("低频滤除"))
+        if (framedoubler.preferences.micEqOn === true) parts.push(qsTr("均衡器"))
+        if (framedoubler.preferences.micGate === true) parts.push(qsTr("噪声门"))
+        if (framedoubler.preferences.micCompressor === true) parts.push(qsTr("压缩器"))
+        return parts.join(" · ")
+    }
     Component { id: staggerComp; VRise.Stagger {} }
     function stagger(col) {
         if (Theme.reduced || !col) return
@@ -875,59 +925,25 @@ VPage {
                                 onToggled: v => framedoubler.setPreference("recordAudio", v)
                             }
                         }
-                        // Microphone (#101): mixed into the sound, or a track of its own.
+                        // Microphone (#101): mixed into the sound, or a track of its own. Its device, gain and
+                        // filters are set in 설정 → 오디오 → 마이크.
                         VRow {
                             label: qsTr("录制麦克风")
                             helpTopic: "microphone"
-                            hint: qsTr("同时录入麦克风；默认混进录制声音，也可以放在单独的音轨")
-                            VSwitch {
-                                objectName: "set-recmic"
-                                checked: framedoubler.recordingMicrophone
-                                onToggled: v => { framedoubler.setPreference("recordMic", v); if (v) framedoubler.refreshMicrophones() }
-                            }
-                        }
-                        VRow {
-                            visible: framedoubler.recordingMicrophone
-                            onVisibleChanged: if (visible) framedoubler.refreshMicrophones()
-                            label: qsTr("麦克风设备")
-                            hint: qsTr("需要在 Windows 设置 → 隐私和安全性 → 麦克风 中允许桌面应用访问")
-                            VSelect {
-                                objectName: "set-recmic-device"
-                                implicitWidth: 230
-                                options: [{ id: "", label: qsTr("系统默认麦克风") }].concat(framedoubler.microphoneDevices)
-                                value: (options.find(o => o.id === framedoubler.recordingMicrophoneId)
-                                        || { label: qsTr("已选设备（未连接）") }).label
-                                onPicked: id => framedoubler.setPreference("recordMicDevice", id)
-                            }
-                        }
-                        VRow {
-                            visible: framedoubler.recordingMicrophone
-                            label: qsTr("麦克风单独音轨")
-                            hint: qsTr("开启后麦克风在第 2 条音轨，剪辑时可单独调整；普通播放器通常只播放第 1 条")
-                            VSwitch {
-                                objectName: "set-recmic-track"
-                                checked: framedoubler.recordingMicrophoneTrack
-                                onToggled: v => framedoubler.setPreference("recordMicTrack", v)
-                            }
-                        }
-                        // FrameDoubler (from PushFPS, todo P3-5): rumble filter, EQ, gate and compressor for the
-                        // recorded voice (engine/FdAudioMix.h).
-                        VRow {
-                            visible: framedoubler.recordingMicrophone
-                            label: qsTr("麦克风滤镜")
-                            hint: {
-                                const on = []
-                                if (framedoubler.preferences.micHighPass === true) on.push(qsTr("低频滤除"))
-                                if (framedoubler.preferences.micEqOn === true) on.push(qsTr("均衡器"))
-                                if (framedoubler.preferences.micGate === true) on.push(qsTr("噪声门"))
-                                if (framedoubler.preferences.micCompressor === true) on.push(qsTr("压缩器"))
-                                return on.length > 0 ? on.join(" · ") : qsTr("녹화와 즉시 리플레이에 들어가는 마이크 소리에만 적용되며, 내가 듣는 소리는 바뀌지 않습니다")
-                            }
-                            VButton {
-                                objectName: "set-recmic-filters"
-                                text: qsTr("设置")
-                                ghost: true
-                                onClicked: framedoubler.navigate("micfilters")
+                            hint: framedoubler.recordingMicrophone ? root.micSummary() : qsTr("同时录入麦克风；默认混进录制声音，也可以放在单独的音轨")
+                            RowLayout {
+                                spacing: 8
+                                VButton {
+                                    objectName: "set-recmic-more"
+                                    text: qsTr("设置")
+                                    ghost: true
+                                    onClicked: root.reveal("audio", "set-mic-heading")
+                                }
+                                VSwitch {
+                                    objectName: "set-recmic"
+                                    checked: framedoubler.recordingMicrophone
+                                    onToggled: v => { framedoubler.setPreference("recordMic", v); if (v) framedoubler.refreshMicrophones() }
+                                }
                             }
                         }
                     }
@@ -972,7 +988,7 @@ VPage {
                     visible: root.section === "audio"
                     VH1 { text: qsTr("音频") }
                     Text {
-                        text: qsTr("声音同步、音量与输出设备。")
+                        text: qsTr("오디오 동기화·볼륨·출력 장치와 녹화용 마이크 설정입니다.")
                         color: Theme.t2
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fsBody
@@ -1020,6 +1036,93 @@ VPage {
                             VButton { text: qsTr("音频设置…"); onClicked: framedoubler.openAudioDialog() }
                         }
                     }
+                    // Microphone for recordings and the instant replay. Pro mode → 오디오 keeps the switch, level,
+                    // gain and mute; the device, separate track and filters are set here.
+                    VH3 { objectName: "set-mic-heading"; text: qsTr("마이크"); Layout.topMargin: 6 }
+                    VGroup {
+                        objectName: "set-mic-group"
+                        VRow {
+                            label: qsTr("录制麦克风")
+                            helpTopic: "microphone"
+                            hint: qsTr("同时录入麦克风；默认混进录制声音，也可以放在单独的音轨")
+                            VSwitch {
+                                objectName: "set-mic"
+                                checked: framedoubler.recordingMicrophone
+                                onToggled: v => { framedoubler.setPreference("recordMic", v); if (v) framedoubler.refreshMicrophones() }
+                            }
+                        }
+                        FdMicLevel {
+                            objectName: "set-mic-level"
+                            visible: framedoubler.recordingMicrophone
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            Layout.bottomMargin: 8
+                        }
+                        VRow {
+                            visible: framedoubler.recordingMicrophone
+                            onVisibleChanged: if (visible) framedoubler.refreshMicrophones()
+                            label: qsTr("麦克风设备")
+                            hint: qsTr("需要在 Windows 设置 → 隐私和安全性 → 麦克风 中允许桌面应用访问")
+                            VSelect {
+                                objectName: "set-mic-device"
+                                implicitWidth: 230
+                                options: [{ id: "", label: qsTr("系统默认麦克风") }].concat(framedoubler.microphoneDevices)
+                                value: (options.find(o => o.id === framedoubler.recordingMicrophoneId)
+                                        || { label: qsTr("已选设备（未连接）") }).label
+                                onPicked: id => framedoubler.setPreference("recordMicDevice", id)
+                            }
+                        }
+                        VRow {
+                            visible: framedoubler.recordingMicrophone
+                            label: qsTr("마이크 음량")
+                            hint: qsTr("녹화와 리플레이에 들어가는 마이크 소리의 크기입니다.")
+                            value: {
+                                const db = Number(framedoubler.preferences.micGainDb ?? 0)
+                                return (db > 0 ? "+" : "") + db + " dB"
+                            }
+                            VSlider {
+                                objectName: "set-mic-gain"
+                                implicitWidth: 150
+                                from: -60; to: 20; stepSize: 1
+                                valueFromModel: true
+                                value: Number(framedoubler.preferences.micGainDb ?? 0)
+                                resettable: true; defaultValue: 0
+                                live: false
+                                onMoved: v => framedoubler.setPreference("micGainDb", Math.round(v))
+                            }
+                        }
+                        VRow {
+                            visible: framedoubler.recordingMicrophone
+                            label: qsTr("마이크 음소거")
+                            hint: qsTr("녹화는 계속하고 마이크 소리만 뺍니다.")
+                            VSwitch {
+                                objectName: "set-mic-mute"
+                                checked: framedoubler.preferences.micMuted === true
+                                onToggled: v => framedoubler.setPreference("micMuted", v)
+                            }
+                        }
+                        VRow {
+                            visible: framedoubler.recordingMicrophone
+                            label: qsTr("麦克风单独音轨")
+                            hint: qsTr("开启后麦克风在第 2 条音轨，剪辑时可单独调整；普通播放器通常只播放第 1 条")
+                            VSwitch {
+                                objectName: "set-mic-track"
+                                checked: framedoubler.recordingMicrophoneTrack
+                                onToggled: v => framedoubler.setPreference("recordMicTrack", v)
+                            }
+                        }
+                    }
+                    VH3 { text: qsTr("麦克风滤镜"); visible: framedoubler.recordingMicrophone; Layout.topMargin: 6 }
+                    Text {
+                        visible: framedoubler.recordingMicrophone
+                        text: qsTr("녹화와 즉시 리플레이에 들어가는 마이크 소리에만 적용되며, 내가 듣는 소리는 바뀌지 않습니다")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    FdMicFilters { visible: framedoubler.recordingMicrophone }
                 }
 
                 // --- 性能 ---

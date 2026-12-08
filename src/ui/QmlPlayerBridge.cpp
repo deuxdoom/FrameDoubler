@@ -527,7 +527,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const auto mic=listening?engine::microphoneStatus():engine::MicrophoneStatus{};
             const QString reason=listening&&!mic.open&&!mic.error.empty()?uiText(mic.error):QString();
             if(reason!=impl_->microphoneNotice){impl_->microphoneNotice=reason;if(!reason.isEmpty())emit notice(tr("麦克风：%1").arg(reason),true);}
-            if(impl_->microphoneCheckWanted)syncMicrophoneCheck();
+            if(impl_->microphoneCheckHolders>0)syncMicrophoneCheck();
         }
   // Custom: a display change re-applies that device's HDR curve. The id check is
   // a few Win32 calls, so this is safe on the polling path.
@@ -824,7 +824,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
 QmlPlayerBridge::~QmlPlayerBridge() {
     // A Windows HDR this option turned on goes back off before anything closes.
     if (impl_->autoHdr.held()) { impl_->presentation.fullscreen = false; syncAutoWindowsHdr(true); }
-    impl_->microphoneCheckWanted = false;
+    impl_->microphoneCheckHolders = 0;
     syncMicrophoneCheck();
     impl_->captureClipPreviewPool.clear();
     impl_->captureClipPreviewPool.waitForDone();

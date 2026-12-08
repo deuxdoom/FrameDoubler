@@ -372,7 +372,7 @@ struct QmlPlayerBridge::Impl {
     // Pro audio tab level check: holds the microphone open while no recorder does.
     std::shared_ptr<engine::MicrophoneSink> microphoneCheck;
     std::wstring microphoneCheckId;
-    bool microphoneCheckWanted = false;
+    int microphoneCheckHolders = 0;  // level meters on screen
   // Custom: the display whose HDR curve is currently applied (see syncHdrDisplayProfile).
   QString hdrProfileDisplay;
   // Custom: the title whose curve is currently applied (see syncHdrTitleProfile).

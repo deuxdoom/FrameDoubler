@@ -146,8 +146,6 @@ Item {
     LazyDialog { lazyKey: "latencyguide"; sourceComponent: Component { FdLatencyGuideDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "record"; sourceComponent: Component { FdRecordingSetupDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "archive"; sourceComponent: Component { FdCaptureArchiveDialog { dialogHost: host } } }
-    // FrameDoubler (from PushFPS, todo P3-5): the microphone's filters, opened from 설정 → 녹화 → 소리.
-    LazyDialog { lazyKey: "micfilters"; sourceComponent: Component { FdMicFiltersDialog { dialogHost: host } } }
     // FrameDoubler (from PushFPS, todo P3-6): the quick setup, opened from Professional mode's header.
     LazyDialog { lazyKey: "quick"; sourceComponent: Component { FdQuickSetupDialog { dialogHost: host } } }
     // FrameDoubler (user request 2026-11-27): the update popup (update or skip).
