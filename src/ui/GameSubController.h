@@ -64,6 +64,8 @@ private:
     void clearPresentation();
     void updateCaptions(const QJsonObject& event, qint64 now);
     bool expireCaptions(qint64 now);
+    void scheduleCaptionExpiry();
+    void onCaptionExpiry();
     bool send(subtitleWorker::FrameType type, int64_t playoutUs = 0, QByteArrayView data = {});
     bool sendConfig();
     bool prepareManifest();
@@ -72,6 +74,7 @@ private:
     GameSubAssets& assets_;
     QProcess worker_;
     QTimer timer_;
+    QTimer captionExpiry_;
     std::unique_ptr<QTemporaryFile> manifest_;
     HANDLE job_ = nullptr;
     QByteArray output_;

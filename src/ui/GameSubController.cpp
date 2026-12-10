@@ -14,6 +14,7 @@
 #include <QRegularExpression>
 #include <QTemporaryFile>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <utility>
 
@@ -22,6 +23,7 @@ namespace {
 using subtitleWorker::FrameType;
 constexpr int sampleRate = 48000;
 constexpr size_t chunkFrames = 480;
+constexpr int audioPollMs = 1000 * chunkFrames / sampleRate;
 constexpr auto startupUs = 90000000;
 constexpr auto creditTimeoutUs = 5000000;
 constexpr auto idleUs = 750000;
@@ -47,9 +49,12 @@ bool traceRecognition() {
 
 GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
     : QObject(parent), assets_(assets), channels_(components) {
-    timer_.setInterval(20);
+    timer_.setInterval(audioPollMs);
     timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, &GameSubController::tick);
+    captionExpiry_.setTimerType(Qt::PreciseTimer);
+    captionExpiry_.setSingleShot(true);
+    connect(&captionExpiry_, &QTimer::timeout, this, &GameSubController::onCaptionExpiry);
     worker_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
         args->flags |= CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
     });
@@ -225,6 +230,7 @@ void GameSubController::fail(const QString& reason) {
 void GameSubController::clearPresentation() {
     policeDeadlines_.clear();
     nextCaptionExpiryUs_ = 0;
+    captionExpiry_.stop();
     if (cue_.isEmpty() && music_.isEmpty() && police_.isEmpty()) return;
     cue_.clear();
     music_.clear();
@@ -244,13 +250,27 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
         if (end <= now) continue;
         if (channel.value("source_kind").toString() == QStringLiteral("police")) {
             const auto identity = channel.value("presentation_id").toString();
-            const auto translated = channel.value("translated_text").toString(channel.value("translation").toString());
-            const auto holdMs = std::clamp<qint64>(1450 + 42 * translated.size(), 1500, 3200);
-            const qint64 deadline = now + holdMs * 1000;
-            auto saved = policeDeadlines_.constFind(identity);
-            if (saved != policeDeadlines_.cend()) end = std::min(end, saved.value());
-            else if (!identity.isEmpty()) policeDeadlines_.insert(identity, deadline);
-            end = std::min(end, deadline);
+            const auto saved = policeDeadlines_.constFind(identity);
+            if (saved != policeDeadlines_.cend()) {
+                end = std::min(end, saved.value());
+            } else {
+                auto deadline = now + 1500000;
+                const auto start = channel.value("police_started_us").toInteger();
+                const double seconds = channel.value("cue_end_seconds").toDouble() -
+                                       channel.value("cue_start_seconds").toDouble();
+                if (start > 0 && start <= now && seconds > 0 && seconds <= 120) {
+                    const auto speechEnd = start + qint64(std::llround(seconds * 1000000));
+                    deadline = speechEnd;
+                    // A short utterance can first match at its very last sample.
+                    if (now >= speechEnd && now - speechEnd <= 200000)
+                        deadline = std::min(now + 250000, speechEnd + 350000);
+                    if (traceRecognition()) log::info("gamesub-sync", std::format(
+                        "kind=police recognitionMs={:.1f} speechMs={:.1f} remainingMs={:.1f}",
+                        (now - start) / 1000.0, seconds * 1000, (deadline - now) / 1000.0));
+                }
+                if (!identity.isEmpty()) policeDeadlines_.insert(identity, std::min(end, deadline));
+                end = std::min(end, deadline);
+            }
             if (end <= now) continue;
             channel.insert(QStringLiteral("valid_until_us"), end);
         }
@@ -275,6 +295,29 @@ bool GameSubController::expireCaptions(qint64 now) {
     }
     cue_ = visible.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("channels"), visible}};
     return true;
+}
+
+void GameSubController::scheduleCaptionExpiry() {
+    const auto musicEnd = music_.value(QStringLiteral("valid_until_us")).toLongLong();
+    auto next = nextCaptionExpiryUs_;
+    if (musicEnd > 0 && (!next || musicEnd < next)) next = musicEnd;
+    if (!next) {
+        captionExpiry_.stop();
+        return;
+    }
+    const auto remainingMs = (next - sink::recordingClockUs() + 999) / 1000;
+    captionExpiry_.start(int(std::clamp<qint64>(remainingMs, 0, 120000)));
+}
+
+void GameSubController::onCaptionExpiry() {
+    const auto now = sink::recordingClockUs();
+    bool expired = expireCaptions(now);
+    if (!music_.isEmpty() && music_.value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
+        music_.clear();
+        expired = true;
+    }
+    scheduleCaptionExpiry();
+    if (expired) emit presentationChanged();
 }
 
 void GameSubController::resetAudio() {
@@ -330,12 +373,6 @@ void GameSubController::tick() {
         return;
     }
 
-    bool expired = expireCaptions(now);
-    if (!music_.isEmpty() && music_.value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
-        music_.clear();
-        expired = true;
-    }
-    if (expired) emit presentationChanged();
     if (!capturing_) {
         if (pendingReset_ && send(FrameType::Reset)) pendingReset_ = false;
         return;
@@ -440,6 +477,7 @@ void GameSubController::processEvent(const QJsonObject& event) {
         else if (type == QStringLiteral("music")) music_ = event.value("music").toObject().toVariantMap();
         else if (type == QStringLiteral("police")) police_ = event.value("status").toObject().toVariantMap();
         else return;
+        if (type != QStringLiteral("police")) scheduleCaptionExpiry();
         emit presentationChanged();
     }
 }
