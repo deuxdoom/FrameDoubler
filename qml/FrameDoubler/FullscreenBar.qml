@@ -51,11 +51,11 @@ Window {
         if (!active && editing) controls.item.finishEditing()
         if (!active && captureDock && menuOpen) controls.item.closeMenus()
         else if (active && !interacting) Qt.callLater(function() {
-            if (win.active && !win.interacting) owner.requestActivate()
+            if (win?.active && !win.interacting) win.owner?.requestActivate()
         })
     }
     onInteractingChanged: if (!interacting && active) Qt.callLater(function() {
-        if (win.active && !win.interacting) owner.requestActivate()
+        if (win?.active && !win.interacting) win.owner?.requestActivate()
     })
     onShownChanged: {
         if (!shown && editing) controls.item.finishEditing()
