@@ -1,4 +1,5 @@
 #include "framedoubler/pipeline/NrTemporalPass.h"
+#include "framedoubler/Log.h"
 #include <bit>
 #include <cmath>
 #include <algorithm>
@@ -20,27 +21,21 @@ bool NrTemporalPass::initialize(ID3D12Device* device,ID3D12Resource* base,ID3D12
     close();base_=base;motion_=motion;output_=output;tier_=tier;
     if(!base||!motion||!output)return false;
     auto desc=base->GetDesc();width_=unsigned(desc.Width);height_=desc.Height;
-    // The low-frequency route filters a half-resolution observation, so it needs
-    // its own pair of half-extent textures. Other routes never allocate them and
-    // bind the guide history into those slots instead: the shader cannot read
-    // them outside route 4, so an unused binding is safe and costs nothing.
-    const bool lowFrequency=routeOf(tier)==4;
-    if(lowFrequency){
-        lowWidth_=(width_+1)/2;lowHeight_=(height_+1)/2;
-        lowResidual_=makeTexture(device,lowWidth_,lowHeight_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
-        lowGuide_=makeTexture(device,lowWidth_,lowHeight_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
-        if(!lowResidual_||!lowGuide_)return false;
-    }else{lowWidth_=width_;lowHeight_=height_;}
+    lowWidth_=width_;lowHeight_=height_;
     raw_=makeTexture(device,width_,height_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
     for(unsigned i=0;i<2;++i){history_[i]=makeTexture(device,width_,height_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);guide_[i]=makeTexture(device,width_,height_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);if(!history_[i]||!guide_[i])return false;}
     std::vector<uint8_t> shader;
     // 7 SRVs (base, raw, history, guide, motion, low residual, low guide), 3 UAVs,
     // 44 constants: original 24, Route/LowSize/pad, optional 16-float correction.
     if(!raw_||!pass_.loadShader("NrTemporal.dxil",shader)||!pass_.create(device,shader,20,7,3,44))return false;
-    if(lowFrequency){
+    const auto prepareLowFrequency=[&] {
         std::vector<uint8_t> reduce;
         // 3 SRVs + 2 UAVs = 5 slots per phase, two phases.
         if(!reducePass_.loadShader("NrTemporalReduce.dxil",reduce)||!reducePass_.create(device,reduce,10,3,2,8))return false;
+        lowWidth_=(width_+1)/2;lowHeight_=(height_+1)/2;
+        lowResidual_=makeTexture(device,lowWidth_,lowHeight_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
+        lowGuide_=makeTexture(device,lowWidth_,lowHeight_,DXGI_FORMAT_R16G16B16A16_FLOAT,true);
+        if(!lowResidual_||!lowGuide_)return false;
         DescriptorStager reduceStaging;if(!reduceStaging.initialize(device,10))return false;
         for(unsigned i=0;i<2;++i){
             // Input and Base are the same image in this graph; the reduce shader
@@ -50,7 +45,16 @@ bool NrTemporalPass::initialize(ID3D12Device* device,ID3D12Resource* base,ID3D12
             makeUav(device,lowResidual_.Get(),DXGI_FORMAT_R16G16B16A16_FLOAT,cpuHandleOf(reducePass_,i*5+3));
             makeUav(device,lowGuide_.Get(),DXGI_FORMAT_R16G16B16A16_FLOAT,cpuHandleOf(reducePass_,i*5+4));
         }
+        return true;
+    };
+    if(tier_==engine::NrAntiFlicker::LowFrequency&&!prepareLowFrequency()){
+        log::warn("nr-temporal","Low-frequency pass unavailable; using Flow");
+        reducePass_={};
+        lowResidual_.Reset();lowGuide_.Reset();
+        lowWidth_=width_;lowHeight_=height_;
+        tier_=engine::NrAntiFlicker::Flow;
     }
+    const bool lowFrequency=tier_==engine::NrAntiFlicker::LowFrequency;
     DescriptorStager staging;if(!staging.initialize(device,20))return false;
     for(unsigned i=0;i<2;++i){
         ID3D12Resource* sources[]={base,raw_.Get(),history_[1-i].Get(),guide_[1-i].Get(),motion,

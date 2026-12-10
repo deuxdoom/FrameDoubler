@@ -274,6 +274,7 @@ framedoubler_add_compute_shader(framedoubler_shader_nr_downsample_encode NrDowns
 framedoubler_add_compute_shader_variant(framedoubler_shader_nr_downsample_encode_2x NrDownsampleEncode NrDownsampleEncode2x FRAMEDOUBLER_RESOLVE_2X)
 framedoubler_add_compute_shader(framedoubler_shader_nr_residual NrResidualComposite)
 framedoubler_add_compute_shader(framedoubler_shader_nr_temporal NrTemporal)
+framedoubler_add_compute_shader(framedoubler_shader_nr_temporal_reduce NrTemporalReduce)
 # Stage-5 output stabiliser (anti-flicker, default off).
 framedoubler_add_compute_shader(framedoubler_shader_nr_hold NrHold)
 # NR inference reuse (realtime preview only, default off).
@@ -474,6 +475,7 @@ endif()
 # into framedoubler_pipeline only when both exist so bare contract builds still work.
 if(TARGET framedoubler_ngx AND TARGET framedoubler_nvof AND FRAMEDOUBLER_FFMPEG_ROOT)
   target_sources(framedoubler_pipeline PRIVATE src/pipeline/EnhanceGraph.cpp src/pipeline/NisScaler.cpp src/pipeline/HudLock.cpp src/pipeline/FdHudLock.cpp src/pipeline/FdOverlayPass.cpp src/pipeline/HudProtect.cpp src/pipeline/FgAntiFlicker.cpp src/pipeline/NrTemporalPass.cpp src/pipeline/NrHoldPass.cpp src/pipeline/NrReusePass.cpp src/core/SceneCadenceAnalyzer.cpp)
+  add_dependencies(framedoubler_pipeline framedoubler_shader_nr_temporal_reduce)
   add_dependencies(framedoubler_pipeline framedoubler_shader_fd_overlay framedoubler_shader_fd_overlay_fill framedoubler_shader_fd_overlay_compose)
   target_include_directories(framedoubler_pipeline PRIVATE ${FFMPEG_INCLUDE_DIRS})
   target_link_libraries(framedoubler_pipeline PRIVATE framedoubler_ngx framedoubler_nvof ${FFMPEG_LIBRARIES})
