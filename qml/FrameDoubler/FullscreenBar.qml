@@ -49,6 +49,7 @@ Window {
     // can retain activeFocus inside a window that no longer has OS focus.
     onActiveChanged: {
         if (!active && editing) controls.item.finishEditing()
+        if (!active && captureDock && menuOpen) controls.item.closeMenus()
         else if (active && !interacting) Qt.callLater(function() {
             if (win.active && !win.interacting) owner.requestActivate()
         })
@@ -100,6 +101,13 @@ Window {
         : Qt.rect(0, menuRoom - extraHitHeight, width, barHeight + extraHitHeight)
     onHitRectChanged: framedoubler.setWindowMask(win, hitRect)
     Component.onCompleted: framedoubler.setWindowMask(win, hitRect)
+
+    TapHandler {
+        parent: win.owner.contentItem
+        enabled: win.captureDock && win.menuOpen
+        acceptedButtons: Qt.AllButtons
+        onPressedChanged: if (pressed) controls.item.closeMenus()
+    }
 
     // barIn (pages.css): from opacity 0, translate 30px, scale .94, .8s --spring
     // after .12s. Played by enter() when the cinema page shows.

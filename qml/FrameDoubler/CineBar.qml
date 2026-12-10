@@ -453,7 +453,7 @@ Rectangle {
             // the label is the preset actually in use.
             VPill {
                 key: ""
-                value: framedoubler.currentPresetName
+                value: framedoubler.currentPresetName || qsTr("사용자 설정")
                 maximumValueWidth: bar.compact ? 52 : 80
                 onClicked: presetMenu.openAt(this, "up")
                 Rectangle {

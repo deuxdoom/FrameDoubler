@@ -4756,5 +4756,39 @@
     "ar": "كبير",
     "pl": "Duże",
     "ru": "Крупный"
+  },
+  "화면 출력": {
+    "zh-CN": "画面输出",
+    "zh-TW": "畫面輸出",
+    "en": "Video output",
+    "ja": "映像出力",
+    "ko": "화면 출력",
+    "nl": "Video-uitvoer",
+    "de": "Videoausgabe",
+    "es": "Salida de vídeo",
+    "fr": "Sortie vidéo",
+    "it": "Uscita video",
+    "pt-BR": "Saída de vídeo",
+    "tr": "Video çıkışı",
+    "ar": "إخراج الفيديو",
+    "pl": "Wyjście wideo",
+    "ru": "Вывод видео"
+  },
+  "사용자 설정": {
+    "zh-CN": "自定义设置",
+    "zh-TW": "自訂設定",
+    "en": "Custom settings",
+    "ja": "カスタム設定",
+    "ko": "사용자 설정",
+    "nl": "Aangepaste instellingen",
+    "de": "Benutzerdefinierte Einstellungen",
+    "es": "Ajustes personalizados",
+    "fr": "Réglages personnalisés",
+    "it": "Impostazioni personalizzate",
+    "pt-BR": "Configurações personalizadas",
+    "tr": "Özel ayarlar",
+    "ar": "إعدادات مخصصة",
+    "pl": "Ustawienia własne",
+    "ru": "Пользовательские настройки"
   }
 }

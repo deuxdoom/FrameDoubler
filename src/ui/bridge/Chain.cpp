@@ -309,6 +309,8 @@ QString QmlPlayerBridge::currentPresetName() const {
     const auto current = settings();
     const auto match = [&](const engine::PresetEntry& entry) {
         if (entry.kind != impl_->chain.mode) return false;
+        if (entry.kind == engine::ChainMode::List)
+            return engine::PresetLibrary::matches(entry, impl_->chain, current, impl_->presentation);
         if (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration)) {
             if (entry.fg.multiplier != current.multiplier || entry.fg.backend != current.frameGenerationBackend) return false;
             if (entry.fg.backend == engine::FrameGenerationBackend::Vfg && entry.fg.vfgQuality != current.vfgQuality) return false;
@@ -320,10 +322,10 @@ QString QmlPlayerBridge::currentPresetName() const {
         }
         return engine::PresetLibrary::matchesChain(entry.chain,impl_->chain);
     };
-    const auto preferred=std::find_if(entries.begin(),entries.end(),[&](const auto& e){
-        return e.name==impl_->lastAppliedPresetName&&match(e);
+    const auto preferred = std::find_if(entries.begin(), entries.end(), [&](const auto& e) {
+        return e.name == impl_->lastAppliedPresetName && e.kind == impl_->chain.mode;
     });
-    if(preferred!=entries.end())return utf8Of(preferred->name);
+    if (preferred != entries.end()) return match(*preferred) ? utf8Of(preferred->name) : QString{};
     const auto exact=std::find_if(entries.rbegin(),entries.rend(),[&](const auto& e){
         const auto& chain=e.nodeConfiguration&&e.nodeConfiguration->editor?e.nodeConfiguration->editor->nodes:e.chain;
         return chain==impl_->chain&&match(e);
@@ -331,7 +333,7 @@ QString QmlPlayerBridge::currentPresetName() const {
     if(exact!=entries.rend())return utf8Of(exact->name);
     const auto compatible=std::find_if(entries.rbegin(),entries.rend(),match);
     if(compatible!=entries.rend())return utf8Of(compatible->name);
-    return tr("自定义");
+    return {};
 }
 
 QVariantList QmlPlayerBridge::audioTracks() const {
@@ -971,10 +973,13 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
     }
     impl_->selectedNr = selectedNr;
     impl_->selectedColour = selectedColour;
-    if (entry.flow && (entry.contents & engine::presetContentMask(engine::PresetContent::Flow))) {
-        impl_->prefs[QStringLiteral("contentRate")] = int(this->settings().content);
-    }
+    impl_->storePresetPreferences(entry, this->settings());
     impl_->rememberAppliedPreset(entry.name);
+    if (entry.videoOutput && (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))) {
+        entry.videoOutput->apply(impl_->presentation);
+        engine::syncNvidiaLowLatencyQueue(impl_->presentation, nvidiaLowLatencyAvailable());
+        applyPresentation();
+    }
     emit settingsChanged();
     emitChainChanged();
     return true;
@@ -1037,6 +1042,10 @@ bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask, bool n
         entry.globals=impl_->draftGlobals;
     }
     entry.flow = engine::PresetFlowSettings::capture(settings());
+    if (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration))
+        entry.fgOptions = engine::PresetFgOptions::capture(settings());
+    if (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))
+        entry.videoOutput = engine::PresetVideoOutput::capture(impl_->presentation);
     const auto savedName = entry.name;
     const bool ok = impl_->facade.savePreset(entry, false);
     if (ok) {
@@ -1113,6 +1122,8 @@ QVariantList QmlPlayerBridge::presetSaveParts() const {
         qualityNames.value(int(s.flow)) + QStringLiteral(" · ") + cadenceName;
     add("flow", tr("光流与去除重复帧"), flowSummary,
         engine::PresetFlowSettings::capture(s) != engine::PresetFlowSettings{});
+    add("video", tr("화면 출력"), tr("英伟达低延迟") + QStringLiteral(" · ") + tr("显示同步") +
+        QStringLiteral(" · ") + tr("输出上限"), true);
     return out;
 }
 

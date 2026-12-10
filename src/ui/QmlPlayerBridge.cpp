@@ -214,6 +214,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         });
     connect(this,&QmlPlayerBridge::settingsChanged,this,&QmlPlayerBridge::fgChoicesChanged);
     connect(this,&QmlPlayerBridge::settingsChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
+    connect(this,&QmlPlayerBridge::chainChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
     connect(this,&QmlPlayerBridge::presetsChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
     connect(this,&QmlPlayerBridge::currentPresetNameChanged,this,[this] {
         impl_->engine.setReplayGameTag(captureGameTag().toStdWString());
@@ -332,6 +333,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         commitHdrTuning(std::move(composed));
     }
     bool defaultFlowApplied = false;
+    std::optional<engine::PresetVideoOutput> defaultVideoOutput;
     if (!restoreError.isEmpty()) {
         framedoubler::log::error("ui-session", restoreError.toStdString());
         QTimer::singleShot(0, this, [this, restoreError] { emit notice(restoreError, true); });
@@ -363,9 +365,9 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 impl_->options = engine::PlayerOptions::from(settings, engine::runtimeOrder(impl_->activeRuntime()),&impl_->options);
                 defaultFlowApplied = entry.flow.has_value() &&
                     (entry.contents & engine::presetContentMask(engine::PresetContent::Flow));
-                if (defaultFlowApplied) {
-                    impl_->prefs[QStringLiteral("contentRate")] = int(settings.content);
-                }
+                impl_->storePresetPreferences(entry, settings);
+                if (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))
+                    defaultVideoOutput = entry.videoOutput;
                 impl_->rememberAppliedPreset(entry.name);
                 if (candidate != before && !impl_->facade.saveChainSession(candidate))
                     error = tr("默认预设已应用，但会话保存失败：") + uiText(impl_->facade.error());
@@ -496,7 +498,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             pr.customFps = std::clamp(saved.value(QStringLiteral("customFps"), 60.0).toDouble(), 1.0, 1000.0);
             pr.variableRefresh = saved.value(QStringLiteral("vrr")).toBool();
         }
-        if (pr.valid()) impl_->engine.requestPresentation(pr);
+        if (defaultVideoOutput) {
+            defaultVideoOutput->apply(pr);
+            engine::syncNvidiaLowLatencyQueue(pr, nvidiaLowLatencyAvailable());
+            applyPresentation();
+        } else if (pr.valid()) impl_->engine.requestPresentation(pr);
         impl_->aspectMode = std::clamp(impl_->prefs.value(QStringLiteral("aspect")).toInt(), 0, 6);
     }
     impl_->sessionSaveTimer = new QTimer(this);

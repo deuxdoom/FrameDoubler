@@ -640,6 +640,25 @@ struct QmlPlayerBridge::Impl {
         if (file.write(bytes) != bytes.size()) return false;
         return file.commit();
     }
+    void storePresetPreferences(const engine::PresetEntry& entry, const engine::EnhancementSettings& settings) {
+        if (entry.contents & engine::presetContentMask(engine::PresetContent::Audio)) {
+            prefs[QStringLiteral("audioSync")] = int(settings.audioSync);
+            prefs[QStringLiteral("audioOffsetMs")] = settings.audioOffsetMs;
+        }
+        if (entry.flow && (entry.contents & engine::presetContentMask(engine::PresetContent::Flow)))
+            prefs[QStringLiteral("contentRate")] = int(settings.content);
+        if (entry.fgOptions && (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration))) {
+            prefs[QStringLiteral("edgeAegis")] = settings.fgMotionRefine;
+            prefs[QStringLiteral("dlssgPerformance")] = settings.dlssgLite;
+            prefs[QStringLiteral("vfgAutoRegulate")] = settings.vfgAutoRegulate;
+            prefs[QStringLiteral("vfgDirectMl")] = settings.vfgDirectMl;
+            prefs[QStringLiteral("vfgFlowResolution")] = int(settings.vfgFlowResolution);
+            prefs[QStringLiteral("fgAntiFlicker")] = settings.fgAntiFlicker;
+            prefs[QStringLiteral("fgAdaptive")] = settings.fgAdaptive;
+            prefs[QStringLiteral("pacingRepair")] = settings.pacingRepair;
+            prefs[QStringLiteral("hudLock")] = settings.hudLock;
+        }
+    }
     void rememberAppliedPreset(const std::wstring& name) {
         lastAppliedPresetName=name;
         const auto key=QStringLiteral("lastAppliedPresetName");

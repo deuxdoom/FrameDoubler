@@ -127,6 +127,7 @@ static bool hasHdrHighlightProtection(const ChainConfiguration& config) {
 bool PresetLibrary::load() {
     error_.clear();
     addBuiltins();
+    const auto directVideoOutput=std::filesystem::path(path_).concat(L".video-output");
     const auto directHdrHighlight=std::filesystem::path(path_).concat(L".hdr-highlight");
     const auto directSrControls=std::filesystem::path(path_).concat(L".sr-controls");
     const auto directDenoise=std::filesystem::path(path_).concat(L".video-denoise");
@@ -217,6 +218,9 @@ bool PresetLibrary::load() {
     const auto hdrHighlightPath=std::filesystem::path(path_).concat(L".hdr-highlight");
     if(std::filesystem::exists(directHdrHighlight))path_=directHdrHighlight;
     else if(std::filesystem::exists(hdrHighlightPath))path_=hdrHighlightPath;
+    const auto videoOutputPath=std::filesystem::path(path_).concat(L".video-output");
+    if(std::filesystem::exists(directVideoOutput))path_=directVideoOutput;
+    else if(std::filesystem::exists(videoOutputPath))path_=videoOutputPath;
     if (!std::filesystem::exists(path_)) return true;
     std::error_code ec;
     const auto size = std::filesystem::file_size(path_, ec);
@@ -309,7 +313,9 @@ bool PresetLibrary::save() {
     // v14 (anti-aliasing nodes, chains past 16 nodes) and v15 (beauty nodes) get their own files too.
     // v16 (three-step SR) as well.
     // v22 (「自动」倍率标记, local) gets its own file; v21 is upstream's output-controls.
-    const bool hdrSidecar=path_.wstring().ends_with(L".hdr-highlight");
+    const bool videoOutputSidecar=path_.wstring().ends_with(L".video-output");
+    const bool upgradeVideoOutput=!videoOutputSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 29\n");
+    const bool hdrSidecar=videoOutputSidecar||path_.wstring().ends_with(L".hdr-highlight");
     const bool upgradeHdr=!hdrSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 28\n");
     const bool srControlsSidecar=hdrSidecar||path_.wstring().ends_with(L".sr-controls");
     const bool upgradeSrControls=!srControlsSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 27\n");
@@ -317,7 +323,7 @@ bool PresetLibrary::save() {
     const bool upgradeDenoise=!srControlsSidecar&&!denoiseSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 26\n");
     const bool separate=srControlsSidecar||denoiseSidecar||path_.wstring().ends_with(L".fg-options");
     const bool upgrade=!separate && data.starts_with("VEYRA_PRESET_LIBRARY 25\n");
-    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!path_.wstring().ends_with(L".exclusion-modes")&&
+    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!upgradeVideoOutput&&!path_.wstring().ends_with(L".exclusion-modes")&&
        !path_.wstring().ends_with(L".half-rate-variants")){
     if(data.starts_with("VEYRA_PRESET_LIBRARY 22")&&!path_.wstring().ends_with(L".auto-fg"))path_=std::filesystem::path(path_).concat(L".auto-fg");
     if(data.starts_with("VEYRA_PRESET_LIBRARY 21")&&!path_.wstring().ends_with(L".output-controls"))path_=std::filesystem::path(path_).concat(L".output-controls");
@@ -367,7 +373,8 @@ bool PresetLibrary::save() {
     } // .auto-fg / .output-controls own subsequent edits.
     }
     auto destination=path_;
-    if(upgradeHdr)destination+=L".hdr-highlight";
+    if(upgradeVideoOutput)destination+=L".video-output";
+    else if(upgradeHdr)destination+=L".hdr-highlight";
     else if(upgradeSrControls)destination+=L".sr-controls";
     else if(upgradeDenoise)destination+=L".video-denoise";
     else if(upgrade)destination+=L".fg-options";
@@ -500,6 +507,7 @@ void PresetLibrary::apply(const PresetEntry& entry, EnhancementSettings& setting
         settings.multiplier = std::max(1u, entry.fg.multiplier);
         settings.frameGenerationBackend = entry.fg.backend;
         settings.vfgQuality = entry.fg.vfgQuality;
+        if (entry.fgOptions) entry.fgOptions->apply(settings);
     } else {
         settings.multiplier = keepMultiplier;
         settings.frameGenerationBackend = keepBackend;
@@ -537,6 +545,30 @@ bool PresetLibrary::matchesChain(const EffectChain& saved,const EffectChain& cur
         if(saved.nodes[a++]!=current.nodes[b++])return false;
     }
 }
+bool PresetLibrary::matches(const PresetEntry& entry, const EffectChain& chain, const EnhancementSettings& settings,
+                           const PresentationSettings& presentation) {
+    if ((entry.contents & presetContentMask(PresetContent::VideoOutput)) && entry.videoOutput &&
+        *entry.videoOutput != PresetVideoOutput::capture(presentation)) return false;
+
+    auto candidate = chain;
+    auto projected = settings;
+    if (!applyToChain(entry, candidate, projected).accepted) return false;
+    // Automatic FG can pick a different multiplier for each input.
+    if (candidate.fgAutoMultiplier && chain.fgAutoMultiplier && projected.multiplier > 1 && settings.multiplier > 1) {
+        candidate.fgMultiplier = chain.fgMultiplier;
+        projected.multiplier = settings.multiplier;
+    }
+    return candidate.fgAutoMultiplier == chain.fgAutoMultiplier &&
+        candidate.fgStrictAdmission == chain.fgStrictAdmission && candidate.beautyDetection == chain.beautyDetection &&
+        matchesChain(candidate, chain) &&
+        ChainGlobalSettings::capture(projected) == ChainGlobalSettings::capture(settings) &&
+        PresetFlowSettings::capture(projected) == PresetFlowSettings::capture(settings) &&
+        PresetFgOptions::capture(projected) == PresetFgOptions::capture(settings) &&
+        projected.multiplier == settings.multiplier && projected.color == settings.color &&
+        projected.additionalColors == settings.additionalColors && projected.additionalColorCount == settings.additionalColorCount &&
+        projected.audioSync == settings.audioSync && projected.audioOffsetMs == settings.audioOffsetMs;
+}
+
 ChainValidation PresetLibrary::applyToChain(const PresetEntry& entry, EffectChain& chain,
                                            EnhancementSettings& settings) {
     if (entry.kind != chain.mode) return {false, "预设编辑模式不匹配"};
@@ -594,6 +626,10 @@ ChainValidation PresetLibrary::applyToChain(const PresetEntry& entry, EffectChai
         next = arranged;
     }
     if (hasChain || hasFg) {
+        if (hasFg) {
+            next.fgAutoMultiplier = entry.chain.fgAutoMultiplier;
+            next.fgStrictAdmission = entry.chain.fgStrictAdmission;
+        }
         auto* fg = next.firstOf(EffectType::FrameGeneration);
         if (hasFg || !fg || fg->enabled) {
             if (!hasFg) next.fgMultiplier = chain.fgMultiplier;
@@ -904,7 +940,10 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
     });
     const bool hdrProtection=std::any_of(entries_.begin(),entries_.end(),[](const auto& e){
         return hasHdrHighlightProtection(e.chain)||(e.nodeConfiguration&&hasHdrHighlightProtection(*e.nodeConfiguration));});
-    const int version=std::max(minimumVersion, hdrProtection?28:extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
+    const bool extendedOptions = std::any_of(entries_.begin(), entries_.end(), [](const auto& e) {
+        return e.fgOptions || e.videoOutput || (e.contents & presetContentMask(PresetContent::VideoOutput));
+    });
+    const int version=std::max(minimumVersion, extendedOptions?29:hdrProtection?28:extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
     o << "VEYRA_PRESET_LIBRARY " << version << '\n' << std::quoted(utf8(defaultName_)) << ' ' << entries_.size() << '\n';
     for (const auto& e : entries_) {
         o << std::quoted(utf8(e.name)) << ' ' << std::quoted(utf8(e.note)) << ' '
@@ -970,6 +1009,23 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
             o<<' '<<e.flow.has_value();
             if(e.flow){const auto& f=*e.flow;o<<' '<<int(f.backend)<<' '<<int(f.quality)<<' '<<0<<' '<<int(f.content);}
         }
+        if (version >= 29) {
+            o << ' ' << e.fgOptions.has_value();
+            if (e.fgOptions) {
+                const auto& f = *e.fgOptions;
+                o << ' ' << f.motionRefine << ' ' << f.dlssPerformance << ' ' << f.autoRegulate << ' '
+                  << f.directMl << ' ' << f.antiFlicker << ' ' << f.adaptive << ' ' << f.pacingRepair << ' '
+                  << f.hudLock << ' ' << f.flowResolution;
+            }
+            o << ' ' << e.videoOutput.has_value();
+            if (e.videoOutput) {
+                const auto& p = *e.videoOutput;
+                o << ' ' << p.lowQueue << ' ' << int(p.display) << ' ' << int(p.outputRate) << ' '
+                  << std::setprecision(std::numeric_limits<double>::max_digits10) << p.customFps
+                  << std::setprecision(std::numeric_limits<float>::max_digits10) << ' '
+                  << p.variableRefresh << ' ' << int(p.nvidiaLowLatency);
+            }
+        }
         o << '\n';
     }
     return o.str();
@@ -986,7 +1042,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
     size_t count = 0;
     // v23 adds region modes and the standalone v24 adds cadence value 6.
     // v25 combines both layouts and adds RIFE as a provider.
-    const int allowedVersion=maxVersion>0?std::min(maxVersion,28):28;
+    const int allowedVersion=maxVersion>0?std::min(maxVersion,29):29;
     if (!(in >> magic >> version) || magic != "VEYRA_PRESET_LIBRARY" || version < 1 || version > allowedVersion) {
         error = L"预设库格式或版本不支持"; return false;
     }
@@ -999,7 +1055,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
         uint32_t nodeCount = 0;
         if (!(in >> std::quoted(name) >> std::quoted(note) >> kind >> builtin >> e.contents >> e.fg.multiplier >> fgBackend >> audioSync >> e.audioOffsetMs >> nodeCount >> chainMode >> e.chain.fgMultiplier >> strict)) { error = L"预设库头部字段损坏"; return false; }
         if (kind < 0 || kind > 1 || chainMode < 0 || chainMode > 1 || strict < 0 || strict > 1 ||
-            (e.contents & ~(version>=10?kPresetAllContent:kPresetLegacyContent)) ||
+            (e.contents & ~(version>=29?kPresetAllContent:version>=10?kPresetFlowContent:kPresetLegacyContent)) ||
             nodeCount > kMaxChainNodes || e.fg.multiplier < 1 || e.fg.multiplier > (version>=7?8u:6u)) { error = L"预设库字段超出范围"; return false; }
         if(version>=22){
             int autoFg=0;
@@ -1138,6 +1194,28 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
                 EnhancementSettings contract;f.apply(contract);
                 if(!contract.validate().empty()){error=L"预设光流或去除重复帧设置无效";return false;}
                 e.flow=f;
+            }
+        }
+        if (version >= 29) {
+            bool present = false;
+            if (!(in >> present)) return false;
+            if (present) {
+                PresetFgOptions f{};
+                if (!(in >> f.motionRefine >> f.dlssPerformance >> f.autoRegulate >> f.directMl >>
+                      f.antiFlicker >> f.adaptive >> f.pacingRepair >> f.hudLock >> f.flowResolution) ||
+                    !validVfgFlowResolution(f.flowResolution)) return false;
+                e.fgOptions = f;
+            }
+            if (!(in >> present)) return false;
+            if (present) {
+                PresentationSettings p;
+                unsigned display, rate, latency;
+                if (!(in >> p.enabled >> display >> rate >> p.customFps >> p.variableRefresh >> latency)) return false;
+                p.display = DisplaySync(display);
+                p.outputRate = OutputRateMode(rate);
+                p.nvidiaLowLatency = NvidiaLowLatency(latency);
+                if (!p.valid()) return false;
+                e.videoOutput = PresetVideoOutput::capture(p);
             }
         }
         out.push_back(std::move(e));

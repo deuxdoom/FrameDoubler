@@ -24,7 +24,7 @@ Rectangle {
     readonly property var recording: framedoubler.recordingState || ({})
     readonly property var replay: framedoubler.replayState || ({})
     readonly property bool pcListening: framedoubler.preferences.captureAudioMonitor !== false
-    readonly property string presetName: framedoubler.currentPresetName || qsTr("预设")
+    readonly property string presetName: framedoubler.currentPresetName || qsTr("사용자 설정")
     readonly property string coverPreset: framedoubler.presets.some(p => !p.builtin && p.name === framedoubler.currentPresetName)
         ? framedoubler.currentPresetName : ""
     readonly property string captureSize: framedoubler.sourceSummary.replace("x", " × ")

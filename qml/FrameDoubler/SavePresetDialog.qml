@@ -53,7 +53,7 @@ DialogLayer {
         const name = presetNameField.text.trim()
         if (name.length === 0) { saveNote.text = qsTr("预设需要一个名字"); return }
         let mask = 0
-        const ids = ["chain", "color", "fg", "audio", "flow"]
+        const ids = ["chain", "color", "fg", "audio", "flow", "video"]
         for (const part of parts) {
             const bit = ids.indexOf(part.id)
             if (bit >= 0 && chosen[part.id] === true) mask |= (1 << bit)

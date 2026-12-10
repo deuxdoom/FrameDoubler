@@ -2,6 +2,7 @@
 #include "framedoubler/engine/ColorSettings.h"
 #include "framedoubler/engine/EffectChain.h"
 #include "framedoubler/engine/EnhancementSettings.h"
+#include "framedoubler/engine/PresentationSettings.h"
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -23,12 +24,14 @@ enum class PresetContent : uint32_t {
     FrameGeneration = 1u << 2, // multiplier and backend
     Audio = 1u << 3,          // sync mode and offset
     Flow = 1u << 4,           // shared optical flow and content cadence
+    VideoOutput = 1u << 5,
 };
 constexpr uint32_t presetContentMask(PresetContent value) { return uint32_t(value); }
 inline constexpr uint32_t kPresetLegacyContent =
     presetContentMask(PresetContent::Chain) | presetContentMask(PresetContent::Color) |
     presetContentMask(PresetContent::FrameGeneration) | presetContentMask(PresetContent::Audio);
-inline constexpr uint32_t kPresetAllContent = kPresetLegacyContent | presetContentMask(PresetContent::Flow);
+inline constexpr uint32_t kPresetFlowContent = kPresetLegacyContent | presetContentMask(PresetContent::Flow);
+inline constexpr uint32_t kPresetAllContent = kPresetFlowContent | presetContentMask(PresetContent::VideoOutput);
 
 struct PresetFlowSettings {
     OpticalFlowBackend backend = OpticalFlowBackend::Nvidia;
@@ -54,6 +57,48 @@ struct PresetFrameGeneration {
     bool operator==(const PresetFrameGeneration&) const = default;
 };
 
+struct PresetFgOptions {
+    bool motionRefine, dlssPerformance, autoRegulate, directMl, antiFlicker, adaptive, pacingRepair, hudLock;
+    uint32_t flowResolution;
+    static PresetFgOptions capture(const EnhancementSettings& s) {
+        return {s.fgMotionRefine, s.dlssgLite, s.vfgAutoRegulate, s.vfgDirectMl, s.fgAntiFlicker,
+                s.fgAdaptive, s.pacingRepair, s.hudLock, s.vfgFlowResolution};
+    }
+    void apply(EnhancementSettings& s) const {
+        s.fgMotionRefine = motionRefine;
+        s.dlssgLite = dlssPerformance;
+        s.vfgAutoRegulate = autoRegulate;
+        s.vfgDirectMl = directMl;
+        s.fgAntiFlicker = antiFlicker;
+        s.fgAdaptive = adaptive;
+        s.pacingRepair = pacingRepair;
+        s.hudLock = hudLock;
+        s.vfgFlowResolution = flowResolution;
+    }
+    bool operator==(const PresetFgOptions&) const = default;
+};
+
+struct PresetVideoOutput {
+    bool lowQueue;
+    DisplaySync display;
+    OutputRateMode outputRate;
+    double customFps;
+    bool variableRefresh;
+    NvidiaLowLatency nvidiaLowLatency;
+    static PresetVideoOutput capture(const PresentationSettings& s) {
+        return {s.enabled, s.display, s.outputRate, s.customFps, s.variableRefresh, s.nvidiaLowLatency};
+    }
+    void apply(PresentationSettings& s) const {
+        s.enabled = lowQueue;
+        s.display = display;
+        s.outputRate = outputRate;
+        s.customFps = customFps;
+        s.variableRefresh = variableRefresh;
+        s.nvidiaLowLatency = nvidiaLowLatency;
+    }
+    bool operator==(const PresetVideoOutput&) const = default;
+};
+
 struct PresetEntry {
     std::wstring name;
     std::wstring note;
@@ -74,6 +119,8 @@ struct PresetEntry {
     // v10 explicitly scopes shared flow, including when its checkbox is off.
     // Absent on v1-v9 entries, which retain their existing chain semantics.
     std::optional<PresetFlowSettings> flow;
+    std::optional<PresetFgOptions> fgOptions;
+    std::optional<PresetVideoOutput> videoOutput;
     bool operator==(const PresetEntry&) const = default;
 };
 
@@ -97,6 +144,7 @@ public:
     // grades replace colour slots by ordinal (extras follow the last slot);
     // all unrelated nodes remain intact. Failure changes neither argument.
     static bool matchesChain(const EffectChain& saved,const EffectChain& current);
+    static bool matches(const PresetEntry&, const EffectChain&, const EnhancementSettings&, const PresentationSettings&);
     static ChainValidation applyToChain(const PresetEntry& entry, EffectChain& chain,
                                         EnhancementSettings& settings);
     // Partial presets retain stable IDs, detached nodes and wires.

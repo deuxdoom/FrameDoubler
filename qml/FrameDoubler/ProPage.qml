@@ -642,7 +642,7 @@ VPage {
                 id: presetBtn
                 iconName: "layers"
                 trailingIcon: "down"
-                text: qsTr("预设：") + framedoubler.currentPresetName
+                text: qsTr("预设：") + (framedoubler.currentPresetName || qsTr("사용자 설정"))
                 tip: text
                 maxTextWidth: head.compactActions ? 110 : 180
                 onClicked: presetMenu.openAt(this, "down")
