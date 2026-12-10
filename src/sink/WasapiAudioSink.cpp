@@ -888,50 +888,72 @@ bool bitstreamRenderEndpointReserved(){
 }
 
 struct AudioRenderer::EndpointNotifier : IMMNotificationClient {
-    std::atomic<HRESULT>* error;std::atomic<unsigned long> refs{1};
-    AudioRenderer* owner=nullptr;
-    explicit EndpointNotifier(std::atomic<HRESULT>* target,AudioRenderer* renderer):error(target),owner(renderer){}
+    EndpointNotifier(std::atomic<HRESULT>& target, const AudioRenderer& renderer)
+        : error(&target), deviceId(renderer.deviceId_), preferredId(renderer.preferredId_),
+          followsDefault(renderer.followsDefault_.load()), onFallback(renderer.onFallback_.load()) {}
+
+    void detach() {
+        std::lock_guard lock(targetMutex);
+        error = nullptr;
+    }
+    static bool sameEndpoint(const std::wstring& saved, LPCWSTR id) {
+        return id && !saved.empty() && CompareStringOrdinal(saved.c_str(), -1, id, -1, TRUE) == CSTR_EQUAL;
+    }
     void invalidate(const char* why){
-        error->store(AUDCLNT_E_DEVICE_INVALIDATED);
-        log::info("audio",std::format("{}; scheduling endpoint rebuild",why));
+        {
+            std::lock_guard lock(targetMutex);
+            if (!error) return;
+            error->store(AUDCLNT_E_DEVICE_INVALIDATED);
+        }
+        try {
+            log::info("audio",std::format("{}; scheduling endpoint rebuild",why));
+        } catch (...) {}
     }
     ULONG STDMETHODCALLTYPE AddRef()override{return ULONG(++refs);}
     ULONG STDMETHODCALLTYPE Release()override{const ULONG n=ULONG(--refs);if(!n)delete this;return n;}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** pp)override{if(!pp)return E_POINTER;if(id==__uuidof(IUnknown)||id==__uuidof(IMMNotificationClient)){*pp=this;AddRef();return S_OK;}*pp=nullptr;return E_NOINTERFACE;}
     // The chosen device going away drops to the default; its return switches back.
     HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR id,DWORD state)override{
-        if(!id||!owner)return S_OK;
-        if(!owner->followsDefault_.load()&&owner->deviceId_==id&&state!=DEVICE_STATE_ACTIVE)invalidate("chosen render endpoint left the active state");
-        else if(owner->onFallback_.load()&&owner->preferredId_==id&&state==DEVICE_STATE_ACTIVE)invalidate("chosen render endpoint is back");
+        if (!followsDefault && state != DEVICE_STATE_ACTIVE && sameEndpoint(deviceId, id))
+            invalidate("chosen render endpoint left the active state");
+        else if (onFallback && state == DEVICE_STATE_ACTIVE && sameEndpoint(preferredId, id))
+            invalidate("chosen render endpoint is back");
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR id)override{
-        if(id&&owner&&owner->onFallback_.load()&&owner->preferredId_==id)invalidate("chosen render endpoint was added");
+        if (onFallback && sameEndpoint(preferredId, id)) invalidate("chosen render endpoint was added");
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR id)override{
-        if(id&&owner&&!owner->followsDefault_.load()&&owner->deviceId_==id)invalidate("chosen render endpoint was removed");
+        if (!followsDefault && sameEndpoint(deviceId, id)) invalidate("chosen render endpoint was removed");
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR,const PROPERTYKEY)override{return S_OK;}
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow,ERole role,LPCWSTR)override{
-        if(flow==eRender&&role==eConsole&&(!owner||owner->followsDefault_.load())){
-            // Same code the write path reports when the device disappears; the
-            // pipeline thread treats it as a recoverable endpoint loss.
-            error->store(AUDCLNT_E_DEVICE_INVALIDATED);
-            log::info("audio","default render endpoint changed; scheduling endpoint rebuild");
-        }
+        if (flow == eRender && role == eConsole && followsDefault) invalidate("default render endpoint changed");
         return S_OK;
     }
+private:
+    std::mutex targetMutex;
+    std::atomic<HRESULT>* error;
+    const std::wstring deviceId, preferredId;
+    const bool followsDefault, onFallback;
+    std::atomic<unsigned long> refs{1};
 };
 void AudioRenderer::registerEndpointNotification(){
     if(!enum_||notifier_)return;
-    notifier_=new EndpointNotifier(&lastError_,this);
+    notifier_=new EndpointNotifier(lastError_, *this);
     const HRESULT hr=enum_->RegisterEndpointNotificationCallback(notifier_);
-    if(FAILED(hr)){log::warn("audio",std::format("RegisterEndpointNotificationCallback hr=0x{:08X}; device changes recover on the next write error",unsigned(hr)));notifier_->Release();notifier_=nullptr;}
+    if(FAILED(hr)){
+        notifier_->detach();
+        notifier_->Release();
+        notifier_=nullptr;
+        log::warn("audio",std::format("RegisterEndpointNotificationCallback hr=0x{:08X}; device changes recover on the next write error",unsigned(hr)));
+    }
 }
 void AudioRenderer::unregisterEndpointNotification(){
     if(!notifier_)return;
+    notifier_->detach();
     if(enum_)enum_->UnregisterEndpointNotificationCallback(notifier_);
     notifier_->Release();notifier_=nullptr;
 }
@@ -1265,9 +1287,9 @@ uint64_t AudioRenderer::framesWritten() const { return framesWritten_; }
 void AudioRenderer::shutdown()
 {
     std::lock_guard endpointLock(endpointMutex_);
+    unregisterEndpointNotification();
     if (client_) { (void)client_->Stop(); (void)client_->Reset(); }
     #define REL(x) if (x) { x->Release(); x = nullptr; }
-    unregisterEndpointNotification();
     REL(clock_); REL(render_); REL(client_); REL(device_); REL(enum_);
     swr_free(&channelMix_);
     #undef REL
