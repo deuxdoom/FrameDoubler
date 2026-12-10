@@ -89,6 +89,8 @@ private:
     QStringList channels_;
     QHash<QString, qint64> policeDeadlines_;
     qint64 nextCaptionExpiryUs_ = 0;
+    qint64 nextAudioTraceUs_ = 0;
+    int audioResets_ = 0, lateBlocks_ = 0;
     QVariantMap cue_, music_, police_;
 };
 

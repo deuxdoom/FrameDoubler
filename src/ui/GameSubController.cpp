@@ -14,6 +14,7 @@
 #include <QRegularExpression>
 #include <QTemporaryFile>
 #include <algorithm>
+#include <format>
 #include <utility>
 
 namespace framedoubler::ui {
@@ -37,11 +38,17 @@ bool hasKorean(const QString& value) {
     static const QRegularExpression hangul(QStringLiteral("[가-힣]"));
     return hangul.match(value).hasMatch();
 }
+
+bool traceRecognition() {
+    static const bool trace = qEnvironmentVariableIntValue("FRAMEDOUBLER_TEST_GAMESUB_TRACE") != 0;
+    return trace;
+}
 }
 
 GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
     : QObject(parent), assets_(assets), channels_(components) {
     timer_.setInterval(20);
+    timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, &GameSubController::tick);
     worker_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
         args->flags |= CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
@@ -175,6 +182,8 @@ void GameSubController::start() {
     output_.clear();
     inFlight_ = 0;
     startedUs_ = sink::recordingClockUs();
+    nextAudioTraceUs_ = startedUs_ + 5000000;
+    audioResets_ = lateBlocks_ = 0;
     ready_ = false;
     resetAudio();
     status_ = tr("게임 자막 자료를 불러오는 중…");
@@ -272,6 +281,7 @@ void GameSubController::resetAudio() {
     ++epoch_;
     pendingConfig_ = pendingReset_ = true;
     lastPcmUs_ = 0;
+    ++audioResets_;
     clearPresentation();
 }
 
@@ -330,6 +340,11 @@ void GameSubController::tick() {
         if (pendingReset_ && send(FrameType::Reset)) pendingReset_ = false;
         return;
     }
+    if (traceRecognition() && now >= nextAudioTraceUs_) {
+        log::info("gamesub-test", std::format("audio resets={} lateBlocks={} inFlight={}",
+            std::exchange(audioResets_, 0), std::exchange(lateBlocks_, 0), inFlight_));
+        nextAudioTraceUs_ = now + 5000000;
+    }
     if (!tap_) tap_ = std::make_unique<sink::CaptureAudioTap>();
     if (lastPcmUs_ && now - lastPcmUs_ >= idleUs) resetAudio();
     for (int i = 0; i < 16 && worker_.bytesToWrite() < 65536; ++i) {
@@ -345,6 +360,7 @@ void GameSubController::tick() {
         const auto at = block_.firstSampleUs + int64_t(cursor_ / channels) * 1000000 / sampleRate;
         if (now - at > subtitleWorker::maxAudioAgeUs) {
             cursor_ = block_.samples.size();
+            ++lateBlocks_;
             resetAudio();
             continue;
         }
@@ -405,8 +421,7 @@ void GameSubController::processEvent(const QJsonObject& event) {
                event.value("offset_ms").toInt(5001) == offsetMs_) {
         if (type == QStringLiteral("caption")) {
             updateCaptions(event, sink::recordingClockUs());
-            static const bool trace = qEnvironmentVariableIntValue("FRAMEDOUBLER_TEST_GAMESUB_TRACE") != 0;
-            if (trace) {
+            if (traceRecognition()) {
                 const auto channels = event.value("channels").toArray();
                 QStringList lines;
                 for (const auto& channel : channels.isEmpty() ? QJsonArray{event} : channels) {
