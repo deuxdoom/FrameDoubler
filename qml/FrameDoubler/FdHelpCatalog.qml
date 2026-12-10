@@ -12,6 +12,11 @@ QtObject {
 
     readonly property var chapters: [
         { id: "capture", title: local("캡처 카드와 입력", "Capture card and input"), topics: [
+            entry("gamesub", "GTA 6 게임 자막 강화", "Enhanced GTA 6 subtitles",
+                  local("설정 → 게임 자막 강화(GTA 6)", "Settings → Enhanced Game Subtitles (GTA 6)"),
+                  local("공통 런타임과 사용할 자막 자료를 설치한 뒤 게임 자막을 켭니다. 오디오 지문으로 GTA 6의 기존 녹음을 찾아 준비된 한국어 자막을 표시합니다. 라디오와 팟캐스트, 가사, 주변 인물, 경찰 무전 자료는 따로 설치할 수 있습니다. PC 듣기를 꺼도 캡처 소리는 계속 인식합니다.\n\nShift+F7은 게임 자막, Shift+F8은 주변 인물의 짧은 대사 보완을 전환합니다. 싱크가 어긋나면 설정의 자막 동기 오프셋을 조정합니다. 양수는 자막을 앞당깁니다. 원문이나 두 언어를 표시하려면 설치 데이터의 gamesub/originals 폴더에 같은 버전의 원문 DB를 둡니다.",
+                        "Install the shared runtime and any subtitle packs you want, then enable Game Subtitles. Audio fingerprints find known GTA 6 recordings and display prepared Korean captions. Radio and podcasts, song lyrics, ambient dialogue and police radio can be installed separately. Recognition also works with Listen on this PC turned off.\n\nShift+F7 toggles Game Subtitles and Shift+F8 toggles ambient dialogue completion. Adjust the subtitle offset in Settings if needed. Positive values show captions earlier. For original or bilingual captions, place the matching original databases in gamesub/originals under the app data folder."),
+                  "GTA VI GameSub subtitle radio podcast NPC police lyrics", ["capture-audio", "latency"], { page: "set", section: "gamesub" }),
             entry("connect", "캡처 카드 연결", "Connect a capture card",
                   local("홈 → 캡처 카드", "Home → Capture card"),
                   local("콘솔을 캡처 카드의 HDMI IN에 연결하고 카드를 PC에 연결합니다. 홈에서 캡처 카드를 누르면 영상 장치, 형식과 캡처 오디오를 지정할 수 있습니다. 드라이버가 제공하면 장치 속성도 여기서 엽니다.\n\n자동 연결은 장치와 16:9 형식을 고릅니다. 카드가 여러 개이거나 원하는 형식과 다르면 캡처 카드 설정에서 직접 고르세요. 앱을 열면 기본적으로 홈에서 대기합니다.",

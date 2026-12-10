@@ -417,6 +417,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"subtitleSize", {16, 56}}, {"subtitleFont", {0, 5}}, {"subtitleOutline", {0, 3}},
         {"subtitleMargin", {0, 240}}, {"subtitleLines", {0, 8}},
         {"liveSubtitleSize", {0, 56}}, {"liveSubtitleShadow", {-1, 8}}, {"liveSubtitleLines", {0, 3}},
+        {"gameSubSize", {0, 2}}, {"gameSubOffset", {-5000, 5000}}, {"gameSpeechModel", {0, 1}},
         // 列表模式 parameter panel width (ProPage splitter); QML clamps it to the window.
         {"listInspectorWidth", {440, 4000}},
         // Network sources (#48): seconds to collect before the first picture; -1 follows the buffer level.
@@ -448,7 +449,9 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "recordAsk", "recordVertical", "recordVerticalFill", "recordVerticalCopy", "captureCrop", "fdAmbientFill",
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
                                    "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
-                                   "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay"};
+                                   "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay", "gameSubNpcCompletion",
+                                   "gameSubRadio", "gameSubMusic", "gameSubNpc", "gameSubPolice",
+                                   "captureSubtitles"};
     QVariant stored;
     if (ranges.contains(key)) {
         bool ok = false; const int n = value.toInt(&ok);
@@ -463,6 +466,12 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const auto color = QColor::fromString(valueText);
         if (!color.isValid() || valueText.size() != 7 || !valueText.startsWith(u'#')) return false;
         stored = color.name(QColor::HexRgb);
+    } else if (key == u"gameSubDisplay" || key == u"gameSpeechDisplay" || key == u"gameSubPosition") {
+        const QString mode = value.toString();
+        const QStringList options = key != u"gameSubPosition" ? QStringList{"translated", "original", "both"}
+                                                            : QStringList{"top", "middle", "bottom"};
+        if (!options.contains(mode)) return false;
+        stored = mode;
     } else if (key == QLatin1String("nrResidualView") || key == QLatin1String("nrCorrectionView")) {
         const auto view = value.toString();
         if (view != QLatin1String("web") && view != QLatin1String("list")) return false;
@@ -656,6 +665,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     }
     framedoubler::log::info("ui-prefs", std::format("{}={}", key.toStdString(), stored.toString().toStdString()));
     applyPreference(key);
+    if (key == u"captureSubtitles") impl_->engine.setCaptureSubtitles(stored.toBool());
     emit preferencesChanged();
     return true;
 }
@@ -943,7 +953,7 @@ bool QmlPlayerBridge::setShortcut(const QString& action, const QString& sequence
     const QString text = seq.toString(QKeySequence::PortableText);
     // Fixed keys in Main.qml, the help window and the file conversion trim: a binding
     // to one of them would make both shortcuts ambiguous, so neither would fire.
-    static const QStringList reserved{"Esc", "F12", "Alt+Return", "Alt+Enter", "Home", "Left", "Right", "Up", "Down",
+    static const QStringList reserved{"Esc", "F12", "Shift+F7", "Shift+F8", "Alt+Return", "Alt+Enter", "Home", "Left", "Right", "Up", "Down",
                                       "Ctrl+E", "Ctrl+F", "Alt+Left", "Alt+Right", "I", "O"};
     if (reserved.contains(text)) { emit notice(tr("%1 已被固定功能占用").arg(text), true); return false; }
     const auto current = shortcuts();

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(framedoubler VERSION 3.1.8 LANGUAGES C CXX)
+project(framedoubler VERSION 3.2.0 LANGUAGES C CXX)
 
 # The Windows runtime needs the resource compiler; Linux does not have one.
 if(WIN32)
@@ -265,6 +265,7 @@ framedoubler_add_compute_shader(framedoubler_shader_nv12_upload Nv12Upload)
 # PresentBlit: fullscreen-triangle pixel blit onto flip-model back buffers.
 framedoubler_add_graphics_shader_pair(framedoubler_shader_present_blit PresentBlit)
 framedoubler_add_graphics_shader_pair(framedoubler_shader_fullscreen_frame_stats FullscreenFrameStats)
+framedoubler_add_graphics_shader_pair(framedoubler_shader_subtitle_overlay OverlayComposite)
 framedoubler_add_compute_shader(framedoubler_shader_hdr_coverage HdrCurveCoverage)
 # NvofDensify: SHORT2 S10.5 raw flow -> workingExtent float2 + confidence.
 framedoubler_add_compute_shader(framedoubler_shader_nvof_densify NvofDensify)
@@ -1005,6 +1006,9 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
     src/ui/GameSubAssets.cpp src/ui/GameSubAssets.h
     src/ui/GameSubController.cpp src/ui/GameSubController.h
+    src/ui/AsrAudioTap.cpp src/ui/AsrModels.cpp src/ui/AsrWorker.cpp
+    src/ui/LiveSentences.cpp src/ui/LiveAsr.cpp src/ui/LiveAsr.h
+    src/ui/LiveGameCaptions.cpp src/ui/LiveGameCaptions.h
     include/framedoubler/ui/QmlPlayerBridge.h include/framedoubler/ui/ThumbnailProvider.h
     # Custom: the start-up format badge, same layered-window construction.
     src/media/FormatBadgeWindow.cpp)
@@ -1083,6 +1087,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # the log file through the logger.
   add_executable(framedoubler_qml_ui WIN32 apps/framedoubler-qml/main.cpp apps/framedoubler-qml/ProfileInstance.cpp apps/framedoubler-qml/TrayMenu.cpp
     src/ui/QmlDataDirectory.cpp src/ui/QmlDiskCache.cpp)
+  target_include_directories(framedoubler_qml_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/ui)
   # FrameDoubler (user request 2026-11-27): the program runs as FrameDoubler.exe, in a development build too; the
   # target keeps FrameDoubler's name for the build scripts.
   set_target_properties(framedoubler_qml_ui PROPERTIES OUTPUT_NAME FrameDoubler)
@@ -1406,7 +1411,8 @@ target_link_options(framedoubler_hdr_tuning_tests PRIVATE /STACK:33554432)
   target_compile_options(framedoubler_ui_contract_tests PRIVATE /utf-8)
   target_compile_definitions(framedoubler_ui_contract_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_include_directories(framedoubler_ui_contract_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  add_dependencies(framedoubler_engine framedoubler_shader_hdr_video_sr framedoubler_shader_present_blit framedoubler_shader_hdr_coverage framedoubler_shader_fullscreen_frame_stats)
+  target_sources(framedoubler_engine PRIVATE src/engine/GpuOverlayPass.cpp)
+  add_dependencies(framedoubler_engine framedoubler_shader_hdr_video_sr framedoubler_shader_present_blit framedoubler_shader_hdr_coverage framedoubler_shader_fullscreen_frame_stats framedoubler_shader_subtitle_overlay)
   add_executable(framedoubler_hdr_color_tests tests/integration/HdrColorTests.cpp)
   add_executable(framedoubler_hdr_output_tuning_gpu_tests tests/integration/HdrOutputTuningGpuTests.cpp)
   target_compile_features(framedoubler_hdr_output_tuning_gpu_tests PRIVATE cxx_std_20)

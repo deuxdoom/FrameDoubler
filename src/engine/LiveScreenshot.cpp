@@ -54,13 +54,14 @@ bool LiveScreenshot::record(ID3D12GraphicsCommandList* list, const Frame& frame)
     // A pair waits a few real frames for one that carries its source reference.
     constexpr unsigned kRawWait = 30;
     if (pair_ && !frame.raw && ++rawMisses_ < kRawWait) return false;
+    auto* texture=frame.subtitleTexture ? frame.subtitleTexture : frame.texture;
     Microsoft::WRL::ComPtr<ID3D12Device> device;
-    if (!frame.texture || FAILED(frame.texture->GetDevice(IID_PPV_ARGS(&device))) ||
-        !sink::prepareImageReadback(device.Get(), frame.texture, readback_)) {
+    if (!texture || FAILED(texture->GetDevice(IID_PPV_ARGS(&device))) ||
+        !sink::prepareImageReadback(device.Get(), texture, readback_)) {
         failed_ = Result{std::exchange(path_, {}), false};
         return false;
     }
-    sink::recordImageReadback(list, frame.texture, readback_);
+    sink::recordImageReadback(list, texture, readback_);
     if (pair_ && frame.raw && sink::prepareImageReadback(device.Get(), frame.raw, rawReadback_)) {
         sink::recordImageReadback(list, frame.raw, rawReadback_);
         hdrMode_ = frame.hdrMode;

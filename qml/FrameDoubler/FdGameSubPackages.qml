@@ -8,6 +8,7 @@ VGroup {
     property bool showDownloads: true
     readonly property var assets: framedoubler.gameSubAssets
     readonly property bool busy: assets.checking || assets.activePackage !== ""
+    readonly property bool inUse: framedoubler.gameSub.enabled
 
     function name(id) {
         switch (id) {
@@ -28,6 +29,7 @@ VGroup {
         VButton {
             objectName: "gamesub-check"
             visible: group.showDownloads && !group.busy
+            enabled: !group.inUse
             primary: true
             text: qsTr("다운로드 목록 확인")
             onClicked: group.assets.check()
@@ -74,13 +76,13 @@ VGroup {
                 }
                 VButton {
                     visible: group.showDownloads && row.modelData.available
-                    enabled: !group.busy
+                    enabled: !group.busy && !group.inUse
                     text: row.modelData.present ? qsTr("修复") : qsTr("설치")
                     onClicked: group.assets.download(row.modelData.id)
                 }
                 VButton {
                     visible: row.modelData.present
-                    enabled: !group.busy
+                    enabled: !group.busy && !group.inUse
                     text: qsTr("删除")
                     ghost: true
                     onClicked: {
@@ -100,7 +102,7 @@ VGroup {
         text: qsTr("‘%1’ 자료를 삭제할까요?").arg(group.name(packageId))
         glyph: "trash"
         acceptText: qsTr("删除")
-        acceptEnabled: !group.busy
+        acceptEnabled: !group.busy && !group.inUse
         focusCancel: true
         onAccepted: group.assets.remove(packageId)
     }

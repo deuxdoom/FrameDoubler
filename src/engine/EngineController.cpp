@@ -441,6 +441,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
     };
     auto presenter=std::make_unique<VideoPresenter>();
     presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
+    presenter->setSubtitleOverlays(&subtitleOverlays_,&captureSubtitles_);
     auto& coreCache=gpu->core;auto& recentGraphCache=gpu->recent;auto& graph=gpu->graph;
     CaptureGraphPreparation capturePreparation;
     auto& graphBytes=gpu->graphBytes;auto cacheBudgetPolledAt=Clock::now();

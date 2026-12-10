@@ -83,7 +83,7 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
     (void)mediaClockPaced;
     if(!reuse&&!sink_.initialize(ctx.device(),queue,d,st))return false;
     if(reuse)framedoubler::log::info("present-reuse",std::format("retained native swapchain generation={} format={} fg={} output={}x{}; rebinding drained graph descriptors",generation_,unsigned(graph.outputFormat()),graph.fgEnabled(),graph.workWidth(),graph.workHeight()));
-    pass_={};ambient_={};frameStats_.resetPass();rtvs_.Reset();compositeTarget_.Reset();
+    pass_={};ambient_={};frameStats_.resetPass();subtitleCompositor_.reset();rtvs_.Reset();compositeTarget_.Reset();
     PreparedOpening direct;
     if(!prepared&&!createPresentationPasses(ctx,graph,direct))return false;
     auto& opening=prepared?*prepared:direct;
@@ -266,9 +266,11 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     // line per frame pair for the length of a film. It also records the switch
     // itself, so "RPU present but the setting did not arrive" is diagnosable.
     const bool traceDovi=latestDovi_.valid&&std::getenv("FRAMEDOUBLER_DOVI_TRACE")!=nullptr;
+    const auto overlays = GpuOverlayCompositor::capture(subtitleOverlays_);
     const RetainedFrame retained{graph.presentationReadyFenceObject(slot,generated),graph.presentationReadyFence(slot,generated),
         slot,unsigned(rc.right),unsigned(rc.bottom),generated,referencesValid,baseReference,IsWindowVisible(window_)!=FALSE,
-        comparison,split,view,identity,MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),graph.hdrOutput()?effective:HdrCurveSettings{},frameStatsCorner_};
+        comparison,split,view,identity,MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),graph.hdrOutput()?effective:HdrCurveSettings{},frameStatsCorner_,
+        overlays.subtitleSerial(),overlays.gameSubSerial()};
     // Pausing keeps the last flip-model buffer visible. Re-submit only when
     // its producer fence, view, comparison, visibility, monitor or size changes.
     // Deferred resize must keep polling until the actual buffers match.
@@ -458,6 +460,10 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         if(framedoubler::log::verboseFrameLogs())framedoubler::log::info("comparison",std::format("real-frame source={} epoch={} revision={} reference={} mode={} split={} (same leased frame)",identity.sourceFrameId,identity.epoch,identity.settingsRevision,baseReference?"base":"input",comparison,split));
     }
     const auto bufferWidth=sink_.bufferWidth(),bufferHeight=sink_.bufferHeight();
+    const bool subtitlesReady = !overlays.empty() &&
+        subtitleCompositor_.prepareAndUpload(ctx.device(), list, commandSlot, graph.outputFormat(), overlays);
+    if (!overlays.empty() && !subtitlesReady) subtitleCompositor_.discardUploads();
+    if (subtitlesReady) subtitleCompositor_.draw(list, renderTarget, rtv, bufferWidth, bufferHeight, graph.outputFormat(), overlays);
     const bool overlayReady=frameStatsCorner_>=0&&frameStats_.prepare(ctx.device(),graph.outputFormat());
     const int overlayCorner=overlayReady?frameStatsCorner_:-1;
     frameStats_.draw(list,rtv,bufferWidth,bufferHeight,overlayCorner);
@@ -476,6 +482,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     // Live recording reads the frame here, in this list: the source is back in
     // COMMON, and the consumer fence signalled after this list covers the read.
     bool captureRecorded=false;
+    bool captureSubtitlesReady=false;
     struct CaptureGuard{PresentCapture* capture;bool& recorded;~CaptureGuard(){if(recorded&&capture)capture->discarded();}} captureGuard{capture_,captureRecorded};
     if(capture_){
         const uint32_t hdrMode=graph.hdrOutput()?(graph.hdr10Output()?2u:1u):0u;
@@ -485,10 +492,21 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
             captured.raw=graph.sourceReference(slot);
             captured.rawSdrInHdr=graph.videoHdrActive();
         }
+        if(captureSubtitles_&&captureSubtitles_->load(std::memory_order_relaxed)&&!overlays.empty()&&capture_->wantsSubtitleTexture()){
+            captured.subtitleTexture=subtitleCapture(ctx.device(),list,commandSlot,source,overlays);
+            captureSubtitlesReady=captured.subtitleTexture!=nullptr;
+        }
         captureRecorded=capture_->record(list,captured);
     }
     gpuTimer_.mark(list,diagnostics::GpuStage::Blit,true);gpuTimer_.resolve(list);
-    if(!ring.submitAndSignal(commandSlot))return false;gpuTimer_.submitted(ring.lastSignaledValue());
+    if(!ring.submitAndSignal(commandSlot)){
+        if(subtitlesReady)subtitleCompositor_.discardUploads();
+        if(captureSubtitlesReady)captureSubtitleCompositor_.discardUploads();
+        return false;
+    }
+    if(subtitlesReady)subtitleCompositor_.commitUploads();
+    if(captureSubtitlesReady)captureSubtitleCompositor_.commitUploads();
+    gpuTimer_.submitted(ring.lastSignaledValue());
     reflex_.blitEnd(reflexFrame);
     if(captureRecorded){captureRecorded=false;capture_->submitted(fence,ring.lastSignaledValue());}
     if(probeIssued){probePending_=true;probeFenceValue_=ring.lastSignaledValue();}
@@ -582,6 +600,46 @@ void VideoPresenter::publishLiveCoverage(const HdrCurveSettings& curve,pipeline:
     // A real black frame has samples with zero events and is valid.
 }
 
+ID3D12Resource* VideoPresenter::subtitleCapture(ID3D12Device* device,ID3D12GraphicsCommandList* list,uint32_t slot,
+                                               ID3D12Resource* source,const GpuOverlayCompositor::FrameOverlays& overlays){
+    if(slot>=subtitleCaptureTextures_.size())return nullptr;
+    if(!subtitleCaptureViews_){
+        const D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_RTV,UINT(subtitleCaptureTextures_.size())};
+        if(FAILED(device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&subtitleCaptureViews_))))return nullptr;
+    }
+    auto desc=source->GetDesc();
+    auto& target=subtitleCaptureTextures_[slot];
+    const auto rtv=D3D12_CPU_DESCRIPTOR_HANDLE{subtitleCaptureViews_->GetCPUDescriptorHandleForHeapStart().ptr+
+        size_t(slot)*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV)};
+    if(!target||target->GetDesc().Width!=desc.Width||target->GetDesc().Height!=desc.Height||target->GetDesc().Format!=desc.Format){
+        D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
+        desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        target.Reset();
+        if(FAILED(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COMMON,nullptr,
+                                                  IID_PPV_ARGS(&target))))return nullptr;
+        device->CreateRenderTargetView(target.Get(),nullptr,rtv);
+    }
+    if(!captureSubtitleCompositor_.prepareAndUpload(device,list,slot,desc.Format,overlays)){
+        captureSubtitleCompositor_.discardUploads();
+        return nullptr;
+    }
+    D3D12_RESOURCE_BARRIER barriers[2]{};
+    for(auto& b:barriers){b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.StateBefore=D3D12_RESOURCE_STATE_COMMON;
+        b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;}
+    barriers[0].Transition.pResource=source;barriers[0].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+    barriers[1].Transition.pResource=target.Get();barriers[1].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
+    list->ResourceBarrier(2,barriers);
+    list->CopyResource(target.Get(),source);
+    for(auto& b:barriers)std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
+    barriers[1].Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
+    list->ResourceBarrier(2,barriers);
+    captureSubtitleCompositor_.draw(list,target.Get(),rtv,unsigned(desc.Width),desc.Height,desc.Format,overlays);
+    barriers[1].Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;
+    barriers[1].Transition.StateAfter=D3D12_RESOURCE_STATE_COMMON;
+    list->ResourceBarrier(1,&barriers[1]);
+    return target.Get();
+}
+
 void VideoPresenter::close(){
     tearingDetector_.resetWindow();scanoutSampleAt_={};observedDisplayGeneration_=0;
     metadataSent_=false;metadataDirty_=false;lastMetadata_={};sourceMetadata_={};metadataAttempt_={};
@@ -591,6 +649,10 @@ void VideoPresenter::close(){
     retainedFrame_.reset();
     reflex_.close();reflexFrame_=reflexInputFrame_=0;
     if(presentationRing_.initialized())presentationRing_.drainQueue();
+    subtitleCompositor_.reset();
+    captureSubtitleCompositor_.reset();
+    subtitleCaptureViews_.Reset();
+    subtitleCaptureTextures_={};
     hasPresented_=false;gpuTimer_.close();compositeTarget_.Reset();copyBeforePresent_=copyEligible_=false;rtvs_.Reset();
     probeStats_.Reset();probeReadback_.Reset();probeCpuViews_.Reset();probePass_={};probePending_=false;probeFailed_=false;probeNext_={};probeCurve_={};probeIdentity_={};liveCoverage_={};pass_={};ambient_={};sink_.shutdown();
     presentationRing_.shutdown();presentationFence_.Reset();presentationQueue_.Reset();

@@ -19,6 +19,9 @@ VDot 1.0 VDot.qml
 VEyebrow 1.0 VEyebrow.qml
 VGroup 1.0 VGroup.qml
 FdGameSubPackages 1.0 FdGameSubPackages.qml
+FdGameSubOptions 1.0 FdGameSubOptions.qml
+FdLiveGameCaptionsOptions 1.0 FdLiveGameCaptionsOptions.qml
+FdCaptionLayer 1.0 FdCaptionLayer.qml
 VH1 1.0 VH1.qml
 VH2 1.0 VH2.qml
 VH3 1.0 VH3.qml

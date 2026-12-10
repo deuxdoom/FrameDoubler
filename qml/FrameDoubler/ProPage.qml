@@ -1019,6 +1019,17 @@ VPage {
                     ToolTip.text: barBtn.tip
                 }
                 BarButton {
+                    objectName: "pro-game-subtitles"
+                    visible: framedoubler.isCapture && framedoubler.gameSub.available
+                    glyph: "cc"
+                    tip: (framedoubler.gameSub.enabled ? qsTr("게임 자막 끄기") : qsTr("게임 자막 켜기")) + " (Shift+F7)"
+                    onTapped: framedoubler.gameSub.enabled = !framedoubler.gameSub.enabled
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: FdHelpCatalog.requested("gamesub")
+                    }
+                }
+                BarButton {
                     id: proAudioButton
                     objectName: "pro-audio-tracks"
                     glyph: proAudioMenu.captureSource ? (proAudioMenu.monitorOff ? "vol-off" : "vol") : "music"

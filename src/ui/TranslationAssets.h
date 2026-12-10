@@ -40,6 +40,7 @@ struct ModelAsset {
     std::span<const ModelSource> fallbacks{};
     bool allowAdditionalFiles = false;
     bool ownedDirectory = false;
+    bool groupedDirectory = false;
 };
 
 class ModelAssets final : public QObject {

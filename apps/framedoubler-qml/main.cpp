@@ -70,6 +70,7 @@
 #include "framedoubler/ui/ThumbnailProvider.h"
 #include "framedoubler/ui/FilePreview.h"
 #include "framedoubler/ui/UiLanguage.h"
+#include "AsrWorker.h"
 #include "ProfileInstance.h"
 #include "TrayMenu.h"
 
@@ -985,6 +986,10 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         } else if (a == QLatin1String("--stats-log")) {
             // FrameDoubler test switch (todo P4): logs submit fps, 1% low and software latency every 5 s.
             testOptions.insert(QStringLiteral("statsLog"), true);
+        } else if (a == QLatin1String("--test-captions") && hasValue) {
+            const auto mode = args.at(++i);
+            if (mode == QLatin1String("gamesub") || mode == QLatin1String("speech"))
+                testOptions.insert(QStringLiteral("captions"), mode);
         } else if (a == QLatin1String("--section") && hasValue) {
             // FrameDoubler test switch: --section <look|window|play|rec|audio|...> opens that 설정 section.
             testOptions.insert(QStringLiteral("section"), args.at(++i));
@@ -1444,6 +1449,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
 }
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--asr-worker") return framedoubler::ui::asr::runWorker();
     QString program;
     QStringList arguments;
     const int result = runApplication(argc, argv, program, arguments);

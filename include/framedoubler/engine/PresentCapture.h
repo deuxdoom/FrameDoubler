@@ -24,9 +24,11 @@ public:
         int64_t pts100ns=0;
         ID3D12Resource* raw=nullptr; // source reference for the same real frame
         bool rawSdrInHdr=false;
+        ID3D12Resource* subtitleTexture=nullptr;
     };
     virtual ~PresentCapture()=default;
     virtual bool needsFrame() const {return false;}
+    virtual bool wantsSubtitleTexture() const {return false;}
     // true: commands were recorded into `list`; submitted() or discarded() follows.
     virtual bool record(ID3D12GraphicsCommandList* list,const Frame& frame)=0;
     // The list was submitted; this fence point covers the recorded commands.
@@ -41,6 +43,7 @@ class PresentCaptureFanout final : public PresentCapture {
 public:
     PresentCaptureFanout(PresentCapture& first,PresentCapture& second):first_(first),second_(second){}
     bool needsFrame()const override{return first_.needsFrame()||second_.needsFrame();}
+    bool wantsSubtitleTexture()const override{return first_.wantsSubtitleTexture()||second_.wantsSubtitleTexture();}
     bool record(ID3D12GraphicsCommandList* list,const Frame& frame) override {
         const bool a=first_.record(list,frame);
         const bool b=second_.record(list,frame);

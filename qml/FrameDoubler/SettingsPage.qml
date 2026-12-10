@@ -1448,11 +1448,14 @@ VPage {
                     spacing: 12
                     visible: root.section === "gamesub"
                     VH1 { text: qsTr("게임 자막 강화(GTA 6)") }
+                    Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdGameSubOptions {} }
                     Loader {
                         Layout.fillWidth: true
                         active: secGameSub.visible
                         sourceComponent: FdGameSubPackages { dialogParent: root }
                     }
+                    VH2 { text: qsTr("게임 음성 자막과 번역") }
+                    Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdLiveGameCaptionsOptions {} }
                 }
 
                 // --- 组件与许可 ------------------------------------------

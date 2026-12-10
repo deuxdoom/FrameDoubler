@@ -15,6 +15,7 @@
 #include "framedoubler/engine/PresentCapture.h"
 #include "framedoubler/engine/DisplayStateService.h"
 #include "framedoubler/engine/FullscreenFrameStats.h"
+#include "framedoubler/engine/GpuOverlayPass.h"
 #include <chrono>
 #include <array>
 #include <optional>
@@ -26,6 +27,10 @@ class VideoPresenter {
 public:
     // Live recording hook; the object must outlive every present() call.
     void setCapture(PresentCapture* capture){capture_=capture;}
+    void setSubtitleOverlays(OverlayStack* overlays, const std::atomic<bool>* captureSubtitles) {
+        subtitleOverlays_=overlays;
+        captureSubtitles_=captureSubtitles;
+    }
     // Shared refresh/VRR states (the engine's); must outlive the presenter.
     void setDisplayStates(DisplayStateService* states){displayStates_=states;}
     ~VideoPresenter(){close();}
@@ -185,6 +190,7 @@ private:
         HMONITOR monitor=nullptr;
         HdrCurveSettings displayCurve{};
         int frameStatsCorner=-1;
+        uint64_t liveCaptionSerial=0, gameSubSerial=0;
         bool operator==(const RetainedFrame&)const=default;
     };
     std::optional<RetainedFrame> retainedFrame_;
@@ -211,6 +217,14 @@ private:
     void applyDisplayState(const DisplayState&);
     bool refresh(ID3D12Device*);
     FullscreenFrameStats frameStats_;
+    OverlayStack* subtitleOverlays_ = nullptr;
+    GpuOverlayCompositor subtitleCompositor_;
+    GpuOverlayCompositor captureSubtitleCompositor_;
+    const std::atomic<bool>* captureSubtitles_=nullptr;
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> subtitleCaptureViews_;
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>,32> subtitleCaptureTextures_;
+    ID3D12Resource* subtitleCapture(ID3D12Device*,ID3D12GraphicsCommandList*,uint32_t,ID3D12Resource*,
+                                    const GpuOverlayCompositor::FrameOverlays&);
     int frameStatsCorner_=-1;
 };
 }

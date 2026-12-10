@@ -1,0 +1,208 @@
+import QtQuick
+
+Item {
+    id: root
+    required property var controller
+    property bool gameSub: true
+    property string displayMode: "translated"
+    property string captionPosition: "bottom"
+    property int captionSize: 1
+    readonly property var protectedRegions: (framedoubler.protectionEnabled ? framedoubler.protectionRegions : [])
+        .concat(framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : [])
+    readonly property real captionFont: Math.max(15, Math.min(54, height * (0.032 + captionSize * 0.006)))
+    readonly property int sideFont: Math.round(captionFont * 0.82)
+    readonly property real margin: Math.max(8, height * 0.045)
+    readonly property var cue: controller ? controller.cue : ({})
+    readonly property var music: gameSub && controller ? controller.music : ({})
+    readonly property var police: gameSub && controller ? controller.police : ({})
+    readonly property var captionLines: {
+        const list = cue.channels && cue.channels.length ? cue.channels : [cue]
+        return list.filter(line => (line.source_kind || line.channel) !== "music" &&
+            (line.source || line.translation || line.source_text || line.translated_text || line.text))
+            .map(line => ({ kind: line.source_kind || line.channel || "", speaker: line.speaker_role || "",
+                 original: line.source_text || line.original || (line.source_kind ? line.source : "") || "",
+                 translation: line.translated_text || line.translation || line.text || "" }))
+            .filter(line => format(line.original, line.translation) !== "")
+    }
+    readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio" || line.kind === "podcast").slice(-1)
+    readonly property var dialogueLines: captionLines.filter(line => line.kind !== "radio" && line.kind !== "podcast" && line.kind !== "police").slice(-2)
+    readonly property var policeLines: captionLines.filter(line => line.kind === "police").slice(0, 2)
+    readonly property var currentLyric: (music.cues || []).find(line => line.index === music.current_index)
+    readonly property string lyric: currentLyric ? format(currentLyric.original, currentLyric.translation) : ""
+    readonly property string songTitle: music.title || ""
+    readonly property var policeFacts: {
+        const result = []
+        if (!policeLines.length) return result
+        const place = police.location || {}
+        const vehicle = police.mobility || {}
+        const appearance = police.appearance || {}
+        if (place.label && translatedFact(place.label)) result.push(place.label)
+        if (vehicle.model && translatedFact(vehicle.model)) result.push(vehicle.model)
+        if (appearance.description && translatedFact(appearance.description)) result.push(appearance.description)
+        return result
+    }
+    readonly property bool hasContent: captionLines.length > 0 || lyric !== "" || policeFacts.length > 0
+    readonly property string overlayKey: JSON.stringify([dialogueLines, broadcastLines, lyric, songTitle, policeLines, policeFacts])
+    property bool rendering: false
+    property int revision: 0
+
+    function translatedFact(value) {
+        return displayMode === "original" || !/[\u3400-\u9fff]/.test(value)
+    }
+    function format(original, translation) {
+        original = original || ""
+        translation = translation || ""
+        if (gameSub && !/[가-힣]/.test(translation)) translation = ""
+        if (displayMode === "original") return original
+        if (displayMode === "both") return original && translation && original !== translation ? translation + "\n" + original : translation || original
+        return translation
+    }
+    function label(kind, speaker) {
+        if (kind === "radio") return qsTr("라디오")
+        if (kind === "podcast") return qsTr("팟캐스트")
+        if (kind === "npc") return qsTr("주변 인물 대사")
+        if (kind === "police") {
+            if (speaker === "dispatcher") return qsTr("상황실")
+            if (speaker === "officer") return qsTr("현장 경찰")
+            if (speaker === "air_dispatch") return qsTr("항공 지원")
+            return qsTr("경찰 무전")
+        }
+        return ""
+    }
+    function avoidRegions(x, span, y, boxHeight) {
+        const low = Math.min(margin, Math.max(0, height - boxHeight))
+        const high = Math.max(low, height - boxHeight - margin)
+        const preferred = Math.max(low, Math.min(high, y))
+        const gap = 6
+        const blocked = protectedRegions.filter(region => region.left * width < x + span && region.right * width > x)
+        const candidates = [preferred, low, high]
+        for (const region of blocked) {
+            candidates.push(region.top * height - boxHeight - gap)
+            candidates.push(region.bottom * height + gap)
+        }
+        let best = preferred
+        let distance = Infinity
+        for (const candidate of candidates) {
+            const next = Math.abs(candidate - preferred)
+            if (candidate >= low && candidate <= high && next < distance && blocked.every(region =>
+                candidate + boxHeight + gap <= region.top * height + 0.01 ||
+                candidate >= region.bottom * height + gap - 0.01)) {
+                distance = next
+                best = candidate
+            }
+        }
+        return best
+    }
+    function invalidate() {
+        ++revision
+        if (!visible || !hasContent || width < 16 || height < 16) {
+            raster.stop()
+            framedoubler.clearSubtitleOverlay(gameSub)
+        } else if (!rendering) raster.restart()
+    }
+    onOverlayKeyChanged: invalidate()
+    onCaptionPositionChanged: invalidate()
+    onCaptionSizeChanged: invalidate()
+    onDisplayModeChanged: invalidate()
+    onProtectedRegionsChanged: invalidate()
+    onWidthChanged: invalidate()
+    onHeightChanged: invalidate()
+    onVisibleChanged: invalidate()
+    Component.onCompleted: invalidate()
+    Component.onDestruction: framedoubler.clearSubtitleOverlay(gameSub)
+
+    Timer {
+        id: raster
+        interval: 16
+        onTriggered: {
+            if (!root.visible || !root.hasContent || root.width < 16 || root.height < 16) return
+            const version = root.revision
+            const scale = Math.min(1, 1920 / root.width)
+            root.rendering = true
+            if (!root.grabToImage(result => {
+                root.rendering = false
+                if (version === root.revision && root.hasContent && root.visible)
+                    framedoubler.publishSubtitleOverlay(result.image, root.gameSub)
+                else if (root.hasContent && root.visible) raster.restart()
+            }, Qt.size(Math.round(root.width * scale), Math.round(root.height * scale))))
+                root.rendering = false
+        }
+    }
+
+    component CaptionPanel: Rectangle {
+        id: panel
+        required property var lines
+        required property int bodySize
+        property bool centered: false
+        height: content.implicitHeight + 12
+        visible: lines.length > 0
+        color: Qt.rgba(0.04, 0.05, 0.07, 0.86)
+        radius: 7
+
+        Column {
+            id: content
+            x: 11; y: 6
+            width: Math.max(1, parent.width - 22)
+            spacing: 4
+            Repeater {
+                model: panel.lines
+                delegate: Column {
+                    required property var modelData
+                    width: content.width
+                    Text {
+                        text: parent.modelData.title || ""
+                        visible: text !== ""
+                        width: parent.width
+                        elide: Text.ElideRight
+                        horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
+                        font.family: Theme.fontUi; font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.64))
+                        font.weight: Font.Medium; color: Theme.accent
+                        textFormat: Text.PlainText
+                    }
+                    Text {
+                        text: parent.modelData.text
+                        width: parent.width
+                        horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
+                        wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                        font.family: Theme.fontUi; font.pixelSize: panel.bodySize
+                        font.weight: Font.DemiBold; color: "white"
+                        textFormat: Text.PlainText
+                    }
+                }
+            }
+        }
+    }
+
+    function panelLine(line) {
+        return { title: label(line.kind, line.speaker), text: format(line.original, line.translation) }
+    }
+
+    CaptionPanel {
+        objectName: "caption-dialogue"
+        width: root.width * 0.62
+        x: (root.width - width) / 2
+        y: root.avoidRegions(x, width, root.captionPosition === "top" ? root.margin : root.captionPosition === "middle"
+            ? (root.height - height) / 2 : root.height - height - root.margin, height)
+        centered: true
+        bodySize: Math.round(root.captionFont)
+        lines: root.dialogueLines.map(root.panelLine)
+    }
+
+    CaptionPanel {
+        objectName: "caption-broadcast"
+        width: root.width * 0.32
+        x: root.margin
+        y: root.avoidRegions(x, width, root.height * (root.captionPosition === "middle" ? 0.61 : 0.39), height)
+        bodySize: root.sideFont
+        lines: root.broadcastLines.map(root.panelLine).concat(root.lyric ? [{ title: root.songTitle, text: root.lyric }] : [])
+    }
+
+    CaptionPanel {
+        objectName: "caption-police"
+        width: root.width * 0.30
+        x: root.width - width - root.margin
+        y: root.avoidRegions(x, width, root.height * (root.captionPosition === "top" ? 0.25 : 0.12), height)
+        bodySize: root.sideFont
+        lines: root.policeLines.map(root.panelLine).concat(root.policeFacts.length ? [{ text: root.policeFacts.join("\n") }] : [])
+    }
+}

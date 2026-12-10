@@ -23,6 +23,7 @@
 #include "framedoubler/engine/ExportOptions.h"
 #include "framedoubler/engine/LiveRecorder.h"
 #include "framedoubler/engine/PresentCapture.h"
+#include "framedoubler/engine/GpuOverlay.h"
 #include "framedoubler/engine/FdHudSampler.h"  // FrameDoubler (todo P3-2, from PushFPS)
 #include "framedoubler/engine/FdQualityProbe.h"
 #include "framedoubler/engine/DisplayStateService.h"
@@ -236,6 +237,8 @@ public:
     bool setPlaybackRate(double rate);
     void setFullscreenMemoryProtection(bool enabled);
     void setFullscreenFrameStats(int corner){fullscreenFrameStatsCorner_=corner;}
+    OverlayStack& subtitleOverlays() { return subtitleOverlays_; }
+    void setCaptureSubtitles(bool value) { captureSubtitles_=value; }
     void observeHdrCoverage(bool on){hdrCoverageObserved_=on;}
     void previewView(PreviewView view){if(!std::isfinite(view.zoom)||!std::isfinite(view.centerX)||!std::isfinite(view.centerY)||!std::isfinite(view.displayAspect)||view.displayAspect<0||view.mode<0||view.mode>6)return;std::lock_guard lock(mutex_);view.zoom=std::clamp(view.zoom,.05f,64.0f);if(view.displayAspect==0)view.displayAspect=previewView_.displayAspect;view.rotationDegrees=previewView_.rotationDegrees;view.userQuarterTurns=previewView_.userQuarterTurns;previewView_=view;}
     bool rotatePreviewClockwise(uint64_t session){std::lock_guard lock(mutex_);if(session!=snapshot_.sessionId||(!snapshot_.running&&!snapshot_.image))return false;previewView_.rotateClockwise();return true;}
@@ -304,6 +307,8 @@ private:
     PresentCaptureFanout capturesWithHud_{allRecordings_,*hud_};
     std::unique_ptr<FdQualityProbe> quality_=std::make_unique<FdQualityProbe>();
     PresentCaptureFanout captures_{capturesWithHud_,*quality_};
+    OverlayStack subtitleOverlays_;
+    std::atomic<bool> captureSubtitles_{false};
     // Declared before worker_: it outlives the engine thread's presenters.
     DisplayStateService displayStates_;
     std::thread worker_;

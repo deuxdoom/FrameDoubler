@@ -13,7 +13,6 @@
 #include <QSaveFile>
 #include <QSet>
 #include <algorithm>
-#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -54,11 +53,15 @@ bool safeMember(const QString& path) {
 } // namespace
 
 struct GameSubAssets::Package {
-    QByteArray url, hash;
-    std::vector<std::pair<QByteArray, QByteArray>> memberStrings;
-    std::vector<ModelFile> members;
+    struct Archive {
+        QByteArray url, hash;
+        std::vector<std::pair<QByteArray, QByteArray>> memberStrings;
+        std::vector<ModelFile> members;
+    };
+    std::vector<Archive> archives;
+    std::vector<ModelAsset> assets;
     qint64 diskBytes = 0;
-    ModelAsset asset{};
+    qint64 downloadBytes = 0;
 };
 
 std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArray& json, const QUrl& catalogUrl) {
@@ -75,38 +78,49 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
         if (index < 0) continue;
         const auto entry = it.value().toObject();
         auto package = std::make_unique<Package>();
-        const auto name = entry.value(QStringLiteral("file")).toString();
-        const auto bytes = entry.value(QStringLiteral("bytes")).toInteger(-1);
-        const auto files = entry.value(QStringLiteral("files")).toArray();
-        package->hash = digest(entry);
-        if (!zipName.match(name).hasMatch() || bytes <= 0 || bytes >= (qint64(1) << 31) ||
-            package->hash.isEmpty() || files.isEmpty()) return std::nullopt;
-
-        package->url = catalogUrl.resolved(QUrl(name)).toEncoded();
-        package->memberStrings.reserve(files.size());
-        package->members.reserve(files.size());
-        QSet<QString> names, directories;
-        for (const auto& value : files) {
-            const auto member = value.toObject();
-            const auto path = member.value(QStringLiteral("path")).toString();
-            const auto size = member.value(QStringLiteral("bytes")).toInteger(-1);
-            auto hash = digest(member);
-            if (!safeMember(path) || size < 0 || size > std::numeric_limits<qint64>::max() - bytes - package->diskBytes ||
-                hash.isEmpty()) return std::nullopt;
-            const auto key = path.toLower();
-            if (names.contains(key) || directories.contains(key)) return std::nullopt;
-            names.insert(key);
-            for (auto end = key.lastIndexOf(u'/'); end > 0; end = key.lastIndexOf(u'/', end - 1)) {
-                const auto dir = key.left(end);
-                if (names.contains(dir)) return std::nullopt;
-                directories.insert(dir);
+        const auto archiveList = entry.contains(QStringLiteral("archives"))
+            ? entry.value(QStringLiteral("archives")).toArray() : QJsonArray{entry};
+        if (archiveList.isEmpty() || archiveList.size() > 32) return std::nullopt;
+        package->archives.reserve(archiveList.size());
+        package->assets.reserve(archiveList.size());
+        QSet<QString> names, directories, archiveNames;
+        constexpr qint64 maxTotalBytes = qint64(1) << 40;
+        for (const auto& value : archiveList) {
+            const auto item = value.toObject();
+            const auto name = item.value(QStringLiteral("file")).toString();
+            const auto bytes = item.value(QStringLiteral("bytes")).toInteger(-1);
+            const auto files = item.value(QStringLiteral("files")).toArray();
+            auto& archive = package->archives.emplace_back();
+            archive.hash = digest(item);
+            if (!zipName.match(name).hasMatch() || bytes <= 0 || bytes >= (qint64(1) << 31) ||
+                archive.hash.isEmpty() || files.isEmpty() || archiveNames.contains(name.toLower())) return std::nullopt;
+            archiveNames.insert(name.toLower());
+            package->downloadBytes += bytes;
+            archive.url = catalogUrl.resolved(QUrl(name)).toEncoded();
+            archive.memberStrings.reserve(files.size());
+            archive.members.reserve(files.size());
+            for (const auto& file : files) {
+                const auto member = file.toObject();
+                const auto path = member.value(QStringLiteral("path")).toString();
+                const auto size = member.value(QStringLiteral("bytes")).toInteger(-1);
+                auto hash = digest(member);
+                if (!safeMember(path) || size < 0 || size > maxTotalBytes - package->diskBytes || hash.isEmpty())
+                    return std::nullopt;
+                const auto key = path.toLower();
+                if (names.contains(key) || directories.contains(key)) return std::nullopt;
+                names.insert(key);
+                for (auto end = key.lastIndexOf(u'/'); end > 0; end = key.lastIndexOf(u'/', end - 1)) {
+                    const auto dir = key.left(end);
+                    if (names.contains(dir)) return std::nullopt;
+                    directories.insert(dir);
+                }
+                const auto& storage = archive.memberStrings.emplace_back(path.toLatin1(), std::move(hash));
+                archive.members.push_back({storage.first.constData(), storage.second.constData(), size});
+                package->diskBytes += size;
             }
-            const auto& storage = package->memberStrings.emplace_back(path.toLatin1(), std::move(hash));
-            package->members.push_back({storage.first.constData(), storage.second.constData(), size});
-            package->diskBytes += size;
+            package->assets.push_back({packageIds[index], archive.url.constData(), bytes, archive.hash.constData(),
+                archive.members, "", 0, true, {}, true, true, archiveList.size() > 1});
         }
-        package->asset = {packageIds[index], package->url.constData(), bytes, package->hash.constData(),
-                          package->members, "", 0, true, {}, true, true};
         catalog[index] = std::move(package);
     }
     return catalog;
@@ -137,7 +151,8 @@ void GameSubAssets::refresh() {
     for (size_t i = 0; i < catalog_.size(); ++i) {
         const auto* package = catalog_[i].get();
         present_[i] = QFileInfo(QDir(root_).filePath(QLatin1String(packageIds[i]))).isDir();
-        installed_[i] = package && present_[i] && ModelAssets::verify(root_, package->asset, false);
+        installed_[i] = package && present_[i] && std::ranges::all_of(package->assets,
+            [this](const ModelAsset& part) { return ModelAssets::verify(root_, part, false); });
     }
     emit packagesChanged();
 }
@@ -152,7 +167,7 @@ QVariantList GameSubAssets::packages() const {
             {QStringLiteral("available"), package != nullptr},
             {QStringLiteral("present"), present_[i]},
             {QStringLiteral("installed"), installed_[i]},
-            {QStringLiteral("downloadSize"), package ? locale.formattedDataSize(package->asset.bytes) : QString{}},
+            {QStringLiteral("downloadSize"), package ? locale.formattedDataSize(package->downloadBytes) : QString{}},
             {QStringLiteral("installedSize"), package ? locale.formattedDataSize(package->diskBytes) : QString{}}
         });
     }
@@ -234,8 +249,7 @@ void GameSubAssets::closeCatalog() {
 void GameSubAssets::download(const QString& id) {
     const int index = packageIndex(id);
     if (checking() || active_ >= 0 || index < 0 || !catalog_[index]) return;
-    ModelAsset& asset = catalog_[index]->asset;
-    if (!installer_.setAssets(std::span(&asset, 1))) return;
+    if (!installer_.setAssets(catalog_[index]->assets)) return;
     active_ = index;
     installer_.download(true);
 }

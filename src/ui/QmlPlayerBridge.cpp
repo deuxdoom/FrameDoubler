@@ -3,12 +3,14 @@
 #include "GameCover.h"
 #include "GameSubAssets.h"
 #include "GameSubController.h"
+#include "LiveGameCaptions.h"
 #include "framedoubler/sink/AudioGain.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/ui/NvidiaVrrProfileController.h"
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QImage>
 
 namespace framedoubler::ui {
 
@@ -32,12 +34,46 @@ QObject* QmlPlayerBridge::gameSub() {
         const auto apply = [this, controller] {
             controller->setOffsetMs(impl_->prefs.value(QStringLiteral("gameSubOffset")).toInt());
             controller->setNpcCompletion(impl_->prefs.value(QStringLiteral("gameSubNpcCompletion")).toBool());
+            QStringList channels;
+            if (impl_->prefBool("gameSubRadio", true)) channels << QStringLiteral("radio");
+            if (impl_->prefBool("gameSubMusic", true)) channels << QStringLiteral("music");
+            if (impl_->prefBool("gameSubNpc", true)) channels << QStringLiteral("npc");
+            if (impl_->prefBool("gameSubPolice", true)) channels << QStringLiteral("police");
+            controller->setChannels(channels);
         };
         apply();
         connect(this, &QmlPlayerBridge::preferencesChanged, controller, apply);
         gameSub_ = controller;
     }
     return gameSub_;
+}
+
+void QmlPlayerBridge::publishSubtitleOverlay(const QImage& image, bool gameSub) {
+    auto& stack = impl_->engine.subtitleOverlays();
+    auto& layer = gameSub ? stack.gameSubHud : stack.subtitles;
+    const auto rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    layer.publish(engine::GpuOverlayMailbox::cropPremultiplied(rgba.constBits(), rgba.width(), rgba.height(),
+                  size_t(rgba.bytesPerLine()), engine::OverlayPixelFormat::Rgba8Premultiplied));
+}
+
+QObject* QmlPlayerBridge::liveGameCaptions() {
+    if (!liveGameCaptions_) {
+        auto* captions = new LiveGameCaptions(QString::fromStdWString(impl_->dataDir.wstring()), this);
+        const auto& snapshot = impl_->snapshot;
+        captions->setCapture(snapshot.capture && snapshot.transport == engine::TransportState::Playing, false);
+        const auto apply = [this, captions] {
+            captions->configure(impl_->prefs.value(QStringLiteral("gameSpeechModel")).toInt(), i18n::current());
+        };
+        apply();
+        connect(this, &QmlPlayerBridge::preferencesChanged, captions, apply);
+        liveGameCaptions_ = captions;
+    }
+    return liveGameCaptions_;
+}
+
+void QmlPlayerBridge::clearSubtitleOverlay(bool gameSub) {
+    auto& stack = impl_->engine.subtitleOverlays();
+    (gameSub ? stack.gameSubHud : stack.subtitles).publish({});
 }
 
 QString QmlPlayerBridge::formatMarkdown(const QString& markdown, const QFont& font) const {
@@ -156,6 +192,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     impl_->loadPrefs();
     impl_->lastAppliedPresetName=wideOf(impl_->prefString("lastAppliedPresetName"));
     impl_->engine.setCaptureAudioMonitoring(impl_->prefBool("captureAudioMonitor",true));
+    impl_->engine.setCaptureSubtitles(impl_->prefBool("captureSubtitles",false));
     // Keep main's established key; also read the PR's key for users of its build.
     // Missing/invalid settings stay at unity, never an automatic boost.
     bool volumeOk=false;
@@ -507,6 +544,12 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const auto& s = impl_->snapshot;
             static_cast<GameSubController*>(gameSub_)->setCapture(s.capture && s.transport == engine::TransportState::Playing, s.sessionId);
         }
+        if (liveGameCaptions_ && (wasCapture != impl_->snapshot.capture || wasTransport != impl_->snapshot.transport ||
+                                 wasSession != impl_->snapshot.sessionId)) {
+            const auto& s = impl_->snapshot;
+            static_cast<LiveGameCaptions*>(liveGameCaptions_)->setCapture(
+                s.capture && s.transport == engine::TransportState::Playing, wasSession != s.sessionId);
+        }
         if(wasSession!=impl_->snapshot.sessionId||oldSourceAspect!=sourceAspect())emit compareChanged();
         // Live recording state: the recorder owns the files, this side shows them.
         {
@@ -855,6 +898,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
 
 QmlPlayerBridge::~QmlPlayerBridge() {
     delete std::exchange(gameSub_, nullptr);
+    delete std::exchange(liveGameCaptions_, nullptr);
     // A Windows HDR this option turned on goes back off before anything closes.
     if (impl_->autoHdr.held()) { impl_->presentation.fullscreen = false; syncAutoWindowsHdr(true); }
     impl_->microphoneCheckHolders = 0;

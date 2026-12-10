@@ -1593,7 +1593,14 @@ void LiveRecorder::waitIdle(uint32_t timeoutMs){
     }
 }
 
-bool LiveRecorder::record(ID3D12GraphicsCommandList* list,const Frame& frame){
+bool LiveRecorder::wantsSubtitleTexture() const {
+    std::lock_guard lock(s_->m);
+    return s_->armed;
+}
+
+bool LiveRecorder::record(ID3D12GraphicsCommandList* list,const Frame& presented){
+    Frame frame=presented;
+    if(frame.subtitleTexture)frame.texture=frame.subtitleTexture;
     auto& s=*s_;
     std::lock_guard lock(s.m);
     if(!s.armed||!list||!frame.texture)return false;

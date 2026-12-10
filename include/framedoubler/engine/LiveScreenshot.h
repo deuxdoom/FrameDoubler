@@ -22,6 +22,7 @@ public:
     void request(std::wstring path, bool pair = false);
     bool active() const;
     bool needsFrame() const override;
+    bool wantsSubtitleTexture() const override { return needsFrame(); }
     // The graph keeps its source reference while a pair waits for its frame.
     bool wantsSourceReference() const { return pair_ && needsFrame(); }
     bool record(ID3D12GraphicsCommandList* list, const Frame& frame) override;

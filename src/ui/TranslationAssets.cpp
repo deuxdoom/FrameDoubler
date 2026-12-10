@@ -65,12 +65,15 @@ constexpr auto cpuRuntimeFiles = [] {
 constexpr ModelAsset legacyCpuRuntime{
     "llama-b12240", "https://github.com/ggml-org/llama.cpp/releases/download/b12240/llama-b12240-bin-win-cpu-x64.zip",
     24931979, "ecfd6e90619d44cdb417e073056e48a467086cdf756129e5d75fd50f14e424b6", cpuRuntimeFiles, "", 0, true};
+constexpr ModelSource qwenSources[]{
+    {"https://modelscope.cn/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/e8b19c78f775ccbcf6df15ceace6bb5276f09765/qwen2.5-1.5b-instruct-q4_k_m.gguf"},
+};
 constexpr ModelAsset translationAssets[]{
     {"llama-b12240-vulkan", "https://github.com/ggml-org/llama.cpp/releases/download/b12240/llama-b12240-bin-win-vulkan-x64.zip",
      37892170, "9ea8f113961f32024e0c34409432d3bd350590b040259520bb0b98aeba3a8ac7", runtimeFiles, "", 0, true},
     {"qwen2.5-1.5b-instruct-q4_k_m.gguf",
      "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-     1117320736, "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"},
+     1117320736, "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", {}, "", 0, false, qwenSources},
 };
 
 bool regularPath(const QString& path, bool directory) {
@@ -438,7 +441,30 @@ void ModelAssets::installDirectory() {
 
 void ModelAssets::commitDirectory() {
     const auto& asset = assets_[asset_];
-    const QString unpacked = transfer_->filePath(QStringLiteral("model"));
+    QString unpacked = transfer_->filePath(QStringLiteral("model"));
+    if (asset.groupedDirectory) {
+        const QDir merged(stage_->filePath(QStringLiteral("merged")));
+        if (!merged.mkpath(QStringLiteral("."))) {
+            finish(tr("无法创建模型下载目录"));
+            return;
+        }
+        for (const auto& member : asset.members) {
+            const auto name = QString::fromLatin1(member.name);
+            const auto target = merged.filePath(name);
+            if (!QDir().mkpath(QFileInfo(target).absolutePath()) || !QFile::rename(QDir(unpacked).filePath(name), target)) {
+                finish(tr("无法保存模型下载文件"));
+                return;
+            }
+        }
+        if (asset_ + 1 < assets_.size() && assets_[asset_ + 1].groupedDirectory &&
+            QByteArrayView(asset.destination) == QByteArrayView(assets_[asset_ + 1].destination)) {
+            transfer_.reset();
+            complete_ += assets_[asset_++].bytes;
+            next();
+            return;
+        }
+        unpacked = merged.absolutePath();
+    }
     const QString previous = stage_->filePath(QStringLiteral("previous-%1").arg(asset_));
     const QString target = path(root_, asset);
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {

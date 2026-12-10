@@ -215,6 +215,33 @@ Window {
         }
     }
 
+    Loader {
+        id: gameSubLayer
+        active: framedoubler.isCapture && videoHost.width > 0 && videoHost.height > 0
+        x: videoHost.x; y: videoHost.y
+        width: videoHost.width; height: videoHost.height
+        sourceComponent: FdCaptionLayer {
+            controller: framedoubler.gameSub
+            visible: controller.enabled
+            displayMode: framedoubler.preferences.gameSubDisplay || "translated"
+            captionPosition: framedoubler.preferences.gameSubPosition || "bottom"
+            captionSize: framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize
+        }
+    }
+    Loader {
+        active: framedoubler.isCapture && videoHost.width > 0 && videoHost.height > 0
+        x: videoHost.x; y: videoHost.y
+        width: videoHost.width; height: videoHost.height
+        sourceComponent: FdCaptionLayer {
+            controller: framedoubler.liveGameCaptions
+            gameSub: false
+            visible: controller.enabled && !(gameSubLayer.item && gameSubLayer.item.visible && gameSubLayer.item.dialogueLines.length)
+            displayMode: framedoubler.preferences.gameSpeechDisplay || "translated"
+            captionPosition: framedoubler.preferences.gameSubPosition || "bottom"
+            captionSize: framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize
+        }
+    }
+
     // Where the picture sits, per page, computed from the design's own layout
     // numbers rather than read from a laid-out child. A child reports 0x0 on the
     // frame the user opens a file, and that once produced a 1x1 swapchain.
@@ -808,6 +835,20 @@ Window {
     Shortcut { sequence: framedoubler.shortcuts.record; autoRepeat: false; onActivated: framedoubler.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
     Shortcut { sequence: framedoubler.shortcuts.replay; autoRepeat: false; onActivated: framedoubler.saveReplay("shortcut") }
     Shortcut {
+        sequence: "Shift+F7"
+        enabled: framedoubler.isCapture && framedoubler.gameSub.available && dialogs.dialog === "" &&
+                 !Object.values(framedoubler.shortcuts).includes("Shift+F7")
+        autoRepeat: false
+        onActivated: framedoubler.gameSub.enabled = !framedoubler.gameSub.enabled
+    }
+    Shortcut {
+        sequence: "Shift+F8"
+        enabled: framedoubler.isCapture && framedoubler.gameSub.enabled && dialogs.dialog === "" &&
+                 !Object.values(framedoubler.shortcuts).includes("Shift+F8")
+        autoRepeat: false
+        onActivated: framedoubler.setPreference("gameSubNpcCompletion", !framedoubler.preferences.gameSubNpcCompletion)
+    }
+    Shortcut {
         sequence: framedoubler.shortcuts.clipMarker
         enabled: framedoubler.recordingState.active === true && framedoubler.recordingState.writing === true
         autoRepeat: false
@@ -1320,6 +1361,18 @@ Window {
         autoConnectWhenShown()
         if (root.test.menu !== undefined) testMenuTimer.start()
         if (root.test.fullBar !== undefined) testFullTimer.start()
+    }
+
+    Timer {
+        property bool applied: false
+        running: !applied && root.test.captions !== undefined && framedoubler.isCapture && framedoubler.hasSource
+        interval: 3000
+        onTriggered: {
+            applied = true
+            const controller = root.test.captions === "speech" ? framedoubler.liveGameCaptions : framedoubler.gameSub
+            controller.enabled = true
+            framedoubler.logUi("qml-test", "captions " + root.test.captions + " enabled=" + controller.enabled)
+        }
     }
 
     // Test switch --stats-log (todo P4): what the frame rate card and the latency badge show, every 5 s, for

@@ -575,6 +575,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QObject* gameCover READ gameCover CONSTANT)
     Q_PROPERTY(QObject* gameSubAssets READ gameSubAssets CONSTANT)
     Q_PROPERTY(QObject* gameSub READ gameSub CONSTANT)
+    Q_PROPERTY(QObject* liveGameCaptions READ liveGameCaptions CONSTANT)
     Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY snapshotChanged)
     Q_PROPERTY(int selectedAudioTrack READ selectedAudioTrack WRITE setSelectedAudioTrack NOTIFY snapshotChanged)
     // The last capture session the user actually ran, for the home page's
@@ -1260,6 +1261,9 @@ public:
     QObject* gameCover() const { return gameCover_; }
     QObject* gameSubAssets();
     QObject* gameSub();
+    QObject* liveGameCaptions();
+    Q_INVOKABLE void publishSubtitleOverlay(const QImage& image, bool gameSub);
+    Q_INVOKABLE void clearSubtitleOverlay(bool gameSub);
     QVariantList audioTracks() const;
     int selectedAudioTrack() const;
     void setSelectedAudioTrack(int index);
@@ -1637,6 +1641,7 @@ private:
     QObject* gameCover_ = nullptr;
     QObject* gameSubAssets_ = nullptr;
     QObject* gameSub_ = nullptr;
+    QObject* liveGameCaptions_ = nullptr;
     QObject* updates_ = nullptr;
 };
 

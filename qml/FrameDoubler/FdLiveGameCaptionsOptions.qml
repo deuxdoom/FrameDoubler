@@ -1,0 +1,44 @@
+import QtQuick
+
+VGroup {
+    id: group
+    readonly property var speech: framedoubler.liveGameCaptions
+    VRow {
+        label: qsTr("게임 음성 자막과 번역")
+        hint: group.speech.status || qsTr("캡처 카드의 음성을 인식하고 앱 언어로 번역합니다.")
+        helpTopic: "gamesub"
+        VSwitch {
+            enabled: group.speech.installed
+            checked: group.speech.enabled
+            onToggled: group.speech.enabled = checked
+        }
+    }
+    VRow {
+        label: qsTr("음성 인식 모델")
+        VSeg {
+            enabled: !group.speech.enabled && !group.speech.downloading
+            options: [{ id: "0", label: "Parakeet (EN)" }, { id: "1", label: "Whisper Turbo" }]
+            current: String(framedoubler.preferences.gameSpeechModel || 0)
+            onPicked: id => framedoubler.setPreference("gameSpeechModel", Number(id))
+        }
+    }
+    VRow {
+        label: qsTr("자막 표시")
+        VSeg {
+            options: [{ id: "translated", label: qsTr("번역 우선") }, { id: "original", label: qsTr("원문만") },
+                { id: "both", label: qsTr("두 언어") }]
+            current: framedoubler.preferences.gameSpeechDisplay || "translated"
+            onPicked: id => framedoubler.setPreference("gameSpeechDisplay", id)
+        }
+    }
+    VRow {
+        visible: !group.speech.installed || group.speech.downloading
+        label: qsTr("다운로드")
+        hint: group.speech.size
+        VButton {
+            text: group.speech.downloading ? qsTr("取消") : qsTr("설치")
+            primary: !group.speech.downloading
+            onClicked: group.speech.downloading ? group.speech.cancel() : group.speech.download()
+        }
+    }
+}

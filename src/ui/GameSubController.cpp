@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QTemporaryFile>
 #include <algorithm>
 #include <utility>
@@ -31,10 +32,15 @@ const QStringList components{QStringLiteral("radio"), QStringLiteral("music"),
 QString packageId(const QString& engineId) {
     return engineId == QStringLiteral("police_unified") ? QStringLiteral("police") : engineId;
 }
+
+bool hasKorean(const QString& value) {
+    static const QRegularExpression hangul(QStringLiteral("[가-힣]"));
+    return hangul.match(value).hasMatch();
+}
 }
 
 GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
-    : QObject(parent), assets_(assets) {
+    : QObject(parent), assets_(assets), channels_(components) {
     timer_.setInterval(20);
     connect(&timer_, &QTimer::timeout, this, &GameSubController::tick);
     worker_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
@@ -64,6 +70,7 @@ GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
         if (enabled_) {
             if (!available()) setEnabled(false);
             else if (worker_.state() != QProcess::NotRunning) stop();
+            else if (hasSelectedResources()) timer_.start();
         }
         emit stateChanged();
     });
@@ -84,12 +91,17 @@ bool GameSubController::available() const {
         std::ranges::any_of(components, [this](const QString& id) { return assets_.installed(id); });
 }
 
+bool GameSubController::hasSelectedResources() const {
+    return std::ranges::any_of(channels_, [this](const QString& id) { return assets_.installed(id); });
+}
+
 void GameSubController::setEnabled(bool value) {
     if (enabled_ == value || (value && !available())) return;
     enabled_ = value;
     status_.clear();
-    if (value) timer_.start();
-    else stop();
+    if (value) {
+        if (hasSelectedResources()) timer_.start();
+    } else stop();
     emit stateChanged();
 }
 
@@ -118,6 +130,15 @@ void GameSubController::setNpcCompletion(bool completion) {
     emit stateChanged();
 }
 
+void GameSubController::setChannels(const QStringList& channels) {
+    if (channels_ == channels) return;
+    channels_ = channels;
+    if (!enabled_) return;
+    if (worker_.state() != QProcess::NotRunning) stop();
+    else if (hasSelectedResources()) timer_.start();
+    else timer_.stop();
+}
+
 bool GameSubController::prepareManifest() {
     const QDir root(assets_.directory());
     QFile source(root.filePath(QStringLiteral("worker/resources.json")));
@@ -126,7 +147,7 @@ bool GameSubController::prepareManifest() {
     QJsonArray installed;
     for (const auto& value : document.value("resources").toArray()) {
         const auto id = packageId(value.toObject().value("id").toString());
-        if (components.contains(id) && assets_.installed(id)) installed.append(value);
+        if (channels_.contains(id) && assets_.installed(id)) installed.append(value);
     }
     if (installed.isEmpty() || document.value("version").toInt() != 1) return false;
     document.insert(QStringLiteral("resources"), installed);
@@ -193,11 +214,58 @@ void GameSubController::fail(const QString& reason) {
 }
 
 void GameSubController::clearPresentation() {
+    policeDeadlines_.clear();
+    nextCaptionExpiryUs_ = 0;
     if (cue_.isEmpty() && music_.isEmpty() && police_.isEmpty()) return;
     cue_.clear();
     music_.clear();
     police_.clear();
     emit presentationChanged();
+}
+
+void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
+    auto channels = event.value("channels").toArray();
+    if (channels.isEmpty() && event.value("valid_until_us").isDouble()) channels.append(event);
+    QVariantList visible;
+    nextCaptionExpiryUs_ = 0;
+    policeDeadlines_.removeIf([now](QHash<QString, qint64>::iterator item) { return item.value() < now - 30000000; });
+    for (const auto& entry : channels) {
+        auto channel = entry.toObject();
+        auto end = channel.value("valid_until_us").toInteger();
+        if (end <= now) continue;
+        if (channel.value("source_kind").toString() == QStringLiteral("police")) {
+            const auto identity = channel.value("presentation_id").toString();
+            const auto translated = channel.value("translated_text").toString(channel.value("translation").toString());
+            const auto holdMs = std::clamp<qint64>(1450 + 42 * translated.size(), 1500, 3200);
+            const qint64 deadline = now + holdMs * 1000;
+            auto saved = policeDeadlines_.constFind(identity);
+            if (saved != policeDeadlines_.cend()) end = std::min(end, saved.value());
+            else if (!identity.isEmpty()) policeDeadlines_.insert(identity, deadline);
+            end = std::min(end, deadline);
+            if (end <= now) continue;
+            channel.insert(QStringLiteral("valid_until_us"), end);
+        }
+        visible.append(channel.toVariantMap());
+        if (!nextCaptionExpiryUs_ || end < nextCaptionExpiryUs_) nextCaptionExpiryUs_ = end;
+    }
+    cue_ = visible.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("channels"), visible}};
+}
+
+bool GameSubController::expireCaptions(qint64 now) {
+    if (!nextCaptionExpiryUs_ || nextCaptionExpiryUs_ > now) return false;
+    auto visible = cue_.value(QStringLiteral("channels")).toList();
+    nextCaptionExpiryUs_ = 0;
+    for (auto it = visible.begin(); it != visible.end();) {
+        const auto end = it->toMap().value(QStringLiteral("valid_until_us")).toLongLong();
+        if (end <= now) {
+            it = visible.erase(it);
+        } else {
+            if (!nextCaptionExpiryUs_ || end < nextCaptionExpiryUs_) nextCaptionExpiryUs_ = end;
+            ++it;
+        }
+    }
+    cue_ = visible.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("channels"), visible}};
+    return true;
 }
 
 void GameSubController::resetAudio() {
@@ -239,7 +307,8 @@ void GameSubController::tick() {
     }
     if (!enabled_) { timer_.stop(); return; }
     if (worker_.state() == QProcess::NotRunning) {
-        if (capturing_) start();
+        if (!hasSelectedResources()) timer_.stop();
+        else if (capturing_) start();
         return;
     }
     if (!ready_) {
@@ -251,12 +320,10 @@ void GameSubController::tick() {
         return;
     }
 
-    bool expired = false;
-    for (auto* visible : {&cue_, &music_}) {
-        if (!visible->isEmpty() && visible->value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
-            visible->clear();
-            expired = true;
-        }
+    bool expired = expireCaptions(now);
+    if (!music_.isEmpty() && music_.value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
+        music_.clear();
+        expired = true;
     }
     if (expired) emit presentationChanged();
     if (!capturing_) {
@@ -320,6 +387,7 @@ void GameSubController::processEvent(const QJsonObject& event) {
             return;
         }
         ready_ = true;
+        log::info("gamesub", "capture recognition worker ready");
         status_ = tr("게임 자막 인식 준비 완료");
         emit stateChanged();
     } else if (type == QStringLiteral("error")) {
@@ -335,7 +403,25 @@ void GameSubController::processEvent(const QJsonObject& event) {
         lastCreditUs_ = sink::recordingClockUs();
     } else if (ready_ && capturing_ && !pendingConfig_ && event.value("epoch").toInteger(-1) == qint64(epoch_) &&
                event.value("offset_ms").toInt(5001) == offsetMs_) {
-        if (type == QStringLiteral("caption")) cue_ = event.value("valid_until_us").isDouble() ? event.toVariantMap() : QVariantMap{};
+        if (type == QStringLiteral("caption")) {
+            updateCaptions(event, sink::recordingClockUs());
+            static const bool trace = qEnvironmentVariableIntValue("FRAMEDOUBLER_TEST_GAMESUB_TRACE") != 0;
+            if (trace) {
+                const auto channels = event.value("channels").toArray();
+                QStringList lines;
+                for (const auto& channel : channels.isEmpty() ? QJsonArray{event} : channels) {
+                    const auto row = channel.toObject();
+                    const auto id = row.value("audio_id").toString();
+                    if (id.isEmpty()) continue;
+                    const auto translated = row.value("translated_text").toString(row.value("translation").toString());
+                    lines.append(QStringLiteral("%1:%2:ko=%3").arg(row.value("source_kind").toString(), id)
+                                 .arg(hasKorean(translated) ? 1 : 0));
+                }
+                const auto summary = lines.join(u' ');
+                if (!summary.isEmpty() && summary != traceCaption_) log::info("gamesub-test", summary.toStdString());
+                traceCaption_ = summary;
+            }
+        }
         else if (type == QStringLiteral("music")) music_ = event.value("music").toObject().toVariantMap();
         else if (type == QStringLiteral("police")) police_ = event.value("status").toObject().toVariantMap();
         else return;
