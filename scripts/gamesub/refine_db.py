@@ -136,15 +136,19 @@ def sync_npc_group_cues(out, fingerprints):
         with out:
             cursor = out.execute("""
                 WITH numbered AS (
-                    SELECT c.rowid,c.zh,t.n,row_number() OVER (PARTITION BY t.n ORDER BY c.a,c.b,c.rowid) AS cue_number
+                    SELECT c.rowid,c.a,c.b,c.zh,t.n,row_number() OVER (PARTITION BY t.n ORDER BY c.a,c.b,c.rowid) AS cue_number
                     FROM original.subtitle_cue AS c JOIN fingerprints.tracks AS t ON t.id=c.audio_id
                 ), unique_text AS (
                     SELECT n,zh,min(rowid) AS rowid FROM numbered GROUP BY n,zh HAVING count(*)=1
                 ), links AS (
-                    SELECT g.rowid,coalesce(n.rowid,u.rowid) AS source_row
+                    SELECT g.rowid,coalesce(n.rowid,u.rowid,same_timing.rowid) AS source_row
                     FROM original.npc_group_cue AS g
+                    JOIN main.npc_group_cue AS ko ON ko.rowid=g.rowid
                     LEFT JOIN numbered AS n ON n.n=g.n AND n.cue_number=g.cue_number AND n.zh=g.zh
                     LEFT JOIN unique_text AS u ON u.n=g.n AND u.zh=g.zh
+                    LEFT JOIN numbered AS same_timing ON same_timing.n=g.n AND same_timing.cue_number=g.cue_number
+                      AND same_timing.a=g.a AND same_timing.b=g.b
+                      AND (instr(ko.zh,'⁇')>0 OR instr(ko.zh,'�')>0)
                     WHERE trim(g.zh)<>''
                 ), replacements AS (
                     SELECT links.rowid,k.zh FROM links
