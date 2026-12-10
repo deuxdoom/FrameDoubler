@@ -30,15 +30,25 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def source_language(original, chinese):
+def source_language(original, chinese, hint=""):
     original, chinese = (original or "").strip(), (chinese or "").strip()
-    if LATIN.search(original) and not HAN.search(original):
+    language = hint.lower().replace("_", "-").split("-", 1)[0]
+    if LATIN.search(original) and not HAN.search(original) and (language in ("", "en", "eng", "und") or not chinese):
         return "eng_Latn", original
     if chinese:
         return "zho_Hans", chinese
     if HAN.search(original):
         return "zho_Hans", original
     return "", original
+
+
+def track_languages(source):
+    library = source.with_name("tracks.sqlite")
+    if not library.is_file():
+        return {}
+    with closing(readonly(library)) as db:
+        return {audio_id: language for audio_id, language in db.execute(
+            "SELECT id,json_extract(info,'$.source_language') FROM tracks WHERE json_valid(info)") if language}
 
 
 def prepared_text(kind, language, text):
@@ -66,11 +76,11 @@ class LocalTranslator:
         return [self.tokens.decode(result.hypotheses[0][1:]).strip() for result in results]
 
 
-def translate_rows(rows, kind, translator, cache):
+def translate_rows(rows, kind, translator, cache, languages=None):
     prepared = []
     missing = {}
-    for rowid, _, _, _, original, chinese, _ in rows:
-        language, text = source_language(original, chinese)
+    for rowid, audio_id, _, _, original, chinese, _ in rows:
+        language, text = source_language(original, chinese, languages.get(audio_id, "") if languages else "")
         prefix, body = prepared_text(kind, language, text)
         key = hashlib.sha256((language + "\0" + body).encode()).digest() if language else None
         prepared.append((rowid, original or "", text, prefix, body, key, language))
@@ -136,13 +146,13 @@ def create_database(path, identity, reference):
     return db
 
 
-def translate_cues(src, out, cache, translator, kind, batch_size):
+def translate_cues(src, out, cache, translator, kind, batch_size, languages):
     last = out.execute("SELECT coalesce(max(rowid),0) FROM subtitle_cue").fetchone()[0]
     rows = src.execute(f"SELECT rowid,{SOURCE_COLUMNS} FROM subtitle_cue WHERE rowid>? ORDER BY rowid", (last,))
     total = src.execute("SELECT count(*) FROM subtitle_cue").fetchone()[0]
     print(f"{kind}: resuming at cue {last} of {total}", flush=True)
     while batch := rows.fetchmany(batch_size):
-        translations = translate_rows(batch, kind, translator, cache)
+        translations = translate_rows(batch, kind, translator, cache, languages)
         with out:
             out.executemany("INSERT INTO subtitle_cue(rowid,audio_id,a,b,src,zh,speaker) VALUES (?,?,?,?,?,?,?)",
                 ((rowid, audio_id, a, b, "", translations[rowid][0], speaker)
@@ -220,7 +230,7 @@ def prepare(source, target, kind, cache, translator, batch_size):
         with out:
             out.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", src.execute(
                 "SELECT key,value FROM meta WHERE key IN ('resource_id','audio_revision','fingerprint','subtitle_revision')"))
-        translate_cues(src, out, cache, translator, kind, batch_size)
+        translate_cues(src, out, cache, translator, kind, batch_size, track_languages(source))
         if kind == "npc":
             copy_npc_groups(src, out, cache, translator, batch_size, source.with_name("fingerprints.sqlite"))
         result = dict(out.execute("SELECT table_name,count(*) FROM fd_review GROUP BY table_name"))
