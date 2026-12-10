@@ -163,6 +163,11 @@ QString GameSubAssets::activePackage() const {
     return active_ < 0 ? QString{} : QString::fromLatin1(packageIds[active_]);
 }
 
+bool GameSubAssets::installed(const QString& id) const {
+    const int index = packageIndex(id);
+    return index >= 0 && installed_[index];
+}
+
 double GameSubAssets::progress() const {
     return active_ < 0 ? 0.0 : double(installer_.received()) / double(installer_.totalBytes());
 }

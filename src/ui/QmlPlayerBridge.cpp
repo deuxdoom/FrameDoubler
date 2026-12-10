@@ -2,6 +2,7 @@
 #include "QmlPlayerBridge_p.h"
 #include "GameCover.h"
 #include "GameSubAssets.h"
+#include "GameSubController.h"
 #include "framedoubler/sink/AudioGain.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/ui/NvidiaVrrProfileController.h"
@@ -20,6 +21,23 @@ QObject* QmlPlayerBridge::gameSubAssets() {
                                            QUrl(QString::fromLatin1(brand::kGameSubCatalogUrl)), this);
     }
     return gameSubAssets_;
+}
+
+QObject* QmlPlayerBridge::gameSub() {
+    if (!gameSub_) {
+        auto* controller = new GameSubController(*static_cast<GameSubAssets*>(gameSubAssets()), this);
+        const auto& snapshot = impl_->snapshot;
+        controller->setCapture(snapshot.capture && snapshot.transport == engine::TransportState::Playing,
+                               snapshot.sessionId);
+        const auto apply = [this, controller] {
+            controller->setOffsetMs(impl_->prefs.value(QStringLiteral("gameSubOffset")).toInt());
+            controller->setNpcCompletion(impl_->prefs.value(QStringLiteral("gameSubNpcCompletion")).toBool());
+        };
+        apply();
+        connect(this, &QmlPlayerBridge::preferencesChanged, controller, apply);
+        gameSub_ = controller;
+    }
+    return gameSub_;
 }
 
 QString QmlPlayerBridge::formatMarkdown(const QString& markdown, const QFont& font) const {
@@ -484,6 +502,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         if(!impl_->fgNotice.isEmpty())emit warningNotice(std::exchange(impl_->fgNotice,QString()));
         if (wasCapture != isCapture() || wasSession != impl_->snapshot.sessionId)
             impl_->engine.setReplayGameTag(captureGameTag().toStdWString());
+        if (gameSub_ && (wasCapture != impl_->snapshot.capture || wasTransport != impl_->snapshot.transport ||
+                         wasSession != impl_->snapshot.sessionId)) {
+            const auto& s = impl_->snapshot;
+            static_cast<GameSubController*>(gameSub_)->setCapture(s.capture && s.transport == engine::TransportState::Playing, s.sessionId);
+        }
         if(wasSession!=impl_->snapshot.sessionId||oldSourceAspect!=sourceAspect())emit compareChanged();
         // Live recording state: the recorder owns the files, this side shows them.
         {
@@ -831,6 +854,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
 }
 
 QmlPlayerBridge::~QmlPlayerBridge() {
+    delete std::exchange(gameSub_, nullptr);
     // A Windows HDR this option turned on goes back off before anything closes.
     if (impl_->autoHdr.held()) { impl_->presentation.fullscreen = false; syncAutoWindowsHdr(true); }
     impl_->microphoneCheckHolders = 0;

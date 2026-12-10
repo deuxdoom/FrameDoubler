@@ -23,6 +23,8 @@ public:
     ~GameSubAssets() override;
 
     QVariantList packages() const;
+    QString directory() const { return root_; }
+    bool installed(const QString& id) const;
     bool checking() const { return reply_ != nullptr; }
     QString activePackage() const;
     double progress() const;

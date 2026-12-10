@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "GameSubController.h"
+#include "GameSubAssets.h"
+#include "LocalWorkerJob.h"
+#include "framedoubler/Log.h"
+#include "framedoubler/sink/RecordingAudioTap.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcessEnvironment>
+#include <QTemporaryFile>
+#include <algorithm>
+#include <utility>
+
+namespace framedoubler::ui {
+namespace {
+using subtitleWorker::FrameType;
+constexpr int sampleRate = 48000;
+constexpr size_t chunkFrames = 480;
+constexpr auto startupUs = 90000000;
+constexpr auto creditTimeoutUs = 5000000;
+constexpr auto idleUs = 750000;
+constexpr auto quitUs = 1000000;
+constexpr auto maxReplyBytes = 512 * 1024;
+const QStringList components{QStringLiteral("radio"), QStringLiteral("music"),
+                             QStringLiteral("npc"), QStringLiteral("police")};
+
+QString packageId(const QString& engineId) {
+    return engineId == QStringLiteral("police_unified") ? QStringLiteral("police") : engineId;
+}
+}
+
+GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
+    : QObject(parent), assets_(assets) {
+    timer_.setInterval(20);
+    connect(&timer_, &QTimer::timeout, this, &GameSubController::tick);
+    worker_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+        args->flags |= CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
+    });
+    connect(&worker_, &QProcess::started, this, [this] {
+        if (!enabled_ || stopping_) { worker_.kill(); return; }
+        job_ = attachLocalWorkerJob(DWORD(worker_.processId()));
+        if (!job_) fail(tr("게임 자막 프로세스를 시작하지 못했습니다."));
+    });
+    connect(&worker_, &QProcess::readyReadStandardOutput, this, &GameSubController::readOutput);
+    connect(&worker_, &QProcess::readyReadStandardError, this, [this] {
+        const auto error = worker_.readAllStandardError().left(1024).trimmed();
+        if (!error.isEmpty()) log::warn("gamesub", "subtitle worker stderr: " + error.toStdString());
+    });
+    connect(&worker_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart && enabled_ && !stopping_)
+            fail(tr("게임 자막 프로세스를 시작하지 못했습니다."));
+    });
+    connect(&worker_, &QProcess::finished, this, [this] {
+        if (job_) CloseHandle(std::exchange(job_, nullptr));
+        manifest_.reset();
+        const bool expected = std::exchange(stopping_, false);
+        if (!expected && enabled_) fail(tr("게임 자막 프로세스가 종료되었습니다."));
+    });
+    connect(&assets_, &GameSubAssets::packagesChanged, this, [this] {
+        if (enabled_) {
+            if (!available()) setEnabled(false);
+            else if (worker_.state() != QProcess::NotRunning) stop();
+        }
+        emit stateChanged();
+    });
+}
+
+GameSubController::~GameSubController() {
+    worker_.disconnect(this);
+    stop();
+    if (worker_.state() != QProcess::NotRunning && !worker_.waitForFinished(300)) {
+        worker_.kill();
+        worker_.waitForFinished(1000);
+    }
+    if (job_) CloseHandle(job_);
+}
+
+bool GameSubController::available() const {
+    return assets_.installed(QStringLiteral("worker")) &&
+        std::ranges::any_of(components, [this](const QString& id) { return assets_.installed(id); });
+}
+
+void GameSubController::setEnabled(bool value) {
+    if (enabled_ == value || (value && !available())) return;
+    enabled_ = value;
+    status_.clear();
+    if (value) timer_.start();
+    else stop();
+    emit stateChanged();
+}
+
+void GameSubController::setCapture(bool running, uint64_t session) {
+    if (capturing_ == running && captureSession_ == session) return;
+    capturing_ = running;
+    captureSession_ = session;
+    tap_.reset();
+    cursor_ = block_.samples.size();
+    resetAudio();
+}
+
+void GameSubController::setOffsetMs(int offset) {
+    offset = std::clamp(offset, -5000, 5000);
+    if (offsetMs_ == offset) return;
+    offsetMs_ = offset;
+    pendingConfig_ = true;
+    clearPresentation();
+    emit stateChanged();
+}
+
+void GameSubController::setNpcCompletion(bool completion) {
+    if (npcCompletion_ == completion) return;
+    npcCompletion_ = completion;
+    resetAudio();
+    emit stateChanged();
+}
+
+bool GameSubController::prepareManifest() {
+    const QDir root(assets_.directory());
+    QFile source(root.filePath(QStringLiteral("worker/resources.json")));
+    if (!source.open(QIODevice::ReadOnly) || source.size() > 1024 * 1024) return false;
+    auto document = QJsonDocument::fromJson(source.readAll()).object();
+    QJsonArray installed;
+    for (const auto& value : document.value("resources").toArray()) {
+        const auto id = packageId(value.toObject().value("id").toString());
+        if (components.contains(id) && assets_.installed(id)) installed.append(value);
+    }
+    if (installed.isEmpty() || document.value("version").toInt() != 1) return false;
+    document.insert(QStringLiteral("resources"), installed);
+    const auto json = QJsonDocument(document).toJson(QJsonDocument::Compact);
+    manifest_ = std::make_unique<QTemporaryFile>(root.filePath(QStringLiteral("game-resources-XXXXXX.json")));
+    if (!manifest_->open() || manifest_->write(json) != json.size() || !manifest_->flush()) return false;
+    manifest_->close();
+    return true;
+}
+
+void GameSubController::start() {
+    const QDir root(assets_.directory());
+    const auto python = root.filePath(QStringLiteral("worker/runtime/python.exe"));
+    if (!QFileInfo(python).isFile() || !prepareManifest()) {
+        fail(tr("게임 자막 자료를 열지 못했습니다. 설치를 복구하세요."));
+        return;
+    }
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("GAMESUB_OBS_PORT"), QStringLiteral("0"));
+    environment.insert(QStringLiteral("OPENBLAS_NUM_THREADS"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("NUMBA_CACHE_DIR"), root.filePath(QStringLiteral("cache")));
+    worker_.setProcessEnvironment(environment);
+    worker_.setWorkingDirectory(root.filePath(QStringLiteral("worker")));
+    output_.clear();
+    inFlight_ = 0;
+    startedUs_ = sink::recordingClockUs();
+    ready_ = false;
+    resetAudio();
+    status_ = tr("게임 자막 자료를 불러오는 중…");
+    const bool korean = QFileInfo::exists(root.filePath(QStringLiteral("worker/app/framedoubler_gamesub.py")));
+    QStringList arguments{QStringLiteral("-B"), QStringLiteral("-m"),
+        korean ? QStringLiteral("framedoubler_gamesub") : QStringLiteral("gamesub"),
+        QStringLiteral("--resources"), manifest_->fileName()};
+    if (!korean) arguments << QStringLiteral("--language") << QStringLiteral("zh-Hans") << QStringLiteral("veyra-worker");
+    worker_.start(python, arguments);
+    emit stateChanged();
+}
+
+void GameSubController::stop() {
+    tap_.reset();
+    cursor_ = block_.samples.size();
+    resetAudio();
+    ready_ = false;
+    if (worker_.state() == QProcess::NotRunning) {
+        manifest_.reset();
+        return;
+    }
+    if (stopping_) return;
+    stopping_ = true;
+    stopUs_ = sink::recordingClockUs();
+    if (worker_.state() == QProcess::Running) {
+        worker_.write(subtitleWorker::frame(FrameType::Quit, epoch_, 0));
+        worker_.closeWriteChannel();
+    }
+}
+
+void GameSubController::fail(const QString& reason) {
+    log::warn("gamesub", reason.toStdString());
+    enabled_ = false;
+    stop();
+    status_ = reason;
+    emit stateChanged();
+}
+
+void GameSubController::clearPresentation() {
+    if (cue_.isEmpty() && music_.isEmpty() && police_.isEmpty()) return;
+    cue_.clear();
+    music_.clear();
+    police_.clear();
+    emit presentationChanged();
+}
+
+void GameSubController::resetAudio() {
+    ++epoch_;
+    pendingConfig_ = pendingReset_ = true;
+    lastPcmUs_ = 0;
+    clearPresentation();
+}
+
+bool GameSubController::send(FrameType type, int64_t playoutUs, QByteArrayView data) {
+    const auto message = subtitleWorker::frame(type, epoch_, playoutUs, data, subtitleWorker::nativePcmMaxPayload);
+    if (!message.isEmpty() && worker_.write(message) == message.size()) return true;
+    fail(tr("게임 자막 프로세스에 오디오를 보내지 못했습니다."));
+    return false;
+}
+
+bool GameSubController::sendConfig() {
+    if (pendingReset_) {
+        if (!send(FrameType::Reset)) return false;
+        pendingReset_ = false;
+    }
+    if (pendingConfig_) {
+        const QJsonObject config{{"protocol", subtitleWorker::nativePcmProtocolVersion}, {"sample_rate", sampleRate},
+            {"channels", int(format_.channels)}, {"channel_mask", qint64(format_.mask)}, {"sample_format", "f32le"},
+            {"offset_ms", offsetMs_}, {"npc_mode", npcCompletion_ ? "completion" : "precision"},
+            {"npc_mode_revision", qint64(epoch_)}};
+        const auto json = QJsonDocument(config).toJson(QJsonDocument::Compact);
+        if (!send(FrameType::Config, 0, json)) return false;
+        pendingConfig_ = false;
+    }
+    return true;
+}
+
+void GameSubController::tick() {
+    const auto now = sink::recordingClockUs();
+    if (stopping_) {
+        if (now - stopUs_ >= quitUs) worker_.kill();
+        return;
+    }
+    if (!enabled_) { timer_.stop(); return; }
+    if (worker_.state() == QProcess::NotRunning) {
+        if (capturing_) start();
+        return;
+    }
+    if (!ready_) {
+        if (now - startedUs_ >= startupUs) fail(tr("게임 자막 자료를 불러오는 시간이 너무 오래 걸립니다."));
+        return;
+    }
+    if (inFlight_ && now - lastCreditUs_ >= creditTimeoutUs) {
+        fail(tr("게임 자막 프로세스가 오디오에 응답하지 않습니다."));
+        return;
+    }
+
+    bool expired = false;
+    for (auto* visible : {&cue_, &music_}) {
+        if (!visible->isEmpty() && visible->value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
+            visible->clear();
+            expired = true;
+        }
+    }
+    if (expired) emit presentationChanged();
+    if (!capturing_) {
+        if (pendingReset_ && send(FrameType::Reset)) pendingReset_ = false;
+        return;
+    }
+    if (!tap_) tap_ = std::make_unique<sink::CaptureAudioTap>();
+    if (lastPcmUs_ && now - lastPcmUs_ >= idleUs) resetAudio();
+    for (int i = 0; i < 16 && worker_.bytesToWrite() < 65536; ++i) {
+        if (cursor_ >= block_.samples.size()) {
+            if (!tap_->next(block_)) break;
+            cursor_ = 0;
+            if (block_.discontinuity || block_.format != format_) {
+                format_ = block_.format;
+                resetAudio();
+            }
+        }
+        const auto channels = format_.channels;
+        const auto at = block_.firstSampleUs + int64_t(cursor_ / channels) * 1000000 / sampleRate;
+        if (now - at > subtitleWorker::maxAudioAgeUs) {
+            cursor_ = block_.samples.size();
+            resetAudio();
+            continue;
+        }
+        const auto count = std::min(chunkFrames * channels, block_.samples.size() - cursor_);
+        const auto size = int(count * sizeof(float));
+        const int credit = sampleRate * int(channels) * int(sizeof(float)) * 128 / 1000;
+        if (inFlight_ + size > credit || !sendConfig()) break;
+        const QByteArrayView bytes(reinterpret_cast<const char*>(block_.samples.data() + cursor_), size);
+        if (!send(FrameType::Audio, at, bytes)) break;
+        if (!inFlight_) lastCreditUs_ = now;
+        inFlight_ += size;
+        cursor_ += count;
+        lastPcmUs_ = now;
+    }
+}
+
+void GameSubController::readOutput() {
+    output_ += worker_.readAllStandardOutput();
+    while (enabled_ && !stopping_) {
+        const auto eol = output_.indexOf('\n');
+        if (eol < 0) break;
+        if (eol > maxReplyBytes) { fail(tr("게임 자막 응답의 형식이 올바르지 않습니다.")); break; }
+        const auto line = output_.left(eol).trimmed();
+        output_.remove(0, eol + 1);
+        if (line.isEmpty()) continue;
+        const auto event = QJsonDocument::fromJson(line);
+        if (event.isObject()) processEvent(event.object());
+    }
+    if (!enabled_ || stopping_) output_.clear();
+    else if (output_.size() > maxReplyBytes) fail(tr("게임 자막 응답의 형식이 올바르지 않습니다."));
+}
+
+void GameSubController::processEvent(const QJsonObject& event) {
+    const auto type = event.value("event").toString();
+    if (type == QStringLiteral("ready") && !ready_) {
+        const auto protocols = event.value("audio_protocols").toArray();
+        if (event.value("protocol").toInt() != subtitleWorker::protocolVersion ||
+            !protocols.contains(QJsonValue(subtitleWorker::nativePcmProtocolVersion))) {
+            fail(tr("게임 자막 프로세스의 오디오 형식이 호환되지 않습니다."));
+            return;
+        }
+        ready_ = true;
+        status_ = tr("게임 자막 인식 준비 완료");
+        emit stateChanged();
+    } else if (type == QStringLiteral("error")) {
+        log::warn("gamesub", event.value("message").toString().left(256).toStdString());
+        fail(tr("게임 자막 자료를 열지 못했습니다. 설치를 복구하세요."));
+    } else if (type == QStringLiteral("credit")) {
+        const auto consumed = event.value("bytes").toInt();
+        if (consumed <= 0 || consumed > inFlight_) {
+            fail(tr("게임 자막 응답의 형식이 올바르지 않습니다."));
+            return;
+        }
+        inFlight_ -= consumed;
+        lastCreditUs_ = sink::recordingClockUs();
+    } else if (ready_ && capturing_ && !pendingConfig_ && event.value("epoch").toInteger(-1) == qint64(epoch_) &&
+               event.value("offset_ms").toInt(5001) == offsetMs_) {
+        if (type == QStringLiteral("caption")) cue_ = event.value("valid_until_us").isDouble() ? event.toVariantMap() : QVariantMap{};
+        else if (type == QStringLiteral("music")) music_ = event.value("music").toObject().toVariantMap();
+        else if (type == QStringLiteral("police")) police_ = event.value("status").toObject().toVariantMap();
+        else return;
+        emit presentationChanged();
+    }
+}
+
+} // namespace framedoubler::ui

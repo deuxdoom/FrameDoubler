@@ -4,6 +4,7 @@
 #include "framedoubler/sink/RecordingAudioTap.h"
 #include "framedoubler/sink/ArrivalClockMapping.h"
 #include "framedoubler/sink/CaptureAudioDsp.h"
+#include "framedoubler/sink/CaptureAudioTap.h"
 #include "framedoubler/sink/CaptureSyncTarget.h"
 #include "framedoubler/diagnostics/CapturePcmRecording.h"
 #include <algorithm>
@@ -16,6 +17,7 @@ extern "C" {
 namespace framedoubler::sink {
 namespace {
 int64_t hostTime(){return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()/100;}
+std::atomic<uint64_t> capturePcmSession{0};
 }
 struct CaptureAudioSession::Impl : AudioPcmSource {
     diagnostics::CapturePcmRecording recording;
@@ -57,6 +59,7 @@ struct CaptureAudioSession::Impl : AudioPcmSource {
     double ingressMapping=0;bool haveIngress=false;
     ArrivalClockMapping ingressClock;
     int64_t lastArrival=0;
+    uint64_t pcmSession=0;
     CaptureAudioState state;
     LevelMeter inputMeter,outputMeter;
     std::thread thread;
@@ -499,6 +502,7 @@ bool CaptureAudioSession::start(std::wstring excludedEndpoint){
     if(!p_->format.nBlockAlign||p_->thread.joinable())return false;
     {std::lock_guard lock(p_->mutex);p_->input.clear();p_->inputBytes=p_->convertingBytes=0;p_->clearPcmLocked();p_->haveHead=p_->haveVideo=p_->haveIngress=p_->pendingReset=false;p_->lastArrival=0;p_->state={};p_->state.inputChannels=p_->layout.channels;p_->state.inputChannelMask=p_->layout.mask;p_->state.inputSampleRate=p_->format.nSamplesPerSec;p_->state.inputContainerBits=p_->format.wBitsPerSample;p_->state.inputValidBits=p_->validBits;p_->state.inputFloating=p_->floating;}
     p_->stop=false;
+    p_->pcmSession=++capturePcmSession;
     p_->excludedEndpoint=std::move(excludedEndpoint);
     try{p_->thread=std::thread([this]{try{p_->run();}catch(const std::exception& e){log::error("capture-audio",std::format("audio thread failed: {}",e.what()));p_->fail(L"音频线程异常，请重新打开采集");}});}
     catch(const std::exception& e){log::error("capture-audio",std::format("audio thread start failed: {}",e.what()));p_->fail(L"无法创建音频线程");return false;}
@@ -508,8 +512,11 @@ void CaptureAudioSession::stop(){p_->stop=true;p_->wake.notify_all();if(p_->thre
 bool CaptureAudioSession::push(const void* data,size_t bytes,double pts,bool discontinuity){
     auto& p=*p_;if(!data||!p.format.nBlockAlign||bytes%p.format.nBlockAlign||bytes>p.format.nAvgBytesPerSec/2||!std::isfinite(pts))return false;if(!bytes)return true;
     std::lock_guard lock(p.mutex);
-    if(p.stop||(!p.state.error.empty()&&!p.state.outputRecovering))return true;
+    if(p.stop)return true;
     const auto arrival=hostTime();
+    if(CaptureAudioTap::active())CaptureAudioTap::publish(data,bytes,{p.format,p.layout,p.validBits,p.floating},
+                                                        p.pcmSession,pts,arrival/10,discontinuity);
+    if(!p.state.error.empty()&&!p.state.outputRecovering)return true;
     p.state.inputIntervalMs=p.state.inputBlocks&&!discontinuity?double(arrival-p.lastArrival)/10000:0;
     p.state.inputBlockMs=1000.0*bytes/p.format.nAvgBytesPerSec;++p.state.inputBlocks;
     p.lastArrival=arrival;
