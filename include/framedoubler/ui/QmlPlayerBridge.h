@@ -1630,6 +1630,7 @@ private:
     void rememberPosition(bool flush);
     void pollScreenshot();
     void tickCapture();
+    void tickCaptureAudioProbe();
     void tickPlaylist();
     void queryCapture(int kind, std::wstring device);
     // Opens a device/stream URI (capture, screen) the way openPath opens a file.

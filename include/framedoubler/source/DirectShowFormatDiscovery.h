@@ -13,6 +13,25 @@
 
 namespace framedoubler::source::dshow {
 using Microsoft::WRL::ComPtr;
+inline constexpr HRESULT kDriverQueryFault = HRESULT_FROM_WIN32(ERROR_UNHANDLED_EXCEPTION);
+
+template <typename Query>
+HRESULT guardDriverQuery(const Query& query) {
+    __try {
+        return query();
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR
+                    ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return kDriverQueryFault;
+    }
+}
+
+template <typename Value, typename Query>
+HRESULT guardDriverOutput(Value** out, const Query& query) {
+    const auto hr = guardDriverQuery([&] { return query(out); });
+    if (hr == kDriverQueryFault) *out = nullptr;
+    return hr;
+}
+
 using OwnedCaptureType=std::shared_ptr<AM_MEDIA_TYPE>;
 inline void destroyCaptureType(AM_MEDIA_TYPE* type){
     if(!type)return;
@@ -38,30 +57,30 @@ inline CaptureVideoHeader captureVideoHeader(AM_MEDIA_TYPE& type){
 }
 inline bool capturePinHasVideo(IPin* pin){
     ComPtr<IAMStreamConfig> config;
-    if(SUCCEEDED(pin->QueryInterface(IID_PPV_ARGS(&config)))){
-        AM_MEDIA_TYPE* raw=nullptr;const auto hr=config->GetFormat(&raw);auto current=ownCaptureType(raw);
+    if(SUCCEEDED(guardDriverOutput(config.GetAddressOf(), [&](auto out) { return pin->QueryInterface(IID_PPV_ARGS(out)); }))&&config){
+        AM_MEDIA_TYPE* raw=nullptr;const auto hr=guardDriverOutput(&raw, [&](auto out) { return config->GetFormat(out); });auto current=ownCaptureType(raw);
         if(SUCCEEDED(hr)&&current&&current->majortype==MEDIATYPE_Video)return true;
         int count=0,size=0;
-        if(SUCCEEDED(config->GetNumberOfCapabilities(&count,&size))&&count>0&&count<=65536&&size>0&&size<=65536){
+        if(SUCCEEDED(guardDriverQuery([&] { return config->GetNumberOfCapabilities(&count,&size); }))&&count>0&&count<=65536&&size>0&&size<=65536){
             std::vector<BYTE> bytes(size);
-            for(int i=0;i<count;++i){raw=nullptr;const auto result=config->GetStreamCaps(i,&raw,bytes.data());auto type=ownCaptureType(raw);
+            for(int i=0;i<count;++i){raw=nullptr;const auto result=guardDriverOutput(&raw, [&](auto out) { return config->GetStreamCaps(i,out,bytes.data()); });auto type=ownCaptureType(raw);
                 if(SUCCEEDED(result)&&type&&type->majortype==MEDIATYPE_Video)return true;}
         }
     }
     ComPtr<IEnumMediaTypes> types;
-    if(FAILED(pin->EnumMediaTypes(&types)))return false;
-    for(unsigned i=0;i<65536;++i){AM_MEDIA_TYPE* raw=nullptr;const auto hr=types->Next(1,&raw,nullptr);auto type=ownCaptureType(raw);
+    if(FAILED(guardDriverOutput(types.GetAddressOf(), [&](auto out) { return pin->EnumMediaTypes(out); }))||!types)return false;
+    for(unsigned i=0;i<65536;++i){AM_MEDIA_TYPE* raw=nullptr;const auto hr=guardDriverOutput(&raw, [&](auto out) { return types->Next(1,out,nullptr); });auto type=ownCaptureType(raw);
         if(hr!=S_OK)return false;if(type&&type->majortype==MEDIATYPE_Video)return true;}
     return false;
 }
 inline HRESULT findCaptureVideoPin(IBaseFilter* filter,ComPtr<IPin>& result){
-    result.Reset();if(!filter)return E_POINTER;ComPtr<IEnumPins> pins;auto hr=filter->EnumPins(&pins);if(FAILED(hr))return hr;
+    result.Reset();if(!filter)return E_POINTER;ComPtr<IEnumPins> pins;auto hr=guardDriverOutput(pins.GetAddressOf(), [&](auto out) { return filter->EnumPins(out); });if(FAILED(hr)||!pins)return FAILED(hr)?hr:E_POINTER;
     ComPtr<IPin> fallback;unsigned fallbackCount=0;
-    for(unsigned i=0;i<65536;++i){ComPtr<IPin> pin;hr=pins->Next(1,&pin,nullptr);if(hr!=S_OK)break;
-        PIN_DIRECTION direction{};if(FAILED(pin->QueryDirection(&direction))||direction!=PINDIR_OUTPUT||!capturePinHasVideo(pin.Get()))continue;
+    for(unsigned i=0;i<65536;++i){ComPtr<IPin> pin;hr=guardDriverOutput(pin.GetAddressOf(), [&](auto out) { return pins->Next(1,out,nullptr); });if(hr!=S_OK||!pin)break;
+        PIN_DIRECTION direction{};if(FAILED(guardDriverQuery([&] { return pin->QueryDirection(&direction); }))||direction!=PINDIR_OUTPUT||!capturePinHasVideo(pin.Get()))continue;
         ComPtr<IKsPropertySet> properties;GUID category{};DWORD bytes=0;
-        hr=pin.As(&properties);
-        if(SUCCEEDED(hr))hr=properties->Get(AMPROPSETID_Pin,AMPROPERTY_PIN_CATEGORY,nullptr,0,&category,sizeof(category),&bytes);
+        hr=guardDriverOutput(properties.GetAddressOf(), [&](auto out) { return pin->QueryInterface(IID_PPV_ARGS(out)); });
+        if(SUCCEEDED(hr)&&properties)hr=guardDriverQuery([&] { return properties->Get(AMPROPSETID_Pin,AMPROPERTY_PIN_CATEGORY,nullptr,0,&category,sizeof(category),&bytes); });
         if(SUCCEEDED(hr)&&bytes==sizeof(category)){if(category==PIN_CATEGORY_CAPTURE){result=pin;return S_OK;}continue;}
         if(hr==E_NOINTERFACE||hr==E_NOTIMPL||hr==HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)||
            hr==E_PROP_ID_UNSUPPORTED||hr==E_PROP_SET_UNSUPPORTED){
@@ -69,6 +88,7 @@ inline HRESULT findCaptureVideoPin(IBaseFilter* filter,ComPtr<IPin>& result){
         }
     }
     if(fallbackCount==1){result=fallback;return S_OK;}
+    if(hr==kDriverQueryFault)return hr;
     return fallbackCount>1?E_UNEXPECTED:VFW_E_NOT_FOUND;
 }
 enum class CaptureTypeOrigin { StreamCaps, MediaTypes };
@@ -88,14 +108,15 @@ struct CaptureNativeCapabilities {
 inline CaptureNativeCapabilities discoverCaptureTypes(IAMStreamConfig* config,IPin* pin){
     CaptureNativeCapabilities found;
     if(!config){found.result=E_NOINTERFACE;found.stage=L"IAMStreamConfig";return found;}
-    int count=0,size=0;auto hr=config->GetNumberOfCapabilities(&count,&size);
+    int count=0,size=0;auto hr=guardDriverQuery([&] { return config->GetNumberOfCapabilities(&count,&size); });
     if(SUCCEEDED(hr)&&(count<0||count>65536||size<0||size>65536||(count>0&&size<1))){found.result=E_INVALIDARG;found.stage=L"GetNumberOfCapabilities";return found;}
     if(FAILED(hr)&&hr!=E_NOTIMPL&&hr!=E_NOINTERFACE){found.result=hr;found.stage=L"GetNumberOfCapabilities";return found;}
     if(SUCCEEDED(hr)){
         std::vector<BYTE> bytes(size);size_t allocated=0;
         for(int i=0;i<count;++i){
             AM_MEDIA_TYPE* raw=nullptr;std::fill(bytes.begin(),bytes.end(),0);
-            const auto result=config->GetStreamCaps(i,&raw,bytes.data());auto media=ownCaptureType(raw);++found.advertised;
+            const auto result=guardDriverOutput(&raw, [&](auto out) { return config->GetStreamCaps(i,out,bytes.data()); });auto media=ownCaptureType(raw);++found.advertised;
+            if(result==kDriverQueryFault){++found.failed;found.result=result;break;}
             if(FAILED(result)||!media){++found.failed;found.result=FAILED(result)?result:E_POINTER;continue;}
             const auto header=captureVideoHeader(*media);
             if(!header.bitmap){++found.rejected;continue;}
@@ -116,14 +137,14 @@ inline CaptureNativeCapabilities discoverCaptureTypes(IAMStreamConfig* config,IP
     }
     // Explicitly unsupported/empty capability lists and entirely unusable lists.
     // Access denied/device-busy failures above do not become fictitious success.
-    if(found.types.empty()&&pin){
+    if(found.types.empty()&&pin&&found.result!=kDriverQueryFault){
         const auto previousStage=found.stage;const auto previousFailures=found.failed;
         found.fallback=true;found.stage=L"EnumMediaTypes";ComPtr<IEnumMediaTypes> enumerator;
-        hr=pin->EnumMediaTypes(&enumerator);
-        if(FAILED(hr)){found.result=hr;return found;}
+        hr=guardDriverOutput(enumerator.GetAddressOf(), [&](auto out) { return pin->EnumMediaTypes(out); });
+        if(FAILED(hr)||!enumerator){found.result=FAILED(hr)?hr:E_POINTER;return found;}
         size_t allocated=0;
         int i=0;
-        for(;i<65536;++i){AM_MEDIA_TYPE* raw=nullptr;hr=enumerator->Next(1,&raw,nullptr);auto media=ownCaptureType(raw);
+        for(;i<65536;++i){AM_MEDIA_TYPE* raw=nullptr;hr=guardDriverOutput(&raw, [&](auto out) { return enumerator->Next(1,out,nullptr); });auto media=ownCaptureType(raw);
             if(hr==S_FALSE)break;
             if(FAILED(hr)||!media){found.result=FAILED(hr)?hr:E_POINTER;++found.failed;break;}
             ++found.advertised;

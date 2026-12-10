@@ -405,6 +405,9 @@ struct QmlPlayerBridge::Impl {
     // --- capture connection (P4-e) ---
     struct CaptureQuery { int kind = 0; std::wstring device,requestedResolution; std::vector<source::CaptureDevice> video, audio; std::vector<source::CaptureFormat> formats;source::CaptureFormatQueryInfo info; bool virtualAudioInstalled=false; };
     std::future<CaptureQuery> captureQuery;
+    struct CaptureAudioProbe { std::wstring path; bool audio; uint64_t generation; unsigned channels; };
+    std::future<CaptureAudioProbe> captureAudioProbe;
+    uint64_t captureDeviceListGeneration = 0;
     std::optional<std::pair<int,std::wstring>> captureNextQuery;
     bool captureBusy = false, captureListed = false, captureResumePending = false;
     bool captureDriverSettingsOpen = false;

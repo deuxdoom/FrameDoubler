@@ -32,6 +32,7 @@ struct CaptureDevice {
     bool wasapi=false; // Audio only: path is a Windows endpoint ID.
     bool virtualSpeaker=false;
     unsigned surroundChannelCounts=0;
+    bool surroundQueried=false;
     int audioMode() const {
         return virtualSpeaker ? kCaptureAudioVirtualSpeaker : wasapi ? kCaptureAudioWasapi : 0;
     }
@@ -54,6 +55,7 @@ class CaptureCardSource final:public IFrameSource {
 public:
     CaptureCardSource();~CaptureCardSource()override;
     static std::vector<CaptureDevice> deviceDetails(bool audio=false,bool probePcmChannels=false);
+    static unsigned probeSurroundChannelCounts(std::wstring_view path, bool audio);
     static std::vector<std::wstring> devices(bool audio=false);
     using DeviceParentLookup = std::wstring (*)(std::wstring_view);
     static std::optional<int> recommendPnpCaptureAudio(std::wstring_view videoPath,

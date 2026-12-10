@@ -16,7 +16,7 @@
 namespace framedoubler::ui {
 // --- capture dialog ----------------------------------------------------------
 static std::vector<source::CaptureDevice> captureAudioDeviceDetails() {
-    auto devices = source::CaptureCardSource::deviceDetails(true,true);
+    auto devices = source::CaptureCardSource::deviceDetails(true);
     std::erase_if(devices, [](const auto& device){return device.wasapi||device.virtualSpeaker;});
     return devices;
 }
@@ -473,7 +473,7 @@ void QmlPlayerBridge::queryCapture(int kind, std::wstring device) {
         if(FAILED(initialized)){q.info.code=initialized;q.info.stage=L"COM initialization";return q;}
         try {
             if (kind == 0 || kind == 2) {
-                q.video = source::CaptureCardSource::deviceDetails(false,true);
+                q.video = source::CaptureCardSource::deviceDetails();
                 q.audio = captureAudioDeviceDetails();
                 if (kind == 0) q.virtualAudioInstalled = !source::WasapiAudioInput::devices(true,true).empty();
             }
@@ -494,8 +494,62 @@ void QmlPlayerBridge::queryCapture(int kind, std::wstring device) {
     }
     emit captureChanged();
 }
+void QmlPlayerBridge::tickCaptureAudioProbe() {
+    auto& i = *impl_;
+    if (i.captureAudioProbe.valid()) {
+        if (i.captureAudioProbe.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        const auto result = i.captureAudioProbe.get();
+        if (result.generation != i.captureDeviceListGeneration) return;
+        auto& devices = result.audio ? i.captureAudio : i.captureVideo;
+        const auto device = std::find_if(devices.begin(), devices.end(), [&](const auto& d) { return d.path == result.path; });
+        if (device != devices.end()) {
+            device->surroundChannelCounts = result.channels;
+            device->surroundQueried = true;
+            if (!result.audio && result.channels) device->hasEmbeddedAudio = true;
+            emit captureChanged();
+        }
+        return;
+    }
+    if (!i.captureListed || i.captureBusy || i.captureDriverSettingsOpen || i.captureAutoConnect ||
+        i.openingSource || i.snapshot.capture || i.captureAudioMissing) return;
+
+    source::CaptureDevice* selected = nullptr;
+    const bool audio = i.captureAudioChoice >= 0;
+    if (audio && size_t(i.captureAudioChoice) < i.captureAudio.size())
+        selected = &i.captureAudio[size_t(i.captureAudioChoice)];
+    else if (i.captureAudioChoice == source::kCaptureAudioFromVideoDevice) {
+        const auto device = std::find_if(i.captureVideo.begin(), i.captureVideo.end(),
+            [&](const auto& d) { return d.path == i.captureDevice; });
+        if (device != i.captureVideo.end()) selected = &*device;
+    }
+    if (!selected || selected->surroundQueried || selected->path.empty() || source::decklink::isPath(selected->path)) return;
+
+    Impl::CaptureAudioProbe probe{selected->path, audio, i.captureDeviceListGeneration, 0};
+    std::packaged_task<Impl::CaptureAudioProbe()> query([probe = std::move(probe)]() mutable {
+        const auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (SUCCEEDED(com)) {
+            try {
+                probe.channels = source::CaptureCardSource::probeSurroundChannelCounts(probe.path, probe.audio);
+            } catch (...) {
+                log::warn("capture-query", "DirectShow surround layout query failed");
+            }
+            CoUninitialize();
+        }
+        return probe;
+    });
+    i.captureAudioProbe = query.get_future();
+    try {
+        std::thread(std::move(query)).detach();
+    } catch (const std::system_error& error) {
+        i.captureAudioProbe = {};
+        selected->surroundQueried = true;
+        log::warn("capture-query", error.what());
+    }
+}
+
 void QmlPlayerBridge::tickCapture() {
     auto& i = *impl_;
+    tickCaptureAudioProbe();
     if (!i.captureBusy) return;
     if (i.captureQuery.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         if (!i.captureQueryTimedOut && std::chrono::steady_clock::now() - i.captureQueryStarted >= std::chrono::seconds(12)) {
@@ -523,6 +577,7 @@ void QmlPlayerBridge::tickCapture() {
     if (q.kind == 0 || q.kind == 2) {
         i.captureVideo = std::move(q.video);
         i.captureAudio = std::move(q.audio);
+        ++i.captureDeviceListGeneration;
         if (q.kind == 0) i.captureVirtualAudioInstalled = q.virtualAudioInstalled;
         i.captureListed = true;
     }

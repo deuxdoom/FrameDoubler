@@ -361,15 +361,15 @@ std::wstring monikerPath(IMoniker* moniker){
     return {};
 }
 bool audioOutputPin(IPin* pin){
-    if(!pin)return false;PIN_DIRECTION direction{};if(FAILED(pin->QueryDirection(&direction))||direction!=PINDIR_OUTPUT)return false;
+    if(!pin)return false;PIN_DIRECTION direction{};if(FAILED(dshow::guardDriverQuery([&] { return pin->QueryDirection(&direction); }))||direction!=PINDIR_OUTPUT)return false;
     ComPtr<IAMStreamConfig> config;
-    if(SUCCEEDED(pin->QueryInterface(IID_PPV_ARGS(&config)))){
-        AM_MEDIA_TYPE* type=nullptr;const auto hr=config->GetFormat(&type);
+    if(SUCCEEDED(dshow::guardDriverOutput(config.GetAddressOf(), [&](auto out) { return pin->QueryInterface(IID_PPV_ARGS(out)); }))&&config){
+        AM_MEDIA_TYPE* type=nullptr;const auto hr=dshow::guardDriverOutput(&type, [&](auto out) { return config->GetFormat(out); });
         const bool audio=SUCCEEDED(hr)&&type&&type->majortype==MEDIATYPE_Audio;
         if(type)freeType(type);if(audio)return true;
     }
-    ComPtr<IEnumMediaTypes> types;if(FAILED(pin->EnumMediaTypes(&types)))return false;
-    for(;;){AM_MEDIA_TYPE* type=nullptr;const HRESULT hr=types->Next(1,&type,nullptr);if(hr!=S_OK||!type)break;const bool audio=type->majortype==MEDIATYPE_Audio;freeType(type);if(audio)return true;}
+    ComPtr<IEnumMediaTypes> types;if(FAILED(dshow::guardDriverOutput(types.GetAddressOf(), [&](auto out) { return pin->EnumMediaTypes(out); }))||!types)return false;
+    for(;;){AM_MEDIA_TYPE* type=nullptr;const HRESULT hr=dshow::guardDriverOutput(&type, [&](auto out) { return types->Next(1,out,nullptr); });if(hr!=S_OK||!type)break;const bool audio=type->majortype==MEDIATYPE_Audio;freeType(type);if(audio)return true;}
     return false;
 }
 bool audioPcm(const AM_MEDIA_TYPE& type,sink::WavePcmFormat& pcm){
@@ -382,30 +382,31 @@ constexpr auto kCaptureAudioUnavailable=L"采集卡音频启动失败，画面�
 std::vector<dshow::OwnedCaptureType> audioPinTypes(IPin* pin,bool includeCaps){
     std::vector<dshow::OwnedCaptureType> result;
     ComPtr<IAMStreamConfig> config;
-    if(SUCCEEDED(pin->QueryInterface(IID_PPV_ARGS(&config)))){
+    if(SUCCEEDED(dshow::guardDriverOutput(config.GetAddressOf(), [&](auto out) { return pin->QueryInterface(IID_PPV_ARGS(out)); }))&&config){
         AM_MEDIA_TYPE* raw=nullptr;
-        const auto currentHr=config->GetFormat(&raw);
+        const auto currentHr=dshow::guardDriverOutput(&raw, [&](auto out) { return config->GetFormat(out); });
         auto current=dshow::ownCaptureType(raw);
         if(SUCCEEDED(currentHr)&&current){
             if(includeCaps&&current->majortype==MEDIATYPE_Video)return result;
             result.push_back(std::move(current));
         }
         int count=0,size=0;
-        if(includeCaps&&config->GetNumberOfCapabilities(&count,&size)==S_OK&&count>0&&count<=65536&&size>0&&size<=65536){
+        if(includeCaps&&dshow::guardDriverQuery([&] { return config->GetNumberOfCapabilities(&count,&size); })==S_OK&&count>0&&count<=65536&&size>0&&size<=65536){
             std::vector<BYTE> buffer(size);
             for(int index=0;index<count;++index){
                 raw=nullptr;
-                const auto hr=config->GetStreamCaps(index,&raw,buffer.data());
+                const auto hr=dshow::guardDriverOutput(&raw, [&](auto out) { return config->GetStreamCaps(index,out,buffer.data()); });
+                if(hr==dshow::kDriverQueryFault)break;
                 auto type=dshow::ownCaptureType(raw);
                 if(hr==S_OK&&type&&type->majortype==MEDIATYPE_Audio)result.push_back(std::move(type));
             }
         }
     }
     ComPtr<IEnumMediaTypes> types;
-    if(SUCCEEDED(pin->EnumMediaTypes(&types))){
+    if(SUCCEEDED(dshow::guardDriverOutput(types.GetAddressOf(), [&](auto out) { return pin->EnumMediaTypes(out); }))&&types){
         for(;;){
             AM_MEDIA_TYPE* raw=nullptr;
-            const auto hr=types->Next(1,&raw,nullptr);
+            const auto hr=dshow::guardDriverOutput(&raw, [&](auto out) { return types->Next(1,out,nullptr); });
             auto type=dshow::ownCaptureType(raw);
             if(hr!=S_OK||!type)break;
             result.push_back(std::move(type));
@@ -421,10 +422,10 @@ struct PcmPinFormat {
 std::vector<PcmPinFormat> surroundPcmFormats(IBaseFilter* filter){
     std::vector<PcmPinFormat> formats;
     ComPtr<IEnumPins> pins;
-    if(!filter||FAILED(filter->EnumPins(&pins)))return formats;
-    for(ComPtr<IPin> pin;pins->Next(1,&pin,nullptr)==S_OK;pin.Reset()){
+    if(!filter||FAILED(dshow::guardDriverOutput(pins.GetAddressOf(), [&](auto out) { return filter->EnumPins(out); }))||!pins)return formats;
+    for(ComPtr<IPin> pin;dshow::guardDriverOutput(pin.GetAddressOf(), [&](auto out) { return pins->Next(1,out,nullptr); })==S_OK&&pin;pin.Reset()){
         PIN_DIRECTION direction{};
-        if(FAILED(pin->QueryDirection(&direction))||direction!=PINDIR_OUTPUT)continue;
+        if(FAILED(dshow::guardDriverQuery([&] { return pin->QueryDirection(&direction); }))||direction!=PINDIR_OUTPUT)continue;
         for(auto& type:audioPinTypes(pin.Get(),true)){
             sink::WavePcmFormat pcm;
             if(!audioPcm(*type,pcm))continue;
@@ -455,24 +456,31 @@ void keepWidestAudioPin(ComPtr<IPin>& best,unsigned& bestChannels,const ComPtr<I
     const unsigned channels=maxPcmChannels(candidate.Get());
     if(!best||channels>bestChannels){best=candidate;bestChannels=channels;}
 }
-HRESULT findAudioOutputPin(IBaseFilter* filter,ComPtr<IPin>& result){
-    result.Reset();if(!filter)return E_POINTER;ComPtr<IEnumPins> pins;HRESULT hr=filter->EnumPins(&pins);if(FAILED(hr))return hr;
+HRESULT findAudioOutputPin(IBaseFilter* filter,ComPtr<IPin>& result,bool chooseWidest=true){
+    result.Reset();if(!filter)return E_POINTER;ComPtr<IEnumPins> pins;HRESULT hr=dshow::guardDriverOutput(pins.GetAddressOf(), [&](auto out) { return filter->EnumPins(out); });if(FAILED(hr)||!pins)return FAILED(hr)?hr:E_POINTER;
     ComPtr<IPin> fallback,capture;unsigned fallbackChannels=0,captureChannels=0;
-    for(;;){ComPtr<IPin> pin;hr=pins->Next(1,&pin,nullptr);if(hr!=S_OK)break;if(!audioOutputPin(pin.Get()))continue;
+    for(;;){ComPtr<IPin> pin;hr=dshow::guardDriverOutput(pin.GetAddressOf(), [&](auto out) { return pins->Next(1,out,nullptr); });if(hr!=S_OK)break;if(!audioOutputPin(pin.Get()))continue;
+        if(!chooseWidest){result=pin;return S_OK;}
         keepWidestAudioPin(fallback,fallbackChannels,pin);
         // Prefer a pin explicitly classified as capture, but accept a driver
         // that omits the category and exposes only an audio output pin.
-        ComPtr<IKsPropertySet> properties;if(SUCCEEDED(pin.As(&properties))){GUID category{};DWORD returned=0;
-            if(SUCCEEDED(properties->Get(AMPROPSETID_Pin,AMPROPERTY_PIN_CATEGORY,nullptr,0,&category,sizeof(category),&returned))&&category==PIN_CATEGORY_CAPTURE)
+        ComPtr<IKsPropertySet> properties;if(SUCCEEDED(dshow::guardDriverOutput(properties.GetAddressOf(), [&](auto out) { return pin->QueryInterface(IID_PPV_ARGS(out)); }))&&properties){GUID category{};DWORD returned=0;
+            if(SUCCEEDED(dshow::guardDriverQuery([&] { return properties->Get(AMPROPSETID_Pin,AMPROPERTY_PIN_CATEGORY,nullptr,0,&category,sizeof(category),&returned); }))&&category==PIN_CATEGORY_CAPTURE)
                 keepWidestAudioPin(capture,captureChannels,pin);}
     }
     if(capture){result=capture;return S_OK;}
     if(fallback){result=fallback;return S_OK;}return VFW_E_NOT_FOUND;
 }
 std::vector<ComPtr<IMoniker>> monikers(bool audio){std::vector<ComPtr<IMoniker>> out;ComPtr<ICreateDevEnum> de;ComPtr<IEnumMoniker> en;if(FAILED(CoCreateInstance(CLSID_SystemDeviceEnum,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&de)))||de->CreateClassEnumerator(audio?CLSID_AudioInputDeviceCategory:CLSID_VideoInputDeviceCategory,&en,0)!=S_OK)return out;for(;;){ComPtr<IMoniker> m;if(en->Next(1,&m,nullptr)!=S_OK)break;out.push_back(m);}return out;}
-bool bind(unsigned index,bool audio,ComPtr<IBaseFilter>& filter){auto list=monikers(audio);return index<list.size()&&SUCCEEDED(list[index]->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&filter)));}
+HRESULT bindCaptureFilter(IMoniker* moniker, ComPtr<IBaseFilter>& filter) {
+    const auto hr = dshow::guardDriverOutput(filter.ReleaseAndGetAddressOf(), [&](auto out) {
+        return moniker->BindToObject(nullptr, nullptr, IID_PPV_ARGS(out));
+    });
+    return SUCCEEDED(hr) && !filter ? E_POINTER : hr;
+}
+bool bind(unsigned index,bool audio,ComPtr<IBaseFilter>& filter){auto list=monikers(audio);return index<list.size()&&SUCCEEDED(bindCaptureFilter(list[index].Get(),filter));}
 bool bindPath(std::wstring_view wanted,bool audio,ComPtr<IBaseFilter>& filter){
-    if(wanted.empty())return false;for(auto& moniker:monikers(audio))if(monikerPath(moniker.Get())==wanted)return SUCCEEDED(moniker->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&filter)));return false;
+    if(wanted.empty())return false;for(auto& moniker:monikers(audio))if(monikerPath(moniker.Get())==wanted)return SUCCEEDED(bindCaptureFilter(moniker.Get(),filter));return false;
 }
 
 bool audioInputPresent(std::wstring_view path){
@@ -512,14 +520,14 @@ bool videoConfiguration(ComPtr<IGraphBuilder>& g,ComPtr<ICaptureGraphBuilder2>& 
 bool configuration(unsigned device,ComPtr<IGraphBuilder>& g,ComPtr<ICaptureGraphBuilder2>& b,ComPtr<IBaseFilter>& f,ComPtr<IAMStreamConfig>& c,HRESULT* status=nullptr){
     if(!createConfiguration(g,b,status))return false;
     const auto list=monikers(false);
-    const HRESULT hr=device<list.size()?list[device]->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&f)):VFW_E_NOT_FOUND;
+    const HRESULT hr=device<list.size()?bindCaptureFilter(list[device].Get(),f):VFW_E_NOT_FOUND;
     if(FAILED(hr)){if(status)*status=hr;return false;}
     return videoConfiguration(g,b,f,c,status);
 }
 bool configuration(std::wstring_view path,ComPtr<IGraphBuilder>& g,ComPtr<ICaptureGraphBuilder2>& b,ComPtr<IBaseFilter>& f,ComPtr<IAMStreamConfig>& c,HRESULT* status=nullptr){
     if(!createConfiguration(g,b,status))return false;
     HRESULT hr=VFW_E_NOT_FOUND;
-    for(auto& moniker:monikers(false))if(monikerPath(moniker.Get())==path){hr=moniker->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&f));break;}
+    for(auto& moniker:monikers(false))if(monikerPath(moniker.Get())==path){hr=bindCaptureFilter(moniker.Get(),f);break;}
     if(FAILED(hr)){if(status)*status=hr;return false;}
     return videoConfiguration(g,b,f,c,status);
 }
@@ -1216,6 +1224,18 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
 CaptureCardSource::CaptureCardSource():p_(std::make_unique<Impl>()){}
 HANDLE CaptureCardSource::frameEvent()const{return p_->frameEvent;}
 CaptureCardSource::~CaptureCardSource(){close();if(p_->frameEvent){CloseHandle(p_->frameEvent);p_->frameEvent=nullptr;}}
+static unsigned surroundChannelCounts(IBaseFilter* filter, std::wstring_view path) {
+    unsigned channels = 0;
+    for (const auto& format : surroundPcmFormats(filter)) channels |= 1u << format.pcm.layout.channels;
+    log::info("capture-audio-capabilities", std::format("pathTag={} channels6={} channels8={}",
+        pathTag(path), bool(channels & (1u << 6)), bool(channels & (1u << 8))));
+    return channels;
+}
+unsigned CaptureCardSource::probeSurroundChannelCounts(std::wstring_view path, bool audio) {
+    if (path.empty() || decklink::isPath(path)) return 0;
+    ComPtr<IBaseFilter> filter;
+    return bindPath(path, audio, filter) ? surroundChannelCounts(filter.Get(), path) : 0;
+}
 std::vector<CaptureDevice> CaptureCardSource::deviceDetails(bool audio,bool probePcmChannels){
     std::vector<CaptureDevice> result;
     for(auto& moniker:monikers(audio)){
@@ -1224,16 +1244,16 @@ std::vector<CaptureDevice> CaptureCardSource::deviceDetails(bool audio,bool prob
         device.path=monikerPath(moniker.Get());
         if(!audio||probePcmChannels){
             ComPtr<IBaseFilter> filter;
-            if(SUCCEEDED(moniker->BindToObject(nullptr,nullptr,IID_PPV_ARGS(&filter)))){
+            if(SUCCEEDED(bindCaptureFilter(moniker.Get(),filter))){
                 ComPtr<IPin> audioPin;
-                if(!audio)device.hasEmbeddedAudio=SUCCEEDED(findAudioOutputPin(filter.Get(),audioPin));
+                if(!audio)device.hasEmbeddedAudio=SUCCEEDED(findAudioOutputPin(filter.Get(),audioPin,false));
                 if(probePcmChannels){
-                    for(const auto& format:surroundPcmFormats(filter.Get()))device.surroundChannelCounts|=1u<<format.pcm.layout.channels;
+                    device.surroundChannelCounts=surroundChannelCounts(filter.Get(),device.path);
                     if(!audio&&device.surroundChannelCounts)device.hasEmbeddedAudio=true;
-                    log::info("capture-audio-capabilities",std::format("pathTag={} channels6={} channels8={}",pathTag(device.path),bool(device.surroundChannelCounts&(1u<<6)),bool(device.surroundChannelCounts&(1u<<8))));
                 }
             }
         }
+        device.surroundQueried=probePcmChannels;
         result.push_back(std::move(device));
     }
     if(!audio)for(auto& device:decklink::devices())result.push_back({std::move(device.name),std::move(device.path),true,false});
@@ -1395,7 +1415,7 @@ std::vector<CaptureFormat> enumerateFormats(IAMStreamConfig* config,bool preferD
     ComPtr<IAMVideoControl> control;if(device)device->QueryInterface(IID_PPV_ARGS(&control));
     if(!control&&pin)pin->QueryInterface(IID_PPV_ARGS(&control));
     std::wstring currentKey;
-    if(preferDriverCurrent&&config){AM_MEDIA_TYPE* raw=nullptr;const auto hr=config->GetFormat(&raw);auto current=dshow::ownCaptureType(raw);
+    if(preferDriverCurrent&&config){AM_MEDIA_TYPE* raw=nullptr;const auto hr=dshow::guardDriverOutput(&raw, [&](auto out) { return config->GetFormat(out); });auto current=dshow::ownCaptureType(raw);
         if(SUCCEEDED(hr)&&current)currentKey=captureFormatIdentity(*current);
         log::info("capture-default-format",std::format("GetFormat hr=0x{:08X} key={} configurationOnly=1 notSignalDetection=1",uint32_t(hr),narrowForLog(currentKey)));}
     std::unordered_set<std::wstring> keys;
