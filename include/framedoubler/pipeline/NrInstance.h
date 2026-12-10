@@ -72,6 +72,7 @@ public:
     // for this layer, exactly like the original single-layer aliasing path.
     bool inputIsBorrowed() const { return inputIsBorrowed_; }
     bool halfSizeInput() const { return fullWidth() == 2 * width() && fullHeight() == 2 * height(); }
+    bool threeToTwoInput() const { return 2 * fullWidth() == 3 * width() && 2 * fullHeight() == 3 * height(); }
     uint32_t width() const { return width_; }
     uint32_t height() const { return height_; }
 

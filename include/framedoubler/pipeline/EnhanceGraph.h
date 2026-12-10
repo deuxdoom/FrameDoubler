@@ -918,6 +918,7 @@ private:
     void prepareAmpereFgSpoof(HMODULE module);
     bool ampereSpoofed_ = false;
     bool createComputePasses();
+    ComputePass& nrDownsampleEncodePass(const NrInstance&);
 
     gfx::D3D12DeviceContext& context_;
     gfx::CommandSlotRing* ring_;
@@ -1019,7 +1020,7 @@ private:
     bool srResolveSrgb_ = false; // Sampling the SDR SR result decodes sRGB before filtering.
     ComputePass firstSrRestorePass_;
     ComputePass residualPass_,stackProtectionPass_,flowAdaptPass_;
-    ComputePass downsampleEncodePass_,downsampleEncode2xPass_;
+    ComputePass downsampleEncodePass_,downsampleEncode2xPass_,downsampleEncode3To2Pass_;
     ComputePass flowRefinePass_,flowFillPass_,fgFlowAdaptPass_;
     // Stage-5 output stabiliser (anti-flicker). Constructed only when the
     // setting is non-zero; a default (0) session never allocates it and the

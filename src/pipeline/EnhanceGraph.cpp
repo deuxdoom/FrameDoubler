@@ -2396,6 +2396,13 @@ void EnhanceGraph::setNrReuseLevel(unsigned level)
             nrReuseScheduler_.level(),NrReuseScheduler::framesPerReuse(nrReuseScheduler_.level()),previous));
 }
 
+ComputePass& EnhanceGraph::nrDownsampleEncodePass(const NrInstance& layer)
+{
+    if(layer.halfSizeInput())return downsampleEncode2xPass_;
+    if(layer.threeToTwoInput()&&downsampleEncode3To2Pass_.pso)return downsampleEncode3To2Pass_;
+    return downsampleEncodePass_;
+}
+
 bool EnhanceGraph::createComputePasses()
 {
     std::vector<uint8_t> cs;
@@ -2404,12 +2411,20 @@ bool EnhanceGraph::createComputePasses()
     for(auto& instance:additionalColorInstances_)if(instance&&!instance->createPass(context_.device()))return false;
     for(auto& instance:nodeColorInstances_)if(instance&&!instance->createPass(context_.device()))return false;
     const UINT layerSlots=UINT(nrInstances_.size());
+    bool triedThreeToTwo=false;
     for(const auto& layer:nrInstances_){
         if(layer->inputIsBorrowed())continue;
-        const bool half=layer->halfSizeInput();
-        auto& pass=half?downsampleEncode2xPass_:downsampleEncodePass_;
-        if(!pass.pso&&(!pass.loadShader(half?"NrDownsampleEncode2x.dxil":"NrDownsampleEncode.dxil",cs)||
-                       !pass.create(context_.device(),cs,3*layerSlots,1,2)))return false;
+        if(layer->threeToTwoInput()&&!triedThreeToTwo&&!downsampleEncode3To2Pass_.pso){
+            triedThreeToTwo=true;
+            auto& pass=downsampleEncode3To2Pass_;
+            if(!pass.loadShader("NrDownsampleEncode3To2.dxil",cs)||!pass.create(context_.device(),cs,3*layerSlots,1,2)){
+                pass={};
+                log::warn("nr-downsample","3:2 shader unavailable; using the generic shader");
+            }
+        }
+        auto& pass=nrDownsampleEncodePass(*layer);
+        if(!pass.pso&&(!pass.loadShader(layer->halfSizeInput()?"NrDownsampleEncode2x.dxil":"NrDownsampleEncode.dxil",cs)||
+                      !pass.create(context_.device(),cs,3*layerSlots,1,2)))return false;
     }
     // The residual composite runs once per layer: layer 0 uses the fixed slots
     // (base, NR input, decoded output), later layers get a three-slot group each.
@@ -2551,7 +2566,7 @@ bool EnhanceGraph::createViews()
     for(size_t layerIndex=0;layerIndex<nrInstances_.size();++layerIndex){
         const auto& layer=nrInstances_[layerIndex];
         if(layer->inputIsBorrowed())continue;
-        auto& pass=layer->halfSizeInput()?downsampleEncode2xPass_:downsampleEncodePass_;
+        auto& pass=nrDownsampleEncodePass(*layer);
         const UINT layers=UINT(nrInstances_.size()),k=UINT(layerIndex);
         stagedSrv(nrLayerBase(layerIndex),DXGI_FORMAT_R16G16B16A16_FLOAT,pass,k);
         makeUav(context_.device(),layer->input(),DXGI_FORMAT_R16G16B16A16_FLOAT,cpu(pass,layers+2*k));
@@ -4066,7 +4081,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
                 list->Dispatch((nrW+15)/16,(nrH+15)/16,1);
             }else{
                 tracker_.transition(list,layer->input(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                auto& pass=layer->halfSizeInput()?downsampleEncode2xPass_:downsampleEncodePass_;
+                auto& pass=nrDownsampleEncodePass(*layer);
                 recordLanczos2Reduce(list,pass,layer->fullWidth(),layer->fullHeight(),nrW,nrH,hdr,k,layers+2*k);
                 tracker_.uavBarrier(list,layer->input());
                 tracker_.transition(list,layer->input(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -4918,7 +4933,8 @@ void EnhanceGraph::shutdown()
     decPass_ = ComputePass{};
     rgbPass_={};rgbTex_.Reset();
     for(unsigned i=0;i<2;++i){if(upRgb_[i]&&mappedRgb_[i])upRgb_[i]->Unmap(0,nullptr);mappedRgb_[i]=nullptr;upRgb_[i].Reset();}
-    downsampleEncodePass_={};downsampleEncode2xPass_={};residualPass_={};stackProtectionPass_={};flowAdaptPass_={};
+    downsampleEncodePass_={};downsampleEncode2xPass_={};downsampleEncode3To2Pass_={};
+    residualPass_={};stackProtectionPass_={};flowAdaptPass_={};
     for(auto& layer:nrInstances_)layer->close();
     nrInstances_.clear();
     for(auto& layer:nrAutoPool_)layer.reset();nrAutoLevel_=0;nrAutoPoolReady_=nrAutoResetPending_=false;

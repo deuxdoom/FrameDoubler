@@ -12,11 +12,19 @@
 groupshared float4 linearTile[22][23];
 groupshared float4 horizontalTile[22][9];
 #else
-static const uint2 TileCapacity = uint2(48, 32);
-groupshared float4 linearTile[32][49];
-groupshared float4 horizontalTile[32][9];
-groupshared float horizontalWeights[8][48];
-groupshared float verticalWeights[8][32];
+#ifdef FRAMEDOUBLER_REDUCE_3_TO_2
+// Eight outputs at 3:2 need at most 16 source samples per axis.
+static const uint TileWidth = 16;
+static const uint TileHeight = 16;
+#else
+static const uint TileWidth = 48;
+static const uint TileHeight = 32;
+#endif
+static const uint2 TileCapacity = uint2(TileWidth, TileHeight);
+groupshared float4 linearTile[TileHeight][TileWidth + 1];
+groupshared float4 horizontalTile[TileHeight][9];
+groupshared float horizontalWeights[8][TileWidth];
+groupshared float verticalWeights[8][TileHeight];
 
 struct FilterSpan {
     float center;
