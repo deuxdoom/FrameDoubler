@@ -11,6 +11,7 @@
 class QLockFile;
 class QSaveFile;
 class QTemporaryDir;
+class QThread;
 
 namespace framedoubler::ui {
 
@@ -38,6 +39,7 @@ struct ModelAsset {
     bool verifyExisting = false;
     std::span<const ModelSource> fallbacks{};
     bool allowAdditionalFiles = false;
+    bool ownedDirectory = false;
 };
 
 class ModelAssets final : public QObject {
@@ -52,7 +54,7 @@ public:
     qint64 received() const { return received_; }
     bool downloading() const { return bool(lock_); }
     QString status() const { return status_; }
-    void download();
+    void download(bool replaceExisting = false);
     void cancel();
     bool remove(const ModelAsset& asset);
 
@@ -69,6 +71,7 @@ private:
     void retry(QString reason);
     void clearReply();
     void installDirectory();
+    void commitDirectory();
     void readFile();
     void finishFile();
     void extractArchive();
@@ -80,11 +83,13 @@ private:
     QNetworkAccessManager network_;
     QNetworkReply* reply_ = nullptr;
     QProcess extract_;
+    std::unique_ptr<QThread> verification_;
     std::unique_ptr<QLockFile> lock_;
     std::unique_ptr<QTemporaryDir> stage_, transfer_;
     std::unique_ptr<QSaveFile> file_;
     QCryptographicHash hash_{QCryptographicHash::Sha256};
     bool installed_ = false, cancelled_ = false;
+    bool replaceExisting_ = false;
     size_t asset_ = 0, source_ = 0, member_ = 0;
     qint64 expectedBytes_ = 0, sourceBytes_ = 0, verifiedBytes_ = 0;
     const char* expectedSha_ = "";

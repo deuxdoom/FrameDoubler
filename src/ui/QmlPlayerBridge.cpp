@@ -1,6 +1,7 @@
 // QML bridge: Core responsibilities.
 #include "QmlPlayerBridge_p.h"
 #include "GameCover.h"
+#include "GameSubAssets.h"
 #include "framedoubler/sink/AudioGain.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/ui/NvidiaVrrProfileController.h"
@@ -12,6 +13,14 @@ namespace framedoubler::ui {
 
 QString QmlPlayerBridge::appName() const { return QString::fromLatin1(brand::kProductName); }
 QString QmlPlayerBridge::version() const { return QStringLiteral(FRAMEDOUBLER_DISPLAY_VERSION); }
+
+QObject* QmlPlayerBridge::gameSubAssets() {
+    if (!gameSubAssets_) {
+        gameSubAssets_ = new GameSubAssets(QString::fromStdWString(impl_->dataDir.wstring()),
+                                           QUrl(QString::fromLatin1(brand::kGameSubCatalogUrl)), this);
+    }
+    return gameSubAssets_;
+}
 
 QString QmlPlayerBridge::formatMarkdown(const QString& markdown, const QFont& font) const {
     if (markdown.isEmpty()) return {};

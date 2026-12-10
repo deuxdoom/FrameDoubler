@@ -10,6 +10,7 @@
 #include <QSaveFile>
 #include <QStorageInfo>
 #include <QTemporaryDir>
+#include <QThread>
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -78,6 +79,16 @@ bool regularPath(const QString& path, bool directory) {
         && bool(attributes & FILE_ATTRIBUTE_DIRECTORY) == directory;
 }
 
+bool regularTree(const QString& path) {
+    if (!regularPath(path, true)) return false;
+    const QDir dir(path);
+    for (const auto& entry : dir.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) {
+        if (entry.isDir() ? !regularTree(entry.absoluteFilePath()) : !regularPath(entry.absoluteFilePath(), false))
+            return false;
+    }
+    return true;
+}
+
 bool verifyFile(const QString& path, qint64 bytes, const char* sha256, bool contents) {
     if (!regularPath(path, false) || (bytes >= 0 && QFileInfo(path).size() != bytes)) return false;
     if (!contents) return true;
@@ -95,6 +106,7 @@ bool verifyMembers(const QString& directory, const ModelAsset& asset, bool conte
         dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).size()
         != qsizetype(asset.members.size())) return false;
     return std::ranges::all_of(asset.members, [&](const ModelFile& file) {
+        if (asset.ownedDirectory && contents && QThread::currentThread()->isInterruptionRequested()) return false;
         const auto name = QString::fromLatin1(file.name);
         for (auto parent = name.lastIndexOf(u'/'); parent >= 0; parent = name.lastIndexOf(u'/', parent - 1)) {
             if (!parent || !regularPath(dir.filePath(name.left(parent)), true)) return false;
@@ -132,6 +144,10 @@ ModelAssets::~ModelAssets() {
         extract_.kill();
         extract_.waitForFinished(1500);
     }
+    if (verification_) {
+        verification_->requestInterruption();
+        verification_->wait();
+    }
 }
 
 bool ModelAssets::setAssets(std::span<const ModelAsset> assets) {
@@ -163,10 +179,11 @@ qint64 ModelAssets::totalBytes() const {
     return result;
 }
 
-void ModelAssets::download() {
+void ModelAssets::download(bool replaceExisting) {
     if (downloading() || extract_.state() != QProcess::NotRunning) return;
     const QDir root(root_);
-    if (!root.mkpath(QStringLiteral("."))) {
+    if (!root.mkpath(QStringLiteral(".")) ||
+        (std::ranges::any_of(assets_, &ModelAsset::ownedDirectory) && !regularPath(root_, true))) {
         finish(tr("无法创建模型下载目录"));
         return;
     }
@@ -177,7 +194,7 @@ void ModelAssets::download() {
     }
     qint64 required = 0;
     for (const auto& asset : assets_) {
-        if (verify(root_, asset, asset.verifyExisting)) continue;
+        if (!replaceExisting && verify(root_, asset, asset.verifyExisting)) continue;
         qint64 archiveBytes = asset.bytes;
         for (const auto& source : asset.fallbacks) archiveBytes = std::max(archiveBytes, source.bytes);
         required += archiveBytes;
@@ -195,13 +212,14 @@ void ModelAssets::download() {
         return;
     }
     cancelled_ = false;
+    replaceExisting_ = replaceExisting;
     asset_ = 0;
     complete_ = received_ = 0;
     next();
 }
 
 void ModelAssets::next() {
-    while (asset_ < assets_.size() && verify(root_, assets_[asset_], assets_[asset_].verifyExisting))
+    while (!replaceExisting_ && asset_ < assets_.size() && verify(root_, assets_[asset_], assets_[asset_].verifyExisting))
         complete_ += assets_[asset_++].bytes;
     if (asset_ == assets_.size()) {
         finish(tr("本地模型已就绪"));
@@ -359,8 +377,25 @@ void ModelAssets::extractArchive() {
                           QStringLiteral("-C"), target};
     if (asset.stripComponents)
         arguments << QStringLiteral("--strip-components") << QString::number(asset.stripComponents);
-    for (const auto& member : asset.members)
-        arguments << QString::fromLatin1(asset.archivePrefix) + QString::fromLatin1(member.name);
+    if (asset.ownedDirectory) {
+        // Python distributions contain too many paths for a Windows command line.
+        QFile members(transfer_->filePath(QStringLiteral("members")));
+        QByteArray paths;
+        for (const auto& member : asset.members) {
+            paths += asset.archivePrefix;
+            paths += member.name;
+            paths += '\0';
+        }
+        if (!members.open(QIODevice::WriteOnly) || members.write(paths) != paths.size() || !members.flush()) {
+            finish(tr("无法解压模型文件"));
+            return;
+        }
+        members.close();
+        arguments << QStringLiteral("--null") << QStringLiteral("-T") << members.fileName();
+    } else {
+        for (const auto& member : asset.members)
+            arguments << QString::fromLatin1(asset.archivePrefix) + QString::fromLatin1(member.name);
+    }
     received_ = complete_ + asset.bytes;
     status_ = tr("正在解压并验证模型…");
     extract_.start(windowsSystemExecutable(L"tar.exe"), arguments);
@@ -380,10 +415,30 @@ void ModelAssets::finishArchive(int code, QProcess::ExitStatus exit) {
 void ModelAssets::installDirectory() {
     const auto& asset = assets_[asset_];
     const QString unpacked = transfer_->filePath(QStringLiteral("model"));
+    if (asset.ownedDirectory) {
+        verification_.reset(QThread::create([this, unpacked, &asset] {
+            const bool valid = verifyMembers(unpacked, asset, true) && regularTree(unpacked);
+            QMetaObject::invokeMethod(this, [this, valid] {
+                verification_->wait();
+                verification_.reset();
+                if (cancelled_) finish(tr("模型下载已取消"));
+                else if (!valid) retry(tr("解压后的模型文件校验失败"));
+                else commitDirectory();
+            }, Qt::QueuedConnection);
+        }));
+        verification_->start();
+        return;
+    }
     if (!verifyMembers(unpacked, asset, asset.verifyExisting)) {
         retry(tr("解压后的模型文件校验失败"));
         return;
     }
+    commitDirectory();
+}
+
+void ModelAssets::commitDirectory() {
+    const auto& asset = assets_[asset_];
+    const QString unpacked = transfer_->filePath(QStringLiteral("model"));
     const QString previous = stage_->filePath(QStringLiteral("previous-%1").arg(asset_));
     const QString target = path(root_, asset);
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
@@ -391,12 +446,15 @@ void ModelAssets::installDirectory() {
         return;
     }
     const bool replacing = QFileInfo::exists(target);
-    if (replacing && !QDir().rename(target, previous)) {
+    if (replacing && ((asset.ownedDirectory && !regularTree(target)) || !QDir().rename(target, previous))) {
         finish(tr("模型文件正在使用，请稍后重试"));
         return;
     }
     if (!QDir().rename(unpacked, target)) {
-        if (replacing) QDir().rename(previous, target);
+        if (replacing && !QDir().rename(previous, target)) {
+            stage_->setAutoRemove(false);
+            log::warn("model-assets", std::format("previous installation retained at {}", previous.toStdString()));
+        }
         finish(tr("无法保存模型下载文件"));
         return;
     }
@@ -427,17 +485,21 @@ void ModelAssets::finish(QString status) {
 
 void ModelAssets::cancel() {
     if (!downloading()) return;
-    if (extract_.state() != QProcess::NotRunning) {
+    if (verification_) {
+        cancelled_ = true;
+        verification_->requestInterruption();
+    } else if (extract_.state() != QProcess::NotRunning) {
         cancelled_ = true;
         extract_.kill();
     } else finish(tr("模型下载已取消"));
 }
 
 bool ModelAssets::remove(const ModelAsset& asset) {
-    if (downloading() || asset.members.empty()) return false;
+    if (downloading() || (!asset.ownedDirectory && asset.members.empty())) return false;
     auto lock = tryModelLock(root_);
     const QString storage = path(root_, asset);
-    if (!lock || !regularPath(storage, true)) return false;
+    if (!lock || !regularPath(root_, true) || !regularPath(storage, true) ||
+        (asset.ownedDirectory && !regularTree(storage))) return false;
     // Atomically detach the model first. Delete only the known files.
     QTemporaryDir stage(QDir(root_).filePath(QStringLiteral("remove-XXXXXX")));
     if (!stage.isValid()) return false;
@@ -445,16 +507,18 @@ bool ModelAssets::remove(const ModelAsset& asset) {
     if (!QDir().rename(storage, retired)) return false;
     QDir contents(retired);
     bool removed = true;
-    for (const auto& member : asset.members) {
-        const QString name = QString::fromLatin1(member.name);
-        if (contents.exists(name) && !contents.remove(name)) removed = false;
+    if (asset.ownedDirectory) {
+        removed = contents.removeRecursively();
+    } else {
+        for (const auto& member : asset.members) {
+            const QString name = QString::fromLatin1(member.name);
+            if (contents.exists(name) && !contents.remove(name)) removed = false;
+        }
+        removed = QDir().rmdir(retired) && removed;
     }
-    if (!QDir().rmdir(retired)) {
-        // Preserve user-added files and report failure if the directory could
-        // not be removed. They never become part of a verified model.
-        QDir().rename(retired, storage);
+    if (!removed && contents.exists() && !QDir().rename(retired, storage)) {
         stage.setAutoRemove(false);
-        removed = false;
+        log::warn("model-assets", std::format("previous installation retained at {}", retired.toStdString()));
     }
     status_ = removed ? tr("识别模型已删除") : tr("无法完整删除模型文件");
     refreshInstalled();

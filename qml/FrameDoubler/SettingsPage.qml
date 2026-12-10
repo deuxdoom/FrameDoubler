@@ -29,7 +29,7 @@ VPage {
         // render(true): 480 ms, i*40 ms, y 12).
         Qt.callLater(() => stagger(sectionColumns[section] || null))
     }
-    readonly property var sectionColumns: ({ look: secLook, window: secWindow, play: secPlay, rec: secRec, audio: secAudio, perf: secPerf, compat: secCompat, keys: secKeys, comp: secComp, about: secAbout })
+    readonly property var sectionColumns: ({ look: secLook, window: secWindow, play: secPlay, rec: secRec, audio: secAudio, gamesub: secGameSub, perf: secPerf, compat: secCompat, keys: secKeys, comp: secComp, about: secAbout })
     // Opens a section and scrolls to one of its items (프로 모드 → 마이크 세부 설정).
     function reveal(sectionId, name) {
         section = sectionId
@@ -98,6 +98,7 @@ VPage {
         { id: "play",   label: qsTr("播放", "section"), icon: "play" },
         { id: "rec",    label: qsTr("녹화"), icon: "video" },  // FrameDoubler: own tab, as PushFPS (2026-11-27)
         { id: "audio",  label: qsTr("音频"), icon: "vol" },
+        { id: "gamesub", label: qsTr("게임 자막 강화(GTA 6)"), icon: "cc" },
         { id: "perf",   label: qsTr("性能"), icon: "gauge" },
         { id: "compat", label: qsTr("兼容"), icon: "monitor" },
         { id: "keys",  label: qsTr("快捷键"), icon: "zap" },
@@ -1441,6 +1442,19 @@ VPage {
                     }
                 }
 
+                ColumnLayout {
+                    id: secGameSub
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: root.section === "gamesub"
+                    VH1 { text: qsTr("게임 자막 강화(GTA 6)") }
+                    Loader {
+                        Layout.fillWidth: true
+                        active: secGameSub.visible
+                        sourceComponent: FdGameSubPackages { dialogParent: root }
+                    }
+                }
+
                 // --- 组件与许可 ------------------------------------------
                 ColumnLayout {
                     id: secComp
@@ -1514,6 +1528,12 @@ VPage {
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fsBody
                         wrapMode: Text.WordWrap
+                    }
+                    VH2 { text: qsTr("게임 자막 강화(GTA 6)") }
+                    Loader {
+                        Layout.fillWidth: true
+                        active: secComp.visible
+                        sourceComponent: FdGameSubPackages { dialogParent: root; showDownloads: false }
                     }
                     VGroup {
                         // Reported by the engine's component state rather than a

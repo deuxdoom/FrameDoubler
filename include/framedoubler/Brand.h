@@ -19,6 +19,7 @@ inline constexpr const char* kLatestReleaseApi = "https://api.github.com/repos/d
 inline constexpr const char* kLatestReleaseApiPath = "/repos/deuxdoom/FrameDoubler/releases/latest";
 inline constexpr const char* kReleaseTagPathPrefix = "/deuxdoom/FrameDoubler/releases/tag/";
 inline constexpr const char* kReleaseDownloadPathPrefix = "/deuxdoom/FrameDoubler/releases/download/v";
+inline constexpr const char* kGameSubCatalogUrl = "https://github.com/deuxdoom/FrameDoubler/releases/download/gamesub/gamesub-manifest.json";
 
 // NVIDIA runtime: Veyra's portable release by default, FrameDoubler's own release as the backup.
 inline constexpr const char* kVeyraRuntimeReleaseUrl = "https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.5";

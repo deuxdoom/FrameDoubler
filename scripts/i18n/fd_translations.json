@@ -3651,5 +3651,94 @@
     "pl": "Zapisany zakres %1–%2",
     "ru": "Фактический диапазон %1–%2",
     "ko": "실제 저장 구간 %1–%2"
+  },
+  "게임 자막 강화(GTA 6)": {
+    "en": "Enhanced Game Subtitles (GTA 6)",
+    "ko": "게임 자막 강화(GTA 6)"
+  },
+  "게임 자막 공통 런타임": {
+    "en": "Shared subtitle runtime",
+    "ko": "게임 자막 공통 런타임"
+  },
+  "라디오와 팟캐스트": {
+    "en": "Radio and podcasts",
+    "ko": "라디오와 팟캐스트"
+  },
+  "노래 가사": {
+    "en": "Song lyrics",
+    "ko": "노래 가사"
+  },
+  "주변 인물 대사": {
+    "en": "Ambient dialogue",
+    "ko": "주변 인물 대사"
+  },
+  "경찰 무전": {
+    "en": "Police radio",
+    "ko": "경찰 무전"
+  },
+  "필요한 자료를 골라 설치하세요. 공통 런타임은 한 번만 설치하면 됩니다.": {
+    "en": "Choose the packs you need. Install the shared runtime once.",
+    "ko": "필요한 자료를 골라 설치하세요. 공통 런타임은 한 번만 설치하면 됩니다."
+  },
+  "다운로드 목록 확인": {
+    "en": "Check for downloads",
+    "ko": "다운로드 목록 확인"
+  },
+  "다운로드 진행률": {
+    "en": "Download progress",
+    "ko": "다운로드 진행률"
+  },
+  "다운로드 %1 · 설치 %2": {
+    "en": "Download %1 · Installed size %2",
+    "ko": "다운로드 %1 · 설치 %2"
+  },
+  "설치 %1": {
+    "en": "Installed size %1",
+    "ko": "설치 %1"
+  },
+  "복구 필요": {
+    "en": "Repair needed",
+    "ko": "복구 필요"
+  },
+  "‘%1’ 자료를 삭제할까요?": {
+    "en": "Delete the %1 pack?",
+    "ko": "‘%1’ 자료를 삭제할까요?"
+  },
+  "아직 공개된 게임 자막 자료가 없습니다.": {
+    "en": "Game subtitle packs have yet to be released.",
+    "ko": "아직 공개된 게임 자막 자료가 없습니다."
+  },
+  "게임 자막 자료 목록을 검증하지 못했습니다.": {
+    "en": "Could not verify the game subtitle catalog.",
+    "ko": "게임 자막 자료 목록을 검증하지 못했습니다."
+  },
+  "게임 자막 자료 목록을 받지 못했습니다.": {
+    "en": "Could not download the game subtitle catalog.",
+    "ko": "게임 자막 자료 목록을 받지 못했습니다."
+  },
+  "게임 자막 자료 목록을 저장하지 못했습니다.": {
+    "en": "Could not save the game subtitle catalog.",
+    "ko": "게임 자막 자료 목록을 저장하지 못했습니다."
+  },
+  "게임 자막 자료를 완전히 삭제하지 못했습니다.": {
+    "en": "Could not fully remove the game subtitle pack.",
+    "ko": "게임 자막 자료를 완전히 삭제하지 못했습니다."
+  },
+  "다운로드": {
+    "zh-CN": "下载",
+    "zh-TW": "下載",
+    "en": "Download",
+    "ja": "ダウンロード",
+    "ko": "다운로드",
+    "nl": "Download",
+    "de": "Download",
+    "es": "Descarga",
+    "fr": "Téléchargement",
+    "it": "Download",
+    "pt-BR": "Download",
+    "tr": "İndirme",
+    "ar": "التنزيل",
+    "pl": "Pobieranie",
+    "ru": "Загрузка"
   }
 }

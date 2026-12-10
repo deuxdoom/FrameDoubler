@@ -1002,6 +1002,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/PlaylistModel.cpp include/framedoubler/ui/PlaylistModel.h
     src/ui/GameCover.cpp src/ui/GameCover.h
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
+    src/ui/GameSubAssets.cpp src/ui/GameSubAssets.h
     include/framedoubler/ui/QmlPlayerBridge.h include/framedoubler/ui/ThumbnailProvider.h
     # Custom: the start-up format badge, same layered-window construction.
     src/media/FormatBadgeWindow.cpp)
