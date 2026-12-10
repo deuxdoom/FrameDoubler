@@ -141,7 +141,8 @@ def sync_npc_group_cues(out, fingerprints):
                 ), unique_text AS (
                     SELECT n,zh,min(rowid) AS rowid FROM numbered GROUP BY n,zh HAVING count(*)=1
                 ), links AS (
-                    SELECT g.rowid,coalesce(n.rowid,u.rowid,same_timing.rowid) AS source_row
+                    SELECT g.rowid,coalesce(n.rowid,same_timing.rowid,u.rowid) AS source_row,
+                           same_timing.rowid IS NOT NULL AS same_interval
                     FROM original.npc_group_cue AS g
                     JOIN main.npc_group_cue AS ko ON ko.rowid=g.rowid
                     LEFT JOIN numbered AS n ON n.n=g.n AND n.cue_number=g.cue_number AND n.zh=g.zh
@@ -152,8 +153,10 @@ def sync_npc_group_cues(out, fingerprints):
                     WHERE trim(g.zh)<>''
                 ), replacements AS (
                     SELECT links.rowid,k.zh FROM links
-                    JOIN main.fd_refinement AS done ON done.cue=links.source_row AND done.accepted=1
                     JOIN main.subtitle_cue AS k ON k.rowid=links.source_row
+                    LEFT JOIN main.fd_refinement AS done ON done.cue=links.source_row
+                    WHERE (done.accepted=1 OR (links.same_interval AND k.zh GLOB '*[가-힣]*'))
+                          AND instr(k.zh,'⁇')=0 AND instr(k.zh,'�')=0
                 )
                 UPDATE main.npc_group_cue AS g SET zh=r.zh FROM replacements AS r
                 WHERE g.rowid=r.rowid AND g.zh<>r.zh
