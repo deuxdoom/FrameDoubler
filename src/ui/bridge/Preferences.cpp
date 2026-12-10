@@ -472,6 +472,12 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                                             : QStringList{"top", "middle", "bottom"};
         if (!options.contains(mode)) return false;
         stored = mode;
+    } else if (key == u"gameSubLayout" || key == u"gameSubStyle") {
+        const QString mode = value.toString();
+        const QStringList options = key == u"gameSubLayout" ? QStringList{"channels", "center"}
+                                                            : QStringList{"background", "outline", "shadow"};
+        if (!options.contains(mode)) return false;
+        stored = mode;
     } else if (key == QLatin1String("nrResidualView") || key == QLatin1String("nrCorrectionView")) {
         const auto view = value.toString();
         if (view != QLatin1String("web") && view != QLatin1String("list")) return false;

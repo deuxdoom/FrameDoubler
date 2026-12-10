@@ -6,10 +6,14 @@ Item {
     property bool gameSub: true
     property string displayMode: "translated"
     property string captionPosition: "bottom"
+    property string captionLayout: "channels"
+    property string captionStyle: "background"
     property int captionSize: 1
+    property var supplementalLines: []
+    readonly property bool grouped: captionLayout === "center"
     readonly property var protectedRegions: (framedoubler.protectionEnabled ? framedoubler.protectionRegions : [])
         .concat(framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : [])
-    readonly property real captionFont: Math.max(15, Math.min(54, height * (0.032 + captionSize * 0.006)))
+    readonly property real captionFont: Math.max(15, Math.min(54, height * 0.038)) * [0.84, 1, 1.16][captionSize]
     readonly property int sideFont: Math.round(captionFont * 0.82)
     readonly property real margin: Math.max(8, height * 0.045)
     readonly property var cue: controller ? controller.cue : ({})
@@ -42,7 +46,13 @@ Item {
         return result
     }
     readonly property bool hasContent: captionLines.length > 0 || lyric !== "" || policeFacts.length > 0
-    readonly property string overlayKey: JSON.stringify([dialogueLines, broadcastLines, lyric, songTitle, policeLines, policeFacts])
+    readonly property var dialoguePanelLines: dialogueLines.map(root.panelLine)
+    readonly property var broadcastPanelLines: broadcastLines.map(root.panelLine)
+        .concat(lyric ? [{ title: songTitle, text: lyric }] : [])
+    readonly property var policePanelLines: policeLines.map(root.panelLine)
+        .concat(policeFacts.length ? [{ text: policeFacts.join("\n") }] : [])
+    readonly property string overlayKey: JSON.stringify([dialoguePanelLines, broadcastPanelLines, policePanelLines,
+        grouped ? supplementalLines : []])
     property bool rendering: false
     property int revision: 0
 
@@ -93,6 +103,11 @@ Item {
         }
         return best
     }
+    function preferredY(boxHeight) {
+        if (captionPosition === "top") return margin
+        if (captionPosition === "middle") return (height - boxHeight) / 2
+        return height - boxHeight - margin
+    }
     function invalidate() {
         ++revision
         if (!visible || !hasContent || width < 16 || height < 16) {
@@ -102,6 +117,8 @@ Item {
     }
     onOverlayKeyChanged: invalidate()
     onCaptionPositionChanged: invalidate()
+    onCaptionLayoutChanged: invalidate()
+    onCaptionStyleChanged: invalidate()
     onCaptionSizeChanged: invalidate()
     onDisplayModeChanged: invalidate()
     onProtectedRegionsChanged: invalidate()
@@ -129,6 +146,13 @@ Item {
         }
     }
 
+    component CaptionText: Text {
+        style: root.captionStyle === "outline" ? Text.Outline
+             : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
+        styleColor: "black"
+        textFormat: Text.PlainText
+    }
+
     component CaptionPanel: Rectangle {
         id: panel
         required property var lines
@@ -136,7 +160,7 @@ Item {
         property bool centered: false
         height: content.implicitHeight + 12
         visible: lines.length > 0
-        color: Qt.rgba(0.04, 0.05, 0.07, 0.86)
+        color: root.captionStyle === "background" ? Qt.rgba(0, 0, 0, 0.86) : "transparent"
         radius: 7
 
         Column {
@@ -149,24 +173,22 @@ Item {
                 delegate: Column {
                     required property var modelData
                     width: content.width
-                    Text {
+                    CaptionText {
                         text: parent.modelData.title || ""
                         visible: text !== ""
                         width: parent.width
                         elide: Text.ElideRight
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
                         font.family: Theme.fontUi; font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.64))
-                        font.weight: Font.Medium; color: Theme.accent
-                        textFormat: Text.PlainText
+                        font.weight: Font.Medium; color: "white"
                     }
-                    Text {
+                    CaptionText {
                         text: parent.modelData.text
                         width: parent.width
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
                         wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                         font.family: Theme.fontUi; font.pixelSize: panel.bodySize
                         font.weight: Font.DemiBold; color: "white"
-                        textFormat: Text.PlainText
                     }
                 }
             }
@@ -181,11 +203,10 @@ Item {
         objectName: "caption-dialogue"
         width: root.width * 0.62
         x: (root.width - width) / 2
-        y: root.avoidRegions(x, width, root.captionPosition === "top" ? root.margin : root.captionPosition === "middle"
-            ? (root.height - height) / 2 : root.height - height - root.margin, height)
+        y: root.avoidRegions(x, width, root.preferredY(height), height)
         centered: true
         bodySize: Math.round(root.captionFont)
-        lines: root.dialogueLines.map(root.panelLine)
+        lines: root.grouped ? [] : root.dialoguePanelLines
     }
 
     CaptionPanel {
@@ -194,7 +215,7 @@ Item {
         x: root.margin
         y: root.avoidRegions(x, width, root.height * (root.captionPosition === "middle" ? 0.61 : 0.39), height)
         bodySize: root.sideFont
-        lines: root.broadcastLines.map(root.panelLine).concat(root.lyric ? [{ title: root.songTitle, text: root.lyric }] : [])
+        lines: root.grouped ? [] : root.broadcastPanelLines
     }
 
     CaptionPanel {
@@ -203,6 +224,18 @@ Item {
         x: root.width - width - root.margin
         y: root.avoidRegions(x, width, root.height * (root.captionPosition === "top" ? 0.25 : 0.12), height)
         bodySize: root.sideFont
-        lines: root.policeLines.map(root.panelLine).concat(root.policeFacts.length ? [{ text: root.policeFacts.join("\n") }] : [])
+        lines: root.grouped ? [] : root.policePanelLines
+    }
+
+    CaptionPanel {
+        objectName: "caption-grouped"
+        width: root.width * 0.72
+        scale: Math.min(1, Math.max(1, root.height - 2 * root.margin) / height)
+        transformOrigin: Item.TopLeft
+        x: (root.width - width * scale) / 2
+        y: root.avoidRegions(x, width * scale, root.preferredY(height * scale), height * scale)
+        centered: true
+        bodySize: Math.round(root.captionFont)
+        lines: root.grouped ? root.broadcastPanelLines.concat(root.policePanelLines, root.dialoguePanelLines, root.supplementalLines) : []
     }
 }

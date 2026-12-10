@@ -224,20 +224,27 @@ Window {
             controller: framedoubler.gameSub
             visible: controller.enabled
             displayMode: framedoubler.preferences.gameSubDisplay || "translated"
-            captionPosition: framedoubler.preferences.gameSubPosition || "bottom"
+            captionPosition: framedoubler.preferences.gameSubPosition || (grouped ? "middle" : "bottom")
+            captionLayout: framedoubler.preferences.gameSubLayout || "channels"
+            captionStyle: framedoubler.preferences.gameSubStyle || "background"
             captionSize: framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize
+            supplementalLines: grouped && !dialogueLines.length && speechCaptionLayer.item
+                && speechCaptionLayer.item.controller.enabled ? speechCaptionLayer.item.dialoguePanelLines : []
         }
     }
     Loader {
+        id: speechCaptionLayer
         active: framedoubler.isCapture && videoHost.width > 0 && videoHost.height > 0
         x: videoHost.x; y: videoHost.y
         width: videoHost.width; height: videoHost.height
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.liveGameCaptions
             gameSub: false
-            visible: controller.enabled && !(gameSubLayer.item && gameSubLayer.item.visible && gameSubLayer.item.dialogueLines.length)
+            visible: controller.enabled && !(gameSubLayer.item && gameSubLayer.item.visible &&
+                (gameSubLayer.item.dialogueLines.length || (gameSubLayer.item.grouped && gameSubLayer.item.hasContent)))
             displayMode: framedoubler.preferences.gameSpeechDisplay || "translated"
             captionPosition: framedoubler.preferences.gameSubPosition || "bottom"
+            captionStyle: framedoubler.preferences.gameSubStyle || "background"
             captionSize: framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize
         }
     }
