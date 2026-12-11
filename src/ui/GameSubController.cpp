@@ -29,9 +29,7 @@ constexpr auto creditTimeoutUs = 5000000;
 constexpr auto idleUs = 750000;
 constexpr auto quitUs = 1000000;
 constexpr auto maxReplyBytes = 512 * 1024;
-constexpr qint64 policeLateMatchUs = 450000;
 constexpr qint64 policeMinVisibleUs = 650000;
-constexpr qint64 policeAfterSpeechUs = 650000;
 
 QString packageId(const QString& engineId) {
     return engineId == QStringLiteral("police_unified") ? QStringLiteral("police") : engineId;
@@ -215,7 +213,8 @@ void GameSubController::fail(const QString& reason) {
 
 void GameSubController::clearPresentation() {
     policeDeadlines_.clear();
-    nextCaptionExpiryUs_ = 0;
+    nextCaptionExpiryUs_ = lyricExpiryUs_ = 0;
+    keepCaptionsAcrossGap_ = keepMusicAcrossGap_ = false;
     captionExpiry_.stop();
     if (cue_.isEmpty() && music_.isEmpty() && police_.isEmpty()) return;
     cue_.clear();
@@ -228,7 +227,7 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
     auto channels = event.value("channels").toArray();
     if (channels.isEmpty() && event.value("valid_until_us").isDouble()) channels.append(event);
     QVariantList visible;
-    nextCaptionExpiryUs_ = 0;
+    qint64 firstEnd = 0;
     policeDeadlines_.removeIf([now](QHash<QString, qint64>::iterator item) { return item.value() < now - 30000000; });
     for (const auto& entry : channels) {
         auto channel = entry.toObject();
@@ -246,10 +245,7 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
                                        channel.value("cue_start_seconds").toDouble();
                 if (start > 0 && start <= now && seconds > 0 && seconds <= 120) {
                     const auto speechEnd = start + qint64(std::llround(seconds * 1000000));
-                    deadline = speechEnd;
-                    // A match near the end still needs enough time to be read.
-                    if (now <= speechEnd + policeLateMatchUs)
-                        deadline = std::clamp(now + policeMinVisibleUs, speechEnd, speechEnd + policeAfterSpeechUs);
+                    deadline = std::max(speechEnd, now + policeMinVisibleUs);
                     if (traceRecognition()) log::info("gamesub-sync", std::format(
                         "kind=police recognitionMs={:.1f} speechMs={:.1f} remainingMs={:.1f}",
                         (now - start) / 1000.0, seconds * 1000, (deadline - now) / 1000.0));
@@ -261,9 +257,39 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
             channel.insert(QStringLiteral("valid_until_us"), end);
         }
         visible.append(channel.toVariantMap());
-        if (!nextCaptionExpiryUs_ || end < nextCaptionExpiryUs_) nextCaptionExpiryUs_ = end;
+        if (!firstEnd || end < firstEnd) firstEnd = end;
     }
+    if (visible.isEmpty() && keepCaptionsAcrossGap_ && nextCaptionExpiryUs_ > now) return;
+    keepCaptionsAcrossGap_ = false;
+    nextCaptionExpiryUs_ = firstEnd;
     cue_ = visible.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("channels"), visible}};
+}
+
+void GameSubController::updateMusic(const QJsonObject& song, qint64 now) {
+    const auto end = song.value("valid_until_us").toInteger();
+    if (end <= now || song.value("audio_id").toString().isEmpty()) {
+        if (!keepMusicAcrossGap_ || music_.value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
+            keepMusicAcrossGap_ = false;
+            music_.clear();
+            lyricExpiryUs_ = 0;
+        }
+        return;
+    }
+    keepMusicAcrossGap_ = false;
+    music_ = song.toVariantMap();
+    lyricExpiryUs_ = 0;
+    const int current = song.value("current_index").toInt(-1);
+    const double position = song.value("position_seconds").toDouble(-1);
+    if (current < 0 || position < 0) return;
+    for (const auto& value : song.value("cues").toArray()) {
+        const auto row = value.toObject();
+        if (row.value("index").toInt(-1) != current) continue;
+        const double remaining = row.value("end_seconds").toDouble() - position;
+        if (remaining > 0 && remaining <= 120)
+            lyricExpiryUs_ = std::min(end, now + qint64(std::llround(remaining * 1e6)));
+        break;
+    }
+    if (!lyricExpiryUs_) music_.insert(QStringLiteral("current_index"), -1);
 }
 
 bool GameSubController::expireCaptions(qint64 now) {
@@ -280,6 +306,7 @@ bool GameSubController::expireCaptions(qint64 now) {
         }
     }
     cue_ = visible.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("channels"), visible}};
+    if (visible.isEmpty()) keepCaptionsAcrossGap_ = false;
     return true;
 }
 
@@ -287,6 +314,7 @@ void GameSubController::scheduleCaptionExpiry() {
     const auto musicEnd = music_.value(QStringLiteral("valid_until_us")).toLongLong();
     auto next = nextCaptionExpiryUs_;
     if (musicEnd > 0 && (!next || musicEnd < next)) next = musicEnd;
+    if (lyricExpiryUs_ > 0 && (!next || lyricExpiryUs_ < next)) next = lyricExpiryUs_;
     if (!next) {
         captionExpiry_.stop();
         return;
@@ -300,18 +328,27 @@ void GameSubController::onCaptionExpiry() {
     bool expired = expireCaptions(now);
     if (!music_.isEmpty() && music_.value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
         music_.clear();
+        lyricExpiryUs_ = 0;
+        keepMusicAcrossGap_ = false;
+        expired = true;
+    } else if (lyricExpiryUs_ && lyricExpiryUs_ <= now) {
+        lyricExpiryUs_ = 0;
+        music_.insert(QStringLiteral("current_index"), -1);
         expired = true;
     }
     scheduleCaptionExpiry();
     if (expired) emit presentationChanged();
 }
 
-void GameSubController::resetAudio() {
+void GameSubController::resetAudio(bool keepConfirmed) {
     ++epoch_;
     pendingConfig_ = pendingReset_ = true;
     lastPcmUs_ = 0;
     ++audioResets_;
-    clearPresentation();
+    if (keepConfirmed) {
+        keepCaptionsAcrossGap_ = !cue_.isEmpty();
+        keepMusicAcrossGap_ = !music_.isEmpty();
+    } else clearPresentation();
 }
 
 bool GameSubController::send(FrameType type, int64_t playoutUs, QByteArrayView data) {
@@ -368,14 +405,15 @@ void GameSubController::tick() {
         nextAudioTraceUs_ = now + 5000000;
     }
     if (!tap_) tap_ = std::make_unique<sink::CaptureAudioTap>();
-    if (lastPcmUs_ && now - lastPcmUs_ >= idleUs) resetAudio();
+    if (lastPcmUs_ && now - lastPcmUs_ >= idleUs) resetAudio(true);
     for (int i = 0; i < 16 && worker_.bytesToWrite() < 65536; ++i) {
         if (cursor_ >= block_.samples.size()) {
             if (!tap_->next(block_)) break;
             cursor_ = 0;
-            if (block_.discontinuity || block_.format != format_) {
+            const bool formatChanged = block_.format != format_;
+            if (block_.discontinuity || formatChanged) {
                 format_ = block_.format;
-                resetAudio();
+                resetAudio(!formatChanged);
             }
         }
         const auto channels = format_.channels;
@@ -383,7 +421,7 @@ void GameSubController::tick() {
         if (now - at > subtitleWorker::maxAudioAgeUs) {
             cursor_ = block_.samples.size();
             ++lateBlocks_;
-            resetAudio();
+            resetAudio(true);
             continue;
         }
         const auto count = std::min(chunkFrames * channels, block_.samples.size() - cursor_);
@@ -441,6 +479,11 @@ void GameSubController::processEvent(const QJsonObject& event) {
         lastCreditUs_ = sink::recordingClockUs();
     } else if (ready_ && capturing_ && !pendingConfig_ && event.value("epoch").toInteger(-1) == qint64(epoch_) &&
                event.value("offset_ms").toInt(5001) == offsetMs_) {
+        const auto reason = event.value("reason").toString();
+        if (reason == u"gap" || reason == u"stale_pcm") {
+            keepCaptionsAcrossGap_ = !cue_.isEmpty();
+            keepMusicAcrossGap_ = !music_.isEmpty();
+        }
         if (type == QStringLiteral("caption")) {
             updateCaptions(event, sink::recordingClockUs());
             if (traceRecognition()) {
@@ -459,7 +502,7 @@ void GameSubController::processEvent(const QJsonObject& event) {
                 traceCaption_ = summary;
             }
         }
-        else if (type == QStringLiteral("music")) music_ = event.value("music").toObject().toVariantMap();
+        else if (type == QStringLiteral("music")) updateMusic(event.value("music").toObject(), sink::recordingClockUs());
         else if (type == QStringLiteral("police")) police_ = event.value("status").toObject().toVariantMap();
         else return;
         if (type != QStringLiteral("police")) scheduleCaptionExpiry();

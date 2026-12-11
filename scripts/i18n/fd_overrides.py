@@ -769,7 +769,7 @@ OVERRIDES.update({
     "아래에서 GTA 6 자막 자료를 설치하세요.": ("아래에서 GTA 6 자막 자료를 설치하세요.", "Install the GTA 6 subtitle pack below."),
     "GTA 6 자막 배치": ("GTA 6 자막 배치", "GTA 6 Subtitle Layout"),
     "모든 자막을 영상의 가로 중앙에 모읍니다.": ("모든 자막을 영상의 가로 중앙에 모읍니다.", "Groups all subtitles at the horizontal center of the video."),
-    "라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.": ("라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.", "Radio, podcasts and lyrics appear on the left, police radio on the right, and ambient dialogue in the center."),
+    "무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.": ("무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.", "Police radio appears at the top left, lyrics on the right, and podcasts and ambient dialogue in the center."),
     "한곳에 모아 보기": ("한곳에 모아 보기", "Group Together"),
     "모아 본 자막 높이": ("모아 본 자막 높이", "Grouped Subtitle Height"),
     "주변 인물 대사 높이": ("주변 인물 대사 높이", "Ambient Dialogue Height"),

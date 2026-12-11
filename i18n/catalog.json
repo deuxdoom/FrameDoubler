@@ -72363,12 +72363,6 @@
    "en": "Groups all subtitles at the horizontal center of the video."
   },
   {
-   "zh": "라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.",
-   "src": "qml/FdGameSubOptions.qml",
-   "ko": "라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.",
-   "en": "Radio, podcasts and lyrics appear on the left, police radio on the right, and ambient dialogue in the center."
-  },
-  {
    "zh": "한곳에 모아 보기",
    "src": "qml/FdGameSubOptions.qml",
    "ko": "한곳에 모아 보기",
@@ -72471,6 +72465,12 @@
    "src": "qml/FdGameSubOptions.qml",
    "ko": "주변 인물 대사의 인식 방식을 바꿉니다.",
    "en": "Changes how ambient dialogue is recognized."
+  },
+  {
+   "zh": "무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.",
+   "en": "Police radio appears at the top left, lyrics on the right, and podcasts and ambient dialogue in the center."
   }
  ]
 }

@@ -229,7 +229,7 @@ Window {
             captionStyle: framedoubler.preferences.gameSubStyle || "background"
             backgroundOpacity: framedoubler.preferences.captionBackgroundOpacity ?? 50
             captionSize: framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize
-            supplementalLines: grouped && !dialogueLines.length && speechCaptionLayer.item
+            supplementalLines: grouped && !hasCentralSpeech && speechCaptionLayer.item
                 && speechCaptionLayer.item.controller.enabled ? speechCaptionLayer.item.dialoguePanelLines : []
         }
     }
@@ -242,7 +242,7 @@ Window {
             controller: framedoubler.liveGameCaptions
             gameSub: false
             visible: controller.enabled && !(gameSubLayer.item && gameSubLayer.item.visible &&
-                (gameSubLayer.item.dialogueLines.length || (gameSubLayer.item.grouped && gameSubLayer.item.hasContent)))
+                (gameSubLayer.item.hasCentralSpeech || (gameSubLayer.item.grouped && gameSubLayer.item.hasContent)))
             displayMode: framedoubler.preferences.gameSpeechDisplay || "translated"
             captionPosition: framedoubler.preferences.gameSpeechPosition || "bottom"
             captionStyle: framedoubler.preferences.gameSubStyle || "background"

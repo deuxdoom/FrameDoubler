@@ -24,17 +24,26 @@ Item {
         const list = cue.channels && cue.channels.length ? cue.channels : [cue]
         return list.filter(line => (line.source_kind || line.channel) !== "music" &&
             (line.source || line.translation || line.source_text || line.translated_text || line.text))
-            .map(line => ({ kind: line.source_kind || line.channel || "", speaker: line.speaker_role || "",
+            .map(line => ({ kind: line.source_kind || line.channel || "", speaker: line.speaker_role || line.speaker || "",
                  original: line.source_text || line.original || (line.source_kind ? line.source : "") || "",
                  translation: line.translated_text || line.translation || line.text || "" }))
             .filter(line => format(line.original, line.translation, line.kind) !== "")
     }
-    readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio" || line.kind === "podcast").slice(-1)
+    readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio").slice(-1)
+    readonly property var podcastLines: captionLines.filter(line => line.kind === "podcast").slice(-1)
     readonly property var dialogueLines: captionLines.filter(line => line.kind !== "radio" && line.kind !== "podcast" && line.kind !== "police").slice(-2)
+    readonly property bool hasCentralSpeech: dialogueLines.length > 0 || podcastLines.length > 0
     readonly property var policeLines: captionLines.filter(line => line.kind === "police").slice(0, 2)
-    readonly property var currentLyric: (music.cues || []).find(line => line.index === music.current_index)
-    readonly property string lyric: currentLyric ? format(currentLyric.original, currentLyric.translation) : ""
     readonly property string songTitle: music.title || ""
+    readonly property var lyricPanelLines: {
+        if (!songTitle) return []
+        const lines = [{ title: songTitle, text: music.artist || "", muted: true }]
+        for (const cue of music.cues || []) {
+            const text = format(cue.original, cue.translation)
+            if (text) lines.push({ text: text, muted: cue.index !== music.current_index })
+        }
+        return lines
+    }
     readonly property var policeFacts: {
         const result = []
         if (!policeLines.length) return result
@@ -46,13 +55,14 @@ Item {
         if (appearance.description && translatedFact(appearance.description)) result.push(appearance.description)
         return result
     }
-    readonly property bool hasContent: captionLines.length > 0 || lyric !== "" || policeFacts.length > 0
+    readonly property bool hasContent: captionLines.length > 0 || lyricPanelLines.length > 0 || policeFacts.length > 0
     readonly property var dialoguePanelLines: dialogueLines.map(root.panelLine)
     readonly property var broadcastPanelLines: broadcastLines.map(root.panelLine)
-        .concat(lyric ? [{ title: songTitle, text: lyric }] : [])
-    readonly property var policePanelLines: policeLines.map(root.panelLine)
-        .concat(policeFacts.length ? [{ text: policeFacts.join("\n") }] : [])
-    readonly property string overlayKey: JSON.stringify([dialoguePanelLines, broadcastPanelLines, policePanelLines,
+    readonly property var podcastPanelLines: podcastLines.map(root.panelLine)
+    readonly property var policePanelLines: (policeFacts.length ? [{ text: policeFacts.join("\n"), muted: true }] : [])
+        .concat(policeLines.map(root.panelLine))
+    readonly property string overlayKey: JSON.stringify([dialoguePanelLines, broadcastPanelLines, podcastPanelLines,
+        policePanelLines, lyricPanelLines,
         grouped ? supplementalLines : []])
 
     function translatedFact(value) {
@@ -79,12 +89,18 @@ Item {
         }
         return ""
     }
-    function avoidRegions(x, span, y, boxHeight) {
+    function avoidRegions(x, span, y, boxHeight, panels = []) {
+        if (width <= 0 || height <= 0) return 0
         const low = Math.min(margin, Math.max(0, height - boxHeight))
         const high = Math.max(low, height - boxHeight - margin)
         const preferred = Math.max(low, Math.min(high, y))
         const gap = 6
-        const blocked = protectedRegions.filter(region => region.left * width < x + span && region.right * width > x)
+        const reserved = panels.filter(panel => panel.lines.length).map(panel => ({
+            left: panel.x / width, right: (panel.x + panel.width) / width,
+            top: panel.y / height, bottom: (panel.y + panel.height) / height
+        }))
+        const blocked = protectedRegions.concat(reserved)
+            .filter(region => region.left * width < x + span && region.right * width > x)
         const candidates = [preferred, low, high]
         for (const region of blocked) {
             candidates.push(region.top * height - boxHeight - gap)
@@ -116,11 +132,12 @@ Item {
             framedoubler.clearSubtitleOverlay(gameSub)
             return
         }
-        const activePanels = [dialoguePanel, broadcastPanel, policePanel, groupedPanel].filter(panel => panel.lines.length)
+        const activePanels = [podcastPanel, dialoguePanel, policePanel, broadcastPanel, lyricPanel, groupedPanel]
+            .filter(panel => panel.lines.length)
         for (const panel of activePanels) panel.layoutLines()
         const panels = activePanels.map(panel => ({x: panel.x, y: panel.y, width: panel.width, height: panel.height,
                 scale: panel.scale, bodySize: panel.bodySize, centered: panel.centered,
-                rightAligned: panel === policePanel, lines: panel.lines}))
+                rightAligned: panel.rightAligned, lines: panel.lines}))
         framedoubler.renderSubtitleOverlay(Qt.size(Math.round(width), Math.round(height)), panels,
                                             Theme.fontUi, captionStyle, backgroundOpacity, gameSub)
     }
@@ -151,6 +168,7 @@ Item {
         required property var lines
         required property int bodySize
         property bool centered: false
+        property bool rightAligned: false
         height: content.implicitHeight + 12
         visible: lines.length > 0
         opacity: 0
@@ -180,11 +198,14 @@ Item {
                     }
                     CaptionText {
                         text: parent.modelData.text
+                        visible: text !== ""
                         width: parent.width
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
                         wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                        font.family: Theme.fontUi; font.pixelSize: panel.bodySize
-                        font.weight: Font.DemiBold; color: "white"
+                        font.family: Theme.fontUi
+                        font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(panel.bodySize * 0.76)) : panel.bodySize
+                        font.weight: parent.modelData.muted ? Font.Medium : Font.DemiBold
+                        color: parent.modelData.muted ? "#b5bac5" : "white"
                     }
                 }
             }
@@ -192,7 +213,9 @@ Item {
     }
 
     function panelLine(line) {
-        return { title: label(line.kind, line.speaker), text: format(line.original, line.translation, line.kind) }
+        const speaker = line.kind === "podcast" && line.speaker ? line.speaker : label(line.kind, line.speaker)
+        const text = format(line.original, line.translation, line.kind)
+        return { text: speaker ? "[" + speaker + "] " + text : text }
     }
 
     CaptionPanel {
@@ -200,7 +223,7 @@ Item {
         objectName: "caption-dialogue"
         width: root.width * 0.62
         x: (root.width - width) / 2
-        y: root.avoidRegions(x, width, root.preferredY(height), height)
+        y: root.avoidRegions(x, width, root.preferredY(height), height, [podcastPanel])
         centered: true
         bodySize: Math.round(root.captionFont)
         lines: root.grouped ? [] : root.dialoguePanelLines
@@ -211,7 +234,7 @@ Item {
         objectName: "caption-broadcast"
         width: root.width * 0.32
         x: root.margin
-        y: root.avoidRegions(x, width, root.height * (root.captionPosition === "middle" ? 0.61 : 0.39), height)
+        y: root.avoidRegions(x, width, root.height * 0.39, height, [policePanel, podcastPanel, dialoguePanel])
         bodySize: root.sideFont
         lines: root.grouped ? [] : root.broadcastPanelLines
     }
@@ -220,10 +243,32 @@ Item {
         id: policePanel
         objectName: "caption-police"
         width: root.width * 0.30
-        x: root.width - width - root.margin
-        y: root.avoidRegions(x, width, root.height * (root.captionPosition === "top" ? 0.25 : 0.12), height)
+        x: root.margin
+        y: root.avoidRegions(x, width, root.margin, height)
         bodySize: root.sideFont
         lines: root.grouped ? [] : root.policePanelLines
+    }
+
+    CaptionPanel {
+        id: podcastPanel
+        objectName: "caption-podcast"
+        width: root.width * 0.70
+        x: (root.width - width) / 2
+        y: root.avoidRegions(x, width, root.height - height - root.margin, height, [policePanel])
+        centered: true
+        bodySize: Math.round(root.captionFont)
+        lines: root.grouped ? [] : root.podcastPanelLines
+    }
+
+    CaptionPanel {
+        id: lyricPanel
+        objectName: "caption-lyrics"
+        width: root.width * 0.32
+        x: root.width - width - root.margin
+        y: root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
+        rightAligned: true
+        bodySize: root.sideFont
+        lines: root.grouped ? [] : root.lyricPanelLines
     }
 
     CaptionPanel {
@@ -236,6 +281,7 @@ Item {
         y: root.avoidRegions(x, width * scale, root.preferredY(height * scale), height * scale)
         centered: true
         bodySize: Math.round(root.captionFont)
-        lines: root.grouped ? root.broadcastPanelLines.concat(root.policePanelLines, root.dialoguePanelLines, root.supplementalLines) : []
+        lines: root.grouped ? root.broadcastPanelLines.concat(root.lyricPanelLines, root.policePanelLines,
+            root.podcastPanelLines, root.dialoguePanelLines, root.supplementalLines) : []
     }
 }

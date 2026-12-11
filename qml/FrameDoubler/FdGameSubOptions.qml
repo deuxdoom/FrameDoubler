@@ -29,7 +29,7 @@ VGroup {
     VRow {
         label: qsTr("GTA 6 자막 배치")
         hint: group.grouped ? qsTr("모든 자막을 영상의 가로 중앙에 모읍니다.")
-            : qsTr("라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.")
+            : qsTr("무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.")
         hintBelow: true
         VSeg {
             objectName: "settings-gamesub-layout"

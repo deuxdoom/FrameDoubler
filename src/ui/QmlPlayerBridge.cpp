@@ -61,6 +61,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
         if(width<=22||height<=12||panelScale<=0)continue;
         const int bodySize=panel.value("bodySize").toInt();
         const bool centered=panel.value("centered").toBool();
+        const bool rightAligned=panel.value("rightAligned").toBool();
         const auto lines=panel.value("lines").toList();
         const auto makeFont=[&](int size,QFont::Weight weight){
             QFont font(family);
@@ -70,19 +71,21 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
         };
         const auto titleFont=makeFont(std::max(10,qRound(bodySize*.64)),QFont::Medium);
         const auto bodyFont=makeFont(bodySize,QFont::DemiBold);
-        const QFontMetricsF titleMetrics(titleFont), bodyMetrics(bodyFont);
+        const auto quietFont=makeFont(std::max(10,qRound(bodySize*.76)),QFont::Medium);
+        const QFontMetricsF titleMetrics(titleFont), bodyMetrics(bodyFont), quietMetrics(quietFont);
         double widest=0;
         for(const auto& value:lines){
             const auto line=value.toMap();
             widest=std::max(widest,titleMetrics.horizontalAdvance(line.value("title").toString()));
             const auto body=line.value("text").toString();
+            const auto& metrics=line.value("muted").toBool()?quietMetrics:bodyMetrics;
             for(const auto part:QStringView(body).split(u'\n'))
-                widest=std::max(widest,bodyMetrics.horizontalAdvance(part.toString()));
+                widest=std::max(widest,metrics.horizontalAdvance(part.toString()));
         }
         const double textWidth=std::min(width-22,double(qCeil(widest)));
         if(textWidth<=0)continue;
         const double boxWidth=textWidth+22;
-        const double inset=centered?(width-boxWidth)/2:panel.value("rightAligned").toBool()?width-boxWidth:0;
+        const double inset=centered?(width-boxWidth)/2:rightAligned?width-boxWidth:0;
         painter.save();
         painter.translate(panel.value("x").toDouble()+panelScale*inset,panel.value("y").toDouble());
         painter.scale(panelScale,panelScale);
@@ -93,11 +96,11 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
         }
         painter.setClipRect(QRectF(0,0,boxWidth,height));
         double y=6;
-        const auto drawText=[&](QString text,const QFont& font,int maxLines){
+        const auto drawText=[&](QString text,const QFont& font,int maxLines,QColor color=Qt::white){
             if(text.isEmpty())return;
             if(maxLines==1)text=QFontMetrics(font).elidedText(text,Qt::ElideRight,int(textWidth));
             QTextLayout layout(text,font);
-            QTextOption option(centered?Qt::AlignHCenter:Qt::AlignLeft);
+            QTextOption option(centered?Qt::AlignHCenter:rightAligned?Qt::AlignRight:Qt::AlignLeft);
             option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
             layout.setTextOption(option);
             if(style==QLatin1String("outline")){
@@ -119,14 +122,17 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
                 painter.setPen(Qt::black);
                 layout.draw(&painter,QPointF(12,y+1));
             }
-            painter.setPen(Qt::white);
+            painter.setPen(color);
             layout.draw(&painter,QPointF(11,y));
             y+=lineY;
         };
         for(const auto& value:lines){
             const auto line=value.toMap();
             drawText(line.value("title").toString(),titleFont,1);
-            drawText(line.value("text").toString(),bodyFont,3);
+            if(line.value("muted").toBool())
+                drawText(line.value("text").toString(),quietFont,3,QColor(181,186,197));
+            else
+                drawText(line.value("text").toString(),bodyFont,3);
             y+=4;
         }
         painter.restore();
