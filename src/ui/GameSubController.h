@@ -5,7 +5,6 @@
 #include "framedoubler/sink/CaptureAudioTap.h"
 
 #include <QJsonObject>
-#include <QHash>
 #include <QObject>
 #include <QProcess>
 #include <QStringList>
@@ -89,7 +88,6 @@ private:
     int64_t startedUs_ = 0, stopUs_ = 0, lastCreditUs_ = 0, lastPcmUs_ = 0;
     QString status_;
     QString traceCaption_;
-    QHash<QString, qint64> policeDeadlines_;
     qint64 nextCaptionExpiryUs_ = 0;
     qint64 lyricExpiryUs_ = 0;
     qint64 nextAudioTraceUs_ = 0;

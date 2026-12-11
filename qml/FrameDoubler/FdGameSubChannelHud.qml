@@ -32,7 +32,7 @@ Item {
         musicPosition: root.state.musicPosition || "right"
         musicSize: Number(root.state.musicSize === undefined ? 1 : root.state.musicSize)
         gameSubDisplayMode: Number(root.state.displayMode || 0)
-        gameSubSize: Number(root.state.size === undefined ? 1 : root.state.size)
+        gameSubSize: Number(root.state.size ?? 0)
         gameSubPosition: root.state.position || "belowOfficial"
         bottomInset: Number(root.state.bottomInset || 0)
         reducedMotion: root.state.reducedMotion === true

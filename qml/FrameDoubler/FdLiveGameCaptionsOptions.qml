@@ -35,8 +35,8 @@ VGroup {
         label: qsTr("음성 자막 높이")
         VSeg {
             objectName: "settings-speech-caption-position"
-            options: [{ id: "top", label: qsTr("위") }, { id: "middle", label: qsTr("가운데") },
-                { id: "bottom", label: qsTr("아래") }]
+            options: [{ id: "top", label: qsTr("화면 상단") }, { id: "middle", label: qsTr("화면 중앙") },
+                { id: "bottom", label: qsTr("화면 하단") }]
             current: framedoubler.preferences.gameSpeechPosition || "bottom"
             onPicked: id => framedoubler.setPreference("gameSpeechPosition", id)
         }

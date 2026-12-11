@@ -44,9 +44,9 @@ Item {
     }
     readonly property real targetScrollIndex: currentCueIndex >= 0 ? currentCueIndex
         : !contextCues.length ? -1 : pastContextIndex >= 0 ? pastContextIndex+.5 : Number(contextCues[0].index)-.5
-    readonly property real mainFontPx: [34,43,49][Math.max(0,Math.min(2,sizePreset))]
-    readonly property real englishFontPx: [30,38,44][Math.max(0,Math.min(2,sizePreset))]
-    readonly property real englishSecondaryPx: [24,30,35][Math.max(0,Math.min(2,sizePreset))]
+    readonly property real mainFontPx: [23,29,34][Math.max(0,Math.min(2,sizePreset))]
+    readonly property real englishFontPx: [20,25,30][Math.max(0,Math.min(2,sizePreset))]
+    readonly property real englishSecondaryPx: [16,20,24][Math.max(0,Math.min(2,sizePreset))]
     readonly property string uiFont: Qt.application.font.family
     readonly property string englishFont: uiFont
     function usesUiFont(text) {
@@ -478,8 +478,8 @@ Item {
                 objectName:"lyricsContrastVeil"
                 x:root.contrastBounds.x; y:root.contrastBounds.y
                 width:root.contrastBounds.width; height:root.contrastBounds.height
-                visible:root.hasContent
-                opacity:root.captionStyle === "background" ? root.backgroundOpacity / 100 : 1
+                visible:root.hasContent && root.captionStyle === "background"
+                opacity:root.backgroundOpacity / 100
                 property string alignment:root.position
                 onWidthChanged:requestPaint()
                 onHeightChanged:requestPaint()

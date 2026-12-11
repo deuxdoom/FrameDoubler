@@ -19,7 +19,7 @@ Item {
     property int musicSize: 1
     property real pixelRatio: Screen.devicePixelRatio
     property int gameSubDisplayMode: 0
-    property int gameSubSize: 1
+    property int gameSubSize: 0
     property string gameSubPosition: "belowOfficial"
     property var layoutData: null
     property var policeCaption: null

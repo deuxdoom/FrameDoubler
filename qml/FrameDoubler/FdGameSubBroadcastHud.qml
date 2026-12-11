@@ -10,7 +10,7 @@ Item {
     property var caption: null // {visible, original, translation, source}
     property bool channelVisible: true
     property int displayMode: 0 // translation first / original / bilingual
-    property int sizePreset: 1
+    property int sizePreset: 0
     property string position: "belowOfficial"
     property rect videoRect: Qt.rect(0, 0, width, height)
     property real bottomInset: 0
@@ -70,11 +70,13 @@ Item {
     readonly property real lineRatio: metrics.height/100
     readonly property bool showSecondary: secondary.length > 0 && band.height >= 9+12*1.8*lineRatio
     readonly property int primaryLines: band.height >= 6+(showSecondary ? 3 : 0)+(2+(showSecondary ? .8 : 0))*12*lineRatio ? 2 : 1
+    readonly property int sizeIndex: Math.max(-1, Math.min(2, sizePreset)) + 1
     readonly property real fontPx: {
         const desired = layoutData != null ? Number(layoutData.fontPx || 0)
-            : [39,52,60][Math.max(0,Math.min(2,sizePreset))] * Math.min(videoRect.width/1920,videoRect.height/1080)
+            : [20, 26, 32, 40][sizeIndex]
+                * Math.min(videoRect.width / 1920, videoRect.height / 1080)
         const fit = (band.height-6-(showSecondary ? 3 : 0))/((primaryLines+(showSecondary ? .8 : 0))*lineRatio)
-        return Math.max(12,Math.min(desired,fit))
+        return Math.min(Math.max([9, 11, 13, 15][sizeIndex], desired), fit)
     }
     readonly property bool captionVisible: channelVisible && !!caption && caption.visible !== false && primary.trim().length > 0
         && band.width > 0 && band.height >= 6+12*lineRatio && (layoutData == null || layoutData.fontPx > 0)

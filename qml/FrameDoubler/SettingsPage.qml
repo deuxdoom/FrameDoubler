@@ -1466,12 +1466,12 @@ VPage {
                             VSeg {
                                 options: [{ id: "background", label: qsTr("검은 배경에 흰 글씨") },
                                     { id: "outline", label: qsTr("외곽선") }, { id: "shadow", label: qsTr("그림자") }]
-                                current: framedoubler.preferences.gameSubStyle || "background"
+                                current: framedoubler.preferences.gameSubStyle ?? "outline"
                                 onPicked: id => framedoubler.setPreference("gameSubStyle", id)
                             }
                         }
                         VRow {
-                            visible: (framedoubler.preferences.gameSubStyle || "background") === "background"
+                            visible: framedoubler.preferences.gameSubStyle === "background"
                             label: qsTr("자막 배경 불투명도")
                             hint: (framedoubler.preferences.captionBackgroundOpacity ?? 50) + "%"
                             VSlider {
@@ -1487,8 +1487,9 @@ VPage {
                         VRow {
                             label: qsTr("자막 크기")
                             VSeg {
-                                options: [{ id: "0", label: qsTr("작게") }, { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") }]
-                                current: String(framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize)
+                                options: [{ id: "-1", label: qsTr("아주 작게") }, { id: "0", label: qsTr("작게") },
+                                    { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") }]
+                                current: String(framedoubler.preferences.gameSubSize ?? 0)
                                 onPicked: id => framedoubler.setPreference("gameSubSize", Number(id))
                             }
                         }

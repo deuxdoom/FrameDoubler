@@ -7,9 +7,9 @@ Item {
     property string displayMode: "translated"
     property string captionPosition: "bottom"
     property string captionLayout: "channels"
-    property string captionStyle: "background"
+    property string captionStyle: "outline"
     property int backgroundOpacity: 50
-    property int captionSize: 1
+    property int captionSize: 0
     property var supplementalLines: []
     readonly property bool grouped: captionLayout === "center"
     property bool channelHud: gameSub && !grouped
@@ -18,7 +18,9 @@ Item {
     readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
     readonly property var protectedRegions: (framedoubler.protectionEnabled ? framedoubler.protectionRegions : [])
         .concat(framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : [])
-    readonly property real captionFont: Math.max(15, height * 0.048) * [0.84, 1, 1.16][captionSize]
+    readonly property int sizeIndex: Math.max(-1, Math.min(2, captionSize)) + 1
+    readonly property real captionFont: gameSub ? Math.max([9, 11, 13, 15][sizeIndex], height * [20, 26, 32, 40][sizeIndex] / 1080)
+        : Math.max(15, height * 0.048) * [0.70, 0.84, 1, 1.16][sizeIndex]
     readonly property int sideFont: Math.round(captionFont * 0.90)
     readonly property real margin: Math.max(8, height * 0.045)
     readonly property var cue: controller ? controller.cue : ({})
@@ -315,7 +317,7 @@ Item {
         x: root.width - width - root.margin
         y: root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
         rightAligned: true
-        bodySize: root.sideFont
+        bodySize: Math.round(Math.max(11, root.height * 29 / 1080))
         lines: root.grouped ? [] : root.lyricPanelLines
     }
 

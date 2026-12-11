@@ -42,8 +42,8 @@ VGroup {
         label: group.grouped ? qsTr("모아 본 자막 높이") : qsTr("주변 인물 대사 높이")
         VSeg {
             objectName: "settings-gamesub-position"
-            options: [{ id: "top", label: qsTr("위") }, { id: "middle", label: qsTr("가운데") },
-                { id: "bottom", label: qsTr("아래") }]
+            options: [{ id: "top", label: qsTr("화면 상단") }, { id: "middle", label: qsTr("화면 중앙") },
+                { id: "bottom", label: qsTr("화면 하단") }]
             current: framedoubler.preferences.gameSubPosition || (group.grouped ? "middle" : "bottom")
             onPicked: id => framedoubler.setPreference("gameSubPosition", id)
         }
@@ -58,14 +58,6 @@ VGroup {
             onMoved: value => framedoubler.setPreference("gameSubOffset", Math.round(value))
         }
     }
-    VRow {
-        label: qsTr("주변 인물 대사 보완")
-        hint: qsTr("주변 인물 대사의 인식 방식을 바꿉니다.") + " (Shift+F8)"
-        VSwitch {
-            checked: framedoubler.preferences.gameSubNpcCompletion === true
-            onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)
-        }
-    }
     Repeater {
         model: [{ key: "gameSubShowPolice", label: qsTr("경찰 무전") },
                 { key: "gameSubShowRadio", label: qsTr("라디오와 팟캐스트") },
@@ -78,6 +70,14 @@ VGroup {
                 checked: framedoubler.preferences[channel.modelData.key] !== false
                 onToggled: framedoubler.setPreference(channel.modelData.key, checked)
             }
+        }
+    }
+    VRow {
+        label: qsTr("주변 인물 대사 보완")
+        hint: qsTr("주변 인물 대사의 인식 방식을 바꿉니다.") + " (Shift+F8)"
+        VSwitch {
+            checked: framedoubler.preferences.gameSubNpcCompletion === true
+            onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)
         }
     }
 }

@@ -29,7 +29,6 @@ constexpr auto creditTimeoutUs = 5000000;
 constexpr auto idleUs = 750000;
 constexpr auto quitUs = 1000000;
 constexpr auto maxReplyBytes = 512 * 1024;
-constexpr qint64 policeMinVisibleUs = 650000;
 
 QString packageId(const QString& engineId) {
     return engineId == QStringLiteral("police_unified") ? QStringLiteral("police") : engineId;
@@ -212,7 +211,6 @@ void GameSubController::fail(const QString& reason) {
 }
 
 void GameSubController::clearPresentation() {
-    policeDeadlines_.clear();
     nextCaptionExpiryUs_ = lyricExpiryUs_ = 0;
     keepCaptionsAcrossGap_ = keepMusicAcrossGap_ = false;
     captionExpiry_.stop();
@@ -228,34 +226,10 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
     if (channels.isEmpty() && event.value("valid_until_us").isDouble()) channels.append(event);
     QVariantList visible;
     qint64 firstEnd = 0;
-    policeDeadlines_.removeIf([now](QHash<QString, qint64>::iterator item) { return item.value() < now - 30000000; });
     for (const auto& entry : channels) {
-        auto channel = entry.toObject();
-        auto end = channel.value("valid_until_us").toInteger();
+        const auto channel = entry.toObject();
+        const auto end = channel.value("valid_until_us").toInteger();
         if (end <= now) continue;
-        if (channel.value("source_kind").toString() == QStringLiteral("police")) {
-            const auto identity = channel.value("presentation_id").toString();
-            const auto saved = policeDeadlines_.constFind(identity);
-            if (saved != policeDeadlines_.cend()) {
-                end = std::min(end, saved.value());
-            } else {
-                auto deadline = now + 1500000;
-                const auto start = channel.value("police_started_us").toInteger();
-                const double seconds = channel.value("cue_end_seconds").toDouble() -
-                                       channel.value("cue_start_seconds").toDouble();
-                if (start > 0 && start <= now && seconds > 0 && seconds <= 120) {
-                    const auto speechEnd = start + qint64(std::llround(seconds * 1000000));
-                    deadline = std::max(speechEnd, now + policeMinVisibleUs);
-                    if (traceRecognition()) log::info("gamesub-sync", std::format(
-                        "kind=police recognitionMs={:.1f} speechMs={:.1f} remainingMs={:.1f}",
-                        (now - start) / 1000.0, seconds * 1000, (deadline - now) / 1000.0));
-                }
-                if (!identity.isEmpty()) policeDeadlines_.insert(identity, std::min(end, deadline));
-                end = std::min(end, deadline);
-            }
-            if (end <= now) continue;
-            channel.insert(QStringLiteral("valid_until_us"), end);
-        }
         visible.append(channel.toVariantMap());
         if (!firstEnd || end < firstEnd) firstEnd = end;
     }
