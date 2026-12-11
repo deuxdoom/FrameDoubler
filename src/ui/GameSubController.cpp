@@ -29,6 +29,9 @@ constexpr auto creditTimeoutUs = 5000000;
 constexpr auto idleUs = 750000;
 constexpr auto quitUs = 1000000;
 constexpr auto maxReplyBytes = 512 * 1024;
+constexpr qint64 policeLateMatchUs = 450000;
+constexpr qint64 policeMinVisibleUs = 650000;
+constexpr qint64 policeAfterSpeechUs = 650000;
 const QStringList components{QStringLiteral("radio"), QStringLiteral("music"),
                              QStringLiteral("npc"), QStringLiteral("police")};
 
@@ -262,8 +265,8 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
                     const auto speechEnd = start + qint64(std::llround(seconds * 1000000));
                     deadline = speechEnd;
                     // A match near the end still needs enough time to be read.
-                    if (now <= speechEnd + 200000)
-                        deadline = std::max(speechEnd, std::min(now + 650000, speechEnd + 650000));
+                    if (now <= speechEnd + policeLateMatchUs)
+                        deadline = std::clamp(now + policeMinVisibleUs, speechEnd, speechEnd + policeAfterSpeechUs);
                     if (traceRecognition()) log::info("gamesub-sync", std::format(
                         "kind=police recognitionMs={:.1f} speechMs={:.1f} remainingMs={:.1f}",
                         (now - start) / 1000.0, seconds * 1000, (deadline - now) / 1000.0));

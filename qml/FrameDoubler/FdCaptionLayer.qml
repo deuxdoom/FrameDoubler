@@ -27,7 +27,7 @@ Item {
             .map(line => ({ kind: line.source_kind || line.channel || "", speaker: line.speaker_role || "",
                  original: line.source_text || line.original || (line.source_kind ? line.source : "") || "",
                  translation: line.translated_text || line.translation || line.text || "" }))
-            .filter(line => format(line.original, line.translation) !== "")
+            .filter(line => format(line.original, line.translation, line.kind) !== "")
     }
     readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio" || line.kind === "podcast").slice(-1)
     readonly property var dialogueLines: captionLines.filter(line => line.kind !== "radio" && line.kind !== "podcast" && line.kind !== "police").slice(-2)
@@ -58,10 +58,11 @@ Item {
     function translatedFact(value) {
         return displayMode === "original" || !/[\u3400-\u9fff]/.test(value)
     }
-    function format(original, translation) {
+    function format(original, translation, kind) {
         original = original || ""
         translation = translation || ""
-        if (gameSub && !/[가-힣]/.test(translation)) translation = ""
+        const radioCode = kind === "police" && /^[A-Z]?\d+(?:[-\s,/:.]+[A-Z]?\d+)*[.,!?]?$/.test(translation.trim())
+        if (gameSub && !radioCode && !/[가-힣]/.test(translation)) translation = ""
         if (displayMode === "original") return original
         if (displayMode === "both") return original && translation && original !== translation ? translation + "\n" + original : translation || original
         return translation
@@ -108,21 +109,23 @@ Item {
         return height - boxHeight - margin
     }
     function invalidate() {
-        if (!visible || !hasContent || width < 16 || height < 16) {
-            framedoubler.clearSubtitleOverlay(gameSub)
-        } else Qt.callLater(root.renderOverlay)
+        Qt.callLater(root.renderOverlay)
     }
     function renderOverlay() {
-        if (!visible || !hasContent || width < 16 || height < 16) return
-        const panels = [dialoguePanel, broadcastPanel, policePanel, groupedPanel]
-            .filter(panel => panel.lines.length)
-            .map(panel => ({x: panel.x, y: panel.y, width: panel.width, height: panel.height,
+        if (!visible || !hasContent || width < 16 || height < 16) {
+            framedoubler.clearSubtitleOverlay(gameSub)
+            return
+        }
+        const activePanels = [dialoguePanel, broadcastPanel, policePanel, groupedPanel].filter(panel => panel.lines.length)
+        for (const panel of activePanels) panel.layoutLines()
+        const panels = activePanels.map(panel => ({x: panel.x, y: panel.y, width: panel.width, height: panel.height,
                 scale: panel.scale, bodySize: panel.bodySize, centered: panel.centered,
                 rightAligned: panel === policePanel, lines: panel.lines}))
         framedoubler.renderSubtitleOverlay(Qt.size(Math.round(width), Math.round(height)), panels,
                                             Theme.fontUi, captionStyle, backgroundOpacity, gameSub)
     }
     onOverlayKeyChanged: invalidate()
+    onHasContentChanged: invalidate()
     onCaptionPositionChanged: invalidate()
     onCaptionLayoutChanged: invalidate()
     onCaptionStyleChanged: invalidate()
@@ -153,6 +156,8 @@ Item {
         opacity: 0
         color: root.captionStyle === "background" ? Qt.rgba(0, 0, 0, root.backgroundOpacity / 100) : "transparent"
         radius: 7
+        function layoutLines() { content.forceLayout() }
+        onHeightChanged: if (lines && lines.length) root.invalidate()
 
         Column {
             id: content
@@ -187,7 +192,7 @@ Item {
     }
 
     function panelLine(line) {
-        return { title: label(line.kind, line.speaker), text: format(line.original, line.translation) }
+        return { title: label(line.kind, line.speaker), text: format(line.original, line.translation, line.kind) }
     }
 
     CaptionPanel {

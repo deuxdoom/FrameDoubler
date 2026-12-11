@@ -94,7 +94,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
         painter.scale(panelScale,panelScale);
         if(style==QLatin1String("background")){
             painter.setPen(Qt::NoPen);
-            painter.setBrush(QColor(0,0,0,qRound(2.55*std::clamp(opacity,0,100))));
+            painter.setBrush(QColor(0,0,0,(255*std::clamp(opacity,0,100)+50)/100));
             painter.drawRoundedRect(QRectF(0,0,boxWidth,height),7,7);
         }
         painter.setClipRect(QRectF(0,0,boxWidth,height));

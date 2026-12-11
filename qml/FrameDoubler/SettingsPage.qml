@@ -1477,7 +1477,10 @@ VPage {
                             VSlider {
                                 objectName: "caption-background-opacity"
                                 from: 0; to: 100; stepSize: 1
+                                resettable: true
+                                defaultValue: 50
                                 value: framedoubler.preferences.captionBackgroundOpacity ?? 50
+                                Accessible.name: qsTr("자막 배경 불투명도")
                                 onMoved: value => framedoubler.setPreference("captionBackgroundOpacity", Math.round(value))
                             }
                         }

@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from functools import lru_cache
 from http.client import HTTPConnection, HTTPException
 import json
 from pathlib import Path
@@ -20,7 +21,7 @@ from translate_db import HANGUL, HAN, KO_PROFANITY, PLACEHOLDER, PROFANITY, dige
 
 NUMBER = re.compile(r"(?<![0-9A-Za-z])(?:\d+(?:,\d{3})*(?:[.:/-]\d+)*|\.\d+)(?![0-9A-Za-z])")
 GLOSSARY = {"New Guernsey": "뉴건지", "mosh pit": "모시 피트", "snare roll": "스네어 롤",
-            "spit game": "작업 걸다", "out-of-pocket": "선 넘는"}
+            "spit game": "작업 걸다", "out-of-pocket": "선 넘는", "Bean Machine": "빈 머신(커피숍 상호)"}
 STYLES = {
     "radio": "진행자와 출연자의 말투 차이, 방송 광고의 과장, 농담과 풍자를 살려.",
     "music": "가사의 화자, 비유, 반복, 랩 은어를 살려. 운율을 억지로 맞추지 마.",
@@ -30,7 +31,7 @@ STYLES = {
 PROSE_VERSION = 4
 
 
-def request(port, text, kind, track=""):
+def request(port, text, kind, track="", before="", after=""):
     instruction = (f"다음 게임 대사를 자연스러운 한국어 자막으로 번역해. {STYLES[kind]} "
                    "조사와 어순은 한국어에 맞추고, 완결된 문장은 서술어로 끝내. "
                    "원문이 끊겼으면 빠진 내용을 덧붙이지 말고 뜻이 이어지게 써. "
@@ -42,6 +43,12 @@ def request(port, text, kind, track=""):
         user.append("용어 참고: " + ", ".join(glossary))
     if track:
         user.append("가사에 포함하지 않을 곡 정보: " + track)
+    if before or after:
+        user.append("앞뒤 대사는 상황·말투를 파악하는 참고 자료야. 번역문에 옮기거나 지금 문장을 앞당겨 완성하지 마.")
+        if before:
+            user.append("앞 대사: " + before[-160:])
+        if after:
+            user.append("다음 대사: " + after[:160])
     user.append(f"번역할 대사: {text}")
     data = {"messages": [{"role": "user", "content": "\n".join(user)}], "temperature": 0,
             "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": min(256, max(48, len(text) * 2))}
@@ -168,7 +175,8 @@ def sync_npc_group_cues(out, fingerprints):
         out.execute("DETACH DATABASE fingerprints")
 
 
-def refine(port, pool, kind, upstream, out, limit, tracks, review_only, repair_symbols=False, refresh_prose=False):
+def refine(port, pool, kind, upstream, out, limit, tracks, review_only, repair_symbols=False, refresh_prose=False,
+           context_review=False):
     languages = track_languages(upstream)
     song_titles = {}
     library = upstream.with_name("tracks.sqlite")
@@ -181,14 +189,22 @@ def refine(port, pool, kind, upstream, out, limit, tracks, review_only, repair_s
         JOIN main.subtitle_cue ko ON ko.rowid=text.rowid
         LEFT JOIN main.fd_refinement done ON done.cue=text.rowid
         LEFT JOIN main.fd_review review ON review.table_name='subtitle_cue' AND review.row_id=text.rowid
-        WHERE
     """
-    if repair_symbols:
-        sql += f" (instr(ko.zh,'⁇')>0 OR instr(ko.zh,'�')>0) AND coalesce(done.prose,0)<{PROSE_VERSION}"
+    if context_review:
+        with out:
+            out.execute("CREATE TABLE IF NOT EXISTS fd_context_candidate(cue INTEGER PRIMARY KEY, proposed TEXT NOT NULL)")
+        sql += """
+            LEFT JOIN main.fd_context_candidate proposal ON proposal.cue=text.rowid
+            WHERE proposal.cue IS NULL AND coalesce(done.prose,0)<2147483647
+        """
+        if repair_symbols:
+            sql += " AND (instr(ko.zh,'⁇')>0 OR instr(ko.zh,'�')>0)"
+    elif repair_symbols:
+        sql += f" WHERE (instr(ko.zh,'⁇')>0 OR instr(ko.zh,'�')>0) AND coalesce(done.prose,0)<{PROSE_VERSION}"
     elif refresh_prose:
-        sql += f" coalesce(done.prose,0)<{PROSE_VERSION}"
+        sql += f" WHERE coalesce(done.prose,0)<{PROSE_VERSION}"
     else:
-        sql += " done.cue IS NULL"
+        sql += " WHERE done.cue IS NULL"
     if review_only:
         sql += " AND review.reason IS NOT NULL"
     if tracks:
@@ -199,12 +215,33 @@ def refine(port, pool, kind, upstream, out, limit, tracks, review_only, repair_s
     sql += " ORDER BY review.reason IS NULL,text.rowid"
     rows = out.execute(sql)
 
-    def translate(row):
-        rid, old, audio_id, en, zh = row
+    @lru_cache(maxsize=256)
+    def track_context(audio_id):
+        cues = [(rid, start, end, *source_language(en, zh, languages.get(audio_id, "")))
+                for rid, start, end, en, zh in out.execute("""
+                    SELECT rowid,a,b,src,zh FROM original.subtitle_cue WHERE audio_id=? ORDER BY a,b,rowid
+                """, (audio_id,))]
+        result = {}
+        for index, (rid, start, end, language, _) in enumerate(cues):
+            previous = cues[index - 1] if index else None
+            following = cues[index + 1] if index + 1 < len(cues) else None
+            before = previous[4] if previous and previous[3] == language and start - previous[2] <= 3.5 else ""
+            after = following[4] if following and following[3] == language and following[1] - end <= 3.5 else ""
+            result[rid] = before, after
+        return result
+
+    def task(row):
+        rid, _, audio_id, _, _ = row
+        if context_review and kind != "police":
+            return row, track_context(audio_id).get(rid, ("", ""))
+        return row, ("", "")
+
+    def translate(entry):
+        (rid, old, audio_id, en, zh), (before, after) = entry
         _, text = source_language(en, zh, languages.get(audio_id, ""))
         if not text:
             return rid, ""
-        candidate = request(port, text, kind, song_titles.get(audio_id, ""))
+        candidate = request(port, text, kind, song_titles.get(audio_id, ""), before, after)
         return rid, candidate if acceptable(candidate, text, old) else ""
 
     processed = accepted = 0
@@ -216,19 +253,22 @@ def refine(port, pool, kind, upstream, out, limit, tracks, review_only, repair_s
             batch = batch[:limit - processed]
         if not batch:
             continue
-        completed = list(pool.map(translate, batch))
+        completed = list(pool.map(translate, map(task, batch)))
         translated = [(text, rid) for rid, text in completed if text]
         with out:
-            out.executemany("UPDATE subtitle_cue SET zh=? WHERE rowid=?", translated)
-            out.executemany(
-                """INSERT INTO fd_refinement(cue,accepted,prose) VALUES (?,?,?)
-                   ON CONFLICT(cue) DO UPDATE SET accepted=max(fd_refinement.accepted,excluded.accepted),prose=excluded.prose""",
-                ((rid, bool(text), PROSE_VERSION) for rid, text in completed))
+            if context_review:
+                out.executemany("INSERT INTO fd_context_candidate(cue,proposed) VALUES (?,?)", completed)
+            else:
+                out.executemany("UPDATE subtitle_cue SET zh=? WHERE rowid=?", translated)
+                out.executemany(
+                    """INSERT INTO fd_refinement(cue,accepted,prose) VALUES (?,?,?)
+                       ON CONFLICT(cue) DO UPDATE SET accepted=max(fd_refinement.accepted,excluded.accepted),prose=excluded.prose""",
+                    ((rid, bool(text), PROSE_VERSION) for rid, text in completed))
         processed += len(completed)
         accepted += len(translated)
-        print(f"{kind}: reviewed {processed:,}, accepted {accepted:,}", flush=True)
+        print(f"{kind}: reviewed {processed:,}, {'proposed' if context_review else 'accepted'} {accepted:,}", flush=True)
     rows.close()
-    if kind == "npc":
+    if kind == "npc" and not context_review:
         sync_npc_group_cues(out, upstream.with_name("fingerprints.sqlite"))
     if out.execute("PRAGMA main.quick_check").fetchone() != ("ok",):
         raise RuntimeError(f"SQLite quick_check failed for {kind}")
@@ -248,6 +288,7 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--repair-symbols", action="store_true", help="Refine remaining cues with replacement symbols")
     scope.add_argument("--refresh-prose", action="store_true", help="Revisit cues with the current Korean style")
+    parser.add_argument("--context-review", action="store_true", help="Save context-aware proposals without replacing cues")
     args = parser.parse_args()
     if not 1 <= args.jobs <= 64 or (args.limit is not None and args.limit < 1):
         parser.error("choose 1–64 jobs and a positive limit")
@@ -262,7 +303,7 @@ def main():
             upstream = Path(source).resolve()
             with closing(prepare_db(args.draft_db / name, args.out / name, upstream, identity)) as database:
                 refine(port, pool, kind, upstream, database, args.limit, set(args.track),
-                       args.review_only, args.repair_symbols, args.refresh_prose)
+                       args.review_only, args.repair_symbols, args.refresh_prose, args.context_review)
 
 
 if __name__ == "__main__":
