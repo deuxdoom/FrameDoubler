@@ -106,8 +106,11 @@ def worker_files(source, resource_manifest):
 
 
 def channel_files(vendor, police, db, component):
+    reviewed_tracks = db / component / "tracks.sqlite"
     for source, name in files_under(vendor / component, original_subtitles=True):
-        if name != "subtitles.ko.sqlite":
+        if component == "music" and name == "tracks.sqlite" and reviewed_tracks.is_file():
+            yield reviewed_tracks, name
+        elif name != "subtitles.ko.sqlite":
             yield source, name
     if component == "police":
         if not police or not (police / "police" / "unified.postings.packed.npy").is_file():
