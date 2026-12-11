@@ -147,22 +147,6 @@ Item {
     readonly property real sideTextRoom: Math.max(0,lyricsRect.height-10-(sideBilingual ? 4 : 0))
     readonly property bool sidePairFits: sideMainMeasure.implicitHeight
         +(sideBilingual ? sideSourceMeasure.implicitHeight : 0) <= sideTextRoom
-    readonly property var sideLineLimits: {
-        const main = Math.max(1,sideMainMeasure.lineCount)
-        const sub = sideBilingual ? Math.max(1,sideSourceMeasure.lineCount) : 0
-        const mainHeight = sideMainMeasure.implicitHeight
-        const subHeight = sub ? sideSourceMeasure.implicitHeight : 0
-        const room = sideTextRoom
-        if (sidePairFits) return [main,Math.max(1,sub)]
-        // Exceptional cues still have a bounded layout. In bilingual mode
-        // reserve room for both languages, then give the main line priority.
-        const mainStep = Math.max(1,mainHeight/main)
-        const subStep = sub ? Math.max(1,subHeight/sub) : 0
-        const reserve = sub ? Math.min(subHeight,Math.max(subStep,room/3)) : 0
-        const a = Math.max(1,Math.min(main,Math.floor((room-reserve)/mainStep)))
-        const b = sub ? Math.max(1,Math.min(sub,Math.floor((room-a*mainStep)/subStep))) : 1
-        return [a,b]
-    }
     readonly property Item sideCurrentRow: {
         if (sideLyrics && currentCueIndex>=0) {
             for (let i=0;i<verticalRows.count;++i) {
@@ -207,8 +191,8 @@ Item {
     activeFocusOnTab: false
 
     function primary(original,translation) {
-        const source=String(original || ""), zh=String(translation || "")
-        return displayMode === 1 ? source : zh.trim() ? zh : source
+        const source=String(original || ""), localized=String(translation || "")
+        return displayMode === 1 ? source : displayMode === 2 && !localized.trim() ? source : localized
     }
     function geometry() {
         if (hasZone) {
@@ -407,7 +391,8 @@ Item {
         y: rowHorizontal ? 0 : (inSideColumn ? sideCenter : fittedCenter)-height/2
         opacity: inSideColumn ? sideVisibleOpacity : (1-Math.min(1,Math.abs(wheelPhase))*(wheelPhase<0 ? .74 : .44))
             *Math.max(0,Math.min(1,2-Math.abs(wheelPhase)))*(root.hasContext ? .75 : 1)*edgeOpacity
-        scale: inSideColumn ? sideFitScale : wheelScale
+        scale: inSideColumn ? sideFitScale : current
+            ? Math.min(wheelScale,Math.max(0,viewport.height-4)/(textHeight+8)) : wheelScale
         transformOrigin: root.position === "right" ? Item.Right : root.position === "left" ? Item.Left : Item.Center
         objectName: (rowHorizontal ? "horizontalLyric" : "verticalLyric")+cueNumber
         // Orthographic cylinder projection: sin moves each line along the arc,
@@ -436,8 +421,8 @@ Item {
             horizontalAlignment:line.rowHorizontal || root.position === "top" ? Text.AlignHCenter
                 : root.position === "right" ? Text.AlignRight : Text.AlignLeft
             wrapMode:Text.Wrap
-            maximumLineCount:line.inSideColumn && line.current ? root.sideLineLimits[0] : 1
-            elide:Text.ElideRight
+            maximumLineCount:line.current ? 2147483647 : 1
+            elide:line.current ? Text.ElideNone : Text.ElideRight
         }
         Text {
             id: originalLine
@@ -450,8 +435,8 @@ Item {
             font.weight:Font.Normal; color:"#E5E5E5"; style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
             horizontalAlignment:primaryLine.horizontalAlignment
             wrapMode:Text.Wrap
-            maximumLineCount:line.inSideColumn && line.current ? root.sideLineLimits[1] : 1
-            elide:Text.ElideRight
+            maximumLineCount:line.current ? 2147483647 : 1
+            elide:line.current ? Text.ElideNone : Text.ElideRight
         }
         Loader {
             id: reading
@@ -613,7 +598,7 @@ Item {
                         font.pixelSize:root.mainFontPx*.75; font.weight:Font.Medium
                         color: "#A8F0A6"; style: Text.Outline; styleColor: "#101820"
                         horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
-                        wrapMode:Text.Wrap; maximumLineCount:2; elide:Text.ElideRight
+                        wrapMode:Text.Wrap
                     }
                 }
                 Text {
@@ -621,7 +606,7 @@ Item {
                     textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.mainFontPx*.5625; font.weight:Font.Medium
                     color: "#A6DEFF"; style: Text.Outline; styleColor: "#101820"
                     horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
-                    wrapMode:Text.Wrap; maximumLineCount:2; elide:Text.ElideRight
+                    wrapMode:Text.Wrap
                 }
                 Item {
                     width:parent.width; height:12

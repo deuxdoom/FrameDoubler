@@ -5,7 +5,10 @@ var labels = {
     "停车场": "주차장", "停车楼": "주차 건물", "市中心": "도심", "downtown": "도심",
     "小古巴": "리틀 쿠바", "little cuba": "리틀 쿠바",
     "washington beach": "워싱턴 비치", "ocean beach": "오션 비치",
-    "vice beach": "바이스 비치", "vice city": "바이스 시티", "lake leonida": "레오니다호",
+    "vice beach": "바이스 비치", "vice city": "바이스 시티", "lake leonida": "리오나이다 호수",
+    "莱奥尼达湖": "리오나이다 호수", "雷奥尼达湖": "리오나이다 호수", "레오니다호": "리오나이다 호수",
+    "grass rivers": "그래스리버스", "port gellhorn": "포트 겔혼",
+    "空中警用扩音": "항공 경찰 확성기", "机场塔台": "공항 관제탑",
     "希罗加油站": "제로 주유소", "希羅加油站": "제로 주유소", "xero gas station": "제로 주유소",
     "警力": "경찰 병력", "地面警力": "지상 경찰", "增援": "지원 병력", "支援": "지원 병력",
     "空中单位": "항공 지원대", "空中支援": "항공 지원", "战术单位": "전술부대", "战术支援": "전술 지원",
@@ -54,7 +57,17 @@ function label(value) {
     const text = String(value ?? "").trim()
     const translated = labels[text] || labels[text.toLowerCase()]
     if (typeof translated === "string") return translated
-    return /[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u.test(text) ? "" : text
+    return hasHan(text) ? "" : text
+}
+
+function hasHan(text) {
+    return /[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u.test(String(text ?? ""))
+}
+
+function speakerRole(role, speaker) {
+    if (role) return role
+    if (speaker === "空中警用扩音" || speaker === "항공 경찰 확성기") return "air_dispatch"
+    return speaker || ""
 }
 
 function possiblePrefix(value) {

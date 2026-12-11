@@ -33,29 +33,31 @@ Item {
         const list = cue.channels && cue.channels.length ? cue.channels : [cue]
         return list.filter(line => (line.source_kind || line.channel) !== "music" &&
             (line.source || line.translation || line.source_text || line.translated_text || line.text))
-            .map(line => ({ kind: line.source_kind || line.channel || "", speaker: line.speaker || "",
-                 speakerRole: line.speaker_role || line.speaker || "",
+            .map(line => ({ kind: line.source_kind || line.channel || "",
+                 speaker: gameSub ? PoliceText.label(line.speaker) : line.speaker || "",
+                 speakerRole: PoliceText.speakerRole(line.speaker_role, line.speaker),
                  audioId: line.audio_id || "", presentationId: line.presentation_id || "",
                  updatedAt: line.police_started_us ? line.police_started_us / 1000000 : undefined,
                  original: line.source_text || line.original || (line.source_kind ? line.source : "") || "",
-                 translation: line.translated_text || line.translation || line.text || "" }))
+                 translation: translated(line.translated_text || line.translation || line.text) }))
             .filter(line => {
                 if (!gameSub) return true
                 if (line.kind === "police") return showPolice
                 if (line.kind === "podcast" || line.kind === "radio") return showRadio
                 return showNpc
             })
-            .filter(line => format(line.original, line.translation, line.kind) !== "")
+            .filter(line => format(line.original, line.translation) !== "")
     }
     readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio").slice(-1)
     readonly property var podcastLines: captionLines.filter(line => line.kind === "podcast").slice(-1)
     readonly property var dialogueLines: captionLines.filter(line => line.kind !== "radio" && line.kind !== "podcast" && line.kind !== "police").slice(-2)
     readonly property bool hasCentralSpeech: dialogueLines.length > 0 || podcastLines.length > 0 || broadcastLines.length > 0
     readonly property var policeLines: captionLines.filter(line => line.kind === "police").slice(0, 2)
-    readonly property string songTitle: music.title || ""
+    readonly property string songTitle: trackLabel(music.title)
+    readonly property string songArtist: trackLabel(music.artist)
     readonly property var lyricPanelLines: {
-        if (!songTitle) return []
-        const lines = [{ title: songTitle, text: music.artist || "", muted: true }]
+        if (!music.audio_id) return []
+        const lines = songTitle || songArtist ? [{ title: songTitle, text: songArtist, muted: true }] : []
         for (const cue of music.cues || []) {
             const text = format(cue.original, cue.translation)
             if (text) lines.push({ text: text, muted: cue.index !== music.current_index })
@@ -87,11 +89,17 @@ Item {
     function fallbackRect(channel) {
         return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height))
     }
-    function format(original, translation, kind) {
+    function translated(value) {
+        return gameSub && PoliceText.hasHan(value) ? "" : String(value ?? "")
+    }
+    function trackLabel(value) {
+        const text = String(value ?? "")
+        if (displayMode === "original" || !PoliceText.hasHan(text)) return text
+        return text === "敢愛敢做 (Gan Ai Gan Zuo)" ? "Gan Ai Gan Zuo" : ""
+    }
+    function format(original, translation) {
         original = original || ""
-        translation = translation || ""
-        const radioCode = kind === "police" && /^[A-Z]?\d+(?:[-\s,/:.]+[A-Z]?\d+)*[.,!?]?$/.test(translation.trim())
-        if (gameSub && !radioCode && !/[가-힣]/.test(translation)) translation = ""
+        translation = translated(translation)
         if (displayMode === "original") return original
         if (displayMode === "both") return original && translation && original !== translation ? translation + "\n" + original : translation || original
         return translation
@@ -160,11 +168,11 @@ Item {
                 speakerRole: line.speakerRole, updatedAt: line.updatedAt
             }))
             const song = !music.audio_id ? null : ({
-                audioId: music.audio_id, title: music.title, artist: music.artist,
+                audioId: music.audio_id, title: songTitle, artist: songArtist,
                 currentIndex: music.current_index, positionSeconds: music.position_seconds,
                 instrumental: music.instrumental,
                 cues: (music.cues || []).map(cue => ({ index: cue.index, startSeconds: cue.start_seconds,
-                    endSeconds: cue.end_seconds, original: cue.original, translation: cue.translation }))
+                    endSeconds: cue.end_seconds, original: cue.original, translation: root.translated(cue.translation) }))
             })
             if (framedoubler.renderGameSubChannelHud(Qt.resolvedUrl("FdGameSubChannelHud.qml"), canvas, {
                     active: true, caption: { visible: channels.length > 0, channels: channels }, music: song,
@@ -270,7 +278,7 @@ Item {
 
     function panelLine(line) {
         const speaker = line.kind === "podcast" && line.speaker ? line.speaker : label(line.kind, line.speakerRole)
-        const text = format(line.original, line.translation, line.kind)
+        const text = format(line.original, line.translation)
         return { text: speaker ? "[" + speaker + "] " + text : text }
     }
 

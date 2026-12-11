@@ -27,7 +27,8 @@ Item {
 
     readonly property string original: caption ? String(caption.original || "") : ""
     readonly property string translation: caption ? String(caption.translation || "") : ""
-    readonly property string primary: displayMode === 1 ? original : translation.trim() ? translation : original
+    readonly property string primary: displayMode === 1 ? original
+        : displayMode === 2 && !translation.trim() ? original : translation
     readonly property string secondary: displayMode === 2 && translation.trim() && original.trim() && original !== translation ? original : ""
     readonly property string prefix: {
         if (!caption) return ""
@@ -92,12 +93,16 @@ Item {
         width: root.band.width; height: root.band.height
         visible: root.captionVisible
         clip: true
-        Column {
+        Item {
             objectName: "gameSubTextBlock"
             width: parent.width
+            height: primaryLine.implicitHeight + (root.showSecondary ? secondaryLine.implicitHeight + 3 : 0)
+            readonly property real fittedHeight: height * scale
+            scale: height > 0 ? Math.min(1, Math.max(0, parent.height - 4) / height) : 1
+            transformOrigin: Item.TopLeft
+            x: (parent.width - width * scale) / 2
             y: root.position === "top" ? 2
-               : position === "middle" ? Math.max(0,(parent.height-height)/2) : Math.max(0,parent.height-height-2)
-            spacing: 3
+               : root.position === "middle" ? (parent.height - fittedHeight) / 2 : parent.height - fittedHeight - 2
             Rectangle {
                 anchors.centerIn: parent
                 width: Math.min(parent.width, Math.max(primaryLine.contentWidth, secondaryLine.visible ? secondaryLine.contentWidth : 0) + 18)
@@ -119,12 +124,13 @@ Item {
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
                 styleColor: "#141418"
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap; maximumLineCount: root.primaryLines; elide: Text.ElideRight
+                wrapMode: Text.Wrap
             }
             Text {
                 id: secondaryLine
                 objectName: "gameSubOriginalLine"
                 width: parent.width
+                y: primaryLine.implicitHeight + 3
                 visible: root.showSecondary
                 text: root.secondary
                 textFormat: Text.PlainText
@@ -134,7 +140,7 @@ Item {
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
                 styleColor: "#141418"
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap; maximumLineCount: 1; elide: Text.ElideRight
+                wrapMode: Text.Wrap
             }
         }
     }

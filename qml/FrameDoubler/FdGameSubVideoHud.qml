@@ -67,12 +67,13 @@ Item {
         return {visible: true, source: lines.every(c => c.source === lines[0].source) ? lines[0].source : "",
             speaker: lines.every(c => c.speaker === lines[0].speaker) ? lines[0].speaker : "",
             original: lines.map(c => String(c.original || "")).join("\n"),
-            translation: lines.map(c => String(c.translation || c.original || "")).join("\n")}
+            translation: lines.map(c => String(c.translation || "")).filter(Boolean).join("\n")}
     }
     readonly property var policeChannels: !policeEnabled ? [] : channelCaptions.filter(c => c.visible !== false && c.source === "police")
     function policeInput(c) {
         const primary = gameSubDisplayMode === 1 ? String(c.original || "")
-            : String(c.translation || "").trim() ? String(c.translation) : String(c.original || "")
+            : gameSubDisplayMode === 2 && !String(c.translation || "").trim()
+                ? String(c.original || "") : String(c.translation || "")
         return {visible:primary.trim().length>0,provisional:c.provisional === true,text:primary,
             identity:c.presentationId || c.audioId || "",audioId:c.audioId || "",speakerRole:c.speakerRole || "",
             sourceText:c.original || "",updatedAt:c.updatedAt,
