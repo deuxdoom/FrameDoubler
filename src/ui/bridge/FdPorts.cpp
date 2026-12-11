@@ -77,20 +77,26 @@ bool QmlPlayerBridge::fdSetHudProtectRegions(const QVariantList& regions) {
     const auto protection=hudRegionSettings(regions,0);
     s.manualHud=protection;
     s.hudProtect=protection.enabled?engine::HudProtectMode::Manual:engine::HudProtectMode::Off;
-    const int mode=int(s.hudProtect);
     if(!impl_->commit(std::move(s)))return false;
-    impl_->prefs[QStringLiteral("hudProtect")]=mode;
-    impl_->prefs[QStringLiteral("hudProtectRegions")]=packHudRegions(protection);
+    storeHudProtectPreferences(settings());
     if(!impl_->savePrefs())log::warn("ui-prefs","manual HUD protection not saved");
     emit settingsChanged();
     return true;
+}
+
+void QmlPlayerBridge::storeHudProtectPreferences(const engine::EnhancementSettings& settings) {
+    impl_->prefs[QStringLiteral("hudProtect")]=int(settings.hudProtect);
+    impl_->prefs[QStringLiteral("hudProtectRegions")]=packHudRegions(settings.manualHud);
+    impl_->prefs[QStringLiteral("hudProtectFeather")]=settings.manualHud.featherPixels;
 }
 
 bool QmlPlayerBridge::restoreHudProtectPreferences(engine::EnhancementSettings& settings) const {
     const auto& prefs=impl_->prefs;
     const int mode=prefs.value(QStringLiteral("hudProtect"),-1).toInt();
     if(mode<0||mode>int(engine::HudProtectMode::Manual))return false;
-    const auto protection=hudRegionSettings(prefs.value(QStringLiteral("hudProtectRegions")).toList(),0);
+    const double feather=prefs.value(QStringLiteral("hudProtectFeather"),0).toDouble();
+    const auto protection=hudRegionSettings(prefs.value(QStringLiteral("hudProtectRegions")).toList(),
+        float(std::isfinite(feather)?std::clamp(feather,0.0,64.0):0.0));
     const auto restored=mode==int(engine::HudProtectMode::Manual)&&!protection.enabled?
         engine::HudProtectMode::Off:engine::HudProtectMode(mode);
     if(settings.hudProtect==restored&&settings.manualHud==protection)return false;

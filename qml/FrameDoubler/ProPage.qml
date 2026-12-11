@@ -1992,9 +1992,6 @@ VPage {
                                 helpTopic: "fg-hud"
                                 onEditRegionsRequested: root.requestDialog("hud-manual")
                             }
-                            // FrameDoubler: FrameDoubler's dynamic HUD protection ran in FrameDoubler's own HUD lock pass, which the graph
-                            // no longer uses (PushFPS's pass instead, user decision 2026-11-27).
-                            DynamicHudRow { backend: framedoubler; namePrefix: "list"; visible: false }
                             VRow {
                                 favoriteKey: "fg.edge-aegis"
                                 helpTopic: "fg-dlss"

@@ -25,13 +25,15 @@ enum class PresetContent : uint32_t {
     Audio = 1u << 3,          // sync mode and offset
     Flow = 1u << 4,           // shared optical flow and content cadence
     VideoOutput = 1u << 5,
+    HudProtection = 1u << 6,
 };
 constexpr uint32_t presetContentMask(PresetContent value) { return uint32_t(value); }
 inline constexpr uint32_t kPresetLegacyContent =
     presetContentMask(PresetContent::Chain) | presetContentMask(PresetContent::Color) |
     presetContentMask(PresetContent::FrameGeneration) | presetContentMask(PresetContent::Audio);
 inline constexpr uint32_t kPresetFlowContent = kPresetLegacyContent | presetContentMask(PresetContent::Flow);
-inline constexpr uint32_t kPresetAllContent = kPresetFlowContent | presetContentMask(PresetContent::VideoOutput);
+inline constexpr uint32_t kPresetVideoContent = kPresetFlowContent | presetContentMask(PresetContent::VideoOutput);
+inline constexpr uint32_t kPresetAllContent = kPresetVideoContent | presetContentMask(PresetContent::HudProtection);
 
 struct PresetFlowSettings {
     OpticalFlowBackend backend = OpticalFlowBackend::Nvidia;
@@ -99,6 +101,14 @@ struct PresetVideoOutput {
     bool operator==(const PresetVideoOutput&) const = default;
 };
 
+struct PresetHudProtection {
+    HudProtectMode mode = HudProtectMode::Off;
+    ProtectionSettings regions{false, 0};
+    static PresetHudProtection capture(const EnhancementSettings& s) { return {s.hudProtect, s.manualHud}; }
+    void apply(EnhancementSettings& s) const { s.hudProtect = mode; s.manualHud = regions; }
+    bool operator==(const PresetHudProtection&) const = default;
+};
+
 struct PresetEntry {
     std::wstring name;
     std::wstring note;
@@ -121,6 +131,7 @@ struct PresetEntry {
     std::optional<PresetFlowSettings> flow;
     std::optional<PresetFgOptions> fgOptions;
     std::optional<PresetVideoOutput> videoOutput;
+    std::optional<PresetHudProtection> hudProtection;
     bool operator==(const PresetEntry&) const = default;
 };
 

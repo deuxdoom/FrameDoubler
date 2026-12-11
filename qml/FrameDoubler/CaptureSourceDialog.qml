@@ -46,6 +46,8 @@ DialogLayer {
     }
     function labelOf(list, id, fallback) { const f = list.find(x => String(x.id) === String(id)); return f ? f.label : fallback }
     readonly property bool live: framedoubler.captureSignalLevel !== "idle"
+    readonly property string recovery: framedoubler.captureRecoveryAction || ""
+    readonly property bool noDevice: !framedoubler.captureQueryBusy && framedoubler.captureDevices.length === 0
     VButton {
         objectName: "capture-guide-open"
         Layout.alignment: Qt.AlignLeft
@@ -122,6 +124,36 @@ DialogLayer {
     DialogSection { text: qsTr("设备") }
     DialogGroup {
         VRow {
+            objectName: "capture-recovery"
+            visible: captureDialog.recovery.length > 0 || captureDialog.noDevice
+            label: captureDialog.recovery.length > 0 ? framedoubler.captureStateText : qsTr("未检测到采集设备")
+            hint: captureDialog.recovery.length > 0 ? framedoubler.captureStateHint : ""
+            hintBelow: true
+            RowLayout {
+                VButton {
+                    objectName: "capture-recovery-permission"
+                    visible: captureDialog.noDevice || captureDialog.recovery === "permission"
+                    text: qsTr("카메라 권한 설정")
+                    onClicked: Qt.openUrlExternally("ms-settings:privacy-webcam")
+                }
+                VButton {
+                    objectName: "capture-recovery-action"
+                    text: captureDialog.recovery === "format" ? qsTr("选择采集格式") : qsTr("刷新设备")
+                    enabled: !framedoubler.captureQueryBusy
+                    onClicked: {
+                        if (captureDialog.recovery !== "format") {
+                            framedoubler.refreshCaptureDevices()
+                            return
+                        }
+                        const view = captureDialog.bodyViewport
+                        const point = resolutionRow.mapToItem(view.contentItem, 0, 0)
+                        view.contentY = Math.max(0, Math.min(point.y, view.contentHeight - view.height))
+                        resolutionChoice.forceActiveFocus()
+                    }
+                }
+            }
+        }
+        VRow {
             id: videoDeviceRow
             label: qsTr("视频输入设备")
             hint: framedoubler.captureQueryTimedOut ? framedoubler.captureStatus
@@ -168,6 +200,7 @@ DialogLayer {
             label: qsTr("分辨率")
             hint: qsTr("先选择分辨率，再选择该分辨率支持的帧率和像素格式")
             VSelect {
+                id: resolutionChoice
                 objectName: "capture-resolution"
                 enabled: !framedoubler.captureQueryBusy
                 opacity: enabled ? 1 : 0.5

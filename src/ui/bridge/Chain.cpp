@@ -974,6 +974,8 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
     impl_->selectedNr = selectedNr;
     impl_->selectedColour = selectedColour;
     impl_->storePresetPreferences(entry, this->settings());
+    if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
+        storeHudProtectPreferences(this->settings());
     impl_->rememberAppliedPreset(entry.name);
     if (entry.videoOutput && (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))) {
         entry.videoOutput->apply(impl_->presentation);
@@ -1046,6 +1048,8 @@ bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask, bool n
         entry.fgOptions = engine::PresetFgOptions::capture(settings());
     if (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))
         entry.videoOutput = engine::PresetVideoOutput::capture(impl_->presentation);
+    if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
+        entry.hudProtection = engine::PresetHudProtection::capture(settings());
     const auto savedName = entry.name;
     const bool ok = impl_->facade.savePreset(entry, false);
     if (ok) {
@@ -1124,6 +1128,11 @@ QVariantList QmlPlayerBridge::presetSaveParts() const {
         engine::PresetFlowSettings::capture(s) != engine::PresetFlowSettings{});
     add("video", tr("화면 출력"), tr("英伟达低延迟") + QStringLiteral(" · ") + tr("显示同步") +
         QStringLiteral(" · ") + tr("输出上限"), true);
+    const bool hudEnabled = s.hudProtect != engine::HudProtectMode::Off;
+    const auto hudSummary = !hudEnabled ? tr("关闭", "off") :
+        s.hudProtect == engine::HudProtectMode::Center ? tr("自动 · 画面中心") :
+        tr("手动指定区域") + QStringLiteral(" · %1 / 4").arg(fdHudProtectRegions().size());
+    add("hud", tr("HUD 保护"), hudSummary, hudEnabled);
     return out;
 }
 

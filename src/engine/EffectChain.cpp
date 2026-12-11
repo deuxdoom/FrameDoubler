@@ -804,7 +804,7 @@ bool requiresGraphRebuild(const EnhancementSettings& savedPrevious, const Enhanc
     if (previous.fgAntiFlicker != next.fgAntiFlicker) return true;
     // Live HUD Lock owns its mask and compose passes (pipeline/HudLock.h).
     if (previous.multiplier > 1 && next.multiplier > 1 &&
-        (previous.hudLock != next.hudLock || previous.dynamicHud != next.dynamicHud)) return true;
+        previous.hudLock != next.hudLock) return true;
     if (previous.multiplier > 1 && next.multiplier > 1 &&
         (previous.activeManualHud()!=next.activeManualHud() ||
          hudProtectRegions(previous.hudProtect,previous.exclusion)!=hudProtectRegions(next.hudProtect,next.exclusion)))return true;

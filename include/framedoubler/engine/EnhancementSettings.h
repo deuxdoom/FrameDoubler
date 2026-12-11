@@ -557,7 +557,6 @@ struct EnhancementSettings {
     ProtectionSettings activeManualHud() const {
         return hudProtect==HudProtectMode::Manual&&manualHud.enabled?manualHud:ProtectionSettings{};
     }
-    bool dynamicHud=false;
     ContentRate content=ContentRate::Transport;
     AudioSyncMode audioSync=AudioSyncMode::Automatic;
     int32_t audioOffsetMs=0;
@@ -648,7 +647,6 @@ struct EnhancementSettings {
         if(!(multiplier>1))active.pacingRepair=defaults.pacingRepair;
         if(!(multiplier>1)){
             active.hudLock=defaults.hudLock;
-            active.dynamicHud=defaults.dynamicHud;
         }
         if(multiplier<=1)active.hudProtect=defaults.hudProtect;
         active.manualHud=active.activeManualHud();

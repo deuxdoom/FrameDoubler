@@ -972,9 +972,10 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     const auto protectRegions=engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion);
     const auto hudBounds=HudProtect::regionBounds(workW_,workH_,protectRegions);
     const bool hasHud=fgEnabled_&&hudBounds.right>hudBounds.left;
-    const auto manualBounds=HudProtect::regionBounds(workW_,workH_,engine::manualHudRegions(desc_.manualHud));
-    const uint64_t manualBytes=fgEnabled_?
-        uint64_t(manualBounds.right-manualBounds.left)*(manualBounds.bottom-manualBounds.top)*outputBytes:0;
+    uint64_t manualBytes=0;
+    if(fgEnabled_&&desc_.manualHud.enabled)
+        for(const auto& box:HudProtect::manualBounds(workW_,workH_,engine::manualHudRegions(desc_.manualHud)))
+            manualBytes+=uint64_t(box.right-box.left)*(box.bottom-box.top)*outputBytes;
     const uint64_t hudBytes=manualBytes+(hasHud?
         uint64_t(workW_)*workH_*(2*outputBytes+(desc_.fgUsesFlow()?4u:0u))+
         uint64_t(hudBounds.right-hudBounds.left)*(hudBounds.bottom-hudBounds.top)*

@@ -451,7 +451,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool pacingRepair READ pacingRepair WRITE setPacingRepair NOTIFY settingsChanged)
     Q_PROPERTY(bool hudLock READ hudLock WRITE setHudLock NOTIFY settingsChanged)
     Q_PROPERTY(int hudProtect READ hudProtect WRITE setHudProtect NOTIFY settingsChanged)
-    Q_PROPERTY(bool dynamicHud READ dynamicHud WRITE setDynamicHud NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList manualHudRegions READ fdHudProtectRegions NOTIFY settingsChanged)
     Q_PROPERTY(bool dlssgLiteAvailable READ dlssgLiteAvailable CONSTANT)
     Q_PROPERTY(QString dlssgLiteHint READ dlssgLiteHint NOTIFY snapshotChanged)
     Q_PROPERTY(int contentRate READ contentRate WRITE setContentRate NOTIFY settingsChanged)
@@ -532,6 +532,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString captureStateText READ captureStateText NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureStateLevel READ captureStateLevel NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureStateHint READ captureStateHint NOTIFY snapshotChanged)
+    Q_PROPERTY(QString captureRecoveryAction READ captureRecoveryAction NOTIFY snapshotChanged)
     // A live source (PS5 / capture) that is still opening: what the picture area
     // says meanwhile ("" once it plays or when nothing is opening).
     Q_PROPERTY(QString liveOpeningText READ liveOpeningText NOTIFY snapshotChanged)
@@ -1147,8 +1148,6 @@ public:
     void setHudLock(bool value);
     int hudProtect() const;
     void setHudProtect(int value);
-    bool dynamicHud() const;
-    void setDynamicHud(bool value);
     bool dlssgLiteAvailable() const;
     QString dlssgLiteHint() const;
     int contentRate() const;
@@ -1221,6 +1220,7 @@ public:
     QString captureStateText() const;
     QString captureStateLevel() const;
     QString captureStateHint() const;
+    QString captureRecoveryAction() const;
     QString liveOpeningText() const;
     bool networkActive() const;
     bool networkHolding() const;
@@ -1599,6 +1599,7 @@ private:
     // they can never disagree with each other.
     engine::EnhancementSettings settings() const;
     bool restoreHudProtectPreferences(engine::EnhancementSettings& settings) const;
+    void storeHudProtectPreferences(const engine::EnhancementSettings& settings);
     void startGpuSampler();
     enum class ExitAction { None, Quit, Restart, OverlayRestart, RuntimeUpdate, RuntimeReload };
     bool requestApplicationExit(ExitAction action);

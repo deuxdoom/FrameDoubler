@@ -37,6 +37,7 @@ public:
     const D3D12_BOX& bounds() const { return bounds_; }
 
     static D3D12_BOX regionBounds(uint32_t width,uint32_t height,const engine::HudProtectRegions& regions);
+    static std::vector<D3D12_BOX> manualBounds(uint32_t width,uint32_t height,const engine::HudProtectRegions& regions);
 
 private:
     using Constants=std::array<float,30>;
@@ -55,12 +56,20 @@ private:
     void account(const Counters& current,const Counters& previous,unsigned generated);
     void dispatch(ID3D12GraphicsCommandList* list,const ComputePass& pass,const Constants& values,
                   unsigned table,unsigned srvCount) const;
+    void composeManual(ID3D12GraphicsCommandList* list,StateTracker& tracker,unsigned slot,
+                       ID3D12Resource* generated,unsigned heldParity);
+
+    struct ManualPatch {
+        D3D12_BOX bounds;
+        ComPtr<ID3D12Resource> scratch;
+    };
 
     D3D12_BOX bounds_{};
     std::array<float,regionCount> densityLimits_{};
     unsigned generatedCount_=0;
     bool manual_=false;
     Constants constants_{};
+    std::vector<ManualPatch> manualPatches_;
     ID3D12Resource* real_[2]{};
     ID3D12Resource* denseFlow_=nullptr;
     ComPtr<ID3D12Resource> input_[2],confidence_[2],appearance_[2],mask_[2],motion_[2],density_[2];

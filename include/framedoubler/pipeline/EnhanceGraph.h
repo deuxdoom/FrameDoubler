@@ -165,7 +165,6 @@ struct EnhanceGraphDesc {
     bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), graph frame generation only
     engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
     engine::ProtectionSettings manualHud;
-    bool dynamicHud=false;
     // FrameDoubler (from PushFPS, todo P3-2): the still rule (FdHudStill.h, preference fdHudStill): what stands
     // still in front of a moving picture keeps its real pixels in generated frames.
     bool hudStill=false;
@@ -805,7 +804,6 @@ public:
     int crosshairHoldState() const { return crosshair_ ? 1 : desc_.crosshairHold && fgEnabled_ ? 2 : 0; }
     int crosshairHoldPixels() const { return crosshair_ ? int(crosshair_->maskedPixels()) : 0; }
     // FrameDoubler: FrameDoubler's dynamic HUD protection belonged to its own HUD lock pass, which the graph no longer uses.
-    int dynamicHudState() const { return desc_.dynamicHud ? 2 : 0; }
     // Requested output multiplier (2 = one generated frame).
     uint32_t fgMultiplier() const { return desc_.fgMultiplier; }
     uint64_t lastNvofSignal() const;

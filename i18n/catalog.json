@@ -1,6 +1,25 @@
 {
  "entries": [
   {
+   "zh": "카메라 권한 설정",
+   "src": "qml/CaptureSourceDialog.qml",
+   "zh-CN": "摄像头权限设置",
+   "zh-TW": "相機權限設定",
+   "en": "Camera privacy settings",
+   "ja": "カメラのアクセス設定",
+   "ko": "카메라 권한 설정",
+   "nl": "Cameramachtigingen",
+   "de": "Kameraberechtigungen",
+   "es": "Permisos de cámara",
+   "fr": "Autorisations de la caméra",
+   "it": "Permessi della fotocamera",
+   "pt-BR": "Permissões da câmera",
+   "tr": "Kamera izinleri",
+   "ar": "أذونات الكاميرا",
+   "pl": "Uprawnienia aparatu",
+   "ru": "Разрешения камеры"
+  },
+  {
    "zh": "GitHub 请求受限，%1 后可再次检查。",
    "src": "src/ui/UpdateChecker.cpp",
    "zh-TW": "GitHub 請求受限，%1 後可再次檢查。",

@@ -469,6 +469,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 defaultFlowApplied = entry.flow.has_value() &&
                     (entry.contents & engine::presetContentMask(engine::PresetContent::Flow));
                 impl_->storePresetPreferences(entry, settings);
+                if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
+                    storeHudProtectPreferences(settings);
                 if (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))
                     defaultVideoOutput = entry.videoOutput;
                 impl_->rememberAppliedPreset(entry.name);
@@ -538,10 +540,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             if (s.hudLock != on) { s.hudLock = on; changed = true; }
         }
         if(restoreHudProtectPreferences(s))changed=true;
-        if (p.contains(QStringLiteral("dynamicHud"))) {
-            const bool on = p.value(QStringLiteral("dynamicHud")).toBool();
-            if (s.dynamicHud != on) { s.dynamicHud = on; changed = true; }
-        }
         if (!defaultFlowApplied && p.contains(QStringLiteral("contentRate"))) {
             const int rate = p.value(QStringLiteral("contentRate")).toInt();
             if(engine::validContentRate(static_cast<engine::ContentRate>(rate))){

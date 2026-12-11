@@ -838,7 +838,6 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 snapshot_.fgCapabilityKnown=fgMultiFrameMaxCap_>0;
                 snapshot_.dlssgLiteState=graph->dlssgLiteState();
                 snapshot_.hudLockState=graph->hudLockState();
-                snapshot_.dynamicHudState=graph->dynamicHudState();
                 snapshot_.hudStillState=graph->hudStillState();
                 snapshot_.crosshairHoldState=graph->crosshairHoldState();
                 snapshot_.crosshairHoldPixels=graph->crosshairHoldPixels();

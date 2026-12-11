@@ -187,7 +187,6 @@ struct PlayerSnapshot {
     uint64_t pacingFrames=0,pacingRepaired=0;
     // Live HUD Lock (EnhanceGraph::hudLockState): 0 off, 1 running, 2 unavailable, 3 not with this frame generation.
     int hudLockState=0;
-    int dynamicHudState=0;
     int hudStillState=0;  // FrameDoubler (from PushFPS): EnhanceGraph::hudStillState()
     int crosshairHoldState=0;
     int crosshairHoldPixels=0;

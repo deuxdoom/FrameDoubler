@@ -1409,6 +1409,17 @@ QString QmlPlayerBridge::captureStateHint() const {
     return {};
 }
 
+QString QmlPlayerBridge::captureRecoveryAction() const {
+    if (captureState() != u"failed") return {};
+    const auto status = QString::fromStdWString(impl_->snapshot.status);
+    if (status.contains(u"0x80070005", Qt::CaseInsensitive)) return QStringLiteral("permission");
+    if (status.contains(u"0x80040200", Qt::CaseInsensitive) ||
+        status.contains(u"0x80040207", Qt::CaseInsensitive) ||
+        status.contains(u"0x80040217", Qt::CaseInsensitive) ||
+        status.contains(u"0x8004022A", Qt::CaseInsensitive)) return QStringLiteral("format");
+    return QStringLiteral("refresh");
+}
+
 void QmlPlayerBridge::importPresetDialog() {
     const QString path = QFileDialog::getOpenFileName(nullptr, tr("导入预设"), QString(),
                                                       tr("FrameDoubler 预设 (*.vpreset);;所有文件 (*)"));

@@ -19,8 +19,15 @@ Item {
     readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
     readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
     readonly property var channelZones: channelHud ? Zones.preferred(framedoubler.preferences) : null
-    readonly property var protectedRegions: (framedoubler.protectionEnabled ? framedoubler.protectionRegions : [])
-        .concat(framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : [])
+    readonly property var protectedRegions: {
+        const nr = framedoubler.protectionEnabled ? framedoubler.protectionRegions : []
+        const exclusion = framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : []
+        const manual = framedoubler.hudProtect === 3 ? framedoubler.manualHudRegions : []
+        const regions = nr.concat(exclusion, manual || [])
+        return regions.filter((region, index) => regions.findIndex(other =>
+            other.left === region.left && other.top === region.top
+            && other.right === region.right && other.bottom === region.bottom) === index)
+    }
     readonly property int sizeIndex: Math.max(-1, Math.min(2, captionSize)) + 1
     readonly property real captionFont: gameSub ? Math.max([9, 11, 13, 15][sizeIndex], height * [20, 26, 32, 40][sizeIndex] / 1080)
         : Math.max(15, height * 0.048) * [0.70, 0.84, 1, 1.16][sizeIndex]

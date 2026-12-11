@@ -39,6 +39,27 @@ D3D12_BOX HudProtect::regionBounds(uint32_t width,uint32_t height,const engine::
     return box.left<box.right&&box.top<box.bottom?box:D3D12_BOX{};
 }
 
+std::vector<D3D12_BOX> HudProtect::manualBounds(uint32_t width,uint32_t height,const engine::HudProtectRegions& regions) {
+    std::vector<D3D12_BOX> patches;
+    for (const auto& region : regions) {
+        auto box = regionBounds(width,height,{region});
+        if (!box.right) continue;
+        // Each pixel must be composed once, including overlapping feather ramps.
+        for (auto it = patches.begin(); it != patches.end();) {
+            if (box.left >= it->right || it->left >= box.right || box.top >= it->bottom || it->top >= box.bottom) {
+                ++it;
+                continue;
+            }
+            box = {std::min(box.left,it->left),std::min(box.top,it->top),0,
+                   std::max(box.right,it->right),std::max(box.bottom,it->bottom),1};
+            patches.erase(it);
+            it = patches.begin();
+        }
+        patches.push_back(box);
+    }
+    return patches;
+}
+
 bool HudProtect::initialize(ID3D12Device* device,DXGI_FORMAT format,uint32_t width,uint32_t height,
                             unsigned outputMode,const engine::HudProtectRegions& regions,
                             bool externalMotion,unsigned generatedCount,float manualFeather) {
@@ -62,13 +83,23 @@ bool HudProtect::initialize(ID3D12Device* device,DXGI_FORMAT format,uint32_t wid
     const auto build=[&](ComputePass& pass,const char* name,unsigned tables,unsigned srvs,unsigned uavs){
         return pass.loadShader(name,cs)&&pass.create(device,cs,tables*(srvs+uavs),srvs,uavs,UINT(constants_.size()));
     };
+    if(manual_){
+        uint64_t pixels=0;
+        for(const auto& patch:manualBounds(width,height,regions)){
+            const auto w=patch.right-patch.left,h=patch.bottom-patch.top;
+            auto scratch=makeTexture(device,w,h,format,true);
+            if(!scratch)return false;
+            manualPatches_.push_back({patch,std::move(scratch)});
+            pixels+=uint64_t(w)*h;
+        }
+        log::info("hud-protect",std::format("manual work={}x{} patches={} pixels={} feather={:.1f}",
+            width,height,manualPatches_.size(),pixels,manualFeather));
+        return generatedCount&&!manualPatches_.empty()&&
+            build(composePass_,"HudProtectCompose.dxil",generatedCount*2*unsigned(manualPatches_.size()),8,1);
+    }
     if(generatedCount){
         scratch_=makeTexture(device,roiWidth,roiHeight,format,true);
-        if(!scratch_||!build(composePass_,"HudProtectCompose.dxil",generatedCount*(manual_?2:4),8,1))return false;
-    }
-    if(manual_){
-        log::info("hud-protect",std::format("manual work={}x{} roi={}x{} feather={:.1f}",width,height,roiWidth,roiHeight,manualFeather));
-        return scratch_!=nullptr;
+        if(!scratch_||!build(composePass_,"HudProtectCompose.dxil",generatedCount*4,8,1))return false;
     }
     for(unsigned i=0;i<2;++i){
         input_[i]=makeTexture(device,width,height,format,true);
@@ -114,11 +145,31 @@ void HudProtect::createViews(ID3D12Device* device,DescriptorStager& stager,
     const auto uav=[&](const ComputePass& pass,unsigned slot,ID3D12Resource* texture){
         makeUav(device,texture,texture->GetDesc().Format,cpuHandleOf(pass,slot));
     };
+    if(manual_){
+        real_[0]=real[0];
+        real_[1]=real[1];
+        D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+        view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+        view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        view.Texture2D.MipLevels=1;
+        for(unsigned j=0;j<manualPatches_.size();++j)
+            for(unsigned slot=0;slot<generatedCount_;++slot)
+                for(unsigned held=0;held<2;++held){
+                    const auto base=((j*generatedCount_+slot)*2+held)*composeStride;
+                    srv(composePass_,base,generated[slot]);
+                    srv(composePass_,base+1,real[held]);
+                    for(unsigned i=2;i<8;++i){
+                        view.Format=i<6?DXGI_FORMAT_R8G8B8A8_UNORM:DXGI_FORMAT_R32_UINT;
+                        stager.stageSrv(nullptr,&view,composePass_.heap.Get(),base+i);
+                    }
+                    uav(composePass_,base+8,manualPatches_[j].scratch.Get());
+                }
+        return;
+    }
     // Each parity needs a fixed descriptor table until its work has retired.
     for(unsigned parity=0;parity<2;++parity){
         const unsigned prev=1-parity;
         real_[parity]=real[parity];
-        if(manual_)continue;
         const unsigned match=parity*matchStride,detect=parity*detectStride,repair=parity*repairStride;
         srv(matchPass_,match,real[parity]);srv(matchPass_,match+1,real[prev]);
         if(denseFlow_)srv(matchPass_,match+2,denseFlow_);
@@ -152,27 +203,15 @@ void HudProtect::createViews(ID3D12Device* device,DescriptorStager& stager,
             uav(flowPass_,flow+2,correctedFlow_.Get());
         }
     }
-    const unsigned maskTables=manual_?1:2;
-    for(unsigned maskParity=0;maskParity<maskTables;++maskParity)
+    for(unsigned maskParity=0;maskParity<2;++maskParity)
         for(unsigned held=0;held<2;++held)
             for(unsigned slot=0;slot<generatedCount_;++slot){
-                const unsigned base=((slot*maskTables+maskParity)*2+held)*composeStride;
+                const unsigned base=((slot*2+maskParity)*2+held)*composeStride;
                 srv(composePass_,base,generated[slot]);srv(composePass_,base+1,real[held]);
-                if(manual_){
-                    D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-                    view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
-                    view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                    view.Texture2D.MipLevels=1;
-                    for(unsigned i=2;i<8;++i){
-                        view.Format=i<6?DXGI_FORMAT_R8G8B8A8_UNORM:DXGI_FORMAT_R32_UINT;
-                        stager.stageSrv(nullptr,&view,composePass_.heap.Get(),base+i);
-                    }
-                }else{
-                    srv(composePass_,base+2,mask_[held].Get());srv(composePass_,base+3,mask_[maskParity].Get());
-                    srv(composePass_,base+4,input_[held].Get());srv(composePass_,base+5,real[1-held]);
-                    srv(composePass_,base+6,density_[maskParity].Get());
-                    srv(composePass_,base+7,density_[1-maskParity].Get());
-                }
+                srv(composePass_,base+2,mask_[held].Get());srv(composePass_,base+3,mask_[maskParity].Get());
+                srv(composePass_,base+4,input_[held].Get());srv(composePass_,base+5,real[1-held]);
+                srv(composePass_,base+6,density_[maskParity].Get());
+                srv(composePass_,base+7,density_[1-maskParity].Get());
                 uav(composePass_,base+8,scratch_.Get());
             }
 }
@@ -256,25 +295,50 @@ ID3D12Resource* HudProtect::fixMotion(ID3D12GraphicsCommandList* list,StateTrack
 
 void HudProtect::compose(ID3D12GraphicsCommandList* list,StateTracker& tracker,unsigned slot,
                          ID3D12Resource* generated,unsigned maskParity,unsigned heldParity) {
+    if(manual_){
+        composeManual(list,tracker,slot,generated,heldParity);
+        return;
+    }
     tracker.transition(list,generated,readState);
     tracker.transition(list,real_[heldParity],readState);
     tracker.transition(list,scratch_.Get(),writeState);
-    const unsigned table=(manual_?slot*2+heldParity:(slot*2+maskParity)*2+heldParity)*composeStride;
-    if(!manual_){
-        tracker.transition(list,real_[1-heldParity],readState);
-        tracker.transition(list,input_[heldParity].Get(),readState);
-    }
+    const unsigned table=((slot*2+maskParity)*2+heldParity)*composeStride;
+    tracker.transition(list,real_[1-heldParity],readState);
+    tracker.transition(list,input_[heldParity].Get(),readState);
     dispatch(list,composePass_,constants_,table,8);
     if(sampleRecorded_)++samples_[(sampleWrite_+diagnosticSlots-1)%diagnosticSlots].generated;
-    if(!manual_){
-        tracker.transition(list,input_[heldParity].Get(),commonState);
-        tracker.transition(list,real_[1-heldParity],commonState);
-    }
+    tracker.transition(list,input_[heldParity].Get(),commonState);
+    tracker.transition(list,real_[1-heldParity],commonState);
     tracker.transition(list,scratch_.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);
     tracker.transition(list,generated,D3D12_RESOURCE_STATE_COPY_DEST);
     const auto source=subresource(scratch_.Get());
     const auto destination=subresource(generated);
     list->CopyTextureRegion(&destination,bounds_.left,bounds_.top,0,&source,nullptr);
+    tracker.transition(list,real_[heldParity],commonState);
+}
+
+void HudProtect::composeManual(ID3D12GraphicsCommandList* list,StateTracker& tracker,unsigned slot,
+                               ID3D12Resource* generated,unsigned heldParity) {
+    tracker.transition(list,generated,readState);
+    tracker.transition(list,real_[heldParity],readState);
+    auto values=constants_;
+    for(unsigned j=0;j<manualPatches_.size();++j){
+        const auto& patch=manualPatches_[j];
+        const auto& box=patch.bounds;
+        const auto w=box.right-box.left,h=box.bottom-box.top;
+        values[2]=bits(box.left);values[3]=bits(box.top);values[4]=bits(w);values[5]=bits(h);
+        tracker.transition(list,patch.scratch.Get(),writeState);
+        const auto table=((j*generatedCount_+slot)*2+heldParity)*composeStride;
+        composePass_.bind(list,values.data(),gpuHandleOf(composePass_,table).ptr,gpuHandleOf(composePass_,table+8).ptr);
+        list->Dispatch((w+15)/16,(h+15)/16,1);
+    }
+    tracker.transition(list,generated,D3D12_RESOURCE_STATE_COPY_DEST);
+    const auto destination=subresource(generated);
+    for(const auto& patch:manualPatches_){
+        tracker.transition(list,patch.scratch.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE);
+        const auto source=subresource(patch.scratch.Get());
+        list->CopyTextureRegion(&destination,patch.bounds.left,patch.bounds.top,0,&source,nullptr);
+    }
     tracker.transition(list,real_[heldParity],commonState);
 }
 
