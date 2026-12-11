@@ -30,6 +30,8 @@ Item {
         musicEnabled: root.state.musicEnabled !== false
         policeEnabled: root.state.policeEnabled !== false
         musicPosition: root.state.musicPosition || "right"
+        channelZones: root.state.channelZones ?? null
+        protectedRegions: root.state.protectedRegions ?? []
         musicSize: Number(root.state.musicSize === undefined ? 1 : root.state.musicSize)
         gameSubDisplayMode: Number(root.state.displayMode || 0)
         gameSubSize: Number(root.state.size ?? 0)

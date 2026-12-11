@@ -20,6 +20,7 @@ VEyebrow 1.0 VEyebrow.qml
 VGroup 1.0 VGroup.qml
 FdGameSubPackages 1.0 FdGameSubPackages.qml
 FdGameSubOptions 1.0 FdGameSubOptions.qml
+FdGameSubZonePicker 1.0 FdGameSubZonePicker.qml
 FdLiveGameCaptionsOptions 1.0 FdLiveGameCaptionsOptions.qml
 FdCaptionLayer 1.0 FdCaptionLayer.qml
 FdGameSubChannelHud 1.0 FdGameSubChannelHud.qml

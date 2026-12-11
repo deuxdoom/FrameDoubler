@@ -224,7 +224,7 @@ Window {
             controller: framedoubler.gameSub
             visible: controller.enabled
             displayMode: framedoubler.preferences.gameSubDisplay || "translated"
-            captionPosition: framedoubler.preferences.gameSubPosition || (grouped ? "middle" : "bottom")
+            captionPosition: framedoubler.preferences.gameSubGroupedPosition ?? framedoubler.preferences.gameSubPosition ?? "middle"
             captionLayout: framedoubler.preferences.gameSubLayout || "channels"
             captionStyle: framedoubler.preferences.gameSubStyle ?? "outline"
             backgroundOpacity: framedoubler.preferences.captionBackgroundOpacity ?? 50

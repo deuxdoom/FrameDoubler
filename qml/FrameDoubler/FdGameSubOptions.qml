@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 
 VGroup {
     id: group
@@ -28,8 +29,7 @@ VGroup {
     }
     VRow {
         label: qsTr("GTA 6 자막 배치")
-        hint: group.grouped ? qsTr("모든 자막을 영상의 가로 중앙에 모읍니다.")
-            : qsTr("무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.")
+        hint: group.grouped ? qsTr("모든 자막을 영상의 가로 중앙에 모읍니다.") : ""
         hintBelow: true
         VSeg {
             objectName: "settings-gamesub-layout"
@@ -38,14 +38,23 @@ VGroup {
             onPicked: id => framedoubler.setPreference("gameSubLayout", id)
         }
     }
+    Loader {
+        active: !group.grouped
+        visible: active
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        Layout.bottomMargin: 10
+        sourceComponent: FdGameSubZonePicker {}
+    }
     VRow {
-        label: group.grouped ? qsTr("모아 본 자막 높이") : qsTr("주변 인물 대사 높이")
+        visible: group.grouped
+        label: qsTr("모아 본 자막 높이")
         VSeg {
             objectName: "settings-gamesub-position"
             options: [{ id: "top", label: qsTr("화면 상단") }, { id: "middle", label: qsTr("화면 중앙") },
                 { id: "bottom", label: qsTr("화면 하단") }]
-            current: framedoubler.preferences.gameSubPosition || (group.grouped ? "middle" : "bottom")
-            onPicked: id => framedoubler.setPreference("gameSubPosition", id)
+            current: framedoubler.preferences.gameSubGroupedPosition ?? framedoubler.preferences.gameSubPosition ?? "middle"
+            onPicked: id => framedoubler.setPreference("gameSubGroupedPosition", id)
         }
     }
     VRow {

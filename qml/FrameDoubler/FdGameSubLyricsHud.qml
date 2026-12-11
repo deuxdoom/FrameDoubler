@@ -8,6 +8,7 @@ Item {
     id: root
     objectName: "radioLyricsOverlay"
     property rect videoRect: Qt.rect(0,0,width,height)
+    property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property var music: null
     property string position: "right"
     property int displayMode: 0
@@ -22,12 +23,17 @@ Item {
     readonly property real hudScale: Math.max(0,Math.min(videoRect.width/1920,videoRect.height/1080))
     readonly property real canvasLeft: videoRect.x+(videoRect.width-1920*hudScale)/2
     readonly property real canvasTop: videoRect.y+(videoRect.height-1080*hudScale)/2
-    readonly property bool horizontal: position === "bottom"
+    readonly property bool hasZone: zoneRect.width > 0 && hudScale > 0
+    readonly property rect designZone: hasZone
+        ? Qt.rect((zoneRect.x - canvasLeft) / hudScale, (zoneRect.y - canvasTop) / hudScale,
+                  zoneRect.width / hudScale, zoneRect.height / hudScale) : Qt.rect(0, 0, 0, 0)
+    readonly property bool horizontal: !hasZone && position === "bottom"
     readonly property bool sideLyrics: position === "right" || position === "left"
     readonly property real pastLyricScale: .60
     readonly property real nextLyricScale: .66
-    readonly property real sidePanelWidth: 360
-    readonly property real sidePanelX: position === "left" ? 1920*.015 : 1920*(1-.015)-sidePanelWidth
+    readonly property real sidePanelWidth: hasZone ? Math.min(440, designZone.width - 12) : 360
+    readonly property real sidePanelX: hasZone ? designZone.x + (designZone.width - sidePanelWidth) / 2
+        : position === "left" ? 1920*.015 : 1920*(1-.015)-sidePanelWidth
     readonly property bool hasTrack: !!music && music.visible !== false && String(music.audioId || "").length > 0
     readonly property int currentCueIndex: hasTrack ? Number(music.currentIndex === undefined ? -1 : music.currentIndex) : -1
     readonly property var lyricCues: hasTrack && music.cues ? music.cues : []
@@ -59,10 +65,20 @@ Item {
     readonly property rect lyricsRect: geometry()
     readonly property bool hasLyrics: hasTrack && (currentText.trim().length > 0 || hasContext)
         && lyricsRect.width > 0 && lyricsRect.height >= 64
-    readonly property real metadataGap: 10
-    readonly property real metadataY: lyricsRect.y-metaColumn.height-metadataGap
+    readonly property real metadataGap: 8
+    readonly property real metadataY: {
+        const top = lyricsRect.y - metaColumn.height - metadataGap
+        if (!sideLyrics || !hasLyrics) return top
+        let first = lyricsRect.height
+        for (let index = 0; index < verticalRows.count; ++index) {
+            const row = verticalRows.itemAt(index)
+            if (row && row.sideVisibleOpacity > 0 && row.primaryText.trim())
+                first = Math.min(first, Math.max(0, row.sideCenter - row.sideRadius))
+        }
+        return top + (first < lyricsRect.height ? Math.min(first, 96) : 0)
+    }
     readonly property bool metadataVisible: hasTrack && sideLyrics
-        && metadataY+metaColumn.height <= Math.min(1080*.748,designBottom)
+        && (hasZone ? metadataY >= designZone.y : metadataY+metaColumn.height <= Math.min(1080*.748,designBottom))
     readonly property bool hasContent: hudScale > 0 && (hasLyrics || metadataVisible)
     readonly property rect lyricsBounds: Qt.rect(canvasLeft+lyricsRect.x*hudScale,canvasTop+lyricsRect.y*hudScale,
                                                lyricsRect.width*hudScale,lyricsRect.height*hudScale)
@@ -193,6 +209,13 @@ Item {
         return displayMode === 1 ? source : zh.trim() ? zh : source
     }
     function geometry() {
+        if (hasZone) {
+            const metaHeight = metaColumn.height + metadataGap
+            const reserve = designZone.height >= metaHeight + 112 ? metaHeight : 0
+            const top = designZone.y + reserve
+            const bottom = Math.min(designZone.y + designZone.height, designBottom)
+            return Qt.rect(sidePanelX, top, sidePanelWidth, Math.max(0, bottom - top))
+        }
         let r=position === "top" ? Qt.rect(1920*.34,1080*.06,1920*.32,1080*.16)
             : horizontal ? Qt.rect(1920*.22,1080*.872,1920*.56,1080*.078)
             : Qt.rect(sidePanelX,1080*.34,sidePanelWidth,1080*.28)
@@ -228,6 +251,12 @@ Item {
             x=Math.min(x,metaColumn.x); top=Math.min(top,metadataY)
             right=Math.max(right,metaColumn.x+metaColumn.width)
             bottom=Math.max(bottom,metadataY+metaColumn.height)
+        }
+        if (hasZone) {
+            const left = Math.max(designZone.x, x - 18)
+            const upper = Math.max(designZone.y, top - 18)
+            return Qt.rect(left, upper, Math.max(0, Math.min(designZone.x + designZone.width, right + 18) - left),
+                Math.max(0, Math.min(designZone.y + designZone.height, bottom + 18) - upper))
         }
         const leftEdge=position === "left" ? 0 : Math.max(0,x-18)
         const rightEdge=position === "right" ? 1920 : Math.min(1920,right+18)
@@ -572,15 +601,15 @@ Item {
                             ? root.uiFont
                             : root.englishFont
                         font.pixelSize:root.mainFontPx*.75; font.weight:Font.Medium
-                        color:"#E5E5E5"; opacity:.82; style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
+                        color: "#A8F0A6"; style: Text.Outline; styleColor: "#101820"
                         horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
                         wrapMode:Text.Wrap; maximumLineCount:2; elide:Text.ElideRight
                     }
                 }
                 Text {
                     objectName:"songArtist"; width:parent.width; text:root.hasTrack ? String(root.music.artist || "") : ""
-                    textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.mainFontPx*.5625; font.weight:Font.Normal
-                    color:"#C4C4C8"; opacity:.65; style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
+                    textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.mainFontPx*.5625; font.weight:Font.Medium
+                    color: "#A6DEFF"; style: Text.Outline; styleColor: "#101820"
                     horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
                     wrapMode:Text.Wrap; maximumLineCount:2; elide:Text.ElideRight
                 }

@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-only
+.pragma library
+
+var zones = [
+    { id: "upperLeft", x: .034, y: .128, w: .280, h: .282 },
+    { id: "upperCenter", x: .330, y: .164, w: .340, h: .200 },
+    { id: "upperRight", x: .686, y: .128, w: .280, h: .224 },
+    { id: "middleLeft", x: .034, y: .460, w: .280, h: .272 },
+    { id: "middleCenter", x: .330, y: .548, w: .340, h: .196 },
+    { id: "middleRight", x: .686, y: .390, w: .280, h: .342 },
+    { id: "bottomCenter", x: .250, y: .814, w: .500, h: .152 }
+]
+
+var channels = ["police", "radio", "npc", "music"]
+var keys = { police: "gameSubPoliceZone", radio: "gameSubRadioZone",
+    npc: "gameSubNpcZone", music: "gameSubMusicZone" }
+var defaults = { police: "upperLeft", radio: "bottomCenter", npc: "bottomCenter", music: "middleRight" }
+var legacyNpc = { top: "upperCenter", middle: "middleCenter", bottom: "bottomCenter" }
+
+function find(id) {
+    return zones.find(zone => zone.id === id)
+}
+
+function preferred(prefs) {
+    const result = {}
+    for (const channel of channels) {
+        const saved = prefs[keys[channel]]
+        const migrated = channel === "npc" ? find(legacyNpc[prefs.gameSubPosition]) : null
+        result[channel] = find(saved) ? saved : migrated?.id ?? defaults[channel]
+    }
+    return result
+}
+
+function rect(id, video) {
+    const zone = find(id)
+    return zone ? Qt.rect(video.x + zone.x * video.width, video.y + zone.y * video.height,
+        zone.w * video.width, zone.h * video.height) : Qt.rect(0, 0, 0, 0)
+}
+
+function distance(a, b) {
+    const x = a.x + a.w / 2 - b.x - b.w / 2
+    const y = a.y + a.h / 2 - b.y - b.h / 2
+    return x * x + y * y
+}
+
+function allocate(choices, active, protectedRegions) {
+    const result = {}
+    const available = zones.filter(zone => !protectedRegions.some(region =>
+        zone.x < region.right && zone.x + zone.w > region.left
+        && zone.y < region.bottom && zone.y + zone.h > region.top))
+    for (const channel of channels) {
+        if (!active[channel]) continue
+        const index = available.findIndex(zone => zone.id === choices[channel])
+        if (index >= 0) result[channel] = available.splice(index, 1)[0].id
+    }
+    for (const channel of channels) {
+        if (!active[channel] || result[channel]) continue
+        const target = find(choices[channel]) ?? find(defaults[channel])
+        available.sort((a, b) => distance(a, target) - distance(b, target))
+        if (available.length) result[channel] = available.shift().id
+    }
+    return result
+}

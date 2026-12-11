@@ -30,6 +30,7 @@ Item {
     // Callers pass the displayed video rect in this item's coordinate space
     // (excluding letterbox/pillarbox bars). Defaults to filling parent.
     property rect videoRect: Qt.rect(0, 0, width, height)
+    property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
     property real bottomInset: 0    // Optional extra inset (e.g., transport bar)
     property bool reducedMotion: false
@@ -250,6 +251,10 @@ Item {
     readonly property real designWidth: hudScale > 0 ? vW/hudScale : 1920
     readonly property real designHeight: hudScale > 0 ? vH/hudScale : 1080
     readonly property bool hasVideoArea: hudScale > 0
+    readonly property bool hasZone: zoneRect.width > 0 && hudScale > 0
+    readonly property rect designZone: hasZone
+        ? Qt.rect((zoneRect.x - videoRect.x) / hudScale, (zoneRect.y - videoRect.y) / hudScale,
+                  zoneRect.width / hudScale, zoneRect.height / hudScale) : Qt.rect(0, 0, 0, 0)
     readonly property string layoutMode: "proportional"
     readonly property int pxHeadline: 17
     readonly property int pxBody: 14
@@ -1515,12 +1520,12 @@ Item {
     // When GameSub is configured at "top" AND actively displaying, relocate the
     // police caption strip just above GTA's native subtitle band (76% H) so it
     // never collides with top-centered GameSub text.
-    readonly property bool relocateCaptionAboveNative: !bottomRight && gameSubActive && gameSubPosition === "top"
+    readonly property bool relocateCaptionAboveNative: !hasZone && !bottomRight && gameSubActive && gameSubPosition === "top"
     readonly property bool captionOutsideStack: relocateCaptionAboveNative
     readonly property rect statusBounds: statusPresence.shown
-        ? Qt.rect(videoRect.x + (policeStack.x+statusWrapper.x+statusCard.x)*hudScale,
-                  videoRect.y + (policeStack.y+statusWrapper.y+statusCard.y)*hudScale,
-                  statusCard.width*hudScale, statusCard.height*hudScale)
+        ? Qt.rect(videoRect.x + (policeStack.x + (statusWrapper.x + statusCard.x) * policeStack.scale) * hudScale,
+                  videoRect.y + (policeStack.y + (statusWrapper.y + statusCard.y) * policeStack.scale) * hudScale,
+                  statusCard.width * hudScale * policeStack.scale, statusCard.height * hudScale * policeStack.scale)
         : Qt.rect(0, 0, 0, 0)
 
     // =======================================================================
@@ -1551,8 +1556,13 @@ Item {
             // -------------------------------------------------------------------
             Item {
                 id: policeStack
-                x: root.bottomRight ? videoStage.width-videoStage.marginX-width : videoStage.marginX
-                y: root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
+                x: root.hasZone ? root.designZone.x + (root.designZone.width - width * scale) / 2
+                    : root.bottomRight ? videoStage.width-videoStage.marginX-width : videoStage.marginX
+                y: root.hasZone ? root.designZone.y
+                    : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
+                scale: root.hasZone ? Math.min(1, root.designZone.width / Math.max(1, width),
+                    root.designZone.height / Math.max(1, height)) : 1
+                transformOrigin: Item.TopLeft
                 width: Math.max(statusWrapper.width,majorEventWrapper.width,topCaptionHost.width)
                 height: statusSlot.height+majorEventWrapper.height+topCaptionHost.height
 
@@ -2630,10 +2640,12 @@ Item {
                 id: captionBoxTop
                 objectName: root.captionOutsideStack ? "policeFallbackCaption" : "policeCaptionStack"
                 active: root.captionVisible
-                x: root.captionOutsideStack ? videoStage.marginX : policeStack.x+topCaptionHost.x
+                scale: root.captionOutsideStack ? 1 : policeStack.scale
+                transformOrigin: Item.TopLeft
+                x: root.captionOutsideStack ? videoStage.marginX : policeStack.x + topCaptionHost.x * scale
                 y: root.captionOutsideStack ? videoStage.height - Math.round(Math.max(videoStage.height * 0.255,
                     (root.hudScale > 0 ? root.bottomInset/root.hudScale : 0) + 20)) - height
-                    : policeStack.y+topCaptionHost.y+(root.bottomRight ? 0 : captionGap.value)
+                    : policeStack.y + (topCaptionHost.y + (root.bottomRight ? 0 : captionGap.value)) * scale
                 minWidth: root.captionMinWidth
                 maxWidth: videoStage.captionMaxWidth
             }

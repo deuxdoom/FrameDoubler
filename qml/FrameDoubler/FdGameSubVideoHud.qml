@@ -3,6 +3,7 @@
 // Common Qt Quick display surface for subtitles and passive game HUDs.
 pragma ComponentBehavior: Bound
 import QtQuick
+import "FdGameSubZones.js" as Zones
 
 Item {
     id: root
@@ -11,6 +12,9 @@ Item {
     property real currentTimeSec: 0
     property var gameSubCaption: null
     property var gameSubMusic: null
+    property var channelZones: null
+    property var protectedRegions: []
+    readonly property bool hasZoneLayout: channelZones !== null
     property bool radioEnabled: true
     property bool npcEnabled: true
     property bool musicEnabled: true
@@ -42,9 +46,6 @@ Item {
         return gameSubCaption.channels && gameSubCaption.channels.length > 0
             ? gameSubCaption.channels : [gameSubCaption]
     }
-    // Radio speech may play over a song. Preserve both timelines; only the
-    // display position decides whether the radio temporarily covers lyrics.
-    // NPC is hidden while either is active; police remains independent.
     readonly property bool hasSong: !!gameSubMusic && gameSubMusic.visible !== false
         && String(gameSubMusic.audioId || "").length > 0
     function isLyricCaption(c) {
@@ -53,18 +54,20 @@ Item {
     readonly property bool hasRadioCaption: channelCaptions.some(c => c.visible !== false
         && (isLyricCaption(c) ? musicEnabled : radioEnabled && (c.source === "radio" || c.source === "podcast"))
         && (String(c.original || "").trim().length > 0 || String(c.translation || "").trim().length > 0))
-    readonly property var entertainmentCaption: {
-        // A lyric in the caption stream can outlive the song snapshot.
-        // Never draw it in the dialogue band, even during that interval.
-        const channels = channelCaptions.filter(c => c.visible !== false && c.source !== "police" && !isLyricCaption(c)
-            && (String(c.original || "").trim().length > 0 || String(c.translation || "").trim().length > 0)
-            && (c.source === "npc" ? npcEnabled && !(hasRadioCaption || hasSong) : radioEnabled))
-        if (channels.length === 0) return null
-        if (channels.length === 1) return channels[0]
-        // Preserve simultaneous dialogue lines without changing the song view.
-        return {visible:true, source:channels.every(c => c.source === channels[0].source) ? channels[0].source : "",
-            original:channels.map(c => String(c.original || "")).join("\n"),
-            translation:channels.map(c => String(c.translation || c.original || "")).join("\n")}
+    readonly property var dialogueChannels: channelCaptions.filter(c => c.visible !== false && c.source !== "police"
+        && !isLyricCaption(c) && (String(c.original || "").trim() || String(c.translation || "").trim()))
+    readonly property var radioCaption: mergedCaption(radioEnabled
+        ? dialogueChannels.filter(c => c.source !== "npc") : [])
+    readonly property var npcCaption: mergedCaption(npcEnabled ? dialogueChannels.filter(c => c.source === "npc") : [])
+    readonly property var entertainmentCaption: hasZoneLayout ? radioCaption
+        : mergedCaption(dialogueChannels.filter(c => c.source === "npc" ? npcEnabled && !hasRadioCaption && !hasSong : radioEnabled))
+    function mergedCaption(lines) {
+        if (!lines.length) return null
+        if (lines.length === 1) return lines[0]
+        return {visible: true, source: lines.every(c => c.source === lines[0].source) ? lines[0].source : "",
+            speaker: lines.every(c => c.speaker === lines[0].speaker) ? lines[0].speaker : "",
+            original: lines.map(c => String(c.original || "")).join("\n"),
+            translation: lines.map(c => String(c.translation || c.original || "")).join("\n")}
     }
     readonly property var policeChannels: !policeEnabled ? [] : channelCaptions.filter(c => c.visible !== false && c.source === "police")
     function policeInput(c) {
@@ -78,12 +81,21 @@ Item {
     }
     readonly property var policeInputs: !policeEnabled ? [] : policeCaptions !== null ? policeCaptions
         : policeCaption !== null ? [policeCaption] : policeChannels.map(c => policeInput(c))
+    readonly property bool policeRecentlyActive: policeEnabled && showPoliceStatus && !!policeStatus?.lastReport?.confirmed
+        && currentTimeSec < Number(policeStatus.lastReport.updatedAt) + 30
+    readonly property var positions: hasZoneLayout ? Zones.allocate(channelZones, {
+        police: policeRecentlyActive || policeInputs.length > 0, radio: radioCaption !== null,
+        npc: npcCaption !== null, music: musicEnabled && hasSong
+    }, protectedRegions) : ({})
+    function channelRect(channel) {
+        return Zones.rect(positions[channel], videoRect)
+    }
     readonly property string dialoguePosition: entertainmentCaption && entertainmentCaption.source === "npc"
         ? gameSubPosition : "belowOfficial"
-    readonly property bool radioSharesLyricsPosition: radio.captionVisible
+    readonly property bool radioSharesLyricsPosition: !hasZoneLayout && radio.captionVisible
         && ((musicPosition === "bottom" && dialoguePosition === "belowOfficial")
             || (musicPosition === "top" && dialoguePosition === "top"))
-    readonly property bool hasContent: radio.captionVisible || (!radioSharesLyricsPosition && music.hasContent) || police.hasContent || hudHost.children.length > 0
+    readonly property bool hasContent: radio.captionVisible || npc.captionVisible || (!radioSharesLyricsPosition && music.hasContent) || police.hasContent || hudHost.children.length > 0
     focus: false
     activeFocusOnTab: false
     enabled: false
@@ -97,10 +109,26 @@ Item {
         caption: root.entertainmentCaption
         displayMode: root.gameSubDisplayMode
         sizePreset: root.gameSubSize
-        position: root.dialoguePosition
+        position: root.hasZoneLayout ? "middle" : root.dialoguePosition
+        zoneRect: root.channelRect("radio")
+        channelVisible: !root.hasZoneLayout || !!root.positions.radio
         bottomInset: root.bottomInset
         layoutData: root.layoutData
         topObstacle: police.statusBounds
+    }
+    FdGameSubBroadcastHud {
+        id: npc
+        objectName: "gameSubNpcCaption"
+        captionStyle: root.captionStyle
+        backgroundOpacity: root.backgroundOpacity
+        anchors.fill: parent
+        videoRect: root.videoRect
+        caption: root.hasZoneLayout ? root.npcCaption : null
+        displayMode: root.gameSubDisplayMode
+        sizePreset: root.gameSubSize
+        position: "middle"
+        zoneRect: root.channelRect("npc")
+        channelVisible: !!root.positions.npc
     }
     FdGameSubLyricsHud {
         id: music
@@ -109,8 +137,10 @@ Item {
         anchors.fill: parent
         videoRect: root.videoRect
         visible: !root.radioSharesLyricsPosition
-        music: root.musicEnabled ? root.gameSubMusic : null
-        position: root.musicPosition
+        music: root.musicEnabled && (!root.hasZoneLayout || root.positions.music) ? root.gameSubMusic : null
+        zoneRect: root.channelRect("music")
+        position: !root.hasZoneLayout ? root.musicPosition
+            : zoneRect.x + zoneRect.width / 2 < root.videoRect.x + root.videoRect.width / 2 ? "left" : "right"
         displayMode: root.gameSubDisplayMode
         sizePreset: root.musicSize
         bottomInset: root.bottomInset
@@ -127,8 +157,9 @@ Item {
         captions: root.policeInputs
         status: root.policeEnabled ? root.policeStatus : null
         pixelRatio: root.pixelRatio
-        showStatus: root.policeEnabled && root.showPoliceStatus
-        showCaption: root.policeEnabled && root.showPoliceCaption
+        showStatus: root.policeEnabled && root.showPoliceStatus && (!root.hasZoneLayout || !!root.positions.police)
+        showCaption: root.policeEnabled && root.showPoliceCaption && (!root.hasZoneLayout || !!root.positions.police)
+        zoneRect: root.channelRect("police")
         position: root.policePosition
         showSourceText: root.showSourceText
         gameSubActive: radio.captionVisible

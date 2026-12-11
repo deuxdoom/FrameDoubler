@@ -13,6 +13,7 @@ Item {
     property int sizePreset: 0
     property string position: "belowOfficial"
     property rect videoRect: Qt.rect(0, 0, width, height)
+    property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real bottomInset: 0
     property var layoutData: null // authoritative C++ projection, when supplied
     property rect topObstacle: Qt.rect(0, 0, 0, 0)
@@ -38,6 +39,7 @@ Item {
         return ""
     }
     readonly property rect baseBand: {
+        if (zoneRect.width > 0) return zoneRect
         if (layoutData != null) return layoutData.captionRect || Qt.rect(0, 0, 0, 0)
         const r = videoRect, top = r.y + r.height * .08
         const limit = Math.min(r.y + r.height, height - bottomInset)

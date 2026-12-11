@@ -1,5 +1,6 @@
 import QtQuick
 import "FdGameSubPoliceText.js" as PoliceText
+import "FdGameSubZones.js" as Zones
 
 Item {
     id: root
@@ -17,6 +18,7 @@ Item {
     readonly property bool showPolice: framedoubler.preferences.gameSubShowPolice !== false
     readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
     readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
+    readonly property var channelZones: channelHud ? Zones.preferred(framedoubler.preferences) : null
     readonly property var protectedRegions: (framedoubler.protectionEnabled ? framedoubler.protectionRegions : [])
         .concat(framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : [])
     readonly property int sizeIndex: Math.max(-1, Math.min(2, captionSize)) + 1
@@ -48,7 +50,7 @@ Item {
     readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio").slice(-1)
     readonly property var podcastLines: captionLines.filter(line => line.kind === "podcast").slice(-1)
     readonly property var dialogueLines: captionLines.filter(line => line.kind !== "radio" && line.kind !== "podcast" && line.kind !== "police").slice(-2)
-    readonly property bool hasCentralSpeech: dialogueLines.length > 0 || podcastLines.length > 0
+    readonly property bool hasCentralSpeech: dialogueLines.length > 0 || podcastLines.length > 0 || broadcastLines.length > 0
     readonly property var policeLines: captionLines.filter(line => line.kind === "police").slice(0, 2)
     readonly property string songTitle: music.title || ""
     readonly property var lyricPanelLines: {
@@ -77,6 +79,14 @@ Item {
         policePanelLines, lyricPanelLines,
         grouped ? supplementalLines : []])
 
+    readonly property var fallbackZones: channelZones ? Zones.allocate(channelZones, {
+        police: policePanelLines.length > 0, radio: broadcastPanelLines.length > 0 || podcastPanelLines.length > 0,
+        npc: dialoguePanelLines.length > 0, music: lyricPanelLines.length > 0
+    }, protectedRegions) : null
+
+    function fallbackRect(channel) {
+        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height))
+    }
     function format(original, translation, kind) {
         original = original || ""
         translation = translation || ""
@@ -160,6 +170,7 @@ Item {
                     active: true, caption: { visible: channels.length > 0, channels: channels }, music: song,
                     policeStatus: showPolice ? police : null, policeEnabled: showPolice,
                     radioEnabled: showRadio, npcEnabled: showNpc, reducedMotion: Theme.reduced, pixelRatio: 1,
+                    channelZones: channelZones, protectedRegions: protectedRegions,
                     displayMode: displayMode === "original" ? 1 : displayMode === "both" ? 2 : 0,
                     size: captionSize, style: captionStyle, backgroundOpacity: backgroundOpacity,
                     position: captionPosition === "top" ? "top" : captionPosition === "middle" ? "middle" : "belowOfficial"
@@ -180,6 +191,7 @@ Item {
     onOverlayKeyChanged: invalidate()
     onHasContentChanged: invalidate()
     onCaptionPositionChanged: invalidate()
+    onChannelZonesChanged: invalidate()
     onCaptionLayoutChanged: invalidate()
     onCaptionStyleChanged: invalidate()
     onBackgroundOpacityChanged: invalidate()
@@ -265,32 +277,41 @@ Item {
     CaptionPanel {
         id: dialoguePanel
         objectName: "caption-dialogue"
-        width: root.width * 0.62
-        x: (root.width - width) / 2
-        y: root.avoidRegions(x, width, root.preferredY(height), height, [podcastPanel])
+        readonly property rect zone: root.fallbackRect("npc")
+        width: root.fallbackZones ? zone.width : root.width * 0.62
+        x: root.fallbackZones ? zone.x : (root.width - width) / 2
+        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.preferredY(height), height, [podcastPanel])
+        scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
+        transformOrigin: Item.TopLeft
         centered: true
         bodySize: Math.round(root.captionFont)
-        lines: root.grouped ? [] : root.dialoguePanelLines
+        lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.dialoguePanelLines)
     }
 
     CaptionPanel {
         id: broadcastPanel
         objectName: "caption-broadcast"
-        width: root.width * 0.32
-        x: root.margin
-        y: root.avoidRegions(x, width, root.height * 0.39, height, [policePanel, podcastPanel, dialoguePanel])
+        readonly property rect zone: root.fallbackRect("radio")
+        width: root.fallbackZones ? zone.width : root.width * 0.32
+        x: root.fallbackZones ? zone.x : root.margin
+        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.height * 0.39, height, [policePanel, podcastPanel, dialoguePanel])
+        scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
+        transformOrigin: Item.TopLeft
         bodySize: root.sideFont
-        lines: root.grouped ? [] : root.broadcastPanelLines
+        lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.fallbackZones ? root.broadcastPanelLines.concat(root.podcastPanelLines) : root.broadcastPanelLines)
     }
 
     CaptionPanel {
         id: policePanel
         objectName: "caption-police"
-        width: root.width * 0.30
-        x: root.margin
-        y: root.avoidRegions(x, width, root.margin, height)
+        readonly property rect zone: root.fallbackRect("police")
+        width: root.fallbackZones ? zone.width : root.width * 0.30
+        x: root.fallbackZones ? zone.x : root.margin
+        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.margin, height)
+        scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
+        transformOrigin: Item.TopLeft
         bodySize: root.sideFont
-        lines: root.grouped ? [] : root.policePanelLines
+        lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.policePanelLines)
     }
 
     CaptionPanel {
@@ -301,18 +322,21 @@ Item {
         y: root.avoidRegions(x, width, root.height - height - root.margin, height, [policePanel])
         centered: true
         bodySize: Math.round(root.captionFont)
-        lines: root.grouped ? [] : root.podcastPanelLines
+        lines: root.grouped || root.fallbackZones ? [] : root.podcastPanelLines
     }
 
     CaptionPanel {
         id: lyricPanel
         objectName: "caption-lyrics"
-        width: root.width * 0.32
-        x: root.width - width - root.margin
-        y: root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
+        readonly property rect zone: root.fallbackRect("music")
+        width: root.fallbackZones ? zone.width : root.width * 0.32
+        x: root.fallbackZones ? zone.x : root.width - width - root.margin
+        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
+        scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
+        transformOrigin: Item.TopLeft
         rightAligned: true
         bodySize: Math.round(Math.max(11, root.height * 29 / 1080))
-        lines: root.grouped ? [] : root.lyricPanelLines
+        lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.lyricPanelLines)
     }
 
     CaptionPanel {
