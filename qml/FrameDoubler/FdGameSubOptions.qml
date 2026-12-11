@@ -3,9 +3,12 @@ import QtQuick
 VGroup {
     id: group
     readonly property var captions: framedoubler.gameSub
+    readonly property bool grouped: framedoubler.preferences.gameSubLayout === "center"
     VRow {
-        label: qsTr("게임 자막 강화")
-        hint: group.captions.status || (group.captions.available ? "Shift+F7" : qsTr("공통 런타임과 자막 자료를 설치하세요."))
+        label: qsTr("GTA 6 게임 자막")
+        hint: group.captions.status || (group.captions.available
+            ? qsTr("라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.") + " (Shift+F7)"
+            : qsTr("아래에서 GTA 6 자막 자료를 설치하세요."))
         helpTopic: "gamesub"
         VSwitch {
             objectName: "settings-gamesub-enabled"
@@ -24,11 +27,25 @@ VGroup {
         }
     }
     VRow {
-        label: qsTr("자막 배치")
+        label: qsTr("GTA 6 자막 배치")
+        hint: group.grouped ? qsTr("모든 자막을 영상의 가로 중앙에 모읍니다.")
+            : qsTr("라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.")
+        hintBelow: true
         VSeg {
-            options: [{ id: "channels", label: qsTr("채널별") }, { id: "center", label: qsTr("중앙에 모아 보기") }]
+            objectName: "settings-gamesub-layout"
+            options: [{ id: "channels", label: qsTr("채널별") }, { id: "center", label: qsTr("한곳에 모아 보기") }]
             current: framedoubler.preferences.gameSubLayout || "channels"
             onPicked: id => framedoubler.setPreference("gameSubLayout", id)
+        }
+    }
+    VRow {
+        label: group.grouped ? qsTr("모아 본 자막 높이") : qsTr("주변 인물 대사 높이")
+        VSeg {
+            objectName: "settings-gamesub-position"
+            options: [{ id: "top", label: qsTr("위") }, { id: "middle", label: qsTr("가운데") },
+                { id: "bottom", label: qsTr("아래") }]
+            current: framedoubler.preferences.gameSubPosition || (group.grouped ? "middle" : "bottom")
+            onPicked: id => framedoubler.setPreference("gameSubPosition", id)
         }
     }
     VRow {
@@ -41,22 +58,9 @@ VGroup {
             onMoved: value => framedoubler.setPreference("gameSubOffset", Math.round(value))
         }
     }
-    Repeater {
-        model: [{key: "gameSubRadio", label: qsTr("라디오와 팟캐스트")}, {key: "gameSubMusic", label: qsTr("노래 가사")},
-                {key: "gameSubNpc", label: qsTr("주변 인물 대사")}, {key: "gameSubPolice", label: qsTr("경찰 무전")}]
-        delegate: VRow {
-            id: channelRow
-            required property var modelData
-            label: modelData.label
-            VSwitch {
-                checked: framedoubler.preferences[channelRow.modelData.key] !== false
-                onToggled: framedoubler.setPreference(channelRow.modelData.key, checked)
-            }
-        }
-    }
     VRow {
         label: qsTr("주변 인물 대사 보완")
-        hint: "Shift+F8"
+        hint: qsTr("주변 인물 대사의 인식 방식을 바꿉니다.") + " (Shift+F8)"
         VSwitch {
             checked: framedoubler.preferences.gameSubNpcCompletion === true
             onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)

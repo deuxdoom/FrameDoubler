@@ -451,7 +451,6 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
                                    "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
                                    "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay", "gameSubNpcCompletion",
-                                   "gameSubRadio", "gameSubMusic", "gameSubNpc", "gameSubPolice",
                                    "captureSubtitles"};
     QVariant stored;
     if (ranges.contains(key)) {
@@ -467,11 +466,13 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const auto color = QColor::fromString(valueText);
         if (!color.isValid() || valueText.size() != 7 || !valueText.startsWith(u'#')) return false;
         stored = color.name(QColor::HexRgb);
-    } else if (key == u"gameSubDisplay" || key == u"gameSpeechDisplay" || key == u"gameSubPosition") {
+    } else if (key == u"gameSubDisplay" || key == u"gameSpeechDisplay") {
         const QString mode = value.toString();
-        const QStringList options = key != u"gameSubPosition" ? QStringList{"translated", "original", "both"}
-                                                            : QStringList{"top", "middle", "bottom"};
-        if (!options.contains(mode)) return false;
+        if (mode != u"translated" && mode != u"original" && mode != u"both") return false;
+        stored = mode;
+    } else if (key == u"gameSubPosition" || key == u"gameSpeechPosition") {
+        const QString mode = value.toString();
+        if (mode != u"top" && mode != u"middle" && mode != u"bottom") return false;
         stored = mode;
     } else if (key == u"gameSubLayout" || key == u"gameSubStyle") {
         const QString mode = value.toString();

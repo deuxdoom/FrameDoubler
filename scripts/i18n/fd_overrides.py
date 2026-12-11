@@ -763,6 +763,26 @@ OVERRIDES["关闭「保持 HUD 清晰」"] = ("HUD 선명하게 유지 끄기", 
 
 
 # Short right-panel descriptions in every language (2026-11-28).
+OVERRIDES.update({
+    "GTA 6 게임 자막": ("GTA 6 게임 자막", "GTA 6 Game Subtitles"),
+    "라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.": ("라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.", "Shows radio, podcasts, lyrics, ambient dialogue and police radio."),
+    "아래에서 GTA 6 자막 자료를 설치하세요.": ("아래에서 GTA 6 자막 자료를 설치하세요.", "Install the GTA 6 subtitle pack below."),
+    "GTA 6 자막 배치": ("GTA 6 자막 배치", "GTA 6 Subtitle Layout"),
+    "모든 자막을 영상의 가로 중앙에 모읍니다.": ("모든 자막을 영상의 가로 중앙에 모읍니다.", "Groups all subtitles at the horizontal center of the video."),
+    "라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.": ("라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.", "Radio, podcasts and lyrics appear on the left, police radio on the right, and ambient dialogue in the center."),
+    "한곳에 모아 보기": ("한곳에 모아 보기", "Group Together"),
+    "모아 본 자막 높이": ("모아 본 자막 높이", "Grouped Subtitle Height"),
+    "주변 인물 대사 높이": ("주변 인물 대사 높이", "Ambient Dialogue Height"),
+    "주변 인물 대사의 인식 방식을 바꿉니다.": ("주변 인물 대사의 인식 방식을 바꿉니다.", "Changes how ambient dialogue is recognized."),
+    "음성 자막 높이": ("음성 자막 높이", "Speech Caption Height"),
+    "GTA 6 자막 자료": ("GTA 6 자막 자료", "GTA 6 Subtitle Pack"),
+    "공통 런타임과 자막 4종을 한 번에 설치합니다.": ("공통 런타임과 자막 4종을 한 번에 설치합니다.", "Installs the shared runtime and all four subtitle packs together."),
+    "받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.": ("받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.", "Copy all ZIP files and split parts to %1 to install automatically."),
+    "다운로드 및 설치": ("다운로드 및 설치", "Download and Install"),
+    "설치된 GTA 6 자막 자료를 모두 삭제할까요?": ("설치된 GTA 6 자막 자료를 모두 삭제할까요?", "Remove all installed GTA 6 subtitle files?"),
+    "자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.": ("자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.", "Installation will begin when all required subtitle ZIP files and split parts are copied."),
+})
+
 for _key, _texts in json.loads(Path(__file__).with_name("fd_short_hints.json").read_text(encoding="utf-8")).items():
     OVERRIDES[_key] = (_texts["ko"], _texts["en"], {k: v for k, v in _texts.items() if k not in ("ko", "en")})
 

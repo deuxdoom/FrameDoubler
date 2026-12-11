@@ -616,6 +616,8 @@ struct QmlPlayerBridge::Impl {
         }
         prefs = doc.object().toVariantMap();
         prefs.remove(QStringLiteral("fdSignalAdviceUndo"));
+        if (!prefs.contains(QStringLiteral("gameSpeechPosition")) && prefs.contains(QStringLiteral("gameSubPosition")))
+            prefs.insert(QStringLiteral("gameSpeechPosition"), prefs.value(QStringLiteral("gameSubPosition")));
         // Keys saved by 3.0.0 carry PushFPS's "push" prefix.
         for (const auto& key : prefs.keys()) {
             if (key.size() < 5 || !key.startsWith(u"push") || !key.at(4).isUpper()) continue;

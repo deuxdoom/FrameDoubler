@@ -244,7 +244,7 @@ Window {
             visible: controller.enabled && !(gameSubLayer.item && gameSubLayer.item.visible &&
                 (gameSubLayer.item.dialogueLines.length || (gameSubLayer.item.grouped && gameSubLayer.item.hasContent)))
             displayMode: framedoubler.preferences.gameSpeechDisplay || "translated"
-            captionPosition: framedoubler.preferences.gameSubPosition || "bottom"
+            captionPosition: framedoubler.preferences.gameSpeechPosition || "bottom"
             captionStyle: framedoubler.preferences.gameSubStyle || "background"
             backgroundOpacity: framedoubler.preferences.captionBackgroundOpacity ?? 50
             captionSize: framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize

@@ -32,6 +32,16 @@ VGroup {
         }
     }
     VRow {
+        label: qsTr("음성 자막 높이")
+        VSeg {
+            objectName: "settings-speech-caption-position"
+            options: [{ id: "top", label: qsTr("위") }, { id: "middle", label: qsTr("가운데") },
+                { id: "bottom", label: qsTr("아래") }]
+            current: framedoubler.preferences.gameSpeechPosition || "bottom"
+            onPicked: id => framedoubler.setPreference("gameSpeechPosition", id)
+        }
+    }
+    VRow {
         visible: !group.speech.installed || group.speech.downloading
         label: qsTr("다운로드")
         hint: group.speech.size

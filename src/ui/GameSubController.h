@@ -47,7 +47,6 @@ public:
     void setCapture(bool running, uint64_t session);
     void setOffsetMs(int offset);
     void setNpcCompletion(bool completion);
-    void setChannels(const QStringList& channels);
 
 signals:
     void stateChanged();
@@ -69,7 +68,6 @@ private:
     bool send(subtitleWorker::FrameType type, int64_t playoutUs = 0, QByteArrayView data = {});
     bool sendConfig();
     bool prepareManifest();
-    bool hasSelectedResources() const;
 
     GameSubAssets& assets_;
     QProcess worker_;
@@ -89,7 +87,6 @@ private:
     int64_t startedUs_ = 0, stopUs_ = 0, lastCreditUs_ = 0, lastPcmUs_ = 0;
     QString status_;
     QString traceCaption_;
-    QStringList channels_;
     QHash<QString, qint64> policeDeadlines_;
     qint64 nextCaptionExpiryUs_ = 0;
     qint64 nextAudioTraceUs_ = 0;

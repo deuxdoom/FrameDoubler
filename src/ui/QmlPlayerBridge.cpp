@@ -36,12 +36,6 @@ QObject* QmlPlayerBridge::gameSub() {
         const auto apply = [this, controller] {
             controller->setOffsetMs(impl_->prefs.value(QStringLiteral("gameSubOffset")).toInt());
             controller->setNpcCompletion(impl_->prefs.value(QStringLiteral("gameSubNpcCompletion")).toBool());
-            QStringList channels;
-            if (impl_->prefBool("gameSubRadio", true)) channels << QStringLiteral("radio");
-            if (impl_->prefBool("gameSubMusic", true)) channels << QStringLiteral("music");
-            if (impl_->prefBool("gameSubNpc", true)) channels << QStringLiteral("npc");
-            if (impl_->prefBool("gameSubPolice", true)) channels << QStringLiteral("police");
-            controller->setChannels(channels);
         };
         apply();
         connect(this, &QmlPlayerBridge::preferencesChanged, controller, apply);

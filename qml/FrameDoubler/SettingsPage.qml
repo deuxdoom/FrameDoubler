@@ -1493,16 +1493,6 @@ VPage {
                             }
                         }
                         VRow {
-                            label: qsTr("자막 위치")
-                            VSeg {
-                                options: [{ id: "top", label: qsTr("위") }, { id: "middle", label: qsTr("가운데") },
-                                    { id: "bottom", label: qsTr("아래") }]
-                                current: framedoubler.preferences.gameSubPosition ||
-                                    (framedoubler.preferences.gameSubLayout === "center" ? "middle" : "bottom")
-                                onPicked: id => framedoubler.setPreference("gameSubPosition", id)
-                            }
-                        }
-                        VRow {
                             label: qsTr("녹화와 스크린샷에 자막 포함")
                             VSwitch {
                                 checked: framedoubler.preferences.captureSubtitles === true

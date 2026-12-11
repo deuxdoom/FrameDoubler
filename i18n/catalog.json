@@ -71117,25 +71117,6 @@
    "ru": "Настройки микрофона"
   },
   {
-   "zh": "‘%1’ 자료를 삭제할까요?",
-   "src": "qml/FdGameSubPackages.qml",
-   "zh-CN": "删除 %1 包?",
-   "zh-TW": "Delete the %1 pack?",
-   "en": "Delete the %1 pack?",
-   "ja": "%1 パックを削除する?",
-   "ko": "‘%1’ 자료를 삭제할까요?",
-   "nl": "Het %1 pakket verwijderen?",
-   "de": "Das Paket %1 zu löschen?",
-   "es": "Eliminar el paquete %1?",
-   "fr": "Supprimer le pack %1 ?",
-   "it": "Cancellare il pacchetto %1?",
-   "pt-BR": "Excluir o pacote %1?",
-   "tr": "%1 paketini silmek mi?",
-   "ar": "إزالة حزمة %1؟",
-   "pl": "Usunięcie pakietu %1?",
-   "ru": "Удалить пакет %1?"
-  },
-  {
    "zh": "게임 자막 강화(GTA 6)",
    "src": "qml/FdGameSubPackages.qml",
    "zh-CN": "增强游戏字幕 (GTA 6)",
@@ -71440,25 +71421,6 @@
    "ru": "Диалог об окружающей среде"
   },
   {
-   "zh": "필요한 자료를 골라 설치하세요. 공통 런타임은 한 번만 설치하면 됩니다.",
-   "src": "qml/FdGameSubPackages.qml",
-   "zh-CN": "选择你需要的包装,安装共享运行时间一次.",
-   "zh-TW": "選取所需的包裝,",
-   "en": "Choose the packs you need. Install the shared runtime once.",
-   "ja": "必要なパックを選んで 共有実行時間を一度インストールする",
-   "ko": "필요한 자료를 골라 설치하세요. 공통 런타임은 한 번만 설치하면 됩니다.",
-   "nl": "Kies de pakketten die je nodig hebt. Installeer de gedeelde runtime een keer.",
-   "de": "Wählen Sie die Pakete aus, die Sie brauchen, installieren Sie die gemeinsame Laufzeit einmal.",
-   "es": "Elige los paquetes que necesites. Instala el tiempo de ejecución compartido una vez.",
-   "fr": "Choisissez les paquets dont vous avez besoin.",
-   "it": "Scegli i pacchetti di cui hai bisogno.",
-   "pt-BR": "Escolha os pacotes necessários e instale o tempo de execução compartilhado uma vez.",
-   "tr": "İhtiyacınız olan paketleri seçin.",
-   "ar": "اختر الحزمة التي تحتاجها، قم بتثبيت الوقت المشترك مرة واحدة.",
-   "pl": "Wybierz pakiety, które potrzebujesz.",
-   "ru": "Выберите необходимые пакеты."
-  },
-  {
    "zh": "다운로드",
    "src": "qml/FrameDoubler/FdGameSubPackages.qml",
    "zh-CN": "下载",
@@ -71476,25 +71438,6 @@
    "ar": "التنزيل",
    "pl": "Pobieranie",
    "ru": "Загрузка"
-  },
-  {
-   "zh": "공통 런타임과 자막 자료를 설치하세요.",
-   "src": "qml/FdGameSubOptions.qml",
-   "de": "Installieren Sie die gemeinsame Laufzeit und ein Untertitelpaket.",
-   "it": "Installa il tempo di esecuzione condiviso e un pacchetto di sottotitoli.",
-   "fr": "Installez le temps d'exécution partagé et un pack de sous-titres.",
-   "ja": "共有ランタイムと字幕パックをインストールします",
-   "zh-CN": "安装共享运行时间和字幕包.",
-   "es": "Instale el tiempo de ejecución compartido y un paquete de subtítulos.",
-   "tr": "Paylaşılan çalıştırma zamanını ve altyazma paketini yükle.",
-   "ar": "قم بتثبيت وقت تشغيل مشترك وحزمة الترجمة",
-   "zh-TW": "請安裝共享運行時間和字幕包.",
-   "ko": "공통 런타임과 자막 자료를 설치하세요.",
-   "ru": "Установите совместное время запуска и пакет субтитров.",
-   "pt-BR": "Instale o tempo de execução compartilhado e um pacote de subtítulos.",
-   "pl": "Zainstaluj współdzielenie czasu uruchomienia i pakiet podtytułów.",
-   "en": "Install the shared runtime and a subtitle pack.",
-   "nl": "Installeer de gedeelde runtime en een subtitelpakket."
   },
   {
    "zh": "자막 표시",
@@ -72388,6 +72331,146 @@
    "ar": "إعدادات مخصصة",
    "pl": "Ustawienia własne",
    "ru": "Пользовательские настройки"
+  },
+  {
+   "zh": "GTA 6 게임 자막",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "GTA 6 게임 자막",
+   "en": "GTA 6 Game Subtitles"
+  },
+  {
+   "zh": "라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.",
+   "en": "Shows radio, podcasts, lyrics, ambient dialogue and police radio."
+  },
+  {
+   "zh": "아래에서 GTA 6 자막 자료를 설치하세요.",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "아래에서 GTA 6 자막 자료를 설치하세요.",
+   "en": "Install the GTA 6 subtitle pack below."
+  },
+  {
+   "zh": "GTA 6 자막 배치",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "GTA 6 자막 배치",
+   "en": "GTA 6 Subtitle Layout"
+  },
+  {
+   "zh": "모든 자막을 영상의 가로 중앙에 모읍니다.",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "모든 자막을 영상의 가로 중앙에 모읍니다.",
+   "en": "Groups all subtitles at the horizontal center of the video."
+  },
+  {
+   "zh": "라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "라디오·팟캐스트와 가사는 왼쪽, 무전은 오른쪽, 주변 인물 대사는 중앙에 표시합니다.",
+   "en": "Radio, podcasts and lyrics appear on the left, police radio on the right, and ambient dialogue in the center."
+  },
+  {
+   "zh": "한곳에 모아 보기",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "한곳에 모아 보기",
+   "en": "Group Together"
+  },
+  {
+   "zh": "모아 본 자막 높이",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "모아 본 자막 높이",
+   "en": "Grouped Subtitle Height"
+  },
+  {
+   "zh": "주변 인물 대사 높이",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "주변 인물 대사 높이",
+   "en": "Ambient Dialogue Height"
+  },
+  {
+   "zh": "받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.",
+   "src": "qml/FdGameSubPackages.qml",
+   "ko": "받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.",
+   "en": "Copy all ZIP files and split parts to %1 to install automatically."
+  },
+  {
+   "zh": "폴더 열기",
+   "src": "qml/FdGameSubPackages.qml",
+   "zh-CN": "打开文件夹",
+   "zh-TW": "開啟資料夾",
+   "en": "Open folder",
+   "ja": "フォルダーを開く",
+   "ko": "폴더 열기",
+   "nl": "Map openen",
+   "de": "Ordner öffnen",
+   "es": "Abrir carpeta",
+   "fr": "Ouvrir le dossier",
+   "it": "Apri cartella",
+   "pt-BR": "Abrir pasta",
+   "tr": "Klasörü aç",
+   "ar": "فتح المجلد",
+   "pl": "Otwórz folder",
+   "ru": "Открыть папку"
+  },
+  {
+   "zh": "GTA 6 자막 자료",
+   "src": "qml/FdGameSubPackages.qml",
+   "ko": "GTA 6 자막 자료",
+   "en": "GTA 6 Subtitle Pack"
+  },
+  {
+   "zh": "공통 런타임과 자막 4종을 한 번에 설치합니다.",
+   "src": "qml/FdGameSubPackages.qml",
+   "ko": "공통 런타임과 자막 4종을 한 번에 설치합니다.",
+   "en": "Installs the shared runtime and all four subtitle packs together."
+  },
+  {
+   "zh": "로컬 ZIP 다시 확인",
+   "src": "qml/FdGameSubPackages.qml",
+   "zh-CN": "重新检查本地 ZIP",
+   "zh-TW": "重新檢查本機 ZIP",
+   "en": "Check local ZIPs again",
+   "ja": "ローカル ZIP を再確認",
+   "ko": "로컬 ZIP 다시 확인",
+   "nl": "Lokale ZIP’s opnieuw controleren",
+   "de": "Lokale ZIPs erneut prüfen",
+   "es": "Volver a comprobar los ZIP locales",
+   "fr": "Revérifier les ZIP locaux",
+   "it": "Ricontrolla gli ZIP locali",
+   "pt-BR": "Verificar ZIPs locais novamente",
+   "tr": "Yerel ZIP’leri yeniden denetle",
+   "ar": "التحقق من ملفات ZIP المحلية مجددًا",
+   "pl": "Sprawdź ponownie lokalne ZIP-y",
+   "ru": "Проверить локальные ZIP снова"
+  },
+  {
+   "zh": "다운로드 및 설치",
+   "src": "qml/FdGameSubPackages.qml",
+   "ko": "다운로드 및 설치",
+   "en": "Download and Install"
+  },
+  {
+   "zh": "설치된 GTA 6 자막 자료를 모두 삭제할까요?",
+   "src": "qml/FdGameSubPackages.qml",
+   "ko": "설치된 GTA 6 자막 자료를 모두 삭제할까요?",
+   "en": "Remove all installed GTA 6 subtitle files?"
+  },
+  {
+   "zh": "음성 자막 높이",
+   "src": "qml/FdLiveGameCaptionsOptions.qml",
+   "ko": "음성 자막 높이",
+   "en": "Speech Caption Height"
+  },
+  {
+   "zh": "자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.",
+   "src": "src/ui/GameSubAssets.cpp",
+   "ko": "자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.",
+   "en": "Installation will begin when all required subtitle ZIP files and split parts are copied."
+  },
+  {
+   "zh": "주변 인물 대사의 인식 방식을 바꿉니다.",
+   "src": "qml/FdGameSubOptions.qml",
+   "ko": "주변 인물 대사의 인식 방식을 바꿉니다.",
+   "en": "Changes how ambient dialogue is recognized."
   }
  ]
 }

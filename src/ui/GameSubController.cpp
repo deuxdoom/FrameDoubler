@@ -32,8 +32,6 @@ constexpr auto maxReplyBytes = 512 * 1024;
 constexpr qint64 policeLateMatchUs = 450000;
 constexpr qint64 policeMinVisibleUs = 650000;
 constexpr qint64 policeAfterSpeechUs = 650000;
-const QStringList components{QStringLiteral("radio"), QStringLiteral("music"),
-                             QStringLiteral("npc"), QStringLiteral("police")};
 
 QString packageId(const QString& engineId) {
     return engineId == QStringLiteral("police_unified") ? QStringLiteral("police") : engineId;
@@ -51,7 +49,7 @@ bool traceRecognition() {
 }
 
 GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
-    : QObject(parent), assets_(assets), channels_(components) {
+    : QObject(parent), assets_(assets) {
     timer_.setInterval(audioPollMs);
     timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, &GameSubController::tick);
@@ -85,7 +83,7 @@ GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
         if (enabled_) {
             if (!available()) setEnabled(false);
             else if (worker_.state() != QProcess::NotRunning) stop();
-            else if (hasSelectedResources()) timer_.start();
+            else timer_.start();
         }
         emit stateChanged();
     });
@@ -102,21 +100,15 @@ GameSubController::~GameSubController() {
 }
 
 bool GameSubController::available() const {
-    return assets_.installed(QStringLiteral("worker")) &&
-        std::ranges::any_of(components, [this](const QString& id) { return assets_.installed(id); });
-}
-
-bool GameSubController::hasSelectedResources() const {
-    return std::ranges::any_of(channels_, [this](const QString& id) { return assets_.installed(id); });
+    return assets_.ready();
 }
 
 void GameSubController::setEnabled(bool value) {
     if (enabled_ == value || (value && !available())) return;
     enabled_ = value;
     status_.clear();
-    if (value) {
-        if (hasSelectedResources()) timer_.start();
-    } else stop();
+    if (value) timer_.start();
+    else stop();
     emit stateChanged();
 }
 
@@ -145,15 +137,6 @@ void GameSubController::setNpcCompletion(bool completion) {
     emit stateChanged();
 }
 
-void GameSubController::setChannels(const QStringList& channels) {
-    if (channels_ == channels) return;
-    channels_ = channels;
-    if (!enabled_) return;
-    if (worker_.state() != QProcess::NotRunning) stop();
-    else if (hasSelectedResources()) timer_.start();
-    else timer_.stop();
-}
-
 bool GameSubController::prepareManifest() {
     const QDir root(assets_.directory());
     QFile source(root.filePath(QStringLiteral("worker/resources.json")));
@@ -162,7 +145,7 @@ bool GameSubController::prepareManifest() {
     QJsonArray installed;
     for (const auto& value : document.value("resources").toArray()) {
         const auto id = packageId(value.toObject().value("id").toString());
-        if (channels_.contains(id) && assets_.installed(id)) installed.append(value);
+        if (assets_.installed(id)) installed.append(value);
     }
     if (installed.isEmpty() || document.value("version").toInt() != 1) return false;
     document.insert(QStringLiteral("resources"), installed);
@@ -363,8 +346,7 @@ void GameSubController::tick() {
     }
     if (!enabled_) { timer_.stop(); return; }
     if (worker_.state() == QProcess::NotRunning) {
-        if (!hasSelectedResources()) timer_.stop();
-        else if (capturing_) start();
+        if (capturing_) start();
         return;
     }
     if (!ready_) {

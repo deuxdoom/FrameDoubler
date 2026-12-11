@@ -11,7 +11,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLocale>
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -66,7 +65,6 @@ struct GameSubAssets::Package {
     std::vector<Archive> archives;
     std::vector<ModelAsset> assets;
     qint64 diskBytes = 0;
-    qint64 downloadBytes = 0;
 };
 
 std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArray& json, const QUrl& catalogUrl) {
@@ -122,7 +120,6 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
                 archive.volumes.push_back({storage.first.constData(), false, size, storage.second.constData()});
             }
             if (!volumes.isEmpty() && volumeBytes != bytes) return std::nullopt;
-            package->downloadBytes += bytes;
             archive.url = catalogUrl.resolved(QUrl(name)).toEncoded();
             archive.memberStrings.reserve(files.size());
             archive.members.reserve(files.size());
@@ -153,6 +150,10 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
     return catalog;
 }
 
+bool GameSubAssets::completeCatalog(const Catalog& catalog) {
+    return std::ranges::all_of(catalog, [](const auto& package) { return bool(package); });
+}
+
 GameSubAssets::GameSubAssets(const QString& dataDirectory, const QString& importRoot, const QUrl& catalogUrl, QObject* parent)
     : QObject(parent), root_(QDir(dataDirectory).filePath(QStringLiteral("gamesub"))),
       importDirectory_(QDir(importRoot).filePath(QStringLiteral("gamesub"))), catalogUrl_(catalogUrl),
@@ -168,15 +169,17 @@ GameSubAssets::GameSubAssets(const QString& dataDirectory, const QString& import
     }
     refresh();
     connect(&installer_, &ModelAssets::changed, this, [this] {
-        if (active_ < 0) return;
+        if (!installing_) return;
         status_ = installer_.status();
         if (!installer_.downloading()) {
-            const int index = active_;
-            active_ = -1;
+            installing_ = false;
+            installer_.setAssets({});
+            pendingAssets_.clear();
             refresh();
-            if (installed_[index])
-                log::info("gamesub-assets", std::string("installed package ") + packageIds[index]);
-            localScan_.start();
+            if (ready()) {
+                status_.clear();
+                log::info("gamesub-assets", "installed all GTA 6 subtitle components");
+            }
         }
         emit operationChanged();
     });
@@ -202,25 +205,12 @@ void GameSubAssets::refresh() {
     emit packagesChanged();
 }
 
-QVariantList GameSubAssets::packages() const {
-    QVariantList list;
-    const QLocale locale;
-    for (size_t i = 0; i < catalog_.size(); ++i) {
-        const auto* package = catalog_[i].get();
-        list.push_back(QVariantMap{
-            {QStringLiteral("id"), QString::fromLatin1(packageIds[i])},
-            {QStringLiteral("available"), package != nullptr},
-            {QStringLiteral("present"), present_[i]},
-            {QStringLiteral("installed"), installed_[i]},
-            {QStringLiteral("downloadSize"), package ? locale.formattedDataSize(package->downloadBytes) : QString{}},
-            {QStringLiteral("installedSize"), package ? locale.formattedDataSize(package->diskBytes) : QString{}}
-        });
-    }
-    return list;
+bool GameSubAssets::ready() const {
+    return std::ranges::all_of(installed_, [](bool installed) { return installed; });
 }
 
-QString GameSubAssets::activePackage() const {
-    return active_ < 0 ? QString{} : QString::fromLatin1(packageIds[active_]);
+bool GameSubAssets::hasFiles() const {
+    return std::ranges::any_of(present_, [](bool present) { return present; });
 }
 
 bool GameSubAssets::installed(const QString& id) const {
@@ -237,11 +227,11 @@ void GameSubAssets::openDirectory() {
 }
 
 double GameSubAssets::progress() const {
-    return active_ < 0 ? 0.0 : double(installer_.received()) / double(installer_.totalBytes());
+    return installing_ ? double(installer_.received()) / double(installer_.totalBytes()) : 0.0;
 }
 
-void GameSubAssets::check() {
-    if (checking() || active_ >= 0) return;
+void GameSubAssets::download() {
+    if (busy() || ready()) return;
     QNetworkRequest request(catalogUrl_);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setMaximumRedirectsAllowed(8);
@@ -273,7 +263,7 @@ void GameSubAssets::finishCatalog() {
     closeCatalog();
     if (code == 404) status_ = tr("아직 공개된 게임 자막 자료가 없습니다.");
     else if (code != 200 || error != QNetworkReply::NoError) status_ = tr("게임 자막 자료 목록을 받지 못했습니다.");
-    else if (auto catalog = parseCatalog(json, catalogUrl_)) {
+    else if (auto catalog = parseCatalog(json, catalogUrl_); catalog && completeCatalog(*catalog)) {
         const QFileInfo root(root_);
         QSaveFile cache(cachePath(root_));
         if (root.isSymLink() || root.isJunction() || !QDir().mkpath(root_) || !cache.open(QIODevice::WriteOnly) ||
@@ -283,9 +273,8 @@ void GameSubAssets::finishCatalog() {
             installer_.setAssets({});
             catalog_ = std::move(*catalog);
             refresh();
-            localScan_.start();
-            status_ = std::ranges::none_of(catalog_, [](const auto& pack) { return bool(pack); })
-                ? tr("아직 공개된 게임 자막 자료가 없습니다.") : QString{};
+            if (startInstall(false)) return;
+            status_.clear();
         }
     } else status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
     emit operationChanged();
@@ -300,22 +289,29 @@ void GameSubAssets::closeCatalog() {
     response_.clear();
 }
 
-void GameSubAssets::download(const QString& id) {
-    const int index = packageIndex(id);
-    if (checking() || active_ >= 0 || index < 0 || !catalog_[index]) return;
-    startInstall(index, false);
-}
-
-void GameSubAssets::startInstall(int index, bool localOnly) {
-    if (!installer_.setAssets(catalog_[index]->assets)) return;
-    triedLocal_[index] = true;
-    active_ = index;
-    if (localOnly) log::info("gamesub-assets", std::string("installing local ZIPs for ") + packageIds[index]);
+bool GameSubAssets::startInstall(bool localOnly) {
+    if (!completeCatalog(catalog_) || ready()) return false;
+    pendingAssets_.clear();
+    for (size_t i = 0; i < catalog_.size(); ++i) {
+        if (installed_[i]) continue;
+        const auto& assets = catalog_[i]->assets;
+        pendingAssets_.insert(pendingAssets_.end(), assets.begin(), assets.end());
+    }
+    if (localOnly && !std::ranges::all_of(pendingAssets_, [this](const auto& asset) {
+            return ModelAssets::localArchiveAvailable(importDirectory_, asset);
+        })) return false;
+    if (!installer_.setAssets(pendingAssets_)) return false;
+    installing_ = true;
+    if (localOnly) {
+        localAttempted_ = true;
+        log::info("gamesub-assets", "installing GTA 6 subtitle components from local ZIPs");
+    }
     installer_.download(true, localOnly);
+    return true;
 }
 
 bool GameSubAssets::scanLocal() {
-    if (checking() || active_ >= 0) return false;
+    if (busy() || ready() || localAttempted_) return false;
     const QDir drop(importDirectory_);
     const auto watched = watcher_.files();
     for (const auto& file : drop.entryInfoList({QStringLiteral("gamesub-*.zip"), QStringLiteral("gamesub-*.zip.*")},
@@ -323,39 +319,38 @@ bool GameSubAssets::scanLocal() {
         const auto path = file.absoluteFilePath();
         if (!watched.contains(path)) watcher_.addPath(path);
     }
-    for (int index = 0; index < int(catalog_.size()); ++index) {
-        if (!catalog_[index] || installed_[index] || triedLocal_[index]) continue;
-        if (!std::ranges::all_of(catalog_[index]->assets,
-                [this](const auto& asset) { return ModelAssets::localArchiveAvailable(importDirectory_, asset); })) continue;
-        startInstall(index, true);
-        return true;
-    }
-    return false;
+    return startInstall(true);
 }
 
 void GameSubAssets::importLocal() {
-    if (checking() || active_ >= 0) return;
-    triedLocal_.fill(false);
+    if (busy() || ready()) return;
+    localAttempted_ = false;
     if (scanLocal()) return;
-    status_ = tr("설치할 로컬 자막 ZIP이 없습니다. 분할 파일이 모두 있는지 확인하세요.");
+    status_ = completeCatalog(catalog_)
+        ? tr("자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.")
+        : tr("게임 자막 자료 목록을 검증하지 못했습니다.");
     emit operationChanged();
 }
 
 void GameSubAssets::cancel() {
+    localAttempted_ = true;
     if (checking()) {
         closeCatalog();
         emit operationChanged();
     } else installer_.cancel();
 }
 
-void GameSubAssets::remove(const QString& id) {
-    const int index = packageIndex(id);
-    if (checking() || active_ >= 0 || index < 0 || !present_[index]) return;
-    ModelAsset asset{};
-    asset.destination = packageIds[index];
-    asset.ownedDirectory = true;
-    const bool removed = installer_.remove(asset);
-    triedLocal_[index] = true;
+void GameSubAssets::remove() {
+    if (busy() || !hasFiles()) return;
+    localAttempted_ = true;
+    bool removed = true;
+    for (size_t i = 0; i < present_.size(); ++i) {
+        if (!present_[i]) continue;
+        ModelAsset asset{};
+        asset.destination = packageIds[i];
+        asset.ownedDirectory = true;
+        if (!installer_.remove(asset)) removed = false;
+    }
     status_ = removed ? QString{} : tr("게임 자막 자료를 완전히 삭제하지 못했습니다.");
     refresh();
     emit operationChanged();
