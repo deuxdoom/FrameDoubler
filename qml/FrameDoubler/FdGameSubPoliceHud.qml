@@ -31,6 +31,8 @@ Item {
     // (excluding letterbox/pillarbox bars). Defaults to filling parent.
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
+    property string captionStyle: "outline"
+    readonly property bool captionShadow: captionStyle === "shadow"
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
     property real bottomInset: 0    // Optional extra inset (e.g., transport bar)
     property bool reducedMotion: false
@@ -723,6 +725,7 @@ Item {
         id: ticker
         property string text: ""
         property string richText: ""
+        property bool textShadow: false
         property string textObjectName: ""
         property string resetKey: ""
         property font font
@@ -798,6 +801,9 @@ Item {
             font: ticker.font
             color: ticker.color
             wrapMode: Text.NoWrap
+            renderType: ticker.textShadow ? Text.QtRendering : Text.CurveRendering
+            style: ticker.textShadow ? Text.Raised : Text.Normal
+            styleColor: "#101820"
         }
     }
 
@@ -2945,7 +2951,7 @@ Item {
         Rectangle {
             id: bgRect
             objectName: "policeCaptionSurface"
-            readonly property bool videoCover: plate.visible && plate.opacity > 0.01
+            readonly property bool videoCover: !root.captionShadow && plate.visible && plate.opacity > 0.01
             readonly property bool passiveVideoCover: true
             readonly property real coverRadius: radius
 
@@ -2954,7 +2960,7 @@ Item {
             width: root.revealWidth(plate.width,platePresence.progress)
             height: plate.rowSpace
             radius: root.captionCornerRadius
-            color: root.cCaptionBg
+            color: root.captionShadow ? "transparent" : root.cCaptionBg
             border.width: 0
             clip: true
 
@@ -2965,6 +2971,7 @@ Item {
                 anchors.bottom: parent.bottom
                 width: 3
                 objectName: "policeCaptionChannelRail"
+                visible: !root.captionShadow
                 anchors.topMargin: root.captionCornerRadius
                 anchors.bottomMargin: root.captionCornerRadius
                 color: plate.presented.provisional ? root.cRadioDraft : channelTone.value
@@ -3003,8 +3010,9 @@ Item {
                         width: speakerContent.width + 8
                         implicitHeight: Math.ceil(speakerContent.height + 8)
                         radius: root.radiusBadge
-                        color: root.tintAlpha(plate.channelInk,plate.presented.provisional ? 0.04 : 0.07+0.10*plate.channelPulse)
-                        border.width: 1
+                        color: root.captionShadow ? "transparent"
+                            : root.tintAlpha(plate.channelInk,plate.presented.provisional ? 0.04 : 0.07+0.10*plate.channelPulse)
+                        border.width: root.captionShadow ? 0 : 1
                         border.color: root.tintAlpha(plate.channelInk,0.30+0.35*plate.channelPulse)
 
                         Item {
@@ -3053,6 +3061,9 @@ Item {
                                 x: 16
                                 y: (parent.height-inkHeight)/2 - baselineOffset - inkBounds.y
                                 text: plate.badgeText
+                                renderType: root.captionShadow ? Text.QtRendering : Text.CurveRendering
+                                style: root.captionShadow ? Text.Raised : Text.Normal
+                                styleColor: "#101820"
                                 horizontalAlignment: Text.AlignLeft
                                 lineHeightMode: Text.FixedHeight
                                 lineHeight: Math.ceil(speakerMetrics.height)
@@ -3086,6 +3097,7 @@ Item {
 
                     DispatchTicker {
                         objectName: "policeCaptionPrimaryTicker"
+                        textShadow: root.captionShadow
                         layoutSettled: !widthMorph.running && !heightMorph.running
                         width: parent.width
                         text: plate.singleLine(plate.presented.text)
@@ -3104,6 +3116,7 @@ Item {
                     }
                     DispatchTicker {
                         objectName: "policeCaptionSourceTicker"
+                        textShadow: root.captionShadow
                         visible: plate.presented.showEnglish && text.length > 0
                         layoutSettled: !widthMorph.running && !heightMorph.running
                         width: parent.width
@@ -3122,6 +3135,7 @@ Item {
             }
             Rectangle {
                 objectName: "policeCaptionOutline"
+                visible: !root.captionShadow
                 anchors.fill: parent
                 radius: parent.radius
                 color: "transparent"

@@ -32,7 +32,9 @@ Item {
     readonly property real pastLyricScale: .60
     readonly property real nextLyricScale: .66
     readonly property real sidePanelWidth: hasZone ? Math.min(440, designZone.width - 12) : 360
-    readonly property real sidePanelX: hasZone ? designZone.x + (designZone.width - sidePanelWidth) / 2
+    readonly property real leftTextInset: 3
+    readonly property real sidePanelX: hasZone
+        ? designZone.x + (position === "left" ? 0 : (designZone.width - sidePanelWidth) / 2)
         : position === "left" ? 1920*.015 : 1920*(1-.015)-sidePanelWidth
     readonly property bool hasTrack: !!music && music.visible !== false && String(music.audioId || "").length > 0
     readonly property int currentCueIndex: hasTrack ? Number(music.currentIndex === undefined ? -1 : music.currentIndex) : -1
@@ -309,7 +311,7 @@ Item {
         Text {
             id: head
             objectName:"lyricContinuationPreview"
-            x:3; y:3; width:band.width-6
+            x:root.leftTextInset; y:3; width:band.width-6
             visible:band.progress===0
             textFormat:Text.PlainText; wrapMode:Text.Wrap
             horizontalAlignment: root.position==="right" ? Text.AlignRight : Text.AlignLeft
@@ -421,7 +423,7 @@ Item {
         Text {
             id: primaryLine
             objectName: line.current ? (line.rowHorizontal ? "currentHorizontalLyric" : "currentVerticalLyric") : "neighborLyric"
-            x: line.rowHorizontal ? (parent.width-width)/2 : 3
+            x: line.rowHorizontal ? (parent.width-width)/2 : root.leftTextInset
             y: (line.height-line.textHeight)/2
             width: line.rowHorizontal ? viewport.width*(.25+.25*line.frontness)-12 : parent.width-6
             visible:!line.readingContinuation
@@ -503,36 +505,40 @@ Item {
             id: canvas
             width:1920; height:1080; scale:root.hudScale; transformOrigin:Item.TopLeft
             x:(videoClip.width-width*scale)/2; y:(videoClip.height-height*scale)/2
-            Canvas {
-                objectName:"lyricsContrastVeil"
-                x:root.contrastBounds.x; y:root.contrastBounds.y
-                width:root.contrastBounds.width; height:root.contrastBounds.height
-                visible:root.hasContent && root.captionStyle === "background"
-                opacity:root.backgroundOpacity / 100
-                property string alignment:root.position
-                onWidthChanged:requestPaint()
-                onHeightChanged:requestPaint()
-                onAlignmentChanged:requestPaint()
-                onVisibleChanged:if (visible) requestPaint()
-                // Paint only this local alpha veil, never the game/video image.
-                // Feather both axes so daylight cannot reveal a rectangular edge.
-                onPaint: {
-                    if (width<=0 || height<=0) return
-                    const ctx=getContext("2d")
-                    ctx.reset()
-                    const side=alignment === "left" || alignment === "right"
-                    const gradient=ctx.createLinearGradient(0,0,side ? width : 0,side ? 0 : height)
-                    gradient.addColorStop(0,alignment === "left" ? "rgba(0,0,0,0.24)" : "rgba(0,0,0,0)")
-                    gradient.addColorStop(.35,side ? alignment === "left" ? "rgba(0,0,0,0.13)" : "rgba(0,0,0,0.05)" : "rgba(0,0,0,0.18)")
-                    gradient.addColorStop(.65,side ? alignment === "left" ? "rgba(0,0,0,0.05)" : "rgba(0,0,0,0.13)" : "rgba(0,0,0,0.18)")
-                    gradient.addColorStop(1,alignment === "right" ? "rgba(0,0,0,0.24)" : "rgba(0,0,0,0)")
-                    ctx.fillStyle=gradient; ctx.fillRect(0,0,width,height)
-                    ctx.globalCompositeOperation="destination-in"
-                    const feather=ctx.createLinearGradient(0,0,side ? 0 : width,side ? height : 0)
-                    const edge=Math.min(.2,24/(side ? height : width))
-                    feather.addColorStop(0,"transparent"); feather.addColorStop(edge,"white")
-                    feather.addColorStop(1-edge,"white"); feather.addColorStop(1,"transparent")
-                    ctx.fillStyle=feather; ctx.fillRect(0,0,width,height)
+            Loader {
+                active: root.hasContent && root.captionStyle === "background" && root.backgroundOpacity > 0
+                x: root.contrastBounds.x
+                y: root.contrastBounds.y
+                width: root.contrastBounds.width
+                height: root.contrastBounds.height
+                opacity: root.backgroundOpacity / 100
+                sourceComponent: Canvas {
+                    objectName: "lyricsContrastVeil"
+                    property string alignment:root.position
+                    onWidthChanged:requestPaint()
+                    onHeightChanged:requestPaint()
+                    onAlignmentChanged:requestPaint()
+                    onVisibleChanged:if (visible) requestPaint()
+                    // Paint only this local alpha veil, never the game/video image.
+                    // Feather both axes so daylight cannot reveal a rectangular edge.
+                    onPaint: {
+                        if (width<=0 || height<=0) return
+                        const ctx=getContext("2d")
+                        ctx.reset()
+                        const side=alignment === "left" || alignment === "right"
+                        const gradient=ctx.createLinearGradient(0,0,side ? width : 0,side ? 0 : height)
+                        gradient.addColorStop(0,alignment === "left" ? "rgba(0,0,0,0.24)" : "rgba(0,0,0,0)")
+                        gradient.addColorStop(.35,side ? alignment === "left" ? "rgba(0,0,0,0.13)" : "rgba(0,0,0,0.05)" : "rgba(0,0,0,0.18)")
+                        gradient.addColorStop(.65,side ? alignment === "left" ? "rgba(0,0,0,0.05)" : "rgba(0,0,0,0.13)" : "rgba(0,0,0,0.18)")
+                        gradient.addColorStop(1,alignment === "right" ? "rgba(0,0,0,0.24)" : "rgba(0,0,0,0)")
+                        ctx.fillStyle=gradient; ctx.fillRect(0,0,width,height)
+                        ctx.globalCompositeOperation="destination-in"
+                        const feather=ctx.createLinearGradient(0,0,side ? 0 : width,side ? height : 0)
+                        const edge=Math.min(.2,24/(side ? height : width))
+                        feather.addColorStop(0,"transparent"); feather.addColorStop(edge,"white")
+                        feather.addColorStop(1-edge,"white"); feather.addColorStop(1,"transparent")
+                        ctx.fillStyle=feather; ctx.fillRect(0,0,width,height)
+                    }
                 }
             }
             Item {
@@ -559,7 +565,11 @@ Item {
                 id: metaColumn
                 objectName:"songMetadata"
                 visible:root.metadataVisible
-                x:root.sidePanelX; y:root.metadataY; width:root.sidePanelWidth; spacing:3
+                readonly property real inset: root.hasZone && root.position === "left" ? root.leftTextInset : 0
+                x: root.sidePanelX + inset
+                y: root.metadataY
+                width: root.sidePanelWidth - inset
+                spacing: 3
                 Item {
                     id: songHeader
                     width:parent.width; height:Math.max(equalizer.height,songTitle.implicitHeight)

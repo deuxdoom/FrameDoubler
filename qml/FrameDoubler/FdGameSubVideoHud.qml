@@ -150,6 +150,7 @@ Item {
     FdGameSubPoliceHud {
         id: police
         objectName: "policeOverlay"
+        captionStyle: root.captionStyle
         anchors.fill: parent
         videoRect: root.videoRect
         currentTimeSec: root.currentTimeSec

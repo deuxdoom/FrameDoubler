@@ -334,7 +334,7 @@ Item {
         y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
-        rightAligned: true
+        rightAligned: !zone.width || zone.x + zone.width / 2 >= root.width / 2
         bodySize: Math.round(Math.max(11, root.height * 29 / 1080))
         lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.lyricPanelLines)
     }
