@@ -24,6 +24,7 @@ namespace framedoubler::ui {
 namespace {
 constexpr std::array packageIds{"worker", "radio", "music", "npc", "police"};
 constexpr qint64 catalogLimit = 8 * 1024 * 1024;
+constexpr qint64 maxMemberBytes = qint64(1) << 40;
 
 int packageIndex(const QString& id) {
     for (int index = 0; index < int(packageIds.size()); ++index)
@@ -53,13 +54,40 @@ bool safeMember(const QString& path) {
             component.match(name).hasMatch() && !reserved.match(name.section(u'.', 0, 0).trimmed()).hasMatch();
     });
 }
+
+bool readMembers(const QJsonArray& files, std::vector<std::pair<QByteArray, QByteArray>>& strings,
+                 std::vector<ModelFile>& members, QSet<QString>& names, QSet<QString>& directories,
+                 qint64& diskBytes) {
+    if (files.isEmpty()) return false;
+    strings.reserve(files.size());
+    members.reserve(files.size());
+    for (const auto& file : files) {
+        const auto member = file.toObject();
+        const auto path = member.value(QStringLiteral("path")).toString();
+        const auto size = member.value(QStringLiteral("bytes")).toInteger(-1);
+        auto hash = digest(member);
+        if (!safeMember(path) || size < 0 || size > maxMemberBytes - diskBytes || hash.isEmpty()) return false;
+        const auto key = path.toLower();
+        if (names.contains(key) || directories.contains(key)) return false;
+        names.insert(key);
+        for (auto end = key.lastIndexOf(u'/'); end > 0; end = key.lastIndexOf(u'/', end - 1)) {
+            const auto dir = key.left(end);
+            if (names.contains(dir)) return false;
+            directories.insert(dir);
+        }
+        const auto& storage = strings.emplace_back(path.toLatin1(), std::move(hash));
+        members.push_back({storage.first.constData(), storage.second.constData(), size});
+        diskBytes += size;
+    }
+    return true;
+}
 } // namespace
 
 struct GameSubAssets::Package {
     struct Archive {
         QByteArray url, hash;
-        std::vector<std::pair<QByteArray, QByteArray>> memberStrings, volumeStrings;
-        std::vector<ModelFile> members;
+        std::vector<std::pair<QByteArray, QByteArray>> memberStrings, archiveMemberStrings, volumeStrings;
+        std::vector<ModelFile> members, archiveMembers;
         std::vector<ModelSource> volumes;
     };
     std::vector<Archive> archives;
@@ -88,7 +116,6 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
         package->archives.reserve(archiveList.size());
         package->assets.reserve(archiveList.size());
         QSet<QString> names, directories, archiveNames;
-        constexpr qint64 maxTotalBytes = qint64(1) << 40;
         for (const auto& value : archiveList) {
             const auto item = value.toObject();
             const auto name = item.value(QStringLiteral("file")).toString();
@@ -121,29 +148,20 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
             }
             if (!volumes.isEmpty() && volumeBytes != bytes) return std::nullopt;
             archive.url = catalogUrl.resolved(QUrl(name)).toEncoded();
-            archive.memberStrings.reserve(files.size());
-            archive.members.reserve(files.size());
-            for (const auto& file : files) {
-                const auto member = file.toObject();
-                const auto path = member.value(QStringLiteral("path")).toString();
-                const auto size = member.value(QStringLiteral("bytes")).toInteger(-1);
-                auto hash = digest(member);
-                if (!safeMember(path) || size < 0 || size > maxTotalBytes - package->diskBytes || hash.isEmpty())
-                    return std::nullopt;
-                const auto key = path.toLower();
-                if (names.contains(key) || directories.contains(key)) return std::nullopt;
-                names.insert(key);
-                for (auto end = key.lastIndexOf(u'/'); end > 0; end = key.lastIndexOf(u'/', end - 1)) {
-                    const auto dir = key.left(end);
-                    if (names.contains(dir)) return std::nullopt;
-                    directories.insert(dir);
-                }
-                const auto& storage = archive.memberStrings.emplace_back(path.toLatin1(), std::move(hash));
-                archive.members.push_back({storage.first.constData(), storage.second.constData(), size});
-                package->diskBytes += size;
+            if (!readMembers(files, archive.memberStrings, archive.members, names, directories,
+                             package->diskBytes)) return std::nullopt;
+            if (item.contains(QStringLiteral("archive_files"))) {
+                QSet<QString> packedNames, packedDirectories;
+                qint64 packedBytes = 0;
+                if (it.key() != QStringLiteral("police") || archiveList.size() != 1 ||
+                    !readMembers(item.value(QStringLiteral("archive_files")).toArray(), archive.archiveMemberStrings,
+                                 archive.archiveMembers, packedNames, packedDirectories, packedBytes) ||
+                    !packedNames.contains(QStringLiteral("prepare.json"))) return std::nullopt;
             }
-            package->assets.push_back({packageIds[index], archive.url.constData(), bytes, archive.hash.constData(),
-                archive.members, "", 0, true, {}, true, true, archiveList.size() > 1, archive.volumes});
+            package->assets.push_back({packageIds[index], archive.url.constData(), bytes,
+                archive.hash.constData(), archive.members, "", 0, true, {}, true, true,
+                archiveList.size() > 1, archive.volumes,
+                archive.archiveMembers, "app/framedoubler_prepare_police.py"});
         }
         catalog[index] = std::move(package);
     }

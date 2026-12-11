@@ -45,6 +45,8 @@ struct ModelAsset {
     bool ownedDirectory = false;
     bool groupedDirectory = false;
     std::span<const ModelSource> volumes{}; // The archive split in order like 7-Zip volumes.
+    std::span<const ModelFile> archiveMembers{};
+    const char* prepareScript = "";
 };
 
 class ModelAssets final : public QObject {
@@ -76,7 +78,8 @@ private:
     bool downloadsMembers() const;
     void retry(QString reason);
     void clearReply();
-    void installDirectory();
+    void installDirectory(bool prepare = false);
+    void prepareDirectory();
     void commitDirectory();
     void readFile();
     void finishFile();
@@ -102,7 +105,7 @@ private:
     QTimer localPump_;
     QCryptographicHash hash_{QCryptographicHash::Sha256};
     QCryptographicHash archiveHash_{QCryptographicHash::Sha256};
-    bool installed_ = false, cancelled_ = false;
+    bool installed_ = false, cancelled_ = false, preparing_ = false;
     bool replaceExisting_ = false;
     bool localOnly_ = false;
     QString local_;

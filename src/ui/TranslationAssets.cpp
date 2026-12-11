@@ -222,6 +222,11 @@ void ModelAssets::download(bool replaceExisting, bool localOnly) {
         required += archiveBytes;
         for (const auto& member : asset.members)
             required += member.bytes >= 0 ? member.bytes : asset.bytes / qint64(asset.members.size()) * 2;
+        for (const auto& member : asset.archiveMembers) {
+            if (std::ranges::none_of(asset.members, [&](const ModelFile& installed) {
+                return QByteArrayView(installed.name) == QByteArrayView(member.name);
+            })) required += member.bytes;
+        }
     }
     const auto free = QStorageInfo(root_).bytesAvailable();
     if (free >= 0 && free < required) {
@@ -481,37 +486,40 @@ void ModelAssets::retry(QString reason) {
 }
 
 void ModelAssets::extractArchive() {
-    const QString target = transfer_->filePath(QStringLiteral("model"));
+    const auto& asset = assets_[asset_];
+    const auto members = asset.archiveMembers.empty() ? asset.members : asset.archiveMembers;
+    const QString target = transfer_->filePath(asset.archiveMembers.empty()
+        ? QStringLiteral("model") : QStringLiteral("compact"));
     if (!QDir().mkpath(target)) {
         finish(tr("无法解压模型文件"));
         return;
     }
-    const auto& asset = assets_[asset_];
     QStringList arguments{QStringLiteral("-xf"), transfer_->filePath(QStringLiteral("archive")),
                           QStringLiteral("-C"), target};
     if (asset.stripComponents)
         arguments << QStringLiteral("--strip-components") << QString::number(asset.stripComponents);
     if (asset.ownedDirectory) {
         // Python distributions contain too many paths for a Windows command line.
-        QFile members(transfer_->filePath(QStringLiteral("members")));
+        QFile memberList(transfer_->filePath(QStringLiteral("members")));
         QByteArray paths;
-        for (const auto& member : asset.members) {
+        for (const auto& member : members) {
             paths += asset.archivePrefix;
             paths += member.name;
             paths += '\0';
         }
-        if (!members.open(QIODevice::WriteOnly) || members.write(paths) != paths.size() || !members.flush()) {
+        if (!memberList.open(QIODevice::WriteOnly) || memberList.write(paths) != paths.size() || !memberList.flush()) {
             finish(tr("无法解压模型文件"));
             return;
         }
-        members.close();
-        arguments << QStringLiteral("--null") << QStringLiteral("-T") << members.fileName();
+        memberList.close();
+        arguments << QStringLiteral("--null") << QStringLiteral("-T") << memberList.fileName();
     } else {
-        for (const auto& member : asset.members)
+        for (const auto& member : members)
             arguments << QString::fromLatin1(asset.archivePrefix) + QString::fromLatin1(member.name);
     }
     received_ = complete_ + asset.bytes;
     status_ = tr("正在解压并验证模型…");
+    preparing_ = false;
     extract_.start(windowsSystemExecutable(L"tar.exe"), arguments);
     emit changed();
 }
@@ -523,20 +531,37 @@ void ModelAssets::finishArchive(int code, QProcess::ExitStatus exit) {
         retry(tr("解压后的模型文件校验失败"));
         return;
     }
-    installDirectory();
+    installDirectory(!std::exchange(preparing_, false) && !assets_[asset_].archiveMembers.empty());
 }
 
-void ModelAssets::installDirectory() {
+void ModelAssets::prepareDirectory() {
     const auto& asset = assets_[asset_];
-    const QString unpacked = transfer_->filePath(QStringLiteral("model"));
+    QDir worker(root_);
+    if (!worker.exists(QStringLiteral("runtime/python.exe"))) worker.cd(QStringLiteral("worker"));
+    const auto python = worker.filePath(QStringLiteral("runtime/python.exe"));
+    const auto script = worker.filePath(QString::fromLatin1(asset.prepareScript));
+    if (!regularPath(python, false) || !regularPath(script, false)) {
+        finish(tr("无法解压模型文件"));
+        return;
+    }
+    preparing_ = true;
+    extract_.start(python, {QStringLiteral("-B"), script, transfer_->filePath(QStringLiteral("compact")),
+                            transfer_->filePath(QStringLiteral("model"))});
+}
+
+void ModelAssets::installDirectory(bool prepare) {
+    auto asset = assets_[asset_];
+    if (prepare) asset.members = asset.archiveMembers;
+    const QString unpacked = transfer_->filePath(prepare ? QStringLiteral("compact") : QStringLiteral("model"));
     if (asset.ownedDirectory) {
-        verification_.reset(QThread::create([this, unpacked, &asset] {
+        verification_.reset(QThread::create([this, unpacked, asset, prepare] {
             const bool valid = verifyMembers(unpacked, asset, true) && regularTree(unpacked);
-            QMetaObject::invokeMethod(this, [this, valid] {
+            QMetaObject::invokeMethod(this, [this, valid, prepare] {
                 verification_->wait();
                 verification_.reset();
                 if (cancelled_) finish(tr("模型下载已取消"));
                 else if (!valid) retry(tr("解压后的模型文件校验失败"));
+                else if (prepare) prepareDirectory();
                 else commitDirectory();
             }, Qt::QueuedConnection);
         }));

@@ -5,7 +5,9 @@ from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import zipfile
 
@@ -45,7 +47,8 @@ def build_zip(output, component, entries):
                 archive.writestr(name, source)
             else:
                 members.append({"path": name, **file_identity(source)})
-                archive.write(source, name)
+                compression = zipfile.ZIP_STORED if source.suffix in (".zst", ".zlib") else None
+                archive.write(source, name, compress_type=compression)
     if not members:
         raise ValueError(f"Release asset must contain files: {destination}")
     pending.replace(destination)
@@ -102,6 +105,7 @@ def worker_files(source, resource_manifest):
             if relative != "framedoubler_gamesub.py":
                 yield path, f"{name}/{relative}"
     yield Path(__file__).parent / "framedoubler_gamesub.py", "app/framedoubler_gamesub.py"
+    yield Path(__file__).parent / "prepare_police.py", "app/framedoubler_prepare_police.py"
     yield resource_manifest, "resources.json"
 
 
@@ -136,12 +140,70 @@ def strip_police_transcripts(source, target):
         """)
 
 
-def build_police(output, entries, source_metadata):
+def compress_sqlite(vendor, source, destination):
+    try:
+        from compression import zstd
+    except ImportError:
+        # The embedded worker also provides Zstandard on Python 3.12.
+        subprocess.run([vendor / "runtime/python.exe", "-B", "-c",
+                        "import shutil, sys, zstandard\n"
+                        "with open(sys.argv[1], 'rb') as src, zstandard.open(sys.argv[2], 'wb', level=12) as dst:\n"
+                        "    shutil.copyfileobj(src, dst)\n",
+                        source, destination], check=True)
+        return
+    options = {zstd.CompressionParameter.compression_level: 12}
+    with source.open("rb") as src, zstd.open(destination, "wb", options=options) as dst:
+        shutil.copyfileobj(src, dst, 1024 * 1024)
+
+
+def compact_police_zip(output, vendor, entries, work):
+    payload = vendor / ".distribution"
+    upstream = json.loads((payload / "recipe.json").read_text(encoding="utf-8"))
+    prefix = "police/unified."
+    postings = upstream["postings"][prefix]
+    present = dict((name, source) for source, name in entries)
+    installed = {name: file_identity(source) for name, source in present.items()}
+    for name, identity in postings["files"].items():
+        if installed["unified." + name] != identity:
+            raise ValueError("Expanded police index differs from its compact source")
+
+    blob = prefix + "track-postings.delta.zlib"
+    if file_identity(payload / blob) != postings["blob"]:
+        raise ValueError("Compressed police index checksum differs")
+    packed = [(payload / blob, blob)]
+    restored = {"unified." + name for name in postings["files"]}
+    for name in ("track-postings.index.json", "track-postings.offsets.npy", "postings.index.json"):
+        packed.append((present["unified." + name], prefix + name))
+
+    recipe = {"version": 1, "postings": postings, "sqlite": {}}
+    for name in ("unified.tracks.sqlite", "police-metadata.sqlite", "subtitles.ko.sqlite"):
+        path = "police/" + name
+        compressed = payload / (path + ".zst")
+        known = upstream["sqlite"].get(path)
+        if known is not None and installed[name] == known["file"]:
+            if file_identity(compressed) != known["blob"]:
+                raise ValueError(f"Compressed police database checksum differs: {name}")
+        else:
+            compressed = work / (name + ".zst")
+            compress_sqlite(vendor, present[name], compressed)
+        recipe["sqlite"][path] = {"blob": file_identity(compressed), "file": installed[name]}
+        packed.append((compressed, path + ".zst"))
+        restored.add(name)
+
+    packed.extend((source, name) for source, name in entries if name not in restored)
+    packed.append((json.dumps(recipe).encode("utf-8"), "prepare.json"))
+    package = build_zip(output, "police", packed)
+    package["archive_files"] = package["files"]
+    package["files"] = [{"path": name, **identity} for name, identity in installed.items()]
+    return package
+
+
+def build_police(output, vendor, entries, source_metadata):
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         work = Path(tmp)
         metadata = work / "police-metadata.sqlite"
         strip_police_transcripts(source_metadata, metadata)
-        return build_zip(output, "police", [(metadata, metadata.name), *entries])
+        return compact_police_zip(output, vendor, [(metadata, metadata.name), *entries], work)
 
 
 def main():
@@ -160,7 +222,8 @@ def main():
     for component in args.channels:
         members = channel_files(args.vendor, args.expanded_police, args.korean_db, component)
         if component == "police":
-            packages[component] = build_police(args.out, list(members), args.expanded_police / "police/police-metadata.sqlite")
+            packages[component] = build_police(args.out, args.vendor, list(members),
+                                               args.expanded_police / "police/police-metadata.sqlite")
         else:
             packages[component] = build_zip(args.out, component, members)
     (args.out / "gamesub-manifest.json").write_text(json.dumps({"schema": 1, "packages": packages}, indent=2) + "\n",
