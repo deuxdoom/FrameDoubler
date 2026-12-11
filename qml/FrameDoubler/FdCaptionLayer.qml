@@ -8,6 +8,7 @@ Item {
     property string captionPosition: "bottom"
     property string captionLayout: "channels"
     property string captionStyle: "background"
+    property int backgroundOpacity: 50
     property int captionSize: 1
     property var supplementalLines: []
     readonly property bool grouped: captionLayout === "center"
@@ -53,8 +54,6 @@ Item {
         .concat(policeFacts.length ? [{ text: policeFacts.join("\n") }] : [])
     readonly property string overlayKey: JSON.stringify([dialoguePanelLines, broadcastPanelLines, policePanelLines,
         grouped ? supplementalLines : []])
-    property bool rendering: false
-    property int revision: 0
 
     function translatedFact(value) {
         return displayMode === "original" || !/[\u3400-\u9fff]/.test(value)
@@ -109,16 +108,25 @@ Item {
         return height - boxHeight - margin
     }
     function invalidate() {
-        ++revision
         if (!visible || !hasContent || width < 16 || height < 16) {
-            raster.stop()
             framedoubler.clearSubtitleOverlay(gameSub)
-        } else if (!rendering) raster.restart()
+        } else Qt.callLater(root.renderOverlay)
+    }
+    function renderOverlay() {
+        if (!visible || !hasContent || width < 16 || height < 16) return
+        const panels = [dialoguePanel, broadcastPanel, policePanel, groupedPanel]
+            .filter(panel => panel.lines.length)
+            .map(panel => ({x: panel.x, y: panel.y, width: panel.width, height: panel.height,
+                scale: panel.scale, bodySize: panel.bodySize, centered: panel.centered,
+                rightAligned: panel === policePanel, lines: panel.lines}))
+        framedoubler.renderSubtitleOverlay(Qt.size(Math.round(width), Math.round(height)), panels,
+                                            Theme.fontUi, captionStyle, backgroundOpacity, gameSub)
     }
     onOverlayKeyChanged: invalidate()
     onCaptionPositionChanged: invalidate()
     onCaptionLayoutChanged: invalidate()
     onCaptionStyleChanged: invalidate()
+    onBackgroundOpacityChanged: invalidate()
     onCaptionSizeChanged: invalidate()
     onDisplayModeChanged: invalidate()
     onProtectedRegionsChanged: invalidate()
@@ -127,24 +135,6 @@ Item {
     onVisibleChanged: invalidate()
     Component.onCompleted: invalidate()
     Component.onDestruction: framedoubler.clearSubtitleOverlay(gameSub)
-
-    Timer {
-        id: raster
-        interval: 16
-        onTriggered: {
-            if (!root.visible || !root.hasContent || root.width < 16 || root.height < 16) return
-            const version = root.revision
-            const scale = Math.min(1, 1920 / root.width)
-            root.rendering = true
-            if (!root.grabToImage(result => {
-                root.rendering = false
-                if (version === root.revision && root.hasContent && root.visible)
-                    framedoubler.publishSubtitleOverlay(result.image, root.gameSub)
-                else if (root.hasContent && root.visible) raster.restart()
-            }, Qt.size(Math.round(root.width * scale), Math.round(root.height * scale))))
-                root.rendering = false
-        }
-    }
 
     component CaptionText: Text {
         style: root.captionStyle === "outline" ? Text.Outline
@@ -160,7 +150,8 @@ Item {
         property bool centered: false
         height: content.implicitHeight + 12
         visible: lines.length > 0
-        color: root.captionStyle === "background" ? Qt.rgba(0, 0, 0, 0.86) : "transparent"
+        opacity: 0
+        color: root.captionStyle === "background" ? Qt.rgba(0, 0, 0, root.backgroundOpacity / 100) : "transparent"
         radius: 7
 
         Column {
@@ -200,6 +191,7 @@ Item {
     }
 
     CaptionPanel {
+        id: dialoguePanel
         objectName: "caption-dialogue"
         width: root.width * 0.62
         x: (root.width - width) / 2
@@ -210,6 +202,7 @@ Item {
     }
 
     CaptionPanel {
+        id: broadcastPanel
         objectName: "caption-broadcast"
         width: root.width * 0.32
         x: root.margin
@@ -219,6 +212,7 @@ Item {
     }
 
     CaptionPanel {
+        id: policePanel
         objectName: "caption-police"
         width: root.width * 0.30
         x: root.width - width - root.margin
@@ -228,6 +222,7 @@ Item {
     }
 
     CaptionPanel {
+        id: groupedPanel
         objectName: "caption-grouped"
         width: root.width * 0.72
         scale: Math.min(1, Math.max(1, root.height - 2 * root.margin) / height)

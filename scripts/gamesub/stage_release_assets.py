@@ -11,6 +11,7 @@ import zipfile
 
 
 CHANNELS = ("radio", "music", "npc", "police")
+VOLUME_BYTES = 1_000_000_000
 
 
 def file_identity(path):
@@ -45,11 +46,38 @@ def build_zip(output, component, entries):
             else:
                 members.append({"path": name, **file_identity(source)})
                 archive.write(source, name)
-    if not members or pending.stat().st_size >= 2**31:
-        raise ValueError(f"Release asset must contain files and fit under 2 GiB: {destination}")
+    if not members:
+        raise ValueError(f"Release asset must contain files: {destination}")
     pending.replace(destination)
     print(f"{component}: {destination.stat().st_size:,} ZIP bytes, {len(members)} files", flush=True)
-    return {"file": destination.name, **file_identity(destination), "files": members}
+    package = {"file": destination.name, **file_identity(destination), "files": members}
+    if package["bytes"] > VOLUME_BYTES:
+        package["volumes"] = split_volumes(destination)
+    return package
+
+
+def split_volumes(archive):
+    """Split like 7-Zip volumes (.zip.001, .002 …): join the parts in order to restore the ZIP."""
+    volumes = []
+    remaining = archive.stat().st_size
+    with archive.open("rb") as stream:
+        while remaining:
+            volume = archive.with_name(f"{archive.name}.{len(volumes) + 1:03d}")
+            size = left = min(remaining, VOLUME_BYTES)
+            digest = hashlib.sha256()
+            with volume.open("wb") as target:
+                while left:
+                    block = stream.read(min(left, 4 * 1024 * 1024))
+                    if not block:
+                        raise OSError(f"Unexpected end of {archive}")
+                    target.write(block)
+                    digest.update(block)
+                    left -= len(block)
+            volumes.append({"file": volume.name, "bytes": size, "sha256": digest.hexdigest()})
+            remaining -= size
+            print(f"  {volume.name}: {size:,} bytes", flush=True)
+    archive.unlink()
+    return volumes
 
 
 def selected_resources(vendor, channels):
@@ -107,17 +135,10 @@ def strip_police_transcripts(source, target):
 
 def build_police(output, entries, source_metadata):
     with tempfile.TemporaryDirectory(dir=output) as tmp:
-        metadata = Path(tmp) / "police-metadata.sqlite"
+        work = Path(tmp)
+        metadata = work / "police-metadata.sqlite"
         strip_police_transcripts(source_metadata, metadata)
-        groups = [[(metadata, metadata.name)]]
-        for source, name in sorted(entries, key=lambda item: -item[0].stat().st_size):
-            size = source.stat().st_size
-            if len(groups) > 1 and sum(path.stat().st_size for path, _ in groups[-1]) + size < 1_800_000_000:
-                groups[-1].append((source, name))
-            else:
-                groups.append([(source, name)])
-        return {"archives": [build_zip(output, f"police-{index:02d}", group)
-                             for index, group in enumerate(groups, 1)]}
+        return build_zip(output, "police", [(metadata, metadata.name), *entries])
 
 
 def main():

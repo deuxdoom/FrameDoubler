@@ -23,6 +23,7 @@
 #include <QObject>
 #include <QString>
 #include <QRectF>
+#include <QSize>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -664,7 +665,7 @@ public:
     // `engine` must outlive the bridge. `dataDirectory` holds ui-session.v1 and
     // the preset library; empty means the default user data directory.
     QmlPlayerBridge(engine::EngineController& engine, std::filesystem::path dataDirectory = {},
-                    QObject* parent = nullptr);
+                    QObject* parent = nullptr, std::filesystem::path gameSubImportRoot = {});
     ~QmlPlayerBridge() override;
 
     QString outputSummary() const;
@@ -1262,7 +1263,8 @@ public:
     QObject* gameSubAssets();
     QObject* gameSub();
     QObject* liveGameCaptions();
-    Q_INVOKABLE void publishSubtitleOverlay(const QImage& image, bool gameSub);
+    Q_INVOKABLE void renderSubtitleOverlay(QSize canvas, const QVariantList& panels,
+                                           const QString& family, const QString& style, int opacity, bool gameSub);
     Q_INVOKABLE void clearSubtitleOverlay(bool gameSub);
     QVariantList audioTracks() const;
     int selectedAudioTrack() const;
@@ -1640,6 +1642,7 @@ private:
     std::unique_ptr<Impl> impl_;
     QObject* nvidiaVrrProfile_ = nullptr;
     QObject* gameCover_ = nullptr;
+    QString gameSubImportRoot_;
     QObject* gameSubAssets_ = nullptr;
     QObject* gameSub_ = nullptr;
     QObject* liveGameCaptions_ = nullptr;

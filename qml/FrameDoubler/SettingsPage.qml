@@ -98,7 +98,7 @@ VPage {
         { id: "play",   label: qsTr("播放", "section"), icon: "play" },
         { id: "rec",    label: qsTr("녹화"), icon: "video" },  // FrameDoubler: own tab, as PushFPS (2026-11-27)
         { id: "audio",  label: qsTr("音频"), icon: "vol" },
-        { id: "gamesub", label: qsTr("게임 자막 강화(GTA 6)"), icon: "cc" },
+        { id: "gamesub", label: qsTr("게임 자막 강화"), icon: "cc", beta: true },
         { id: "perf",   label: qsTr("性能"), icon: "gauge" },
         { id: "compat", label: qsTr("兼容"), icon: "monitor" },
         { id: "keys",  label: qsTr("快捷键"), icon: "zap" },
@@ -173,6 +173,11 @@ VPage {
                             font.family: Theme.fontUi
                             font.pixelSize: 13
                             font.weight: Font.Medium
+                        }
+                        VTag {
+                            visible: modelData.beta === true
+                            text: "Beta"
+                            kind: "exp"
                         }
                     }
                     ToolTip.visible: navHover.hovered && navLabel.truncated
@@ -1447,15 +1452,73 @@ VPage {
                     Layout.fillWidth: true
                     spacing: 12
                     visible: root.section === "gamesub"
-                    VH1 { text: qsTr("게임 자막 강화(GTA 6)") }
-                    Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdGameSubOptions {} }
-                    Loader {
-                        Layout.fillWidth: true
-                        active: secGameSub.visible
-                        sourceComponent: FdGameSubPackages { dialogParent: root }
+                    RowLayout {
+                        VH1 { text: qsTr("게임 자막 강화") }
+                        VTag { text: "Beta"; kind: "exp" }
                     }
-                    VH2 { text: qsTr("게임 음성 자막과 번역") }
+                    VH2 { text: qsTr("모든 게임") }
                     Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdLiveGameCaptionsOptions {} }
+                    VH2 { text: qsTr("공통 표시와 저장") }
+                    VGroup {
+                        Layout.fillWidth: true
+                        VRow {
+                            label: qsTr("자막 스타일")
+                            VSeg {
+                                options: [{ id: "background", label: qsTr("검은 배경에 흰 글씨") },
+                                    { id: "outline", label: qsTr("외곽선") }, { id: "shadow", label: qsTr("그림자") }]
+                                current: framedoubler.preferences.gameSubStyle || "background"
+                                onPicked: id => framedoubler.setPreference("gameSubStyle", id)
+                            }
+                        }
+                        VRow {
+                            visible: (framedoubler.preferences.gameSubStyle || "background") === "background"
+                            label: qsTr("자막 배경 불투명도")
+                            hint: (framedoubler.preferences.captionBackgroundOpacity ?? 50) + "%"
+                            VSlider {
+                                objectName: "caption-background-opacity"
+                                from: 0; to: 100; stepSize: 1
+                                value: framedoubler.preferences.captionBackgroundOpacity ?? 50
+                                onMoved: value => framedoubler.setPreference("captionBackgroundOpacity", Math.round(value))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("자막 크기")
+                            VSeg {
+                                options: [{ id: "0", label: qsTr("작게") }, { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") }]
+                                current: String(framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize)
+                                onPicked: id => framedoubler.setPreference("gameSubSize", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("자막 위치")
+                            VSeg {
+                                options: [{ id: "top", label: qsTr("위") }, { id: "middle", label: qsTr("가운데") },
+                                    { id: "bottom", label: qsTr("아래") }]
+                                current: framedoubler.preferences.gameSubPosition ||
+                                    (framedoubler.preferences.gameSubLayout === "center" ? "middle" : "bottom")
+                                onPicked: id => framedoubler.setPreference("gameSubPosition", id)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("녹화와 스크린샷에 자막 포함")
+                            VSwitch {
+                                checked: framedoubler.preferences.captureSubtitles === true
+                                onToggled: framedoubler.setPreference("captureSubtitles", checked)
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        objectName: "gamesub-gta6-category"
+                        Layout.fillWidth: true
+                        spacing: 12
+                        VH2 { text: "GTA 6" }
+                        Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdGameSubOptions {} }
+                        Loader {
+                            Layout.fillWidth: true
+                            active: secGameSub.visible
+                            sourceComponent: FdGameSubPackages { dialogParent: root }
+                        }
+                    }
                 }
 
                 // --- 组件与许可 ------------------------------------------
@@ -1536,7 +1599,7 @@ VPage {
                     Loader {
                         Layout.fillWidth: true
                         active: secComp.visible
-                        sourceComponent: FdGameSubPackages { dialogParent: root; showDownloads: false }
+                        sourceComponent: FdGameSubPackages { dialogParent: root }
                     }
                     VGroup {
                         // Reported by the engine's component state rather than a

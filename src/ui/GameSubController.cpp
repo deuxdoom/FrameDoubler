@@ -261,9 +261,9 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
                 if (start > 0 && start <= now && seconds > 0 && seconds <= 120) {
                     const auto speechEnd = start + qint64(std::llround(seconds * 1000000));
                     deadline = speechEnd;
-                    // A short utterance can first match at its very last sample.
-                    if (now >= speechEnd && now - speechEnd <= 200000)
-                        deadline = std::min(now + 250000, speechEnd + 350000);
+                    // A match near the end still needs enough time to be read.
+                    if (now <= speechEnd + 200000)
+                        deadline = std::max(speechEnd, std::min(now + 650000, speechEnd + 650000));
                     if (traceRecognition()) log::info("gamesub-sync", std::format(
                         "kind=police recognitionMs={:.1f} speechMs={:.1f} remainingMs={:.1f}",
                         (now - start) / 1000.0, seconds * 1000, (deadline - now) / 1000.0));

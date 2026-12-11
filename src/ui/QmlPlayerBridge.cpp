@@ -11,6 +11,8 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QImage>
+#include <QPainter>
+#include <QTextLayout>
 
 namespace framedoubler::ui {
 
@@ -20,7 +22,7 @@ QString QmlPlayerBridge::version() const { return QStringLiteral(FRAMEDOUBLER_DI
 QObject* QmlPlayerBridge::gameSubAssets() {
     if (!gameSubAssets_) {
         gameSubAssets_ = new GameSubAssets(QString::fromStdWString(impl_->dataDir.wstring()),
-                                           QUrl(QString::fromLatin1(brand::kGameSubCatalogUrl)), this);
+                                           gameSubImportRoot_, QUrl(QString::fromLatin1(brand::kGameSubCatalogUrl)), this);
     }
     return gameSubAssets_;
 }
@@ -48,12 +50,98 @@ QObject* QmlPlayerBridge::gameSub() {
     return gameSub_;
 }
 
-void QmlPlayerBridge::publishSubtitleOverlay(const QImage& image, bool gameSub) {
+void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& panels,
+                                           const QString& family, const QString& style, int opacity, bool gameSub) {
+    if(canvas.isEmpty()||panels.isEmpty()){clearSubtitleOverlay(gameSub);return;}
+    const double scale=std::min(1.0,1920.0/canvas.width());
+    QImage image(canvas*scale,QImage::Format_RGBA8888_Premultiplied);
+    if(image.isNull()){clearSubtitleOverlay(gameSub);return;}
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHints(QPainter::Antialiasing|QPainter::TextAntialiasing);
+    painter.scale(scale,scale);
+    for(const auto& entry:panels){
+        const auto panel=entry.toMap();
+        const double width=panel.value("width").toDouble(), height=panel.value("height").toDouble();
+        const double panelScale=panel.value("scale").toDouble();
+        if(width<=22||height<=12||panelScale<=0)continue;
+        const int bodySize=panel.value("bodySize").toInt();
+        const bool centered=panel.value("centered").toBool();
+        const auto lines=panel.value("lines").toList();
+        const auto makeFont=[&](int size,QFont::Weight weight){
+            QFont font(family);
+            font.setPixelSize(std::max(1,size));
+            font.setWeight(weight);
+            return font;
+        };
+        const auto titleFont=makeFont(std::max(10,qRound(bodySize*.64)),QFont::Medium);
+        const auto bodyFont=makeFont(bodySize,QFont::DemiBold);
+        const QFontMetricsF titleMetrics(titleFont), bodyMetrics(bodyFont);
+        double widest=0;
+        for(const auto& value:lines){
+            const auto line=value.toMap();
+            widest=std::max(widest,titleMetrics.horizontalAdvance(line.value("title").toString()));
+            const auto body=line.value("text").toString();
+            for(const auto part:QStringView(body).split(u'\n'))
+                widest=std::max(widest,bodyMetrics.horizontalAdvance(part.toString()));
+        }
+        const double textWidth=std::min(width-22,double(qCeil(widest)));
+        if(textWidth<=0)continue;
+        const double boxWidth=textWidth+22;
+        const double inset=centered?(width-boxWidth)/2:panel.value("rightAligned").toBool()?width-boxWidth:0;
+        painter.save();
+        painter.translate(panel.value("x").toDouble()+panelScale*inset,panel.value("y").toDouble());
+        painter.scale(panelScale,panelScale);
+        if(style==QLatin1String("background")){
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(0,0,0,qRound(2.55*std::clamp(opacity,0,100))));
+            painter.drawRoundedRect(QRectF(0,0,boxWidth,height),7,7);
+        }
+        painter.setClipRect(QRectF(0,0,boxWidth,height));
+        double y=6;
+        const auto drawText=[&](QString text,const QFont& font,int maxLines){
+            if(text.isEmpty())return;
+            if(maxLines==1)text=QFontMetrics(font).elidedText(text,Qt::ElideRight,int(textWidth));
+            QTextLayout layout(text,font);
+            QTextOption option(centered?Qt::AlignHCenter:Qt::AlignLeft);
+            option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            layout.setTextOption(option);
+            if(style==QLatin1String("outline")){
+                QTextCharFormat format;
+                format.setTextOutline(QPen(Qt::black,1.5));
+                layout.setFormats({{0,int(text.size()),format}});
+            }
+            double lineY=0;
+            layout.beginLayout();
+            for(int i=0;i<maxLines;++i){
+                auto line=layout.createLine();
+                if(!line.isValid())break;
+                line.setLineWidth(textWidth);
+                line.setPosition(QPointF(0,lineY));
+                lineY+=line.height();
+            }
+            layout.endLayout();
+            if(style==QLatin1String("shadow")){
+                painter.setPen(Qt::black);
+                layout.draw(&painter,QPointF(12,y+1));
+            }
+            painter.setPen(Qt::white);
+            layout.draw(&painter,QPointF(11,y));
+            y+=lineY;
+        };
+        for(const auto& value:lines){
+            const auto line=value.toMap();
+            drawText(line.value("title").toString(),titleFont,1);
+            drawText(line.value("text").toString(),bodyFont,3);
+            y+=4;
+        }
+        painter.restore();
+    }
+    painter.end();
     auto& stack = impl_->engine.subtitleOverlays();
     auto& layer = gameSub ? stack.gameSubHud : stack.subtitles;
-    const auto rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
-    layer.publish(engine::GpuOverlayMailbox::cropPremultiplied(rgba.constBits(), rgba.width(), rgba.height(),
-                  size_t(rgba.bytesPerLine()), engine::OverlayPixelFormat::Rgba8Premultiplied));
+    layer.publish(engine::GpuOverlayMailbox::cropPremultiplied(image.constBits(),image.width(),image.height(),
+                  size_t(image.bytesPerLine()),engine::OverlayPixelFormat::Rgba8Premultiplied));
 }
 
 QObject* QmlPlayerBridge::liveGameCaptions() {
@@ -160,8 +248,9 @@ namespace {bool prepareStartupPreset(const engine::PresetEntry& entry, engine::C
 }
 } // namespace
 QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesystem::path dataDirectory,
-                                QObject* parent)
-    : QObject(parent), impl_(std::make_unique<Impl>(engine, std::move(dataDirectory))) {
+                                QObject* parent, std::filesystem::path gameSubImportRoot)
+    : QObject(parent), impl_(std::make_unique<Impl>(engine, std::move(dataDirectory))),
+      gameSubImportRoot_(QString::fromStdWString((gameSubImportRoot.empty() ? impl_->dataDir : gameSubImportRoot).wstring())) {
     connect(this,&QmlPlayerBridge::mediaOpenRequested,this,[this]{
         endExclusionMove(false);impl_->exclusionSelected=-1;beginProtectionDraw(QString{});
         emit protectionChanged();
@@ -190,6 +279,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     // The compute GPU decides which effects exist, so it is settled before
     // anything below samples the capabilities or restores the saved chain.
     impl_->loadPrefs();
+    QTimer::singleShot(0, this, [this] { gameSubAssets(); });
     impl_->lastAppliedPresetName=wideOf(impl_->prefString("lastAppliedPresetName"));
     impl_->engine.setCaptureAudioMonitoring(impl_->prefBool("captureAudioMonitor",true));
     impl_->engine.setCaptureSubtitles(impl_->prefBool("captureSubtitles",false));

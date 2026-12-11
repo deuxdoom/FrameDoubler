@@ -4,6 +4,7 @@
 #include "framedoubler/FileIdentity.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QLockFile>
 #include <QNetworkReply>
@@ -102,6 +103,12 @@ bool verifyFile(const QString& path, qint64 bytes, const char* sha256, bool cont
         && QByteArray::fromStdString(hash).toLower() == sha256;
 }
 
+QString localArchivePath(const QString& root, const QUrl& url) {
+    const auto name = url.fileName();
+    if (name.isEmpty() || name == u"." || name == u".." || name.contains(u'\\') || name.contains(u'/')) return {};
+    return QDir(root).filePath(name);
+}
+
 bool verifyMembers(const QString& directory, const ModelAsset& asset, bool contents) {
     if (!regularPath(directory, true)) return false;
     const QDir dir(directory);
@@ -126,8 +133,10 @@ std::unique_ptr<QLockFile> tryModelLock(const QString& root) {
 }
 }
 
-ModelAssets::ModelAssets(QString root, std::span<const ModelAsset> assets)
-    : root_(std::move(root)), assets_(assets) {
+ModelAssets::ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory)
+    : root_(std::move(root)), assets_(assets), importDirectory_(std::move(importDirectory)) {
+    localPump_.setSingleShot(true);
+    connect(&localPump_, &QTimer::timeout, this, &ModelAssets::readLocal);
     extract_.setStandardOutputFile(QProcess::nullDevice());
     extract_.setStandardErrorFile(QProcess::nullDevice());
     extract_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
@@ -173,6 +182,16 @@ bool ModelAssets::verify(const QString& root, const ModelAsset& asset, bool cont
             && verifyFile(target, source.bytes, source.sha256, contents);
     });
 }
+bool ModelAssets::localArchiveAvailable(const QString& root, const ModelAsset& asset) {
+    if (!regularPath(root, true)) return false;
+    const auto exists = [&](const char* url, qint64 bytes, const char* sha) {
+        return verifyFile(localArchivePath(root, QUrl::fromEncoded(url)), bytes, sha, false);
+    };
+    if (asset.volumes.empty()) return exists(asset.url, asset.bytes, asset.sha256);
+    return std::ranges::all_of(asset.volumes, [&](const ModelSource& part) {
+        return exists(part.url, part.bytes, part.sha256);
+    });
+}
 void ModelAssets::refreshInstalled() {
     installed_ = std::ranges::all_of(assets_, [&](const ModelAsset& asset) { return verify(root_, asset, false); });
 }
@@ -182,7 +201,7 @@ qint64 ModelAssets::totalBytes() const {
     return result;
 }
 
-void ModelAssets::download(bool replaceExisting) {
+void ModelAssets::download(bool replaceExisting, bool localOnly) {
     if (downloading() || extract_.state() != QProcess::NotRunning) return;
     const QDir root(root_);
     if (!root.mkpath(QStringLiteral(".")) ||
@@ -216,6 +235,7 @@ void ModelAssets::download(bool replaceExisting) {
     }
     cancelled_ = false;
     replaceExisting_ = replaceExisting;
+    localOnly_ = localOnly;
     asset_ = 0;
     complete_ = received_ = 0;
     next();
@@ -229,6 +249,7 @@ void ModelAssets::next() {
         return;
     }
     source_ = 0;
+    rejectedLocal_.clear();
     startSource();
 }
 
@@ -250,6 +271,8 @@ void ModelAssets::startSource() {
         return;
     }
     member_ = 0;
+    volume_ = 0;
+    archiveHash_.reset();
     verifiedBytes_ = 0;
     sourceBytes_ = alternate && alternate->bytes >= 0 ? alternate->bytes : asset.bytes;
     if (downloadsMembers()) {
@@ -278,15 +301,36 @@ void ModelAssets::startFile() {
     } else {
         target = transfer_->filePath(QStringLiteral("archive"));
     }
+    const bool volumes = !alternate && !asset.volumes.empty();
+    if (volumes) {
+        const auto& volume = asset.volumes[volume_];
+        url = QString::fromLatin1(volume.url);
+        expectedBytes_ = volume.bytes;
+        expectedSha_ = volume.sha256;
+    }
     bytes_ = 0;
     hash_.reset();
-    if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
-        finish(tr("无法创建模型下载目录"));
-        return;
+    // Later volumes append to the archive the first one opened.
+    if (!volumes || volume_ == 0) {
+        if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
+            finish(tr("无法创建模型下载目录"));
+            return;
+        }
+        file_ = std::make_unique<QSaveFile>(target);
+        if (!file_->open(QIODevice::WriteOnly)) {
+            finish(tr("无法保存模型下载文件"));
+            return;
+        }
     }
-    file_ = std::make_unique<QSaveFile>(target);
-    if (!file_->open(QIODevice::WriteOnly)) {
-        finish(tr("无法保存模型下载文件"));
+    if (!importDirectory_.isEmpty() && !alternate && !downloadsMembers() && regularPath(importDirectory_, true)) {
+        const auto source = localArchivePath(importDirectory_, QUrl(url));
+        if (!rejectedLocal_.contains(source) && verifyFile(source, expectedBytes_, expectedSha_, false)) {
+            copyLocal(source);
+            return;
+        }
+    }
+    if (localOnly_) {
+        finish(tr("로컬 자막 ZIP이 없거나 크기가 맞지 않습니다."));
         return;
     }
     QNetworkRequest request{QUrl(url)};
@@ -304,22 +348,76 @@ void ModelAssets::startFile() {
 
 void ModelAssets::readFile() {
     if (!reply_ || !file_) return;
-    const auto data = reply_->readAll();
+    writeBlock(reply_->readAll());
+}
+
+bool ModelAssets::writeBlock(const QByteArray& data) {
     if (data.size() > expectedBytes_ - bytes_) {
-        retry(tr("下载文件的大小与预期不符"));
-        return;
+        if (localFile_) rejectLocal();
+        else retry(tr("下载文件的大小与预期不符"));
+        return false;
     }
     if (file_->write(data) != data.size()) {
         finish(tr("无法保存模型下载文件"));
-        return;
+        return false;
     }
     hash_.addData(data);
+    if (!fallback() && !assets_[asset_].volumes.empty()) archiveHash_.addData(data);
     bytes_ += data.size();
-    const auto total = complete_ + assets_[asset_].bytes * (verifiedBytes_ + bytes_) / std::max<qint64>(1, sourceBytes_);
+    const auto copied = verifiedBytes_ + bytes_;
+    const auto assetBytes = assets_[asset_].bytes;
+    const auto total = complete_ + (assetBytes == sourceBytes_ ? copied :
+        qint64(static_cast<long double>(assetBytes) * copied / std::max<qint64>(1, sourceBytes_)));
     if (total / (1024 * 1024) != received_ / (1024 * 1024)) {
         received_ = total;
         emit changed();
     }
+    return true;
+}
+
+void ModelAssets::copyLocal(const QString& source) {
+    local_ = source;
+    localFile_ = std::make_unique<QFile>(source);
+    if (!localFile_->open(QIODevice::ReadOnly)) {
+        rejectLocal();
+        return;
+    }
+    status_ = tr("로컬 자막 ZIP을 확인하고 있습니다…");
+    localPump_.start(0);
+    emit changed();
+}
+
+void ModelAssets::readLocal() {
+    if (!localFile_ || !file_) return;
+    const auto data = localFile_->read(1024 * 1024);
+    if (!data.isEmpty() && !writeBlock(data)) return;
+    if (localFile_->error() != QFileDevice::NoError) {
+        rejectLocal();
+        return;
+    }
+    if (!localFile_->atEnd()) {
+        localPump_.start(0);
+        return;
+    }
+    if (bytes_ != expectedBytes_ || hash_.result().toHex() != expectedSha_) {
+        rejectLocal();
+        return;
+    }
+    log::info("model-assets", std::format("verified local archive part {}", QFileInfo(local_).fileName().toStdString()));
+    localFile_.reset();
+    local_.clear();
+    completeFile();
+}
+
+void ModelAssets::rejectLocal() {
+    rejectedLocal_.append(std::exchange(local_, {}));
+    localFile_.reset();
+    if (localOnly_) {
+        finish(tr("로컬 자막 ZIP의 검증에 실패했습니다."));
+        return;
+    }
+    file_.reset();
+    startSource();
 }
 
 void ModelAssets::finishFile() {
@@ -338,12 +436,25 @@ void ModelAssets::finishFile() {
         return;
     }
     clearReply();
+    completeFile();
+}
+
+void ModelAssets::completeFile() {
+    const auto& asset = assets_[asset_];
+    if (!fallback() && !asset.volumes.empty() && ++volume_ < asset.volumes.size()) {
+        verifiedBytes_ += expectedBytes_;
+        startFile();
+        return;
+    }
+    if (!fallback() && !asset.volumes.empty() && archiveHash_.result().toHex() != asset.sha256) {
+        retry(tr("다운로드 파일 검증에 실패했습니다."));
+        return;
+    }
     if (!file_->commit()) {
         finish(tr("无法保存模型下载文件"));
         return;
     }
     file_.reset();
-    const auto& asset = assets_[asset_];
     if (downloadsMembers()) {
         verifiedBytes_ += expectedBytes_;
         if (++member_ < asset.members.size()) startFile();
@@ -499,6 +610,9 @@ void ModelAssets::clearReply() {
 
 void ModelAssets::finish(QString status) {
     clearReply();
+    localPump_.stop();
+    localFile_.reset();
+    local_.clear();
     file_.reset();
     transfer_.reset();
     stage_.reset();

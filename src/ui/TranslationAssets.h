@@ -5,10 +5,13 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QProcess>
+#include <QStringList>
+#include <QTimer>
 #include <memory>
 #include <span>
 
 class QLockFile;
+class QFile;
 class QSaveFile;
 class QTemporaryDir;
 class QThread;
@@ -41,12 +44,13 @@ struct ModelAsset {
     bool allowAdditionalFiles = false;
     bool ownedDirectory = false;
     bool groupedDirectory = false;
+    std::span<const ModelSource> volumes{}; // The archive split in order like 7-Zip volumes.
 };
 
 class ModelAssets final : public QObject {
     Q_OBJECT
 public:
-    ModelAssets(QString root, std::span<const ModelAsset> assets);
+    ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory = {});
     ~ModelAssets() override;
     bool setAssets(std::span<const ModelAsset> assets);
     bool installed() const { return installed_; }
@@ -55,12 +59,13 @@ public:
     qint64 received() const { return received_; }
     bool downloading() const { return bool(lock_); }
     QString status() const { return status_; }
-    void download(bool replaceExisting = false);
+    void download(bool replaceExisting = false, bool localOnly = false);
     void cancel();
     bool remove(const ModelAsset& asset);
 
     static QString path(const QString& root, const ModelAsset& asset);
     static bool verify(const QString& root, const ModelAsset& asset, bool contents);
+    static bool localArchiveAvailable(const QString& root, const ModelAsset& asset);
 signals:
     void changed();
 private:
@@ -75,6 +80,11 @@ private:
     void commitDirectory();
     void readFile();
     void finishFile();
+    bool writeBlock(const QByteArray& data);
+    void copyLocal(const QString& source);
+    void readLocal();
+    void rejectLocal();
+    void completeFile();
     void extractArchive();
     void finishArchive(int code, QProcess::ExitStatus status);
     void finish(QString status);
@@ -88,10 +98,17 @@ private:
     std::unique_ptr<QLockFile> lock_;
     std::unique_ptr<QTemporaryDir> stage_, transfer_;
     std::unique_ptr<QSaveFile> file_;
+    std::unique_ptr<QFile> localFile_;
+    QTimer localPump_;
     QCryptographicHash hash_{QCryptographicHash::Sha256};
+    QCryptographicHash archiveHash_{QCryptographicHash::Sha256};
     bool installed_ = false, cancelled_ = false;
     bool replaceExisting_ = false;
-    size_t asset_ = 0, source_ = 0, member_ = 0;
+    bool localOnly_ = false;
+    QString local_;
+    QStringList rejectedLocal_;
+    QString importDirectory_;
+    size_t asset_ = 0, source_ = 0, member_ = 0, volume_ = 0;
     qint64 expectedBytes_ = 0, sourceBytes_ = 0, verifiedBytes_ = 0;
     const char* expectedSha_ = "";
     qint64 bytes_ = 0;

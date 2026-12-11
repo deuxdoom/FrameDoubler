@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "GameSubAssets.h"
+#include "framedoubler/Brand.h"
+#include "framedoubler/Log.h"
 
+#include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -55,8 +59,9 @@ bool safeMember(const QString& path) {
 struct GameSubAssets::Package {
     struct Archive {
         QByteArray url, hash;
-        std::vector<std::pair<QByteArray, QByteArray>> memberStrings;
+        std::vector<std::pair<QByteArray, QByteArray>> memberStrings, volumeStrings;
         std::vector<ModelFile> members;
+        std::vector<ModelSource> volumes;
     };
     std::vector<Archive> archives;
     std::vector<ModelAsset> assets;
@@ -71,6 +76,7 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
         return std::nullopt;
 
     static const QRegularExpression zipName(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\\.zip\\z"));
+    constexpr qint64 maxFileBytes = qint64(1) << 31;
     Catalog catalog;
     const auto packages = root.value(QStringLiteral("packages")).toObject();
     for (auto it = packages.begin(); it != packages.end(); ++it) {
@@ -90,11 +96,32 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
             const auto name = item.value(QStringLiteral("file")).toString();
             const auto bytes = item.value(QStringLiteral("bytes")).toInteger(-1);
             const auto files = item.value(QStringLiteral("files")).toArray();
+            const auto volumes = item.value(QStringLiteral("volumes")).toArray();
             auto& archive = package->archives.emplace_back();
             archive.hash = digest(item);
-            if (!zipName.match(name).hasMatch() || bytes <= 0 || bytes >= (qint64(1) << 31) ||
-                archive.hash.isEmpty() || files.isEmpty() || archiveNames.contains(name.toLower())) return std::nullopt;
+            if (!zipName.match(name).hasMatch() || bytes <= 0 || (volumes.isEmpty() && bytes >= maxFileBytes) ||
+                volumes.size() > 64 || archive.hash.isEmpty() || files.isEmpty() ||
+                archiveNames.contains(name.toLower())) return std::nullopt;
             archiveNames.insert(name.toLower());
+            archive.volumeStrings.reserve(volumes.size());
+            archive.volumes.reserve(volumes.size());
+            qint64 volumeBytes = 0;
+            for (const auto& part : volumes) {
+                const auto volume = part.toObject();
+                const auto file = volume.value(QStringLiteral("file")).toString();
+                const auto size = volume.value(QStringLiteral("bytes")).toInteger(-1);
+                auto hash = digest(volume);
+                const auto number = QString::number(archive.volumes.size() + 1).rightJustified(3, QLatin1Char('0'));
+                const auto expectedName = name + u'.' + number;
+                if (file != expectedName || size <= 0 || size >= maxFileBytes || hash.isEmpty() ||
+                    archiveNames.contains(file.toLower())) return std::nullopt;
+                archiveNames.insert(file.toLower());
+                volumeBytes += size;
+                const auto& storage = archive.volumeStrings.emplace_back(
+                    catalogUrl.resolved(QUrl(file)).toEncoded(), std::move(hash));
+                archive.volumes.push_back({storage.first.constData(), false, size, storage.second.constData()});
+            }
+            if (!volumes.isEmpty() && volumeBytes != bytes) return std::nullopt;
             package->downloadBytes += bytes;
             archive.url = catalogUrl.resolved(QUrl(name)).toEncoded();
             archive.memberStrings.reserve(files.size());
@@ -119,30 +146,48 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
                 package->diskBytes += size;
             }
             package->assets.push_back({packageIds[index], archive.url.constData(), bytes, archive.hash.constData(),
-                archive.members, "", 0, true, {}, true, true, archiveList.size() > 1});
+                archive.members, "", 0, true, {}, true, true, archiveList.size() > 1, archive.volumes});
         }
         catalog[index] = std::move(package);
     }
     return catalog;
 }
 
-GameSubAssets::GameSubAssets(const QString& dataDirectory, const QUrl& catalogUrl, QObject* parent)
-    : QObject(parent), root_(QDir(dataDirectory).filePath(QStringLiteral("gamesub"))), catalogUrl_(catalogUrl),
-      installer_(root_, {}) {
-    QFile cache(cachePath(root_));
-    if (cache.open(QIODevice::ReadOnly) && cache.size() <= catalogLimit) {
-        if (auto catalog = parseCatalog(cache.readAll(), catalogUrl_)) catalog_ = std::move(*catalog);
+GameSubAssets::GameSubAssets(const QString& dataDirectory, const QString& importRoot, const QUrl& catalogUrl, QObject* parent)
+    : QObject(parent), root_(QDir(dataDirectory).filePath(QStringLiteral("gamesub"))),
+      importDirectory_(QDir(importRoot).filePath(QStringLiteral("gamesub"))), catalogUrl_(catalogUrl),
+      installer_(root_, {}, importDirectory_) {
+    const auto bundled = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lib/gamesub-manifest.json"));
+    for (const auto& path : {cachePath(root_), bundled}) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly) || file.size() > catalogLimit) continue;
+        if (auto catalog = parseCatalog(file.readAll(), catalogUrl_)) {
+            catalog_ = std::move(*catalog);
+            break;
+        }
     }
     refresh();
     connect(&installer_, &ModelAssets::changed, this, [this] {
         if (active_ < 0) return;
         status_ = installer_.status();
         if (!installer_.downloading()) {
+            const int index = active_;
             active_ = -1;
             refresh();
+            if (installed_[index])
+                log::info("gamesub-assets", std::string("installed package ") + packageIds[index]);
+            localScan_.start();
         }
         emit operationChanged();
     });
+    localScan_.setSingleShot(true);
+    localScan_.setInterval(500);
+    connect(&localScan_, &QTimer::timeout, this, [this] { scanLocal(); });
+    connect(&watcher_, &QFileSystemWatcher::directoryChanged, &localScan_, qOverload<>(&QTimer::start));
+    connect(&watcher_, &QFileSystemWatcher::fileChanged, &localScan_, qOverload<>(&QTimer::start));
+    if (QDir().mkpath(importDirectory_) && !QFileInfo(importDirectory_).isSymLink() && !QFileInfo(importDirectory_).isJunction())
+        watcher_.addPath(importDirectory_);
+    localScan_.start();
 }
 
 GameSubAssets::~GameSubAssets() { closeCatalog(); }
@@ -181,6 +226,14 @@ QString GameSubAssets::activePackage() const {
 bool GameSubAssets::installed(const QString& id) const {
     const int index = packageIndex(id);
     return index >= 0 && installed_[index];
+}
+
+QUrl GameSubAssets::mirrorUrl() const {
+    return QUrl(QString::fromLatin1(brand::kGameSubDriveFolderUrl));
+}
+
+void GameSubAssets::openDirectory() {
+    if (QDir().mkpath(importDirectory_)) QDesktopServices::openUrl(QUrl::fromLocalFile(importDirectory_));
 }
 
 double GameSubAssets::progress() const {
@@ -230,6 +283,7 @@ void GameSubAssets::finishCatalog() {
             installer_.setAssets({});
             catalog_ = std::move(*catalog);
             refresh();
+            localScan_.start();
             status_ = std::ranges::none_of(catalog_, [](const auto& pack) { return bool(pack); })
                 ? tr("아직 공개된 게임 자막 자료가 없습니다.") : QString{};
         }
@@ -249,9 +303,42 @@ void GameSubAssets::closeCatalog() {
 void GameSubAssets::download(const QString& id) {
     const int index = packageIndex(id);
     if (checking() || active_ >= 0 || index < 0 || !catalog_[index]) return;
+    startInstall(index, false);
+}
+
+void GameSubAssets::startInstall(int index, bool localOnly) {
     if (!installer_.setAssets(catalog_[index]->assets)) return;
+    triedLocal_[index] = true;
     active_ = index;
-    installer_.download(true);
+    if (localOnly) log::info("gamesub-assets", std::string("installing local ZIPs for ") + packageIds[index]);
+    installer_.download(true, localOnly);
+}
+
+bool GameSubAssets::scanLocal() {
+    if (checking() || active_ >= 0) return false;
+    const QDir drop(importDirectory_);
+    const auto watched = watcher_.files();
+    for (const auto& file : drop.entryInfoList({QStringLiteral("gamesub-*.zip"), QStringLiteral("gamesub-*.zip.*")},
+                                                QDir::Files | QDir::NoSymLinks)) {
+        const auto path = file.absoluteFilePath();
+        if (!watched.contains(path)) watcher_.addPath(path);
+    }
+    for (int index = 0; index < int(catalog_.size()); ++index) {
+        if (!catalog_[index] || installed_[index] || triedLocal_[index]) continue;
+        if (!std::ranges::all_of(catalog_[index]->assets,
+                [this](const auto& asset) { return ModelAssets::localArchiveAvailable(importDirectory_, asset); })) continue;
+        startInstall(index, true);
+        return true;
+    }
+    return false;
+}
+
+void GameSubAssets::importLocal() {
+    if (checking() || active_ >= 0) return;
+    triedLocal_.fill(false);
+    if (scanLocal()) return;
+    status_ = tr("설치할 로컬 자막 ZIP이 없습니다. 분할 파일이 모두 있는지 확인하세요.");
+    emit operationChanged();
 }
 
 void GameSubAssets::cancel() {
@@ -268,6 +355,7 @@ void GameSubAssets::remove(const QString& id) {
     asset.destination = packageIds[index];
     asset.ownedDirectory = true;
     const bool removed = installer_.remove(asset);
+    triedLocal_[index] = true;
     status_ = removed ? QString{} : tr("게임 자막 자료를 완전히 삭제하지 못했습니다.");
     refresh();
     emit operationChanged();

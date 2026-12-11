@@ -4,7 +4,7 @@ VGroup {
     id: group
     readonly property var captions: framedoubler.gameSub
     VRow {
-        label: qsTr("게임 자막 강화(GTA 6)")
+        label: qsTr("게임 자막 강화")
         hint: group.captions.status || (group.captions.available ? "Shift+F7" : qsTr("공통 런타임과 자막 자료를 설치하세요."))
         helpTopic: "gamesub"
         VSwitch {
@@ -29,32 +29,6 @@ VGroup {
             options: [{ id: "channels", label: qsTr("채널별") }, { id: "center", label: qsTr("중앙에 모아 보기") }]
             current: framedoubler.preferences.gameSubLayout || "channels"
             onPicked: id => framedoubler.setPreference("gameSubLayout", id)
-        }
-    }
-    VRow {
-        label: qsTr("자막 스타일")
-        VSeg {
-            options: [{ id: "background", label: qsTr("검은 배경에 흰 글씨") }, { id: "outline", label: qsTr("외곽선") },
-                { id: "shadow", label: qsTr("그림자") }]
-            current: framedoubler.preferences.gameSubStyle || "background"
-            onPicked: id => framedoubler.setPreference("gameSubStyle", id)
-        }
-    }
-    VRow {
-        label: qsTr("자막 크기")
-        VSeg {
-            options: [{ id: "0", label: qsTr("작게") }, { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") }]
-            current: String(framedoubler.preferences.gameSubSize === undefined ? 1 : framedoubler.preferences.gameSubSize)
-            onPicked: id => framedoubler.setPreference("gameSubSize", Number(id))
-        }
-    }
-    VRow {
-        label: qsTr("자막 위치")
-        VSeg {
-            options: [{ id: "top", label: qsTr("위") }, { id: "middle", label: qsTr("가운데") }, { id: "bottom", label: qsTr("아래") }]
-            current: framedoubler.preferences.gameSubPosition ||
-                (framedoubler.preferences.gameSubLayout === "center" ? "middle" : "bottom")
-            onPicked: id => framedoubler.setPreference("gameSubPosition", id)
         }
     }
     VRow {
@@ -86,13 +60,6 @@ VGroup {
         VSwitch {
             checked: framedoubler.preferences.gameSubNpcCompletion === true
             onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)
-        }
-    }
-    VRow {
-        label: qsTr("녹화와 스크린샷에 자막 포함")
-        VSwitch {
-            checked: framedoubler.preferences.captureSubtitles === true
-            onToggled: framedoubler.setPreference("captureSubtitles", checked)
         }
     }
 }

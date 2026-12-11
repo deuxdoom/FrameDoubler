@@ -884,7 +884,8 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         framedoubler::log::info("app", std::format("2.0.0 data directory ready; copied {} legacy files",
                                              migration.copied));
     }
-    ui::QmlPlayerBridge bridge(controller, dataDirectory);
+    ui::QmlPlayerBridge bridge(controller, dataDirectory, nullptr,
+        explicitDataDirectory ? dataDirectory : framedoubler::runtime::userDataDirectory());
     bridge.attachVideoWindow(reinterpret_cast<qulonglong>(g_video));
 
     // Qt reports QML failures through its own message handler. Routing them to
