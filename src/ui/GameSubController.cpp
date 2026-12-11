@@ -136,7 +136,7 @@ void GameSubController::setNpcCompletion(bool completion) {
 
 bool GameSubController::prepareManifest() {
     const QDir root(assets_.directory());
-    QFile source(root.filePath(QStringLiteral("worker/resources.json")));
+    QFile source(root.filePath(QStringLiteral("resources.json")));
     if (!source.open(QIODevice::ReadOnly) || source.size() > 1024 * 1024) return false;
     auto document = QJsonDocument::fromJson(source.readAll()).object();
     QJsonArray installed;
@@ -155,7 +155,7 @@ bool GameSubController::prepareManifest() {
 
 void GameSubController::start() {
     const QDir root(assets_.directory());
-    const auto python = root.filePath(QStringLiteral("worker/runtime/python.exe"));
+    const auto python = root.filePath(QStringLiteral("runtime/python.exe"));
     if (!QFileInfo(python).isFile() || !prepareManifest()) {
         fail(tr("게임 자막 자료를 열지 못했습니다. 설치를 복구하세요."));
         return;
@@ -164,9 +164,11 @@ void GameSubController::start() {
     environment.insert(QStringLiteral("GAMESUB_OBS_PORT"), QStringLiteral("0"));
     environment.insert(QStringLiteral("OPENBLAS_NUM_THREADS"), QStringLiteral("1"));
     environment.insert(QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("NUMBA_CACHE_DIR"), root.filePath(QStringLiteral("cache")));
+    const QDir state(assets_.stateDirectory());
+    environment.insert(QStringLiteral("FRAMEDOUBLER_GAMESUB_DATA"), state.absolutePath());
+    environment.insert(QStringLiteral("NUMBA_CACHE_DIR"), state.filePath(QStringLiteral("cache")));
     worker_.setProcessEnvironment(environment);
-    worker_.setWorkingDirectory(root.filePath(QStringLiteral("worker")));
+    worker_.setWorkingDirectory(root.absolutePath());
     output_.clear();
     inFlight_ = 0;
     startedUs_ = sink::recordingClockUs();
@@ -175,7 +177,7 @@ void GameSubController::start() {
     ready_ = false;
     resetAudio();
     status_ = tr("게임 자막 자료를 불러오는 중…");
-    const bool korean = QFileInfo::exists(root.filePath(QStringLiteral("worker/app/framedoubler_gamesub.py")));
+    const bool korean = QFileInfo::exists(root.filePath(QStringLiteral("app/framedoubler_gamesub.py")));
     QStringList arguments{QStringLiteral("-B"), QStringLiteral("-m"),
         korean ? QStringLiteral("framedoubler_gamesub") : QStringLiteral("gamesub"),
         QStringLiteral("--resources"), manifest_->fileName()};

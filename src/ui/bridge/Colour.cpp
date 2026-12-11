@@ -344,7 +344,7 @@ bool QmlPlayerBridge::resetColourGroup(int group){
 
 // --- LUT library and colour looks (P4-g) ------------------------------------
 // LUTs go to the folder the engine and the export worker resolve by name
-// (runtime_local/luts); looks are user data beside the presets.
+// (user_data/luts); looks are user data beside the presets.
 QVariantList QmlPlayerBridge::lutLibrary() const {
     QVariantList out;
     const engine::ColorLutStore store(runtime::userDataDirectory());

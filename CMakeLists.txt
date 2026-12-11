@@ -1001,7 +1001,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   target_compile_features(framedoubler_update_checker PUBLIC cxx_std_20)
   target_compile_options(framedoubler_update_checker PRIVATE /utf-8)
   target_include_directories(framedoubler_update_checker PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_link_libraries(framedoubler_update_checker PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
+  target_link_libraries(framedoubler_update_checker PUBLIC Qt6::Core Qt6::Gui Qt6::Network PRIVATE framedoubler_base)
   add_library(framedoubler_qml_bridge STATIC src/ui/QmlExportQueueModel.cpp include/framedoubler/ui/QmlExportQueueModel.h src/ui/QmlPlayerBridge.cpp src/ui/ThumbnailProvider.cpp
     src/ui/FilePreview.cpp include/framedoubler/ui/FilePreview.h
     src/ui/PlaylistModel.cpp include/framedoubler/ui/PlaylistModel.h
@@ -1150,6 +1150,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   target_include_directories(framedoubler_capture_capability_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_compile_features(framedoubler_qml_data_tests PRIVATE cxx_std_20)
   target_include_directories(framedoubler_qml_data_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(framedoubler_qml_data_tests PRIVATE framedoubler_base)
   # The per-build QML disk cache folder (QmlDiskCache.h).
   add_executable(framedoubler_qml_cache_tests tests/unit/QmlDiskCacheTests.cpp src/ui/QmlDiskCache.cpp)
   target_compile_features(framedoubler_qml_cache_tests PRIVATE cxx_std_20)

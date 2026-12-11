@@ -38,7 +38,6 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStandardPaths>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -583,8 +582,9 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         for (int i = 1; i < count; ++i) launchArgs.emplace_back(args[i]);
         LocalFree(args);
     }
-    auto legacyDirectory = framedoubler::runtime::userDataDirectory();
-    auto dataDirectory = legacyDirectory / L"user-data-2.0.0";
+    const auto downloadDirectory = framedoubler::runtime::downloadDirectory();
+    auto legacyDirectory = downloadDirectory;
+    auto dataDirectory = framedoubler::runtime::userDataDirectory();
     bool explicitDataDirectory = false, obsGameCaptureArg = false, overlayCompatRestart = false;
     for (size_t i = 0; i < launchArgs.size(); ++i) {
         const auto& arg = launchArgs.at(i);
@@ -599,12 +599,12 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
             overlayCompatRestart = true;
         }
     }
-    QFile prefFile(QString::fromStdWString((dataDirectory / L"qml-preferences.v1.json").wstring()));
-    QJsonObject saved;
-    if (prefFile.open(QIODevice::ReadOnly)) {
-        saved = QJsonDocument::fromJson(prefFile.readAll()).object();
-        prefFile.close();
-    }
+    const auto preferences = [](const std::filesystem::path& directory) {
+        QFile file(QString::fromStdWString((directory / L"qml-preferences.v1.json").wstring()));
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
+    };
+    auto saved = preferences(dataDirectory);
+    if (saved.isEmpty() && !explicitDataDirectory) saved = preferences(downloadDirectory / L"user-data-2.0.0");
     ui::ProfileInstance profileInstance;
     const auto instanceNotice = [&](instance::Notice notice, DWORD value, const std::filesystem::path& dump) {
         const char* source = nullptr;
@@ -653,6 +653,13 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     if (!logPathError) logPath = absoluteLog.lexically_normal();
     if (!profileInstance.acquire(logPath.parent_path(), instance::launchTarget(launchArgs), instanceNotice))
         return 0;
+
+    const auto libraries = explicitDataDirectory ? dataDirectory : framedoubler::runtime::librariesDirectory();
+    ui::QmlDataMigrationResult portableMigration;
+    if (!explicitDataDirectory) {
+        portableMigration = ui::migratePortableData(downloadDirectory, dataDirectory, libraries);
+        saved = preferences(dataDirectory);
+    }
 
     struct CloseLog {
         ~CloseLog() { Logger::instance().closeFile(); }
@@ -870,22 +877,20 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     // HWND as soon as the user opens something.
     g_video = createVideoWindow();
 
-    // Keep 2.0.0 settings separate from 1.4.4 so the old executable remains a
-    // working rollback. An explicit data directory is for isolated runs and is
-    // never populated from the user's old settings.
     if (explicitDataDirectory) {
         framedoubler::log::info("app", "test data directory " + QString::fromStdWString(dataDirectory.wstring()).toStdString());
     } else {
+        if (!portableMigration.ok) framedoubler::log::warn("app", portableMigration.error);
         const auto migration = ui::prepareQmlDataDirectory(legacyDirectory, dataDirectory);
         if (!migration.ok) {
-            framedoubler::log::error("app", "2.0.0 data migration failed: " + migration.error);
+            framedoubler::log::error("app", "preferences migration failed: " + migration.error);
             return 2;
         }
-        framedoubler::log::info("app", std::format("2.0.0 data directory ready; copied {} legacy files",
-                                             migration.copied));
+        framedoubler::log::info("app", std::format("user data ready; migrated {} legacy entries",
+                                             portableMigration.copied + migration.copied));
     }
     ui::QmlPlayerBridge bridge(controller, dataDirectory, nullptr,
-        explicitDataDirectory ? dataDirectory : framedoubler::runtime::userDataDirectory());
+        explicitDataDirectory ? dataDirectory : downloadDirectory, libraries);
     bridge.attachVideoWindow(reinterpret_cast<qulonglong>(g_video));
 
     // Qt reports QML failures through its own message handler. Routing them to
@@ -909,7 +914,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         const QString testRoot = qEnvironmentVariable("FRAMEDOUBLER_TEST_QML_CACHE_ROOT");
         const auto cache = ui::chooseQmlDiskCache(
             qmlDirectory() + QLatin1Char('/') + qmlModuleName(),
-            testRoot.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) : testRoot,
+            testRoot.isEmpty() ? QString::fromStdWString((dataDirectory / L"cache").wstring()) : testRoot,
             qgetenv("QML_DISK_CACHE_PATH"), qgetenv("QML_DISABLE_DISK_CACHE"));
         QString outcome = cache.note;
         if (!cache.directory.isEmpty()) {

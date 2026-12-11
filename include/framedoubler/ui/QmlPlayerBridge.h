@@ -666,7 +666,7 @@ public:
     // `engine` must outlive the bridge. `dataDirectory` holds ui-session.v1 and
     // the preset library; empty means the default user data directory.
     QmlPlayerBridge(engine::EngineController& engine, std::filesystem::path dataDirectory = {},
-                    QObject* parent = nullptr, std::filesystem::path gameSubImportRoot = {});
+                    QObject* parent = nullptr, std::filesystem::path downloadRoot = {}, std::filesystem::path libraries = {});
     ~QmlPlayerBridge() override;
 
     QString outputSummary() const;
@@ -1647,7 +1647,8 @@ private:
     std::unique_ptr<Impl> impl_;
     QObject* nvidiaVrrProfile_ = nullptr;
     QObject* gameCover_ = nullptr;
-    QString gameSubImportRoot_;
+    QString downloadRoot_;
+    QString librariesRoot_;
     QObject* gameSubAssets_ = nullptr;
     QObject* gameSub_ = nullptr;
     QObject* gameSubHudRenderer_ = nullptr;

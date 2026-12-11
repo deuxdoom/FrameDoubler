@@ -768,7 +768,7 @@ struct QmlPlayerBridge::Impl {
     }
     Impl(engine::EngineController& e, std::filesystem::path dataDirectory)
         : engine(e), facade(e, dataDirectory),
-          dataDir(dataDirectory.empty() ? runtime::localDataDirectory() : dataDirectory) {
+          dataDir(dataDirectory.empty() ? runtime::userDataDirectory() : dataDirectory) {
         if (!dataDirectory.empty()) anchorsFile = dataDirectory / L"node-anchors.json";
         if (!anchorsFile.empty()) {
             QFile file(QString::fromStdWString(anchorsFile.wstring()));

@@ -226,7 +226,8 @@ void QmlPlayerBridge::startRuntimeDownload(bool veyra) {
     if (job) job->deleteLater();
     impl_->runtimeFromVeyra = veyra;
     const ModelAsset& asset = sourceAsset(veyra);
-    job = new ModelAssets(runtimeRoot(), std::span(&asset, 1));
+    job = new ModelAssets(runtimeRoot(), std::span(&asset, 1), {},
+                          QString::fromStdWString(runtime::downloadDirectory().wstring()));
     job->setParent(this);
     job->refreshInstalled();
     if (job->installed()) {

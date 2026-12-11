@@ -45,6 +45,7 @@ struct ModelAsset {
     bool ownedDirectory = false;
     bool groupedDirectory = false;
     std::span<const ModelSource> volumes{}; // The archive split in order like 7-Zip volumes.
+    std::span<const char* const> ownedEntries{}; // Entries installed inside a directory shared with other assets.
     std::span<const ModelFile> archiveMembers{};
     const char* prepareScript = "";
 };
@@ -52,7 +53,7 @@ struct ModelAsset {
 class ModelAssets final : public QObject {
     Q_OBJECT
 public:
-    ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory = {});
+    ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory = {}, QString stagingDirectory = {});
     ~ModelAssets() override;
     bool setAssets(std::span<const ModelAsset> assets);
     bool installed() const { return installed_; }
@@ -68,6 +69,7 @@ public:
     static QString path(const QString& root, const ModelAsset& asset);
     static bool verify(const QString& root, const ModelAsset& asset, bool contents);
     static bool localArchiveAvailable(const QString& root, const ModelAsset& asset);
+    static bool migrateEntries(const QString& source, const QString& target, std::span<const char* const> entries);
 signals:
     void changed();
 private:
@@ -93,6 +95,7 @@ private:
     void finish(QString status);
 
     const QString root_;
+    const QString stagingDirectory_;
     std::span<const ModelAsset> assets_;
     QNetworkAccessManager network_;
     QNetworkReply* reply_ = nullptr;

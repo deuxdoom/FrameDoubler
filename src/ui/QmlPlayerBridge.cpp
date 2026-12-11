@@ -2,8 +2,8 @@
 #include "QmlPlayerBridge_p.h"
 #include "GameCover.h"
 #include "GameSubAssets.h"
-#include "GameSubHudRenderer.h"
 #include "GameSubController.h"
+#include "GameSubHudRenderer.h"
 #include "LiveGameCaptions.h"
 #include "framedoubler/sink/AudioGain.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
@@ -22,8 +22,8 @@ QString QmlPlayerBridge::version() const { return QStringLiteral(FRAMEDOUBLER_DI
 
 QObject* QmlPlayerBridge::gameSubAssets() {
     if (!gameSubAssets_) {
-        gameSubAssets_ = new GameSubAssets(QString::fromStdWString(impl_->dataDir.wstring()),
-                                           gameSubImportRoot_, QUrl(QString::fromLatin1(brand::kGameSubCatalogUrl)), this);
+        gameSubAssets_ = new GameSubAssets(librariesRoot_, downloadRoot_, QUrl(QString::fromLatin1(brand::kGameSubCatalogUrl)),
+                                          this, QString::fromStdWString(impl_->dataDir.wstring()));
     }
     return gameSubAssets_;
 }
@@ -158,7 +158,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
 
 QObject* QmlPlayerBridge::liveGameCaptions() {
     if (!liveGameCaptions_) {
-        auto* captions = new LiveGameCaptions(QString::fromStdWString(impl_->dataDir.wstring()), this);
+        auto* captions = new LiveGameCaptions(librariesRoot_, this);
         const auto& snapshot = impl_->snapshot;
         captions->setCapture(snapshot.capture && snapshot.transport == engine::TransportState::Playing, false);
         const auto apply = [this, captions] {
@@ -261,9 +261,10 @@ namespace {bool prepareStartupPreset(const engine::PresetEntry& entry, engine::C
 }
 } // namespace
 QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesystem::path dataDirectory,
-                                QObject* parent, std::filesystem::path gameSubImportRoot)
+                                QObject* parent, std::filesystem::path downloadRoot, std::filesystem::path libraries)
     : QObject(parent), impl_(std::make_unique<Impl>(engine, std::move(dataDirectory))),
-      gameSubImportRoot_(QString::fromStdWString((gameSubImportRoot.empty() ? impl_->dataDir : gameSubImportRoot).wstring())) {
+      downloadRoot_(QString::fromStdWString((downloadRoot.empty() ? impl_->dataDir : downloadRoot).wstring())),
+      librariesRoot_(QString::fromStdWString((libraries.empty() ? impl_->dataDir : libraries).wstring())) {
     connect(this,&QmlPlayerBridge::mediaOpenRequested,this,[this]{
         endExclusionMove(false);impl_->exclusionSelected=-1;beginProtectionDraw(QString{});
         emit protectionChanged();

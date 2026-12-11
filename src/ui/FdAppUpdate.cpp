@@ -1,5 +1,6 @@
 #include "framedoubler/ui/FdAppUpdate.h"
 #include "framedoubler/Brand.h"
+#include "framedoubler/RuntimePaths.h"
 #include <QDateTime>
 #include <QDebug>
 #include <utility>
@@ -57,15 +58,24 @@ $old = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
 if ($old) { $end = (Get-Date).AddSeconds(90); while (-not $old.HasExited -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200; [Windows.Forms.Application]::DoEvents() } }
 if ($old -and -not $old.HasExited) { Write-Log 'update: FrameDoubler is still running'; Finish $t[7] 0 5; exit 1 }
 Start-Sleep -Milliseconds 500
-# Never touched: the settings (runtime_local) and the NVIDIA runtime (runtime).
-$keep = @('runtime', 'runtime_local', '.fd-update-backup')
+# Settings and runtime downloads live outside the replaceable program files.
+$keep = @('runtime', 'runtime_local', 'user_data', '.fd-update-backup')
+$keepLib = @('gamesub', 'live-asr', 'live-translation')
 $names = @(@(Get-ChildItem -LiteralPath $Source -Force | Where-Object { $keep -notcontains $_.Name } | ForEach-Object { $_.Name }) + @('FrameDoubler.exe', 'lib', 'qt', 'shaders', 'licenses') | Select-Object -Unique)
 $backup = Join-Path $Target '.fd-update-backup'
 if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force -Path $backup | Out-Null
-$moved = @(); $copying = $false
+$moved = @(); $restoredLib = @(); $copying = $false
 function Restore() {
     Write-Log 'update: rolling back'
+    foreach ($n in $restoredLib) {
+        $path = Join-Path $Target "lib\$n"
+        $oldPath = Join-Path $backup "lib\$n"
+        if (-not (Retry { Move-Item -LiteralPath $path -Destination $oldPath })) {
+            Write-Log "update: retained both copies because lib\$n could not move back"
+            Finish $t[6] 0 5; exit 1
+        }
+    }
     if ($copying) { foreach ($n in $names) { $p = Join-Path $Target $n; if (Test-Path -LiteralPath $p) { Retry { Remove-Item -LiteralPath $p -Recurse -Force } | Out-Null } } }
     foreach ($n in $moved) { Retry { Move-Item -LiteralPath (Join-Path $backup $n) -Destination (Join-Path $Target $n) } | Out-Null }
     Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
@@ -95,6 +105,15 @@ foreach ($f in $files) {
     if ($i % 20 -eq 0 -or $i -eq $files.Count) { Step ("{0} {1}/{2}" -f $t[3], $i, $files.Count) ([int](10 + 75 * $i / [Math]::Max(1, $files.Count))) }
 }
 Write-Log "update: copied $i files"
+foreach ($n in $keepLib) {
+    $oldPath = Join-Path $backup "lib\$n"
+    $path = Join-Path $Target "lib\$n"
+    if (-not (Test-Path -LiteralPath $oldPath)) { continue }
+    if ((Test-Path -LiteralPath $path) -or -not (Retry { Move-Item -LiteralPath $oldPath -Destination $path })) {
+        Write-Log "update: could not preserve lib\$n"; Restore
+    }
+    $restoredLib += $n
+}
 # The new version confirms its start by writing the ready file (FdAppUpdate::confirmStarted); otherwise roll back.
 Step $t[4] 90
 if (Test-Path -LiteralPath $Ready) { Remove-Item -LiteralPath $Ready -Force }
@@ -177,6 +196,7 @@ void FdAppUpdate::confirmStarted() {
     }
     QSaveFile file(info.absoluteFilePath());
     const bool ok = file.open(QIODevice::WriteOnly) && file.write(QByteArray::number(QCoreApplication::applicationPid())) > 0 && file.commit();
+    if (ok) runtime::finishPortableMigration();
     qInfo().noquote() << "[app-update] start confirmed to the helper ok=" << ok;
 }
 FdAppUpdate::~FdAppUpdate() {

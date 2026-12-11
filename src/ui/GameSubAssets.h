@@ -22,10 +22,12 @@ class GameSubAssets final : public QObject {
     Q_PROPERTY(QUrl mirrorUrl READ mirrorUrl CONSTANT)
 
 public:
-    GameSubAssets(const QString& dataDirectory, const QString& importRoot, const QUrl& catalogUrl, QObject* parent = nullptr);
+    GameSubAssets(const QString& libraryDirectory, const QString& importRoot, const QUrl& catalogUrl,
+                  QObject* parent = nullptr, const QString& dataDirectory = {});
     ~GameSubAssets() override;
 
     QString directory() const { return root_; }
+    QString stateDirectory() const { return stateDirectory_; }
     bool installed(const QString& id) const;
     bool ready() const;
     bool hasFiles() const;
@@ -58,6 +60,7 @@ private:
     bool startInstall(bool localOnly);
 
     const QString root_;
+    const QString stateDirectory_;
     const QString importDirectory_;
     const QUrl catalogUrl_;
     Catalog catalog_;

@@ -23,6 +23,7 @@
 namespace framedoubler::ui {
 namespace {
 constexpr std::array packageIds{"worker", "radio", "music", "npc", "police"};
+constexpr std::array workerEntries{"app", "libs", "runtime", "resources.json"};
 constexpr qint64 catalogLimit = 8 * 1024 * 1024;
 constexpr qint64 maxMemberBytes = qint64(1) << 40;
 
@@ -57,7 +58,7 @@ bool safeMember(const QString& path) {
 
 bool readMembers(const QJsonArray& files, std::vector<std::pair<QByteArray, QByteArray>>& strings,
                  std::vector<ModelFile>& members, QSet<QString>& names, QSet<QString>& directories,
-                 qint64& diskBytes) {
+                 qint64& diskBytes, bool worker = false) {
     if (files.isEmpty()) return false;
     strings.reserve(files.size());
     members.reserve(files.size());
@@ -68,6 +69,9 @@ bool readMembers(const QJsonArray& files, std::vector<std::pair<QByteArray, QByt
         auto hash = digest(member);
         if (!safeMember(path) || size < 0 || size > maxMemberBytes - diskBytes || hash.isEmpty()) return false;
         const auto key = path.toLower();
+        if (worker && std::ranges::none_of(workerEntries, [&](const char* entry) {
+                return key.section(u'/', 0, 0) == QLatin1String(entry);
+            })) return false;
         if (names.contains(key) || directories.contains(key)) return false;
         names.insert(key);
         for (auto end = key.lastIndexOf(u'/'); end > 0; end = key.lastIndexOf(u'/', end - 1)) {
@@ -149,7 +153,7 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
             if (!volumes.isEmpty() && volumeBytes != bytes) return std::nullopt;
             archive.url = catalogUrl.resolved(QUrl(name)).toEncoded();
             if (!readMembers(files, archive.memberStrings, archive.members, names, directories,
-                             package->diskBytes)) return std::nullopt;
+                             package->diskBytes, index == 0)) return std::nullopt;
             if (item.contains(QStringLiteral("archive_files"))) {
                 QSet<QString> packedNames, packedDirectories;
                 qint64 packedBytes = 0;
@@ -158,9 +162,10 @@ std::optional<GameSubAssets::Catalog> GameSubAssets::parseCatalog(const QByteArr
                                  archive.archiveMembers, packedNames, packedDirectories, packedBytes) ||
                     !packedNames.contains(QStringLiteral("prepare.json"))) return std::nullopt;
             }
-            package->assets.push_back({packageIds[index], archive.url.constData(), bytes,
+            package->assets.push_back({index == 0 ? "." : packageIds[index], archive.url.constData(), bytes,
                 archive.hash.constData(), archive.members, "", 0, true, {}, true, true,
                 archiveList.size() > 1, archive.volumes,
+                index == 0 ? std::span<const char* const>(workerEntries) : std::span<const char* const>{},
                 archive.archiveMembers, "app/framedoubler_prepare_police.py"});
         }
         catalog[index] = std::move(package);
@@ -172,10 +177,31 @@ bool GameSubAssets::completeCatalog(const Catalog& catalog) {
     return std::ranges::all_of(catalog, [](const auto& package) { return bool(package); });
 }
 
-GameSubAssets::GameSubAssets(const QString& dataDirectory, const QString& importRoot, const QUrl& catalogUrl, QObject* parent)
-    : QObject(parent), root_(QDir(dataDirectory).filePath(QStringLiteral("gamesub"))),
+GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& importRoot, const QUrl& catalogUrl,
+                             QObject* parent, const QString& dataDirectory)
+    : QObject(parent), root_(QDir(libraryDirectory).filePath(QStringLiteral("gamesub"))),
+      stateDirectory_(dataDirectory.isEmpty() ? root_ : QDir(dataDirectory).filePath(QStringLiteral("gamesub"))),
       importDirectory_(QDir(importRoot).filePath(QStringLiteral("gamesub"))), catalogUrl_(catalogUrl),
-      installer_(root_, {}, importDirectory_) {
+      installer_(root_, {}, importDirectory_, importRoot) {
+    const QDir old(QDir(importRoot).filePath(QStringLiteral("user-data-2.0.0/gamesub")));
+    const QDir installed(root_);
+    const auto adoptWorker = [&](const QDir& from) {
+        const auto worker = from.filePath(QStringLiteral("worker"));
+        if (QFileInfo(worker).isDir() && ModelAssets::migrateEntries(worker, root_, workerEntries)) QDir().rmdir(worker);
+    };
+    adoptWorker(installed);
+    if (old.exists() && !QFileInfo(old.absolutePath()).isJunction() && !QFileInfo(old.absolutePath()).isSymLink()) {
+        adoptWorker(old);
+        for (auto id : std::span(packageIds).subspan(1)) {
+            if (old.exists(QLatin1String(id))) ModelAssets::migrateEntries(old.path(), root_, std::span(&id, 1));
+        }
+        const char* manifest = "gamesub-manifest.json";
+        if (old.exists(QLatin1String(manifest))) ModelAssets::migrateEntries(old.path(), root_, std::span(&manifest, 1));
+        for (const char* entry : {"originals", "cache"}) {
+            if (old.exists(QLatin1String(entry))) ModelAssets::migrateEntries(old.path(), stateDirectory_, std::span(&entry, 1));
+        }
+        if (QDir().rmdir(old.absolutePath())) QDir().rmdir(QFileInfo(old.absolutePath()).absolutePath());
+    }
     const auto bundled = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lib/gamesub-manifest.json"));
     for (const auto& path : {cachePath(root_), bundled}) {
         QFile file(path);
@@ -216,7 +242,9 @@ GameSubAssets::~GameSubAssets() { closeCatalog(); }
 void GameSubAssets::refresh() {
     for (size_t i = 0; i < catalog_.size(); ++i) {
         const auto* package = catalog_[i].get();
-        present_[i] = QFileInfo(QDir(root_).filePath(QLatin1String(packageIds[i]))).isDir();
+        const QDir root(root_);
+        present_[i] = i == 0 ? std::ranges::any_of(workerEntries, [&](const char* entry) { return root.exists(QLatin1String(entry)); })
+                             : QFileInfo(root.filePath(QLatin1String(packageIds[i]))).isDir();
         installed_[i] = package && present_[i] && std::ranges::all_of(package->assets,
             [this](const ModelAsset& part) { return ModelAssets::verify(root_, part, false); });
     }
@@ -365,8 +393,9 @@ void GameSubAssets::remove() {
     for (size_t i = 0; i < present_.size(); ++i) {
         if (!present_[i]) continue;
         ModelAsset asset{};
-        asset.destination = packageIds[i];
+        asset.destination = i == 0 ? "." : packageIds[i];
         asset.ownedDirectory = true;
+        if (i == 0) asset.ownedEntries = workerEntries;
         if (!installer_.remove(asset)) removed = false;
     }
     status_ = removed ? QString{} : tr("게임 자막 자료를 완전히 삭제하지 못했습니다.");

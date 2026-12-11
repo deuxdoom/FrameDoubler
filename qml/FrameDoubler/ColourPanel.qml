@@ -441,7 +441,7 @@ ColumnLayout {
                     onPicked:id=>panel.api.setColourOption("lutInputSpace",Number(id))
                 }
                 Text {
-                    Layout.fillWidth:true;text:qsTr("导入的 .cube 保存在程序目录 runtime_local/luts，导出也使用同一份。")
+                    Layout.fillWidth:true;text:qsTr("导入的 .cube 保存在程序目录 user_data/luts，导出也使用同一份。")
                     color:Theme.t3;font.pixelSize:11;wrapMode:Text.WordWrap
                 }
                 }

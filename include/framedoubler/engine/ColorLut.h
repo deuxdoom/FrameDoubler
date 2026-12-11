@@ -25,7 +25,7 @@ ColorLutData parseCube(std::string_view text);
 ColorLutData normalizeCubeDomain(const ColorLutData& lut);
 
 // User-facing store: every imported .cube lives as a file under
-// <applicationRoot>/runtime_local/luts with a manifest line (name, size, bytes,
+// <applicationRoot>/user_data/luts with a manifest line (name, size, bytes,
 // SHA-256, origin) so the same folder can be resolved by the export worker.
 class ColorLutStore {
 public:

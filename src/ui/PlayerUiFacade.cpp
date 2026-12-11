@@ -82,8 +82,8 @@ bool sameSnapshot(const framedoubler::engine::PlayerSnapshot& a, const framedoub
 
 PlayerUiFacade::PlayerUiFacade(framedoubler::engine::EngineController& engine, std::filesystem::path dataDirectory)
     : engine_(engine),
-      presets_((dataDirectory.empty() ? framedoubler::runtime::localDataDirectory() : dataDirectory) / L"presets.v1"),
-      dataDirectory_(dataDirectory.empty() ? framedoubler::runtime::localDataDirectory() : dataDirectory),
+      presets_((dataDirectory.empty() ? framedoubler::runtime::userDataDirectory() : dataDirectory) / L"presets.v1"),
+      dataDirectory_(dataDirectory.empty() ? framedoubler::runtime::userDataDirectory() : dataDirectory),
       chainSessionStore_(dataDirectory_ / L"chain-session.v1") {}
 
 bool PlayerUiFacade::loadChainSession(framedoubler::engine::ChainSession& session, bool& restored) {

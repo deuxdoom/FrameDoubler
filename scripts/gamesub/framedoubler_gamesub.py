@@ -15,7 +15,7 @@ def merged_subtitles(root, component, korean):
     if not original.is_file():
         return korean
     cache = root / "cache"
-    cache.mkdir(exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
     with original.open("rb") as stream:
         original_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     with korean.open("rb") as stream:
@@ -79,6 +79,7 @@ def main():
     args = parser.parse_args()
     manifest = args.resources.resolve()
     root = manifest.parent
+    data = Path(os.environ.get("FRAMEDOUBLER_GAMESUB_DATA", str(root)))
     catalog = json.loads(manifest.read_text(encoding="utf-8"))
     for row in catalog["resources"]:
         subtitles = row.get("subtitles")
@@ -88,7 +89,7 @@ def main():
             component = "police" if row["id"] == "police_unified" else row["id"]
             if path.is_file() and component in ("radio", "music", "npc", "police"):
                 try:
-                    row["subtitles"]["ko"] = str(merged_subtitles(root, component, path))
+                    row["subtitles"]["ko"] = str(merged_subtitles(data, component, path))
                 except (sqlite3.Error, OSError):
                     pass  # A damaged optional original must leave the Korean cues playable.
     manifest.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")

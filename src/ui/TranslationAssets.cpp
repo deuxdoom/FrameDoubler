@@ -2,6 +2,7 @@
 #include "TranslationAssets.h"
 #include "framedoubler/Log.h"
 #include "framedoubler/FileIdentity.h"
+#include "framedoubler/RuntimePaths.h"
 
 #include <QDir>
 #include <QFile>
@@ -131,10 +132,53 @@ std::unique_ptr<QLockFile> tryModelLock(const QString& root) {
     if (!lock->tryLock()) return {};
     return lock;
 }
+
+enum class EntryTransfer { Done, Failed, RestoreFailed };
+
+bool regularEntry(const QString& path) {
+    return QFileInfo(path).isDir() ? regularTree(path) : regularPath(path, false);
 }
 
-ModelAssets::ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory)
-    : root_(std::move(root)), assets_(assets), importDirectory_(std::move(importDirectory)) {
+EntryTransfer replaceEntries(const QString& source, const QString& target, const QString& previous,
+                             std::span<const char* const> entries) {
+    if (!QDir().mkpath(target) || !regularPath(target, true) ||
+        (!previous.isEmpty() && !QDir().mkpath(previous))) return EntryTransfer::Failed;
+    const QDir from(source), to(target), backup(previous);
+    for (const auto* entry : entries) {
+        const auto name = QString::fromLatin1(entry);
+        const auto path = to.filePath(name);
+        if ((!source.isEmpty() && !regularEntry(from.filePath(name))) ||
+            (QFileInfo::exists(path) && (previous.isEmpty() || !regularEntry(path)))) return EntryTransfer::Failed;
+    }
+
+    QStringList saved, installed;
+    const auto restore = [&] {
+        bool restored = true;
+        for (const auto& name : installed)
+            restored = QDir().rename(to.filePath(name), from.filePath(name)) && restored;
+        for (const auto& name : saved)
+            restored = QDir().rename(backup.filePath(name), to.filePath(name)) && restored;
+        return restored ? EntryTransfer::Failed : EntryTransfer::RestoreFailed;
+    };
+    for (const auto* entry : entries) {
+        const auto name = QString::fromLatin1(entry);
+        const auto path = to.filePath(name);
+        if (QFileInfo::exists(path)) {
+            if (!QDir().rename(path, backup.filePath(name))) return restore();
+            saved.append(name);
+        }
+        if (!source.isEmpty()) {
+            if (!QDir().rename(from.filePath(name), path)) return restore();
+            installed.append(name);
+        }
+    }
+    return EntryTransfer::Done;
+}
+}
+
+ModelAssets::ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory, QString stagingDirectory)
+    : root_(std::move(root)), stagingDirectory_(stagingDirectory.isEmpty() ? root_ : std::move(stagingDirectory)),
+      assets_(assets), importDirectory_(std::move(importDirectory)) {
     localPump_.setSingleShot(true);
     connect(&localPump_, &QTimer::timeout, this, &ModelAssets::readLocal);
     extract_.setStandardOutputFile(QProcess::nullDevice());
@@ -171,7 +215,7 @@ bool ModelAssets::setAssets(std::span<const ModelAsset> assets) {
 }
 
 QString ModelAssets::path(const QString& root, const ModelAsset& asset) {
-    return QDir(root).filePath(QString::fromLatin1(asset.destination));
+    return QDir::cleanPath(QDir(root).filePath(QString::fromLatin1(asset.destination)));
 }
 bool ModelAssets::verify(const QString& root, const ModelAsset& asset, bool contents) {
     const QString target = path(root, asset);
@@ -191,6 +235,20 @@ bool ModelAssets::localArchiveAvailable(const QString& root, const ModelAsset& a
     return std::ranges::all_of(asset.volumes, [&](const ModelSource& part) {
         return exists(part.url, part.bytes, part.sha256);
     });
+}
+bool ModelAssets::migrateEntries(const QString& source, const QString& target, std::span<const char* const> entries) {
+    if (!regularPath(source, true) || !QDir().mkpath(target) || !regularPath(target, true)) return false;
+    const QDir from(source), to(target);
+    bool complete = true;
+    for (const auto* entry : entries) {
+        const auto name = QString::fromLatin1(entry);
+        const auto origin = from.filePath(name), destination = to.filePath(name);
+        if (QFileInfo::exists(destination)) continue;
+        std::error_code error;
+        if (!regularEntry(origin) || !runtime::stagePortableMigration(origin.toStdWString(), destination.toStdWString(), error))
+            complete = false;
+    }
+    return complete;
 }
 void ModelAssets::refreshInstalled() {
     installed_ = std::ranges::all_of(assets_, [&](const ModelAsset& asset) { return verify(root_, asset, false); });
@@ -228,12 +286,16 @@ void ModelAssets::download(bool replaceExisting, bool localOnly) {
             })) required += member.bytes;
         }
     }
-    const auto free = QStorageInfo(root_).bytesAvailable();
+    if (!QDir().mkpath(stagingDirectory_) || !regularPath(stagingDirectory_, true)) {
+        finish(tr("无法创建模型下载目录"));
+        return;
+    }
+    const auto free = QStorageInfo(stagingDirectory_).bytesAvailable();
     if (free >= 0 && free < required) {
         finish(tr("磁盘可用空间不足，至少需要 %1 MB").arg((required + 999999) / 1000000));
         return;
     }
-    stage_ = std::make_unique<QTemporaryDir>(root.filePath(QStringLiteral("download-XXXXXX")));
+    stage_ = std::make_unique<QTemporaryDir>(QDir(stagingDirectory_).filePath(QStringLiteral("download-XXXXXX")));
     if (!stage_->isValid()) {
         finish(tr("无法创建模型下载目录"));
         return;
@@ -603,6 +665,21 @@ void ModelAssets::commitDirectory() {
     }
     const QString previous = stage_->filePath(QStringLiteral("previous-%1").arg(asset_));
     const QString target = path(root_, asset);
+    if (!asset.ownedEntries.empty()) {
+        const auto changed = replaceEntries(unpacked, target, previous, asset.ownedEntries);
+        if (changed != EntryTransfer::Done) {
+            if (changed == EntryTransfer::RestoreFailed) {
+                stage_->setAutoRemove(false);
+                log::warn("model-assets", std::format("previous installation retained at {}", previous.toStdString()));
+            }
+            finish(tr("无法保存模型下载文件"));
+            return;
+        }
+        transfer_.reset();
+        complete_ += assets_[asset_++].bytes;
+        next();
+        return;
+    }
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
         finish(tr("无法创建模型下载目录"));
         return;
@@ -664,11 +741,18 @@ bool ModelAssets::remove(const ModelAsset& asset) {
     auto lock = tryModelLock(root_);
     const QString storage = path(root_, asset);
     if (!lock || !regularPath(root_, true) || !regularPath(storage, true) ||
-        (asset.ownedDirectory && !regularTree(storage))) return false;
+        (asset.ownedDirectory && asset.ownedEntries.empty() && !regularTree(storage))) return false;
     // Atomically detach the model first. Delete only the known files.
     QTemporaryDir stage(QDir(root_).filePath(QStringLiteral("remove-XXXXXX")));
     if (!stage.isValid()) return false;
     const QString retired = stage.filePath(QStringLiteral("model"));
+    if (!asset.ownedEntries.empty()) {
+        const auto outcome = replaceEntries({}, storage, retired, asset.ownedEntries);
+        if (outcome == EntryTransfer::RestoreFailed) stage.setAutoRemove(false);
+        refreshInstalled();
+        emit changed();
+        return outcome == EntryTransfer::Done;
+    }
     if (!QDir().rename(storage, retired)) return false;
     QDir contents(retired);
     bool removed = true;

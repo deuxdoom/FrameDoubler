@@ -76,7 +76,7 @@ struct ColorSettings {
     std::array<float,3> calibrationHue{};
     std::array<float,3> calibrationSaturation{};
     // 3D LUT (.cube) reference, stored as the file *name* inside
-    // runtime_local/luts - the export job runs in a separate process and
+    // user_data/luts - the export job runs in a separate process and
     // resolves the same folder, so an absolute path would be wrong there.
     // Fixed-size POD keeps EnhancementSettings trivially copyable for the
     // shared-memory export header (ExportJobManager static_assert).
