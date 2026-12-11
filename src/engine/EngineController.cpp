@@ -866,23 +866,56 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             std::wstring startupWarning;
             constexpr auto startupFailedText=L"增强初始化失败，继续播放原画。详细原因见日志";
             unsigned startupFailures=0;
+            struct CaptureEffectSwitch {
+                PlayerOptions previous;
+                PlayerOptions raw;
+                pipeline::EnhanceGraphDesc rawDesc;
+                bool restoring=false;
+            };
+            std::optional<CaptureEffectSwitch> captureEffectSwitch;
+            const auto rawCaptureOptions=[](const PlayerOptions& selected){
+                const auto& settings=selected.settings;
+                EnhancementSettings raw;
+                raw.nr=raw.sr=false;raw.multiplier=1;
+                raw.content=settings.content;raw.pacingRepair=settings.pacingRepair;
+                raw.revision=settings.revision;raw.forceSdrPreview=settings.forceSdrPreview;
+                raw.hdrOutputMode=settings.multiplier>1?HdrOutputMode::Hdr10:settings.hdrOutputMode;
+                raw.captureCompatible=settings.captureCompatible;
+                raw.captureAudio=settings.captureAudio;raw.captureBuffer=settings.captureBuffer;
+                raw.captureFlipVertical=settings.captureFlipVertical;
+                raw.audioSync=settings.audioSync;raw.audioOffsetMs=settings.audioOffsetMs;
+                auto result=PlayerOptions::from(raw,std::nullopt,&selected);
+                result.realtime=true;
+                return result;
+            };
+            const auto restoreCaptureEffects=[&](const EnhancementSettings& attempted){
+                if(!captureEffectSwitch||captureEffectSwitch->restoring)return false;
+                auto& transition=*captureEffectSwitch;
+                const auto restored=transition.previous.snapshot();
+                {
+                    std::lock_guard lock(mutex_);
+                    if(desired_.revision==attempted.revision){
+                        desired_.rejectVideoRequest(attempted,restored);
+                        desiredNodeOrder_=transition.previous.nodeOrder;
+                        transition.restoring=true;
+                    }
+                    snapshot_.desired=desired_;
+                    snapshot_.rejectedRevision=attempted.revision;
+                    snapshot_.backendWarning=L"增强切换失败，正在恢复上一套设置";
+                }
+                log::warn("capture-switch",std::format("revision={} restore={} superseded={}",
+                    attempted.revision,restored.revision,!transition.restoring));
+                startupFallback.reset();startupWarning.clear();startupFailures=0;
+                return true;
+            };
             bool previewInitialized=false;
             if(captureStarting){
                 const bool finalHdr=gd.hdrOutput;
-                EnhancementSettings raw;
-                raw.nr=raw.sr=false;raw.multiplier=1;
-                raw.content=initialRequested.content;raw.pacingRepair=initialRequested.pacingRepair;
-                raw.revision=initialRequested.revision;raw.forceSdrPreview=initialRequested.forceSdrPreview;
-                raw.hdrOutputMode=initialRequested.multiplier>1?HdrOutputMode::Hdr10:initialRequested.hdrOutputMode;
-                raw.captureCompatible=initialRequested.captureCompatible;
-                raw.captureAudio=initialRequested.captureAudio;raw.captureBuffer=initialRequested.captureBuffer;
-                raw.captureFlipVertical=initialRequested.captureFlipVertical;
-                raw.audioSync=initialRequested.audioSync;raw.audioOffsetMs=initialRequested.audioOffsetMs;
                 // The temporary graph has no core and must never close a core
                 // that the background graph is creating on this device.
                 graph=std::make_unique<pipeline::EnhanceGraph>(ctx,ring,nullptr);
-                options.nr=options.sr=options.fg=false;
-                options.settings=raw;options.nodeOrder.reset();options.realtime=true;
+                options=rawCaptureOptions(options);
+                const auto& raw=options.settings;
                 describeStages(stageRequest(options),raw,gd);
                 gd.hdrOutput=raw.useHdrPreview(gd.hdrInput,displayHdrActive());
                 gd.compatibilityPreflight={};
@@ -912,6 +945,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 startupRequest=StartupRequest{target,order,std::move(next),desc};
                 if(!capturePreparation.start(ctx,ring,coreCache,std::move(desc),stop_,
                                              provisionalCaptureSurface?window:nullptr,settings.captureCompatible)){
+                    startupRequest.reset();
                     captureStarting=false;startupWarning=startupFailedText;
                 }
             };
@@ -1435,6 +1469,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             };
             if(!isImage){liveScheduler=std::make_unique<LiveGpuScheduler>();framedoubler::log::info("scheduler",std::format("single GPU owner thread={} capacity=2 source={} (bounded enhanced lookahead)",GetCurrentThreadId(),isCapture?"live":"file"));}
             PresentationCadence cadence;
+            FixedRefreshPacer fixedRefresh;
             PresentationSettings presentationEffective;
             // presentationPaced: VSync keeps a one-deep display queue (latency
             // object). A failed wait turns pacing off for this configuration.
@@ -1446,7 +1481,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             bool liveDisplayHistoryResetPending=false;
             constexpr auto liveDisplayCapacityTimeout=std::chrono::milliseconds(250);
             static const bool legacyVsyncQueue=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_VSYNC_QUEUE",nullptr,0)>0;
-            uint64_t pacingRevision=0,presenterGeneration=0;double pacingRefreshHz=0;
+            uint64_t pacingRevision=0,presenterGeneration=0,visibilityGeneration=0;double pacingRefreshHz=0;
             auto applyPresentation=[&]{
                 PresentationSettings requested;uint64_t revision;
                 {std::lock_guard lock(mutex_);requested=presentation_;revision=presentationRevision_;}
@@ -1469,7 +1504,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     }
                     if(presentationPaced&&!presenter->pacingActive()){
                         // The sink already stopped waiting; reconfiguring would arm it again.
-                        presentationPaced=false;liveDisplayCapacityStalled=false;cadence.reset();
+                        presentationPaced=false;liveDisplayCapacityStalled=false;cadence.reset();fixedRefresh.reset();
                         std::lock_guard lock(mutex_);snapshot_.presentationStatus=L"显示队列等待失败，垂直同步屏幕队列不再限制；详见日志";
                     }
                     return;
@@ -1479,11 +1514,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 presentationEffective=presenter->configurePresentation(ctx,requested,options.fg,message);
                 presentationPaced=presenter->pacingActive()&&!legacyVsyncQueue;
                 if(!presentationPaced)liveDisplayCapacityStalled=false;
-                pacingRevision=revision;presenterGeneration=presenter->generation();pacingRefreshHz=refreshHz;cadence.reset();
+                pacingRevision=revision;presenterGeneration=presenter->generation();pacingRefreshHz=refreshHz;cadence.reset();fixedRefresh.reset();
                 {std::lock_guard lock(mutex_);snapshot_.presentationEffective=presentationEffective;snapshot_.presentationRevision=revision;snapshot_.presentationStatus=message;}
                 framedoubler::log::info("pacing",std::format("revision={} requested={}/{}/{} effective={}/{}/{} displayQueuePaced={} variableRefresh={} vrrLevel={} vrrSync={}",revision,requested.enabled,unsigned(requested.mode),unsigned(requested.display),presentationEffective.enabled,unsigned(presentationEffective.mode),unsigned(presentationEffective.display),presentationPaced,requested.variableRefresh,gfx::vrrLevel(presenter->displayVrr()),presenter->vrrSync()));
             };
-            auto drainLivePresentation=[&]{liveDisplayCapacityStalled=false;liveDisplayHistoryResetPending=false;cadence.reset();if(liveScheduler){++presentationDrains;liveScheduler->cancel();pollCompletions();pendingCompletions.clear();}pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();};
+            auto drainLivePresentation=[&]{liveDisplayCapacityStalled=false;liveDisplayHistoryResetPending=false;cadence.reset();fixedRefresh.reset();if(liveScheduler){++presentationDrains;liveScheduler->cancel();pollCompletions();pendingCompletions.clear();}pairLatency.reset();deadlineMargin.reset();fgRejectionHold.reset();};
             const bool preciseDeadlines=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_DEADLINE_WAIT",nullptr,0)==0;
             // A ready frame whose deadline has come goes out before the completion
             // poll: the poll collects GPU timings and FG budget samples, and a frame
@@ -1492,7 +1527,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             auto advanceLive=[&]{applyPresentation();if(liveScheduler){
                 const auto halted=[&]{return stop_||(paused_&&!seekPreviewPending)||seekSeconds_>=0;};
                 if(!halted()&&preciseDeadlines&&liveScheduler->preciseWake()){const auto now=host100ns(),due=liveScheduler->wakeAt();if(due>0&&due<=now)liveScheduler->advance(now);}
-                pollCompletions();if(halted()){liveScheduler->cancel();cadence.reset();}else liveScheduler->advance(host100ns());}};
+                pollCompletions();if(halted()){liveScheduler->cancel();cadence.reset();fixedRefresh.reset();}else liveScheduler->advance(host100ns());}};
             FrameFlowWindow* waitingFlow=nullptr;uint64_t waitingPresented=0;size_t waitingPending=0;
             auto publishWaitingProgress=[&](bool force=false){
                 if(!frameFlow)return;
@@ -1878,6 +1913,52 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             // after a successful rebuild. Keep its status acknowledgement
             // until the first successfully processed frame, across loop turns.
             bool pendingSettingsAck=false;
+            bool captureSwitchPresentFailed=false;
+            const auto acknowledgeSettings=[&](double pts){
+                std::lock_guard lock(mutex_);
+                snapshot_.applied=options.snapshot();snapshot_.applying=desired_!=snapshot_.applied;
+                pendingSettingsAck=false;
+                snapshot_.status=std::format(L"输入 {}×{} / 底图 {}×{} / NR {}×{} / 光流 {}×{} / FG与输出 {}×{} | {}",
+                    width,height,gd.workWidth,gd.workHeight,gd.nrWidth,gd.nrHeight,graph->flowWidth(),graph->flowHeight(),
+                    gd.workWidth,gd.workHeight,gd.nrBeforeSr?L"低延迟 · NR先行后超分":gd.nrWidth<gd.workWidth?L"实时内部处理并回填":L"原生NR（性能成本较高）");
+                log::info("display-color",std::format("hdrInput={} hdrOutput={} forceSdrPreview={}",gd.hdrInput,gd.hdrOutput,options.settings.forceSdrPreview));
+                log::info("settings",std::format("Applied revision={} sourcePtsMs={} fgBackend={} flowBackend={} multiplier={} (source kept open)",
+                    options.settings.revision,pts,frameGenerationBackendName(options.settings.frameGenerationBackend),
+                    opticalFlowBackendName(options.settings.opticalFlowBackend),snapshot_.applied.multiplier));
+            };
+            const auto rollbackCaptureSwitch=[&]{
+                const auto attempted=options.snapshot();
+                const bool retry=restoreCaptureEffects(attempted);
+                drainLivePresentation();
+                if(!ring.drainQueue()||!ring.discardRecording()||!presenter->prepareGraphChange()){
+                    if(!stop_)status(L"增强切换恢复排空失败，已停止",true);
+                    return false;
+                }
+                out={};hasOutput=false;
+                auto failed=std::move(graph);
+                graph=std::move(retiredCapturePreview->graph);
+                retiredCapturePreview.reset();
+                failed.reset();
+                options=captureEffectSwitch->raw;gd=captureEffectSwitch->rawDesc;graphBytes=0;
+                if(!openPreparedPresenter(options,false)){
+                    if(!stop_)status(L"原画呈现恢复失败，已停止",true);
+                    return false;
+                }
+                firstEnhancedRevision=0;reset=true;captureStarting=retry;pendingSettingsAck=false;
+                pendingResetCause=pipeline::ResetReason::Settings;
+                finishReset(diagnostics::ResetOutcome::RolledBack);
+                if(!retry){
+                    std::lock_guard lock(mutex_);
+                    snapshot_.applied=options.snapshot();
+                    desired_.rejectVideoRequest(attempted,snapshot_.applied);
+                    if(desired_.revision==options.settings.revision)desiredNodeOrder_=options.nodeOrder;
+                    snapshot_.desired=desired_;snapshot_.applying=desired_!=snapshot_.applied;
+                    snapshot_.backendWarning=startupFailedText;snapshot_.captureEnhancementLoading=false;
+                    captureEffectSwitch.reset();
+                }
+                log::warn("capture-switch",std::format("event=first-frame-failed revision={} retry={}",attempted.revision,retry));
+                return true;
+            };
             OnExit stopPresentation{[&]{liveScheduler.reset();finishReset(stop_?diagnostics::ResetOutcome::Cancelled:diagnostics::ResetOutcome::Failed);std::lock_guard lock(mutex_);if(snapshot_.sessionId==runSessionId){if(frameFlow)snapshot_.metrics.flow=frameFlow->snapshot(host100ns());activeFlow_.reset();snapshot_.captureEnhancementLoading=false;}}};
             while(!stop_){
                 watchdog_->beat();
@@ -1979,6 +2060,19 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 capturePreviewWindow.dispatchMessages();
                 if(audioStarted&&injectFileEndpointLoss&&!fileEndpointLossInjected&&frames>=20){audioPipe.requestEndpointLossForTest();fileEndpointLossInjected=true;}
                 advanceLive();
+                if(visibilityGeneration!=presenter->visibilityGeneration()){
+                    visibilityGeneration=presenter->visibilityGeneration();
+                    cadence.reset();
+                    fixedRefresh.reset();
+                    liveSubmissions.clear();
+                    liveDisplayCapacityStalled=false;
+                    liveDisplayHistoryResetPending=!presenter->occluded();
+                }
+                if(captureSwitchPresentFailed){
+                    captureSwitchPresentFailed=false;
+                    if(!rollbackCaptureSwitch())break;
+                    continue;
+                }
                 if(testGpuFailureFrames>0&&frames>=uint64_t(testGpuFailureFrames)&&liveScheduler){
                     testGpuFailureFrames=0;testGpuFailure=true;
                     framedoubler::log::warn("engine-test",std::format("simulating a GPU frame-ready timeout; device removal after {} ms",testGpuRemoveMs));
@@ -2119,7 +2213,6 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // capture audio endpoint; only the new video mapping is
                     // invalidated here. Audio transport reset is reserved for
                     // an actual pause/stop or input discontinuity.
-                    if(physicalCapture)captureSource.videoReset(false);
 
                     // A drain may outlive several slider notifications. Build
                     // only the latest pending configuration at this boundary.
@@ -2162,6 +2255,42 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     if(stop_)break;
                     if(!accepted){finishReset(diagnostics::ResetOutcome::Failed);status(L"设置切换排空失败，已停止",true);break;}
                     backendRecoveryWarning.clear();
+                    if(isCapture&&rebuild&&!paused_&&!retiredCapturePreview&&
+                       previous.captureCompatible==requested.captureCompatible&&gd.hdrOutput==nextDesc.hdrOutput&&
+                       ring.queue()->GetDesc().Type==D3D12_COMMAND_LIST_TYPE_DIRECT&&
+                       (!RecentGraphCache::effectsOff(gd)||!RecentGraphCache::effectsOff(nextDesc))){
+                        auto raw=rawCaptureOptions(options);
+                        auto rawDesc=gd;
+                        describeStages(stageRequest(raw),raw.settings,rawDesc);
+                        rawDesc.hdrOutput=raw.settings.useHdrPreview(rawDesc.hdrInput,displayHdrActive());
+                        rawDesc.compatibilityPreflight={};
+                        auto bridge=std::make_unique<pipeline::EnhanceGraph>(ctx,ring,nullptr);
+                        if(rawDesc.hdrOutput==gd.hdrOutput&&bridge->initialize(rawDesc)&&bridge->createViews()&&
+                           bridge->outputFormat()==graph->outputFormat()){
+                            std::swap(graph,bridge);
+                            if(openPreparedPresenter(raw,false)){
+                                bridge.reset();
+                                captureEffectSwitch=CaptureEffectSwitch{options,raw,rawDesc};
+                                options=std::move(raw);gd=std::move(rawDesc);graphBytes=0;
+                                rawFirstPresent=lastRawPresent=0;
+                                captureStarting=reset=true;
+                                startupFallback.reset();startupWarning.clear();startupFailures=0;
+                                pendingResetCause=pipeline::ResetReason::Settings;
+                                markResetStage(diagnostics::ResetStage::Destroy);
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    snapshot_.captureEnhancementLoading=true;
+                                    snapshot_.applying=true;
+                                }
+                                log::info("capture-switch",std::format("event=raw-bridge previous={} target={}",
+                                    previous.revision,requested.revision));
+                                continue;
+                            }
+                            std::swap(graph,bridge);
+                            if(!openPreparedPresenter(options,false)){if(!stop_)status(L"设置恢复呈现失败，已停止",true);break;}
+                        }
+                    }
+                    if(physicalCapture)captureSource.videoReset(false);
                     const bool preserveWorkingFg=previous.multiplier>1&&requested.multiplier>1&&
                         (previous.frameGenerationBackend!=requested.frameGenerationBackend||previous.multiplier!=requested.multiplier||previous.vfgQuality!=requested.vfgQuality||previous.vfgAutoRegulate!=requested.vfgAutoRegulate||
                          previous.vfgFlowResolution!=requested.vfgFlowResolution||previous.vfgDirectMl!=requested.vfgDirectMl);
@@ -2562,6 +2691,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         }
                         prepared.graph=std::move(raw);
                         prepared.retiringPreview=true;
+                        if(captureEffectSwitch){
+                            captureEffectSwitch->raw=options;
+                            captureEffectSwitch->rawDesc=gd;
+                        }
                         options=startupRequest->selected;gd=startupRequest->desc;graphBytes=prepared.bytes;
                         publishFrameGenerationCapabilities();
                         {
@@ -2572,8 +2705,13 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                                 // Outlive the transaction's first stats so the UI reads it.
                                 backendRecoveryWarning=startupWarning;
                             }
+                            if(captureEffectSwitch&&captureEffectSwitch->restoring){
+                                backendRecoveryWarning=L"增强切换失败，已恢复上一套设置";
+                                snapshot_.backendWarning=backendRecoveryWarning;
+                            }
                         }
                         transaction=reset=pendingSettingsAck=true;
+                        if(captureEffectSwitch)markResetStage(diagnostics::ResetStage::Create);
                         pendingResetCause=pipeline::ResetReason::Settings;
                         firstEnhancedRevision=options.settings.revision;
                         retireCaptureAt=Clock::now()+std::chrono::seconds(1);
@@ -2600,11 +2738,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             const bool retryVfg=prepared->vfgMediumFault&&usesVfgMedium(startupRequest->selected.snapshot());
                             const int maxGenerated=prepared->maxGeneratedFrames;
                             if(prepared->graph)capturePreparation.discard(std::move(prepared));
+                            if(retryVfg)rememberVfg();
+                            if(restoreCaptureEffects(target)){
+                                finishReset(diagnostics::ResetOutcome::RolledBack);
+                                startupRequest.reset();
+                                continue;
+                            }
                             auto fallback=startupRequest->selected.snapshot();
                             const bool clamp=maxGenerated>0&&failure==FailedBackend::Fg&&!retryVfg&&
                                 fallback.multiplier>unsigned(maxGenerated)+1;
                             const wchar_t* lowered=nullptr;
-                            if(retryVfg){rememberVfg();lowered=lowerVfg(fallback);}
+                            if(retryVfg)lowered=lowerVfg(fallback);
                             if(clamp)fallback.multiplier=unsigned(maxGenerated)+1;
                             if(++startupFailures<6&&(retryVfg||clamp||disableFailedBackend(fallback,failure))){
                                 startupFallback=fallback;
@@ -2617,14 +2761,34 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         }
                         startupRequest.reset();
                     }
-                    if(captureStarting&&!capturePreparation.pending())beginCapturePreparation(target,order);
+                    if(captureStarting&&!capturePreparation.pending()){
+                        if(captureEffectSwitch&&!captureEffectSwitch->restoring&&
+                           (!resetRecord||resetRecord->settingsRevision!=target.revision)){
+                            finishReset(diagnostics::ResetOutcome::Cancelled);
+                            resetStart=resetStageStart=Clock::now();
+                            resetRecord=diagnostics::FrameFlowMetrics::ResetRecord{};
+                            resetRecord->sessionId=runSessionId;resetRecord->settingsRevision=target.revision;
+                            resetRecord->reason=static_cast<uint8_t>(pipeline::ResetReason::Settings);
+                            resetRecord->rebuilt=true;
+                            markResetStage(diagnostics::ResetStage::Drain);
+                            markResetStage(diagnostics::ResetStage::Destroy);
+                        }
+                        beginCapturePreparation(target,order);
+                        if(!captureStarting&&restoreCaptureEffects(target)){
+                            finishReset(diagnostics::ResetOutcome::RolledBack);
+                            captureStarting=true;
+                            continue;
+                        }
+                    }
                     if(!captureStarting&&!firstEnhancedRevision){
                         std::lock_guard lock(mutex_);
-                        desired_.rejectVideoRequest(target,options.snapshot());
+                        snapshot_.applied=options.snapshot();
+                        desired_.rejectVideoRequest(target,snapshot_.applied);
                         if(desired_.revision==target.revision)desiredNodeOrder_=options.nodeOrder;
                         snapshot_.desired=desired_;snapshot_.backendWarning=startupWarning;
-                        snapshot_.status=L"播放原画";snapshot_.applying=desired_!=options.snapshot();
+                        snapshot_.status=L"播放原画";snapshot_.applying=desired_!=snapshot_.applied;
                         snapshot_.captureEnhancementLoading=false;
+                        captureEffectSwitch.reset();
                     }
                 }
                 if(!captureStarting){
@@ -2632,7 +2796,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // Keep the retired renderer alive until the first enhanced
                     // frame has reached Present. No destruction on the cutover.
                     if(retiredCapturePreview&&(rawSurfaceRevealed||
-                       (!retiredCapturePreview->presenter&&(!firstEnhancedRevision||Clock::now()>=retireCaptureAt))))
+                       (!retiredCapturePreview->presenter&&(!firstEnhancedRevision||(!captureEffectSwitch&&Clock::now()>=retireCaptureAt)))))
                         capturePreparation.discard(std::move(retiredCapturePreview));
                 }
                 if(vramRecoverStep&&!captureStarting&&!capturePreparation.pending()){
@@ -3225,7 +3389,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     };
                 }
                 uint64_t processWaitBase=0,processSubmitBase=0;double processWaitMsBase=0,processSlotWaitMs=0;
-                if(resetRecord&&resetRecord->epoch==0)resetStageStart=Clock::now();
+                if(resetRecord&&resetRecord->epoch==0&&!(captureStarting&&captureEffectSwitch))resetStageStart=Clock::now();
                 // Bounded integration-test delay on the owner thread. It
                 // exercises missed deadlines and recovery without changing
                 // settings/history or inventing GPU execution timestamps.
@@ -3253,6 +3417,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     const auto failedComponent=graph->failedBackend();
                     const bool retryVfgLow=failedComponent==FailedBackend::Fg&&usesVfgMedium(options.snapshot())&&graph->vfgAdaMediumMemoryFault();
                     if(retryVfgLow)rememberVfg();
+                    if(firstEnhancedRevision&&captureEffectSwitch&&retiredCapturePreview&&
+                       SUCCEEDED(ctx.device()->GetDeviceRemovedReason())){
+                        if(!rollbackCaptureSwitch())break;
+                        continue;
+                    }
                     if(!transaction){
                         auto reduced=options.snapshot();
                         const wchar_t* lowered=retryVfgLow?lowerVfg(reduced):nullptr;
@@ -3326,14 +3495,14 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 const bool restoredWarmup=rollbackWarmupPending&&
                     (pendingResetCause==pipeline::ResetReason::None||pendingResetCause==pipeline::ResetReason::Settings);
                 rollbackWarmupPending=false;
-                if(!resetRecord&&out.historyReset&&!previewOnlyReset&&!restoredWarmup){
+                if(!resetRecord&&out.historyReset&&!previewOnlyReset&&!restoredWarmup&&!captureEffectSwitch){
                     resetStart=processStart;resetStageStart=processStart;
                     resetRecord=diagnostics::FrameFlowMetrics::ResetRecord{};resetRecord->sessionId=runSessionId;resetRecord->settingsRevision=out.batch.identity.settingsRevision;resetRecord->epoch=out.batch.identity.epoch;resetRecord->sourceFrameId=out.batch.identity.sourceFrameId;resetRecord->reason=static_cast<uint8_t>(diagnostics::resetCause(pkt.flags,pendingResetCause,out.detectedReset));
                     resetRecord->stageMs[size_t(diagnostics::ResetStage::Drain)]=0.0;resetRecord->stageMs[size_t(diagnostics::ResetStage::Destroy)]=0.0;resetRecord->stageMs[size_t(diagnostics::ResetStage::Create)]=0.0;
                     resetRecord->rebuilt=false;markResetStage(diagnostics::ResetStage::Warmup);
                     if(frameFlow)frameFlow->resetLifecycle(*resetRecord);
                 }
-                if(resetRecord&&resetRecord->epoch==0){
+                if(resetRecord&&resetRecord->epoch==0&&!(captureStarting&&captureEffectSwitch)){
                     resetRecord->epoch=out.batch.identity.epoch;resetRecord->sourceFrameId=out.batch.identity.sourceFrameId;
                     markResetStage(diagnostics::ResetStage::Warmup);
                 }
@@ -3359,7 +3528,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 // Published after the metrics window switch above: a snapshot that already reports
                 // the new revision never carries the previous revision's totals. The publish of
                 // this frame's metrics can be a while later.
-                if(transaction||pendingSettingsAck){std::lock_guard lock(mutex_);snapshot_.applied=options.snapshot();snapshot_.applying=desired_!=snapshot_.applied;pendingSettingsAck=false;snapshot_.status=std::format(L"输入 {}×{} / 底图 {}×{} / NR {}×{} / 光流 {}×{} / FG与输出 {}×{} | {}",width,height,gd.workWidth,gd.workHeight,gd.nrWidth,gd.nrHeight,graph->flowWidth(),graph->flowHeight(),gd.workWidth,gd.workHeight,gd.nrBeforeSr?L"低延迟 · NR先行后超分":gd.nrWidth<gd.workWidth?L"实时内部处理并回填":L"原生NR（性能成本较高）");framedoubler::log::info("display-color",std::format("hdrInput={} hdrOutput={} forceSdrPreview={}",gd.hdrInput,gd.hdrOutput,options.settings.forceSdrPreview));framedoubler::log::info("settings",std::format("Applied revision={} sourcePtsMs={} fgBackend={} flowBackend={} multiplier={} (source kept open)",options.settings.revision,pts,frameGenerationBackendName(options.settings.frameGenerationBackend),opticalFlowBackendName(options.settings.opticalFlowBackend),options.snapshot().multiplier));}
+                if((transaction||pendingSettingsAck)&&!(firstEnhancedRevision&&captureEffectSwitch))acknowledgeSettings(pts);
                 const double processMs=std::chrono::duration<double,std::milli>(processDone-processStart).count();
                 frameFlow->advanceHistory(out.batch.identity);
                 frameFlow->update([&](auto& m){m.counters.historyResets+=uint64_t(out.historyReset);m.counters.captureDropResets+=uint64_t(pipeline::hasFrameFlag(pkt.flags,pipeline::FrameFlagBits::Drop));});
@@ -3485,7 +3654,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // loop, so all of these are declared above it. Adding a reference to a
                     // local declared after that guard is now a compile error instead of a
                     // silent dangling reference.
-                    if(!liveScheduler->push([this,&anchor,&anchorMs,&captureSource,&lastFilePresentLateness,&lastFilePresentedMs,&liveSubmissions,&presentationCompletedReal,
+                    if(!liveScheduler->push([this,&anchor,&anchorMs,&captureSource,&lastFilePresentLateness,&lastFilePresentedMs,&liveSubmissions,&presentationCompletedReal,&captureEffectSwitch,&captureSwitchPresentFailed,&acknowledgeSettings,&fixedRefresh,
                         &seekDecoded,&seekStarted,&seekDemuxDone,&audio,&audioPipe,&audioStarted,&cadence,&ctx,&fileAudioAlignPending,&fileAwaitingVideo,&fileInputEnded,&generatedDropCap,&generatedDropCapacity,&generatedDropDeadline,&playbackRate,&frameFlow,&graph,&host100ns,&isCapture,&isImage,&liveArrival,&livePresent,&liveScheduler,&nextFgDeadlineLog,&nowMs,&options,&pendingCompletions,&physicalCapture,&processingGraph,&presentEntryDeviation,&presentReturnDeviation,&presentationEffective,&presentationGeneration,&presentationSkippedGenerated,&presenter,&ring,&runSessionId,&seekPreviewPending,&observeFrameReady,&traceSubframe,&traceCpu,&captureStarting,&rawFirstPresent,&lastRawPresent,&firstEnhancedRevision,&retiredCapturePreview,&capturePreviewWindow,&rawSurfaceRevealed,privateTrace,traceSubframes,watch,step,timeline,captureArrival,sourceArrivalHost=pkt.arrivalHost100ns,baselineReady,delayEnhanced,activeSeekId,lineage,jobGeneration,rereadCached,recoveredDisplay,cardTiming,liveDisplayCapacityTimeout,&presentationPaced,&liveDisplayCapacityStalled,&liveDisplayHistoryResetPending,sourceIntervalMs,submitThenPresent,generatedGrace=liveGeneratedGrace,smoothedCapacity=smoothTransportAnchor||smoothContentAnchor,halfRate,captureClockCorrected,driverPts100ns,recoverySpacing,flow=frameFlow,&deadlineMargin,marginPair,pairExtra](int64_t now)->LiveGpuScheduler::Step{
 
                         using State=LiveGpuScheduler::State;auto& batch=watch->output;auto& s=*step;
@@ -3550,9 +3719,20 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             }
                             if(readiness==PreviewFrameReadiness::Expired){++generatedDropDeadline;++s.dropped;++s.handled;++s.next;s.deadlineStart.reset();s.capacityStart.reset();continue;}
                             if(!s.deadlineStart)s.deadlineStart=Clock::now();
+                            int64_t liveDue=0;
+                            gfx::PresentSink::RefreshGrid grid;
                             if(isCapture){
-                                const auto due=std::max(timeline.deadline(item.pts100ns),generated?int64_t(0):s.earliestReal);
-                                if(host100ns()<due)return {State::Pending,due,timeline.paced()};
+                                const auto nowHost=host100ns();
+                                liveDue=timeline.deadline(item.pts100ns);
+                                if(cardTiming&&timeline.paced()&&presentationPaced&&!rereadCached&&
+                                   presentationEffective.display==DisplaySync::Vsync&&presentationEffective.outputRate!=OutputRateMode::Custom){
+                                    grid=presenter->refreshGrid();
+                                    if(grid.stable)liveDue=fixedRefresh.deadline(liveDue,nowHost,
+                                        sourceIntervalMs*10000/std::max(1u,batch.batch.count),
+                                        grid.lastVblank100ns,grid.period100ns,grid.latch100ns);
+                                }
+                                liveDue=std::max(liveDue,generated?int64_t(0):s.earliestReal);
+                                if(nowHost<liveDue)return {State::Pending,liveDue,timeline.paced()};
                             }
                             else if(!fileAwaitingVideo){
                                 if(audioStarted)audioPipe.videoReady(itemPtsMs);
@@ -3567,7 +3747,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             int64_t capInterval=0;
                             if(presentationEffective.enabled||presentationEffective.outputRate==OutputRateMode::Custom){
                                 const auto interval=std::max<int64_t>(1,int64_t(sourceIntervalMs*10000/playbackRate)/std::max(1u,batch.batch.count));
-                                const auto mediaDeadline=isCapture?timeline.cadenceDeadline(item.pts100ns,optionalNow):fileAwaitingVideo?optionalNow:optionalNow+int64_t((itemPtsMs-nowMs())*10000/playbackRate);
+                                const auto mediaDeadline=isCapture?(timeline.paced()?liveDue:optionalNow):fileAwaitingVideo?optionalNow:optionalNow+int64_t((itemPtsMs-nowMs())*10000/playbackRate);
                                 // Media time is the deadline. The old "even" mode
                                 // added a spacing floor on top; it measured as a
                                 // no-op because production already lands within
@@ -3640,7 +3820,16 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             const auto begin=Clock::now();const auto before=presenter->submittedCount();
                             presenter->reflexFrame(watch->reflexFrame);
                             presenter->observeHdrCoverage(hdrCoverageObserved_.load());
-                            if(!presenter->present(ctx,ring,*graph,item.lease->slot,generated,item.lease->referencesValid,comparisonMode_,comparisonBase_,comparisonSplit_,item.identity,previewView(),item.pts100ns))return {State::Failed};
+                            const bool firstSwitchFrame=firstEnhancedRevision&&captureEffectSwitch&&retiredCapturePreview&&
+                                item.identity.settingsRevision==firstEnhancedRevision;
+                            if(captureSwitchPresentFailed)return {State::DiscardQueued};
+                            const bool rejectPresent=firstSwitchFrame&&!captureEffectSwitch->restoring&&
+                                GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_REJECT_CAPTURE_SWITCH_PRESENT",nullptr,0)>0;
+                            if(rejectPresent||!presenter->present(ctx,ring,*graph,item.lease->slot,generated,item.lease->referencesValid,comparisonMode_,comparisonBase_,comparisonSplit_,item.identity,previewView(),item.pts100ns)){
+                                if(!firstSwitchFrame||FAILED(ctx.device()->GetDeviceRemovedReason()))return {State::Failed};
+                                captureSwitchPresentFailed=true;
+                                return {State::DiscardQueued};
+                            }
                             const auto presentEndHost=host100ns();
                             const double returnDeviation=deviationValid?nowMs()-itemPtsMs:0;
                             item.lease->consumerFence=presenter->consumerFenceValue(ring.lastSignaledValue());const bool didPresent=presenter->submittedCount()>before;s.blit=presenter->blitTiming(ctx.fence());
@@ -3652,28 +3841,36 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                                 // DXGI/driver blocking is backpressure, not GPU blit
                                 // work. The bounded scheduler retains that pressure.
                             }
+                            const bool displayHidden=presenter->occluded();
+                            if((didPresent||displayHidden)&&!generated){
+                                if(captureStarting){
+                                    lastRawPresent=presentEndHost;
+                                    if(!rawFirstPresent){
+                                        rawFirstPresent=presentEndHost;
+                                        log::info("capture-startup",std::format("event=raw-first host={} revision={} source={} visible={}",
+                                            rawFirstPresent,item.identity.settingsRevision,item.identity.sourceFrameId,didPresent));
+                                    }
+                                }
+                                if(firstEnhancedRevision&&item.identity.settingsRevision==firstEnhancedRevision&&
+                                   (didPresent||!retiredCapturePreview||!retiredCapturePreview->presenter)){
+                                    if(captureEffectSwitch)acknowledgeSettings(itemPtsMs);
+                                    log::info("capture-startup",std::format("event=enhanced-first host={} revision={} source={} rawMs={:.3f} switchGapMs={:.3f} visible={}",
+                                        presentEndHost,firstEnhancedRevision,item.identity.sourceFrameId,
+                                        double(presentEndHost-rawFirstPresent)/10000,double(presentEndHost-lastRawPresent)/10000,didPresent));
+                                    firstEnhancedRevision=0;
+                                    captureEffectSwitch.reset();
+                                    std::lock_guard lock(mutex_);
+                                    if(snapshot_.sessionId==runSessionId)snapshot_.captureEnhancementLoading=false;
+                                }
+                            }
                             if(didPresent){
+                                if(grid.stable)fixedRefresh.submitted(presenter->lastPresentCallHost100ns(),
+                                    grid.lastVblank100ns,grid.period100ns,grid.latch100ns);
+                                else fixedRefresh.reset();
                                 if(generated&&recoverySpacing)s.earliestReal=presentBeginHost+recoverySpacing;
                                 if(!rawSurfaceRevealed&&retiredCapturePreview&&retiredCapturePreview->presenter){
                                     capturePreviewWindow.hide();
                                     rawSurfaceRevealed=true;
-                                }
-                                if(captureStarting&&!generated){
-                                    lastRawPresent=presentEndHost;
-                                    if(!rawFirstPresent){
-                                        rawFirstPresent=presentEndHost;
-                                        log::info("capture-startup",std::format("event=raw-first host={} revision={} source={}",
-                                            rawFirstPresent,item.identity.settingsRevision,item.identity.sourceFrameId));
-                                    }
-                                }
-                                if(firstEnhancedRevision&&!generated){
-                                    if(item.identity.settingsRevision==firstEnhancedRevision)
-                                        log::info("capture-startup",std::format("event=enhanced-first host={} revision={} source={} rawMs={:.3f} switchGapMs={:.3f}",
-                                            presentEndHost,firstEnhancedRevision,item.identity.sourceFrameId,
-                                            double(presentEndHost-rawFirstPresent)/10000,double(presentEndHost-lastRawPresent)/10000));
-                                    firstEnhancedRevision=0;
-                                    std::lock_guard lock(mutex_);
-                                    if(snapshot_.sessionId==runSessionId)snapshot_.captureEnhancementLoading=false;
                                 }
                                 cadence.submitted(optionalNow);
                                 cadence.rateSubmitted(optionalNow,capInterval);
@@ -3750,7 +3947,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                                 const auto deadline=timeline.deadline(item.pts100ns),ready=watch->frameReadyObserved[s.next];
                                 if(ready>0&&(ready<=deadline||s.seenUnfinished[s.next]))deadlineMargin.observe(host100ns(),deadline,ready,pairExtra);
                             }
-                            if(didPresent){++s.handled;++s.count;flow->presented(generated,item.lease->consumerFence,host100ns(),presenter->lastPresentCallHost100ns());if(!generated)++presentationCompletedReal;s.ageMs=double(host100ns()-captureArrival)/10000;
+                            if(didPresent||displayHidden)++s.handled;
+                            if(didPresent){++s.count;flow->presented(generated,item.lease->consumerFence,host100ns(),presenter->lastPresentCallHost100ns());if(!generated)++presentationCompletedReal;s.ageMs=double(host100ns()-captureArrival)/10000;
                                 if(flow==frameFlow){const auto time=host100ns();liveSubmissions.push_back(time);while(liveSubmissions.size()>1&&time-liveSubmissions.front()>10000000)liveSubmissions.pop_front();}}
                             ++s.next;
                         }
@@ -3994,14 +4192,18 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
     // Each step is logged: a session that stopped responding after a remote
     // play failure left "graph shutdown complete" as its last line.
     audioPipe.stopThread();audio.shutdown();framedoubler::log::info("engine","teardown: audio stopped");
-    ring.drainQueue();presenter->close();
+    capturePreparation.finish(capturePreviewWindow);
+    if(!ring.drainForRelease()&&isCapture){
+        std::lock_guard lock(mutex_);
+        snapshot_.gpuFailed=true;
+    }
+    presenter->close();
     if (auto result = liveScreenshot.finish()) publishScreenshot(*result);
     graph->shutdown();recentGraphCache.evict("session-close");
     framedoubler::log::info("engine","teardown: closing sources");
     if(captureDriver)captureDriver->close();
     source.close();av_frame_free(&cachedFrame);av_frame_free(&imageFrame);
     framedoubler::log::info("engine",captureDriver?"teardown: capture detached; driver cleanup requested":"teardown: sources closed");
-    capturePreparation.finish(capturePreviewWindow);
     (void)coreCache.close();
     if(gpuFailureAwaitingRemoval){
         // Usually the drain above already waited for the reset; allow it a little longer.

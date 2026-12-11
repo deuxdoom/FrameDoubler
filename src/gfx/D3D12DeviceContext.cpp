@@ -299,7 +299,7 @@ bool D3D12DeviceContext::initialize(const DeviceContextDesc& desc, Status& statu
 
 void D3D12DeviceContext::shutdown()
 {
-    if (!initialized_) {
+    if (!initialized_ && !factory_) {
         return;
     }
     // Slot work is drained by CommandSlotRing::shutdown(); the context only
@@ -309,6 +309,7 @@ void D3D12DeviceContext::shutdown()
         fenceEvent_ = nullptr;
     }
     queue_.Reset();
+    fence_.Reset();
     device_.Reset();
     adapter_.Reset();
     factory_.Reset();

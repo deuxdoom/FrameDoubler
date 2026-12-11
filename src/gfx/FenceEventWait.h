@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 #include <d3d12.h>
+#include <wrl/client.h>
+#include "framedoubler/Log.h"
 
 namespace framedoubler::gfx::detail {
 
@@ -23,6 +26,36 @@ inline DWORD waitForFenceEvent(ID3D12Device* device, ID3D12Fence* fence,
         const auto wait = WaitForSingleObject(event, slice);
         if (wait != WAIT_OBJECT_0 && wait != WAIT_TIMEOUT) return wait;
         if (wait == WAIT_TIMEOUT && FAILED(device->GetDeviceRemovedReason())) return WAIT_FAILED;
+    }
+}
+
+// Keep queue resources alive until a fresh marker retires or the device is removed.
+inline bool drainForRelease(ID3D12Device* device, ID3D12CommandQueue* queue, DWORD graceMs = 2000)
+{
+    if (!device || !queue) return true;
+    using Microsoft::WRL::ComPtr;
+    ComPtr<ID3D12Fence> marker;
+    const auto start = GetTickCount64();
+    bool reported = false;
+    for (;;) {
+        if (FAILED(device->GetDeviceRemovedReason())) return false;
+        if (!marker) {
+            ComPtr<ID3D12Fence> candidate;
+            if (SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&candidate))) &&
+                SUCCEEDED(queue->Signal(candidate.Get(), 1))) marker = std::move(candidate);
+        }
+        if (marker) {
+            const auto completed = marker->GetCompletedValue();
+            if (completed == UINT64_MAX) return false;
+            if (completed >= 1) return true;
+        }
+        if (!reported && GetTickCount64() - start >= graceMs) {
+            reported = true;
+            log::warn("gpu-release", "queue did not retire; requesting device removal before releasing resources");
+            ComPtr<ID3D12Device5> removable;
+            if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&removable)))) removable->RemoveDevice();
+        }
+        Sleep(reported ? 20 : 1);
     }
 }
 

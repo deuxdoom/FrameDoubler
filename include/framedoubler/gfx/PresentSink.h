@@ -92,6 +92,8 @@ public:
         HRESULT result=S_OK;
     };
     const PresentTiming& lastPresentTiming()const{return presentTiming_;}
+    uint64_t visibilityGeneration() const { return visibilityGeneration_; }
+    bool occluded() const { return occluded_; }
     // Windowed deltas of Present calls and the three DXGI counters. Independent
     // scanout measurements are needed to establish the panel's frame rate.
     struct FrameStatisticsDelta {
@@ -113,6 +115,8 @@ public:
     // 2 none, 3 composition failure), -1 when the query is unavailable.
     struct DisplayLatencySummary {
         uint64_t samples=0,namedPresentIds=0,replacedAtLeast=0;
+        uint64_t namedIntervals=0;
+        double minNamedIntervalMs=-1,maxNamedIntervalMs=-1;
         double p50Ms=-1,p95Ms=-1,maxMs=-1;
         int compositionMode=-1;
     };
@@ -120,11 +124,12 @@ public:
     // Host 100 ns (steady_clock). The last vblank in the frame statistics and the
     // measured period; latch is how long before a vblank a Present still makes it:
     // the shortest Present to scanout seen lately. Empty before any statistics.
-    struct RefreshGrid { int64_t lastVblank100ns=0; double period100ns=0,latch100ns=0; };
+    struct RefreshGrid { int64_t lastVblank100ns=0; double period100ns=0,latch100ns=0; bool stable=false; };
     RefreshGrid refreshGrid()const;
     double displayRefreshHz()const{return displayRefreshHz_;}
     // The owner re-reads the monitor after a move or mode change.
-    void setDisplayRefreshHz(double hz){if(hz>=1.0)displayRefreshHz_=hz;}
+    void setDisplayRefreshHz(double hz);
+    void setVariableRefresh(bool variable);
     bool configurePacing(bool enabled,bool vsync,bool tearing);
     // Acquires one present of display-queue capacity (the frame latency
     // object) while pacing; the next Present consumes it. Never blocks with
@@ -143,7 +148,7 @@ public:
     // scaling fallback is active after a resize).
     uint32_t bufferWidth() const { return bufferExtentW_; }
     uint32_t bufferHeight() const { return bufferExtentH_; }
-    uint64_t presentCount() const { return presentCount_; }          // SUCCEEDED only
+    uint64_t presentCount() const { return presentCount_; }
     uint64_t attemptedPresentCount() const { return attemptedPresentCount_; }
     uint64_t failedPresentCount() const { return failedPresentCount_; }
     bool tearingSupported() const { return tearingSupported_; }
@@ -163,6 +168,8 @@ private:
     bool refetchBackBuffers();
     bool waitForQueueIdle();
     void recreateSwapChain(UINT flags);
+    bool probeOcclusion();
+    void updateOcclusion(bool hidden);
 
     HWND hwnd_ = nullptr;
     bool windowClassRegistered_ = false;
@@ -183,6 +190,9 @@ private:
     // ResizeBuffers failures in a row and when the last one happened: retries back off
     // instead of draining the queue every 100 ms while something holds the buffers.
     uint32_t resizeFailures_ = 0;
+    ComPtr<ID3D12Fence> resizeFence_;
+    HANDLE resizeEvent_ = nullptr;
+    uint64_t resizeMarker_ = 0;
     uint64_t lastResizeFailureMs_ = 0;
     ID3D12Device* device_ = nullptr;
     ID3D12CommandQueue* queue_ = nullptr;
@@ -195,6 +205,8 @@ private:
     bool shutdownCalled_ = false;
     HANDLE latencyHandle_=nullptr;
     bool pacing_=false,capacityAcquired_=false;
+    bool occluded_=false,windowHidden_=false,windowWasVisible_=false;
+    uint64_t visibilityGeneration_=0,nextVisibilityProbeMs_=0;
     bool testCapacityHold_=false;
     uint64_t testCapacityHoldUntil_=0;
     PresentTiming presentTiming_{};
@@ -211,8 +223,12 @@ private:
     unsigned pendingPresentNext_=0;
     UINT lastDisplayedPresent_=0,lastSyncRefresh_=0,lastPresentRefresh_=0;
     uint64_t namedPresents_=0,replacedPresents_=0;
-    int64_t lastSyncQpc_=0;
+    int64_t lastSyncQpc_=0,lastNamedSyncQpc_=0;
     double refreshQpc_=0,latchMs_=2;
+    unsigned stableRefreshSamples_=0;
+    uint64_t namedIntervals_=0;
+    double minNamedIntervalMs_=-1,maxNamedIntervalMs_=-1;
+    bool variableRefresh_=false;
     bool displayLatencyEnabled_=true;
     std::vector<double> displayLatencyMs_;
 };

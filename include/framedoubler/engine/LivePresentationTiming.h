@@ -167,6 +167,45 @@ inline bool liveFramesShareRefresh(int64_t generated,int64_t real,int64_t lastVb
     const auto refresh=[&](int64_t present){return std::ceil((double(present-lastVblank)+latch)/period);};
     return refresh(generated)>=refresh(real);
 }
+class FixedRefreshPacer {
+public:
+    static constexpr int64_t kMaxAdjustment=10000;
+
+    void reset(){lastTarget_=0;}
+
+    int64_t deadline(int64_t due,int64_t now,double interval,int64_t vblank,double period,double latch) const {
+        const bool supportedRate=(period>=81000&&period<=85500)||(period>=162000&&period<=171000);
+        if(!vblank||!supportedRate||now-vblank>4*period||vblank-now>period)return due;
+        const double stride=interval/period;
+        if(stride<0.95||stride>4.05||std::abs(stride-std::round(stride))>0.05)return due;
+        latch=std::clamp(latch,0.,period/3);
+        const auto guardedLatch=std::clamp(latch+2500.,2500.,period/3);
+        const double phase=double(due-vblank)+guardedLatch;
+        const auto preceding=vblank+std::llround(std::floor(phase/period)*period);
+        const auto cutoff=preceding-std::llround(guardedLatch);
+        const bool slotFree=!lastTarget_||preceding-lastTarget_>period/2;
+        const auto latchTime=preceding-std::llround(latch);
+        if(slotFree&&due-cutoff<=kMaxAdjustment&&now<=std::min(due,latchTime))
+            return std::max(now,cutoff);
+
+        // If both frames would target the same refresh, move beyond its
+        // estimated cutoff only when the existing deadline is already close.
+        const auto target=preceding+std::llround(period);
+        const auto afterCutoff=target-std::llround(guardedLatch)+5000;
+        if(lastTarget_&&std::abs(target-lastTarget_)<period/2&&
+           afterCutoff>due&&afterCutoff-due<=kMaxAdjustment)return afterCutoff;
+        return due;
+    }
+
+    void submitted(int64_t call,int64_t vblank,double period,double latch){
+        if(!vblank||period<=0){reset();return;}
+        latch=std::clamp(latch,0.,period/3);
+        lastTarget_=vblank+std::llround(std::ceil((double(call-vblank)+latch)/period)*period);
+    }
+
+private:
+    int64_t lastTarget_=0;
+};
 // Explicit VSync: how long a generated frame waits for display capacity with a
 // smoothed anchor, half its interval being the other limit. The flip it takes can
 // cost the real frame a whole refresh, so the wait falls with the interval. 60 Hz

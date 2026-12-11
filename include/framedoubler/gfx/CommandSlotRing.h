@@ -76,6 +76,7 @@ public:
     // for it. Call before swapchain release, or the D3D12 debug layer
     // reports final-release with GPU operations in-flight (id=921 -> 0x87D).
     bool drainQueue();
+    bool drainForRelease();
 
     // Phase 0 skeleton proof: for each slot, acquire (wait+reset), record a
     // real begin/end timestamp query pair, submit, signal, then wait idle.

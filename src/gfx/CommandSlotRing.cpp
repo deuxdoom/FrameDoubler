@@ -98,7 +98,7 @@ void CommandSlotRing::shutdown()
     if (!initialized_) {
         return;
     }
-    (void)waitIdle();
+    if (submitCount_) (void)drainForRelease();
     slots_.clear();
     timestampHeap_.Reset();
     timingReadback_.Reset();
@@ -278,6 +278,11 @@ bool CommandSlotRing::drainQueue()
     }
     framedoubler::log::info("gfx", std::format("slot-ring: drainQueue completed fenceValue={} (covers post-Present queue ops)", value));
     return true;
+}
+
+bool CommandSlotRing::drainForRelease()
+{
+    return !initialized_ || detail::drainForRelease(device_, queue_);
 }
 
 bool CommandSlotRing::waitIdle()

@@ -196,7 +196,11 @@ bool EnhanceGraph::warmCapture()
     FrameOutputs scratch;
     const auto initialEpoch=epoch_;
     const bool evaluated=process(nullptr,0,true,scratch);
-    if(!ring_->waitIdle()||!evaluated)return false;
+    if(!ring_->waitIdle()){
+        ring_->drainForRelease();
+        return false;
+    }
+    if(!evaluated)return false;
     // The reset pass does not expose a generated lease to resolveFrame.
     if(vfgBackend_&&scratch.fgEvaluated&&
        vfgBackend_->submissionState(scratch.genSlot)==VfgBackend::SubmissionState::Failed){
@@ -4811,12 +4815,12 @@ void EnhanceGraph::shutdown()
     pausedNrCacheValid_=pausedNrResidualOnly_=false;pausedNrFrame_=nullptr;
     lastAppliedSettings_.reset();pausedNrSettings_.reset();
     if (!initialized_ && !coreHost_ && !nrAdapter_ && !nvof_ && !srcRgba_) return;
-    for(unsigned i=0;i<2;++i)if(presentationFences_[i]){
+    for(unsigned i=0;i<2;++i)if(presentationFences_[i]&&ring_&&ring_->initialized()){
         const HRESULT hr=ring_->queue()->Wait(presentationFences_[i].Get(),presentationValues_[i]);
         if(FAILED(hr))framedoubler::log::error("graph",std::format("presentation teardown wait hr=0x{:X}",unsigned(hr)));
     }
-    const bool queueDrained=ring_->drainQueue();
-    const bool recordingDiscarded=ring_->discardRecording();
+    const bool queueDrained=!ring_||ring_->drainForRelease();
+    const bool recordingDiscarded=!ring_||!ring_->initialized()||ring_->discardRecording();
     presentationFences_={};presentationValues_={};
     for(auto& input:hardwareInputFrames_)input.reset();
     Status st = Status::Ok;
@@ -4909,7 +4913,7 @@ void EnhanceGraph::shutdown()
         nrAdapter_->unload();
     }
     log::info("graph", "shutdown: core retention/device health check begin");
-    bool retainCore=coreCache_&&coreCache_->owns(coreHost_)&&initialized_&&featuresReleased&&coreHost_->healthy()&&
+    bool retainCore=coreHost_&&coreCache_&&coreCache_->owns(coreHost_)&&initialized_&&featuresReleased&&coreHost_->healthy()&&
         failedBackend_==engine::FailedBackend::None&&SUCCEEDED(context_.device()->GetDeviceRemovedReason())&&
         coreHost_->liveParameterBlockCount()==0&&queueDrained&&recordingDiscarded;
     if (retainCore && coreHost_->fgCompatibility()) retainCore = coreHost_->fgCompatibility()->unbindResources();

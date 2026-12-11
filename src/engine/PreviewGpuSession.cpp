@@ -99,7 +99,7 @@ bool PreviewGpuSession::adopt(const EnhancementSettings& settings,const pipeline
     graph->shutdown();graph=std::make_unique<pipeline::EnhanceGraph>(context,ring,&core);graphBytes=0;return false;
 }
 void PreviewGpuSession::shutdown(){
-    if(ring.initialized())ring.drainQueue();
+    if(ring.initialized())ring.drainForRelease();
     if(graph){graph->shutdown();graph.reset();}recent.evict("device-close");
     core.close("device-close");ring.shutdown();executionQueue.Reset();context.shutdown();prepared.reset();graphBytes=0;
 }

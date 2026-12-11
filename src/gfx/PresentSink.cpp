@@ -1,4 +1,5 @@
 #include "framedoubler/gfx/PresentSink.h"
+#include "FenceEventWait.h"
 #include "framedoubler/gfx/PresentationHooks.h"
 
 #include <windows.h>
@@ -6,6 +7,7 @@
 #include <dxgi1_6.h>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <chrono>
 #include <vector>
@@ -406,6 +408,10 @@ bool PresentSink::present(Status& status)
     auto begin=Clock::now();
     const auto split=[&]{const auto end=Clock::now();const double ms=std::chrono::duration<double,std::milli>(end-begin).count();begin=end;return ms;};
     presentTiming_={};
+    if (probeOcclusion()) {
+        presentTiming_.result=DXGI_STATUS_OCCLUDED;
+        return true;
+    }
     capacityAcquired_=false;
     const UINT syncInterval = desc_.vsync ? 1 : 0;
     const UINT flags = (desc_.tearing && !desc_.vsync && tearingSupported_) ? DXGI_PRESENT_ALLOW_TEARING : 0;
@@ -418,6 +424,11 @@ bool PresentSink::present(Status& status)
     LARGE_INTEGER presentQpc{};QueryPerformanceCounter(&presentQpc);
     const HRESULT hr = swapChain_->Present(syncInterval, flags);
     presentTiming_.callMs=split();presentTiming_.result=hr;
+    if (hr == DXGI_STATUS_OCCLUDED) {
+        updateOcclusion(true);
+        backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
+        return true;
+    }
     UINT presentId=0;
     if(SUCCEEDED(hr)&&trackScanout&&SUCCEEDED(swapChain_->GetLastPresentCount(&presentId)))
         pendingPresents_[pendingPresentNext_++%pendingPresents_.size()]={presentId,presentQpc.QuadPart,syncInterval==0};
@@ -488,15 +499,67 @@ void PresentSink::resetDisplayStatistics(){
     pendingPresentNext_=0;
     lastDisplayedPresent_=lastSyncRefresh_=lastPresentRefresh_=0;
     namedPresents_=replacedPresents_=0;
-    lastSyncQpc_=0;
+    lastSyncQpc_=lastNamedSyncQpc_=0;
     refreshQpc_=0;
+    stableRefreshSamples_=0;
+    namedIntervals_=0;
+    minNamedIntervalMs_=maxNamedIntervalMs_=-1;
     latchMs_=2;
     displayLatencyMs_.clear();
 }
 
+void PresentSink::setDisplayRefreshHz(double hz)
+{
+    if(std::abs(displayRefreshHz_-hz)>.01)resetDisplayStatistics();
+    displayRefreshHz_=hz;
+}
+
+void PresentSink::setVariableRefresh(bool variable)
+{
+    if(variableRefresh_!=variable)resetDisplayStatistics();
+    variableRefresh_=variable;
+}
+
+void PresentSink::updateOcclusion(bool hidden)
+{
+    if (hidden == occluded_) return;
+    occluded_ = hidden;
+    ++visibilityGeneration_;
+    resetDisplayStatistics();
+    nextVisibilityProbeMs_ = hidden ? GetTickCount64() + 100 : 0;
+    if (!hidden) {
+        backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
+        capacityAcquired_ = true;
+    }
+    log::info("present", hidden ? "output occluded" : "output visible; timing restarted");
+}
+
+bool PresentSink::probeOcclusion()
+{
+    if (!swapChain_) return false;
+    const auto root = hwnd_ ? GetAncestor(hwnd_, GA_ROOT) : nullptr;
+    const bool visible = root && IsWindowVisible(root);
+    windowWasVisible_ |= visible;
+    if (root && (IsIconic(root) || (!visible && windowWasVisible_))) {
+        if (FAILED(device_->GetDeviceRemovedReason())) return false;
+        windowHidden_ = true;
+        updateOcclusion(true);
+        return true;
+    }
+    if (windowHidden_) {
+        windowHidden_ = false;
+        nextVisibilityProbeMs_ = 0;
+    }
+    if (!occluded_ || GetTickCount64() < nextVisibilityProbeMs_) return occluded_;
+    nextVisibilityProbeMs_ = GetTickCount64() + 100;
+    const auto test = swapChain_->Present(0, DXGI_PRESENT_TEST);
+    if (test == S_OK) updateOcclusion(false);
+    return SUCCEEDED(test) && occluded_;
+}
+
 PresentSink::FrameStatisticsDelta PresentSink::sampleFrameStatistics(){
     FrameStatisticsDelta delta;
-    if(!swapChain_)return delta;
+    if(!swapChain_||occluded_)return delta;
     DXGI_FRAME_STATISTICS stats{};
     delta.result=swapChain_->GetFrameStatistics(&stats);
     // DXGI_ERROR_FRAME_STATISTICS_DISJOINT: mode change or first frames; a
@@ -534,8 +597,16 @@ void PresentSink::sampleDisplayLatency(){
        stats.SyncRefreshCount<lastSyncRefresh_||stats.SyncQPCTime.QuadPart<lastSyncQpc_)
         resetDisplayStatistics();
     // Measured vblank period from successive statistics, else the monitor rate.
-    if(lastSyncQpc_&&stats.SyncRefreshCount>lastSyncRefresh_&&stats.SyncQPCTime.QuadPart>lastSyncQpc_)
-        refreshQpc_=double(stats.SyncQPCTime.QuadPart-lastSyncQpc_)/double(stats.SyncRefreshCount-lastSyncRefresh_);
+    if(!variableRefresh_&&lastSyncQpc_&&stats.SyncRefreshCount>lastSyncRefresh_&&stats.SyncQPCTime.QuadPart>lastSyncQpc_){
+        const double period=double(stats.SyncQPCTime.QuadPart-lastSyncQpc_)/double(stats.SyncRefreshCount-lastSyncRefresh_);
+        if(refreshQpc_<=0||std::abs(period-refreshQpc_)>refreshQpc_*.02){
+            refreshQpc_=period;
+            stableRefreshSamples_=1;
+        }else{
+            refreshQpc_+=.1*(period-refreshQpc_);
+            stableRefreshSamples_=std::min(stableRefreshSamples_+1,8u);
+        }
+    }
     lastSyncQpc_=stats.SyncQPCTime.QuadPart;lastSyncRefresh_=stats.SyncRefreshCount;
     if(stats.PresentCount==lastDisplayedPresent_)return;
     const UINT previous=lastDisplayedPresent_;
@@ -543,11 +614,39 @@ void PresentSink::sampleDisplayLatency(){
     // One refresh shows one new present, so presents beyond the refreshes
     // between two shown frames were replaced unseen: Present(0,0) loses them
     // with every other counter still reading full rate (field log 2026-10-31).
-    if(previous&&stats.PresentCount>previous&&stats.PresentRefreshCount>=lastPresentRefresh_){
+    if(!variableRefresh_&&previous&&stats.PresentCount>previous&&stats.PresentRefreshCount>=lastPresentRefresh_){
         const UINT presents=stats.PresentCount-previous,refreshes=stats.PresentRefreshCount-lastPresentRefresh_;
         if(presents>refreshes)replacedPresents_+=presents-refreshes;
     }
     lastPresentRefresh_=stats.PresentRefreshCount;
+    // With VRR, the reported QPC dates the named present only when both
+    // refresh counters point at the same refresh. Never extrapolate across it.
+    double newestQpc=0;
+    for(const auto& pending:pendingPresents_)if(pending.qpc&&pending.id==stats.PresentCount)newestQpc=double(pending.qpc);
+    if(newestQpc>0){
+        ++namedPresents_;
+        const auto current=stats.SyncRefreshCount==stats.PresentRefreshCount?stats.SyncQPCTime.QuadPart:0;
+        if(current>lastNamedSyncQpc_&&lastNamedSyncQpc_&&stats.PresentCount-previous==1){
+            const double ms=(current-lastNamedSyncQpc_)*1000./frequency;
+            if(!namedIntervals_)minNamedIntervalMs_=maxNamedIntervalMs_=ms;
+            else{
+                minNamedIntervalMs_=std::min(minNamedIntervalMs_,ms);
+                maxNamedIntervalMs_=std::max(maxNamedIntervalMs_,ms);
+            }
+            ++namedIntervals_;
+        }
+        lastNamedSyncQpc_=current;
+        if(log::verboseFrameLogs())log::info("display-observation",std::format(
+            "presentId={} presentRefresh={} syncRefresh={} syncQpc={} vrr={}",stats.PresentCount,
+            stats.PresentRefreshCount,stats.SyncRefreshCount,stats.SyncQPCTime.QuadPart,variableRefresh_));
+    }else lastNamedSyncQpc_=0;
+    if(variableRefresh_){
+        if(lastNamedSyncQpc_){
+            const double ms=(lastNamedSyncQpc_-newestQpc)*1000./frequency;
+            if(ms>=0&&ms<1000&&displayLatencyMs_.size()<4096)displayLatencyMs_.push_back(ms);
+        }
+        return;
+    }
     const double period=refreshQpc_>0?refreshQpc_:displayRefreshHz_>=1?frequency/displayRefreshHz_:0;
     if(period<=0||stats.SyncRefreshCount<stats.PresentRefreshCount||stats.SyncRefreshCount-stats.PresentRefreshCount>16)return;
     const double scanout=double(stats.SyncQPCTime.QuadPart)-double(stats.SyncRefreshCount-stats.PresentRefreshCount)*period;
@@ -561,14 +660,6 @@ void PresentSink::sampleDisplayLatency(){
     // and it is skipped; dating it through the bound reported a 60 fps frame
     // on a 320 Hz panel, shown ~5 ms after its Present, as ~19 ms (31 ms) when
     // the statistics trailed by one (two) presents (2026-10-14).
-    double newestQpc=0;
-    for(const auto& pending:pendingPresents_)if(pending.qpc&&pending.id==stats.PresentCount)newestQpc=double(pending.qpc);
-    if(newestQpc>0){
-        ++namedPresents_;
-        if(log::verboseFrameLogs())log::info("display-observation",std::format(
-            "presentId={} presentRefresh={} syncRefresh={} syncQpc={}",stats.PresentCount,
-            stats.PresentRefreshCount,stats.SyncRefreshCount,stats.SyncQPCTime.QuadPart));
-    }
     for(const auto& pending:pendingPresents_){
         if(!pending.qpc||pending.id>stats.PresentCount||(previous&&pending.id<=previous)||stats.PresentCount-pending.id>=pendingPresents_.size())continue;
         if(pending.replaceable&&pending.id!=stats.PresentCount)continue;
@@ -581,15 +672,21 @@ void PresentSink::sampleDisplayLatency(){
 PresentSink::RefreshGrid PresentSink::refreshGrid()const{
     static const double frequency=[]{LARGE_INTEGER f{};QueryPerformanceFrequency(&f);return double(f.QuadPart);}();
     RefreshGrid grid;
+    if(variableRefresh_)return grid;
     const double period=refreshQpc_>0?refreshQpc_:displayRefreshHz_>=1?frequency/displayRefreshHz_:0;
     if(!lastSyncQpc_||period<=0)return grid;
     grid.lastVblank100ns=int64_t(double(lastSyncQpc_)*1e7/frequency);grid.period100ns=period*1e7/frequency;grid.latch100ns=latchMs_*10000;
+    grid.stable=stableRefreshSamples_>=4;
     return grid;
 }
 PresentSink::DisplayLatencySummary PresentSink::takeDisplayLatency(){
     DisplayLatencySummary summary;
     summary.namedPresentIds=namedPresents_;namedPresents_=0;
     summary.replacedAtLeast=replacedPresents_;replacedPresents_=0;
+    summary.namedIntervals=namedIntervals_;namedIntervals_=0;
+    summary.minNamedIntervalMs=minNamedIntervalMs_;
+    summary.maxNamedIntervalMs=maxNamedIntervalMs_;
+    minNamedIntervalMs_=maxNamedIntervalMs_=-1;
     auto& values=displayLatencyMs_;
     if(!values.empty()){
         std::sort(values.begin(),values.end());
@@ -635,6 +732,8 @@ bool PresentSink::configurePacing(bool enabled,bool vsync,bool tearing){
     return SUCCEEDED(hr);
 }
 bool PresentSink::waitPresentationReady(unsigned ms){
+    // Occluded output still supplies frames to the recorder and replay buffer.
+    if(probeOcclusion())return true;
     if(!pacing_||!latencyHandle_||capacityAcquired_)return true;
     if(testCapacityHoldUntil_&&GetTickCount64()<testCapacityHoldUntil_){if(ms)Sleep(ms);return false;}
     const auto result=WaitForSingleObject(latencyHandle_,ms);
@@ -647,8 +746,16 @@ void PresentSink::recoverPresentationCapacity(){
     if(waitPresentationReady(0))return;
     UINT submitted=0;
     DXGI_FRAME_STATISTICS stats{};
-    if(swapChain_->GetLastPresentCount(&submitted)!=S_OK||
-       swapChain_->GetFrameStatistics(&stats)!=S_OK||submitted==0||submitted!=stats.PresentCount)return;
+    if(!swapChain_||!latencyHandle_)return;
+    const auto submittedStatus=swapChain_->GetLastPresentCount(&submitted);
+    const auto statisticsStatus=swapChain_->GetFrameStatistics(&stats);
+    if(submittedStatus!=S_OK||statisticsStatus!=S_OK||submitted==0||submitted!=stats.PresentCount){
+        const auto test=swapChain_->Present(0,DXGI_PRESENT_TEST);
+        if(test==DXGI_STATUS_OCCLUDED){updateOcclusion(true);return;}
+        if(test!=S_OK||statisticsStatus!=DXGI_ERROR_FRAME_STATISTICS_DISJOINT)return;
+        resetDisplayStatistics();
+        ++visibilityGeneration_;
+    }
     // Consume a count that arrived during the queries so this allowance does not duplicate it.
     if(WaitForSingleObject(latencyHandle_,0)==WAIT_FAILED)return;
     capacityAcquired_=true;
@@ -657,23 +764,17 @@ void PresentSink::recoverPresentationCapacity(){
 
 bool PresentSink::waitForQueueIdle()
 {
-    if (queue_ == nullptr || device_ == nullptr) return true;
-    ComPtr<ID3D12Fence> idleFence;
-    if (FAILED(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&idleFence)))) return false;
-    HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (ev == nullptr) return false;
-    bool completed=false;
-    const HRESULT signal = queue_->Signal(idleFence.Get(), 1);
-    const HRESULT wait = SUCCEEDED(signal) ? idleFence->SetEventOnCompletion(1, ev) : signal;
-    if (SUCCEEDED(wait)) {
-        const DWORD result = WaitForSingleObject(ev, 5000);
-        completed=result==WAIT_OBJECT_0;
-        if (result != WAIT_OBJECT_0) log::warn("present", std::format("queue idle wait result={}", result));
-    } else {
-        log::warn("present", std::format("queue idle setup failed hr=0x{:X}", static_cast<unsigned>(wait)));
-    }
-    CloseHandle(ev);
-    return completed;
+    if (!resizeFence_ && FAILED(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&resizeFence_))))
+        return false;
+    if (!resizeEvent_) resizeEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!resizeEvent_) return false;
+    const auto completed = resizeFence_->GetCompletedValue();
+    if (completed == UINT64_MAX || completed < resizeMarker_) return false;
+    const auto marker = resizeMarker_ + 1;
+    if (FAILED(queue_->Signal(resizeFence_.Get(), marker))) return false;
+    resizeMarker_ = marker;
+    return SUCCEEDED(resizeFence_->SetEventOnCompletion(marker, resizeEvent_)) &&
+        detail::waitForFenceEvent(device_, resizeFence_.Get(), resizeEvent_, marker, 100) == WAIT_OBJECT_0;
 }
 
 bool PresentSink::resizeDue() const
@@ -693,7 +794,11 @@ void PresentSink::resize(uint32_t width, uint32_t height)
     const UINT flags = swapChainFlags_;
     // DXGI spec compliance before ResizeBuffers: wait for outstanding GPU
     // work on the presenting queue, then release ALL back-buffer references.
-    if (!waitForQueueIdle()) return;
+    if (!waitForQueueIdle()) {
+        ++resizeFailures_;
+        lastResizeFailureMs_ = GetTickCount64();
+        return;
+    }
     trace.mark("queueIdle");
     for (auto& b : backBuffers_) b.Reset();
     trace.mark("releaseBuffers");
@@ -730,6 +835,7 @@ void PresentSink::shutdown()
 {
     if(latencyHandle_){CloseHandle(latencyHandle_);latencyHandle_=nullptr;}
     pacing_=false;capacityAcquired_=false;
+    occluded_=windowHidden_=windowWasVisible_=false;nextVisibilityProbeMs_=0;
     // Dependency order (s10, proven by the 0x87D matrix): backbuffers ->
     // swapchain -> window -> factory. The window must OUTLIVE the swapchain:
     // with the D3D12 debug layer active, releasing a flip swapchain whose
@@ -738,7 +844,10 @@ void PresentSink::shutdown()
     // must also be released BEFORE the D3D12 queue it presents on.
     if (shutdownCalled_) return; // second call (destructor) has nothing left
     shutdownCalled_ = true;
-    waitForQueueIdle();
+    detail::drainForRelease(device_,queue_);
+    resizeFence_.Reset();
+    if (resizeEvent_) { CloseHandle(resizeEvent_); resizeEvent_ = nullptr; }
+    resizeMarker_ = 0;
     log::info("present", "sink-shutdown: sub-step backbuffers-release");
     for (auto& b : backBuffers_) b.Reset();
     log::info("present", "sink-shutdown: sub-step swapchain-release");

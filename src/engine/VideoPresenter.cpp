@@ -155,14 +155,22 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     auto* fence=presentationFence_?presentationFence_.Get():ctx.fence();
     const auto presentStart=std::chrono::steady_clock::now();
     const auto slotWaitStart=ring.cpuWaitMilliseconds();
-    RECT rc{};GetClientRect(window_,&rc);if(rc.right<1||rc.bottom<1)return true;
+    RECT rc{};
+    if(!GetClientRect(window_,&rc))return true;
+    const bool drawable=rc.right>0&&rc.bottom>0;
+    if(!drawable){
+        if(!capture_||!capture_->receivesLiveFrames())return true;
+        // Minimized windows can have an empty client area while recording continues.
+        rc.right=LONG(sink_.bufferWidth());rc.bottom=LONG(sink_.bufferHeight());
+        if(rc.right<1||rc.bottom<1)return false;
+    }
     const auto now=std::chrono::steady_clock::now();
     bool resized=false;
     // The UI marks the top-level window (DisplayEventFilter); tests mark window_.
     const HWND root=GetAncestor(window_,GA_ROOT);
     const auto windowMark=[&](const wchar_t* name){const HANDLE own=GetPropW(window_,name);return own||!root?own:GetPropW(root,name);};
     const auto deferUntil=uint64_t(uintptr_t(windowMark(L"FrameDoubler.ResizeDeferUntil")));
-    if(viewWidth_!=unsigned(rc.right)||viewHeight_!=unsigned(rc.bottom)){
+    if(drawable&&(viewWidth_!=unsigned(rc.right)||viewHeight_!=unsigned(rc.bottom))){
         if(temporarySurface_)SetWindowPos(temporarySurface_,nullptr,0,0,rc.right,rc.bottom,
                                          SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         // 进出全屏 or a resized window during VRR presentation: VRR may start
@@ -174,7 +182,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     // The UI keeps pumping messages during the native move loop. Retain and
     // stretch current buffers there instead of repeatedly draining the GPU
     // and rebuilding provider resources at monitor/DPI boundaries.
-    const bool windowChanging=windowMark(L"FrameDoubler.InteractiveMove")!=nullptr;
+    const bool windowChanging=!drawable||windowMark(L"FrameDoubler.InteractiveMove")!=nullptr;
     view=filmPixelAlignedView(window_,rc.right,rc.bottom,graph.workWidth(),graph.workHeight(),view);
     auto hdrBaseline=graph.hdrCurve();
     const auto& metadataBaseline=graph.hdrMetadata();
@@ -283,13 +291,16 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     }
     retainedFrame_.reset(); // A failed present never seeds an idle cache.
     if(!windowChanging&&(targetWidth!=sink_.width()||targetHeight!=sink_.height())&&GetTickCount64()>=deferUntil&&now-lastResize_>=std::chrono::milliseconds(100)&&sink_.resizeDue()) {
-        resized=true;
-        if(!ring.drainQueue())return false;sink_.resize(targetWidth,targetHeight);
+        sink_.resize(targetWidth,targetHeight);
         // A capture hook may temporarily retain a DXGI buffer. Keep the old
         // valid buffers and let DXGI scale them until a later resize succeeds.
         if(!sink_.currentBackBuffer()||FAILED(ctx.device()->GetDeviceRemovedReason()))return false;
-        if(!refresh(ctx.device()))return false;lastResize_=now;
-        metadataDirty_=true;
+        resized=sink_.width()==targetWidth&&sink_.height()==targetHeight;
+        lastResize_=now;
+        if(resized){
+            if(!refresh(ctx.device()))return false;
+            metadataDirty_=true;
+        }
     }
     applyHdrMetadata(graph,hdrMetadata,effective,identity);
     const auto resizeEnd=std::chrono::steady_clock::now();
@@ -539,6 +550,9 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         const bool fixedScanout=scanout.namedPresentIds>0&&!vrrActive&&
             (scanout.compositionMode==1||scanout.compositionMode==2);
         if(scanout.samples||scanout.compositionMode>=0)framedoubler::log::info("display-latency",std::format("presentToScanoutP50Ms={:.3f} presentToScanoutP95Ms={:.3f} presentToScanoutMaxMs={:.3f} samples={} replacedAtLeast={} namedPresentIds={} fixedScanout={} compositionMode={} refreshHz={:.3f} vrrCapable={} vrrActive={} (DXGI names sampled presents; the display FPS and frame times between them are unavailable here)",scanout.p50Ms,scanout.p95Ms,scanout.maxMs,scanout.samples,scanout.replacedAtLeast,scanout.namedPresentIds,fixedScanout?"observed":"unavailable",scanout.compositionMode,sink_.displayRefreshHz(),vrrCapable,vrrActive));
+        if(vrrActive&&scanout.namedPresentIds)framedoubler::log::info("display-vrr-samples",std::format(
+            "namedPresentIds={} consecutiveDatedIntervals={} minMs={:.3f} maxMs={:.3f}",
+            scanout.namedPresentIds,scanout.namedIntervals,scanout.minNamedIntervalMs,scanout.maxNamedIntervalMs));
         const double sampleSeconds = scanoutSampleAt_.time_since_epoch().count() > 0
             ? std::chrono::duration<double>(presentEnd - scanoutSampleAt_).count() : 0;
         scanoutSampleAt_ = presentEnd;
@@ -561,7 +575,9 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
             ms(presentEnd-dxgiStart),slow,identity.sourceFrameId,identity.epoch,"DXGI",resized,
             ms(resizeEnd-presentStart),ms(beginEnd-resizeEnd),ms(dxgiStart-beginEnd),timing.beforeMs,timing.callMs,timing.bufferMs,timing.afterMs,unsigned(timing.result)));
     }
-    if(presented)retainedFrame_=retained;return presented;
+    if(presented&&!sink_.occluded())retainedFrame_=retained;
+    else retainedFrame_.reset();
+    return presented;
 }
 bool VideoPresenter::readPresentedFrameForTest(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& ring,sink::RgbaImage& image){
     if(presentationQueue_&&!presentationRing_.drainQueue())return false;
@@ -646,9 +662,9 @@ void VideoPresenter::close(){
     hdrPeakInfo_={};
     refreshMonitor_=nullptr;refreshHz_=0;vrr_={};refreshQueried_=false;vrrSync_=false;displayStateSerial_=0;vrrConfirmAt_.reset();
     
+    if(presentationRing_.initialized())presentationRing_.drainForRelease();
     retainedFrame_.reset();
     reflex_.close();reflexFrame_=reflexInputFrame_=0;
-    if(presentationRing_.initialized())presentationRing_.drainQueue();
     subtitleCompositor_.reset();
     captureSubtitleCompositor_.reset();
     subtitleCaptureViews_.Reset();
@@ -689,6 +705,7 @@ void VideoPresenter::applyDisplayState(const DisplayState& state){
     refreshHz_=hz;sink_.setDisplayRefreshHz(hz);
     if(!(vrr==vrr_)||!refreshQueried_)framedoubler::log::info("display-vrr",std::format("level={} known={} monitorSupportsVrr={} currentlyCapable={} trueGsync={} capsKnown={} possible={} requested={} active={} displayInVrrMode={} indicator={} simulated={} driver={} status={} refreshHz={:.3f} (NVIDIA G-SYNC / G-SYNC Compatible or AMD FreeSync state of the window's monitor; read-only monitor query, per-application setup is a separate explicit action)",gfx::vrrLevel(vrr),vrr.known,vrr.supportsVrr,vrr.currentlyCapable,vrr.trueGsync,vrr.capsKnown,vrr.possible,vrr.requested,vrr.enabled,vrr.inVrrMode,vrr.indicator,vrr.simulated,vrr.amd?"amd":"nvidia",vrr.status,hz));
     vrr_=vrr;refreshQueried_=true;displayStateSerial_=state.serial;
+    sink_.setVariableRefresh(vrrSync_||vrr_.enabled||vrr_.inVrrMode);
 }
 double VideoPresenter::displayRefreshHz(){
     if(!window_)return 0;
@@ -699,6 +716,7 @@ double VideoPresenter::displayRefreshHz(){
         // Never apply the previous monitor's VRR/cap to a moved window; its own
         // stored state (an earlier visit) applies at once when there is one.
         refreshMonitor_=monitor;refreshHz_=0;vrr_={};refreshQueried_=false;displayStateSerial_=0;reason="monitor-change";
+        sink_.setDisplayRefreshHz(0);
         tearingDetector_.resetWindow();scanoutSampleAt_={};displayCompositionMode_=-1;
     }
     if(const auto generation=displayStates_->generation();generation!=displayGeneration_){displayGeneration_=generation;reason="display-change";}
@@ -763,6 +781,7 @@ PresentationSettings VideoPresenter::configurePresentation(gfx::D3D12DeviceConte
     displayRefreshHz();
     const bool wasVrrSync=vrrSync_;
     vrrSync_=vrrSyncWanted(requested,vrr_);
+    sink_.setVariableRefresh(vrrSync_||vrr_.enabled||vrr_.inVrrMode);
     // VRR presentation just started: ask the driver once more whether it runs.
     if(vrrSync_&&!wasVrrSync)vrrConfirmAt_=std::chrono::steady_clock::now()+std::chrono::seconds(3);
     if(vrrSync_){requested.display=DisplaySync::Vsync;effective.display=DisplaySync::Vsync;}

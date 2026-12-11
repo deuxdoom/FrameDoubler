@@ -28,6 +28,7 @@ public:
     };
     virtual ~PresentCapture()=default;
     virtual bool needsFrame() const {return false;}
+    virtual bool receivesLiveFrames() const {return needsFrame();}
     virtual bool wantsSubtitleTexture() const {return false;}
     // true: commands were recorded into `list`; submitted() or discarded() follows.
     virtual bool record(ID3D12GraphicsCommandList* list,const Frame& frame)=0;
@@ -43,6 +44,7 @@ class PresentCaptureFanout final : public PresentCapture {
 public:
     PresentCaptureFanout(PresentCapture& first,PresentCapture& second):first_(first),second_(second){}
     bool needsFrame()const override{return first_.needsFrame()||second_.needsFrame();}
+    bool receivesLiveFrames()const override{return first_.receivesLiveFrames()||second_.receivesLiveFrames();}
     bool wantsSubtitleTexture()const override{return first_.wantsSubtitleTexture()||second_.wantsSubtitleTexture();}
     bool record(ID3D12GraphicsCommandList* list,const Frame& frame) override {
         const bool a=first_.record(list,frame);
