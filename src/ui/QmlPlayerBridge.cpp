@@ -537,13 +537,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const bool on = p.value(QStringLiteral("hudLock")).toBool();
             if (s.hudLock != on) { s.hudLock = on; changed = true; }
         }
-        if(p.contains(QStringLiteral("hudProtect"))){
-            const int mode=p.value(QStringLiteral("hudProtect"),-1).toInt();
-            if(mode>=0&&mode<=int(engine::HudProtectMode::Regions)&&int(s.hudProtect)!=mode){
-                s.hudProtect=engine::HudProtectMode(mode);
-                changed=true;
-            }
-        }
+        if(restoreHudProtectPreferences(s))changed=true;
         if (p.contains(QStringLiteral("dynamicHud"))) {
             const bool on = p.value(QStringLiteral("dynamicHud")).toBool();
             if (s.dynamicHud != on) { s.dynamicHud = on; changed = true; }

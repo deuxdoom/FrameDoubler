@@ -257,10 +257,10 @@ void QmlPlayerBridge::setHudLock(bool value) {
 }
 int QmlPlayerBridge::hudProtect() const { return int(settings().hudProtect); }
 void QmlPlayerBridge::setHudProtect(int value) {
-    if(value<0||value>int(engine::HudProtectMode::Regions))return;
+    if(value<0||value>int(engine::HudProtectMode::Manual))return;
     auto s=settings();
     const auto mode=engine::HudProtectMode(value);
-    if(s.hudProtect==mode)return;
+    if(s.hudProtect==mode||(mode==engine::HudProtectMode::Manual&&!s.manualHud.enabled))return;
     s.hudProtect=mode;
     if(!impl_->commit(std::move(s))){emit settingsChanged();return;}
     impl_->prefs[QStringLiteral("hudProtect")]=value;

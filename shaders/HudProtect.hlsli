@@ -7,7 +7,7 @@ cbuffer HudProtectConstants : register(b0) {
     uint resetHistory, outputMode; // 0 sRGB, 1 scRGB, 2 PQ
     float4 hudRegions[5];          // left > right encodes an ellipse
     uint readDenseFlow;
-    uint reserved;
+    float manualFeather;
 };
 static const uint HudDensity = 0;
 static const uint HudCore = 1;

@@ -747,22 +747,22 @@
   "pl": "Zachowuje oryginalne liczniki i paski stanu w stałych ramkach · Eksperymentalne · Domyślnie wyłączone",
   "ru": "Сохраняет счётчики и полосы состояния в рамках как в оригинале · Экспериментально · По умолчанию выкл."
  },
- "先从补帧输入去掉准心，再贴回增强后的准心。动态准心或第三人称游戏可在剔除面板画紧一点的框。": {
-  "ko": "프레임 생성 전에 조준점을 빼고 생성 후 다시 넣어 번짐을 막습니다.",
-  "en": "Takes the crosshair out before frame generation and puts it back after, so it does not smear.",
-  "zh-CN": "补帧前去掉准心、补帧后贴回，避免拖影。",
-  "zh-TW": "補幀前去掉準心、補幀後貼回，避免拖影。",
-  "ja": "フレーム生成の前に照準を外し、後で戻してにじみを防ぎます。",
-  "nl": "Haalt het vizier vóór framegeneratie weg en zet het erna terug, zodat het niet uitveegt.",
-  "de": "Entfernt das Fadenkreuz vor der Frame-Generation und setzt es danach wieder ein.",
-  "es": "Quita la mira antes de generar fotogramas y la repone después para que no se emborrone.",
-  "fr": "Retire le viseur avant la génération d’images et le remet après pour éviter les bavures.",
-  "it": "Toglie il mirino prima della generazione e lo rimette dopo, così non sbava.",
-  "pt-BR": "Remove a mira antes de gerar quadros e a recoloca depois para não borrar.",
-  "tr": "Nişangahı kare üretiminden önce çıkarıp sonra geri koyar, böylece bulaşmaz.",
-  "ar": "يزيل علامة التصويب قبل توليد الإطارات ويعيدها بعده لمنع التلطخ.",
-  "pl": "Usuwa celownik przed generowaniem klatek i przywraca po nim, by się nie rozmazywał.",
-  "ru": "Убирает прицел перед генерацией кадров и возвращает после, чтобы не размазывался."
+ "自动保护中央准心，也可手动指定最多 4 个补帧保护区域。": {
+  "zh-CN": "自动保护中央准心，也可手动指定最多 4 个补帧保护区域。",
+  "zh-TW": "自動保護中央準心，也可手動指定最多 4 個補幀保護區域。",
+  "en": "Protect the center crosshair automatically or mark up to four areas for frame generation.",
+  "ja": "中央の照準を自動保護するか、フレーム生成用の保護領域を最大4つ指定できます。",
+  "ko": "중앙 조준점을 자동 보호하거나 프레임 생성 보호 영역을 최대 4개 지정합니다.",
+  "nl": "Bescherm het middelste vizier automatisch of markeer maximaal vier gebieden voor framegeneratie.",
+  "de": "Schützt das mittige Fadenkreuz automatisch oder bis zu vier manuell markierte Bereiche bei der Frame-Generierung.",
+  "es": "Protege la mira central automáticamente o marca hasta cuatro zonas para la generación de fotogramas.",
+  "fr": "Protège automatiquement le viseur central ou jusqu’à quatre zones définies pour la génération d’images.",
+  "it": "Protegge automaticamente il mirino centrale o fino a quattro aree indicate per la generazione dei fotogrammi.",
+  "pt-BR": "Protege a mira central automaticamente ou até quatro áreas marcadas para geração de quadros.",
+  "tr": "Ortadaki nişangâhı otomatik korur veya kare üretimi için işaretlenen en fazla dört alanı korur.",
+  "ar": "يحمي علامة التصويب في الوسط تلقائيًا أو يحمي ما يصل إلى أربع مناطق تحددها لتوليد الإطارات.",
+  "pl": "Automatycznie chroni środkowy celownik lub do czterech wskazanych obszarów podczas generowania klatek.",
+  "ru": "Автоматически защищает прицел в центре или до четырёх отмеченных областей при генерации кадров."
  },
  "选中区域后可拖动位置；红框不会写入录制或导出": {
   "ko": "영역을 끌어 옮길 수 있습니다. 빨간 테두리는 녹화되지 않습니다.",

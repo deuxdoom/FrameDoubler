@@ -21,12 +21,12 @@
 
 namespace framedoubler::ui {
 
-// --- "Exclude all effects" regions (game presets, HUD dialog) --------------------
-bool QmlPlayerBridge::fdSetExclusionRegions(const QVariantList& regions, double feather) {
-    std::array<engine::ProtectionRect, 4> rects{};
+namespace {
+engine::ProtectionSettings hudRegionSettings(const QVariantList& regions,float feather) {
+    engine::ProtectionSettings result{false,feather};
     size_t count = 0;
     for (const auto& item : regions) {
-        if (count >= rects.size()) break;
+        if (count >= result.regions.size()) break;
         const auto r = item.toMap();
         const auto num = [&](const char* key) {
             const double v = r.value(key).toDouble();
@@ -35,19 +35,68 @@ bool QmlPlayerBridge::fdSetExclusionRegions(const QVariantList& regions, double 
         engine::ProtectionRect q{std::min(num("left"), num("right")), std::min(num("top"), num("bottom")),
                                  std::max(num("left"), num("right")), std::max(num("top"), num("bottom")), r.value("ellipse").toBool()};
         if (q.right - q.left < 0.005f || q.bottom - q.top < 0.005f) continue;
-        rects[count++] = q;
+        result.regions[count++] = q;
     }
-    const float px = float(std::isfinite(feather) ? std::clamp(feather, 0.0, 64.0) : 8.0);
-    if (count == 0 && !impl_->chain.firstOf(engine::EffectType::Exclusion)) return true;  // nothing to turn off
+    result.enabled=count>0;
+    return result;
+}
+
+QVariantList packHudRegions(const engine::ProtectionSettings& protection) {
+    QVariantList regions;
+    for(const auto& rect:protection.regions){
+        if(rect.empty())continue;
+        regions.append(QVariantMap{{"left",rect.left},{"top",rect.top},{"right",rect.right},{"bottom",rect.bottom},
+                                    {"ellipse",rect.ellipse}});
+    }
+    return regions;
+}
+}
+
+bool QmlPlayerBridge::fdSetExclusionRegions(const QVariantList& regions, double feather) {
+    const auto protection=hudRegionSettings(regions,float(std::isfinite(feather)?std::clamp(feather,0.0,64.0):8.0));
+    if(!protection.enabled&&!impl_->chain.firstOf(engine::EffectType::Exclusion))return true;
     const bool ok = editProtection([&](engine::ChainNode& node) {
-        node.protection.regions = rects;
-        node.protection.featherPixels = px;
-        node.protection.enabled = count > 0;
-        node.enabled = count > 0;
+        node.protection=protection;
+        node.enabled=protection.enabled;
         return true;
     }, true);
-    framedoubler::log::info("push-presets", std::format("exclusion regions={} feather={:.1f} accepted={}", count, px, ok));
+    const auto count=std::ranges::count_if(protection.regions,[](const auto& rect){return !rect.empty();});
+    framedoubler::log::info("push-presets", std::format("exclusion regions={} feather={:.1f} accepted={}", count, protection.featherPixels, ok));
     return ok;
+}
+
+QVariantList QmlPlayerBridge::fdHudProtectRegions() const {
+    const auto s=settings();
+    const auto* legacy=impl_->chain.firstOf(engine::EffectType::Exclusion);
+    const auto& regions=s.hudProtect==engine::HudProtectMode::Regions&&legacy?legacy->protection:s.manualHud;
+    return packHudRegions(regions);
+}
+
+bool QmlPlayerBridge::fdSetHudProtectRegions(const QVariantList& regions) {
+    auto s=settings();
+    const auto protection=hudRegionSettings(regions,0);
+    s.manualHud=protection;
+    s.hudProtect=protection.enabled?engine::HudProtectMode::Manual:engine::HudProtectMode::Off;
+    const int mode=int(s.hudProtect);
+    if(!impl_->commit(std::move(s)))return false;
+    impl_->prefs[QStringLiteral("hudProtect")]=mode;
+    impl_->prefs[QStringLiteral("hudProtectRegions")]=packHudRegions(protection);
+    if(!impl_->savePrefs())log::warn("ui-prefs","manual HUD protection not saved");
+    emit settingsChanged();
+    return true;
+}
+
+bool QmlPlayerBridge::restoreHudProtectPreferences(engine::EnhancementSettings& settings) const {
+    const auto& prefs=impl_->prefs;
+    const int mode=prefs.value(QStringLiteral("hudProtect"),-1).toInt();
+    if(mode<0||mode>int(engine::HudProtectMode::Manual))return false;
+    const auto protection=hudRegionSettings(prefs.value(QStringLiteral("hudProtectRegions")).toList(),0);
+    const auto restored=mode==int(engine::HudProtectMode::Manual)&&!protection.enabled?
+        engine::HudProtectMode::Off:engine::HudProtectMode(mode);
+    if(settings.hudProtect==restored&&settings.manualHud==protection)return false;
+    settings.hudProtect=restored;
+    settings.manualHud=protection;
+    return true;
 }
 
 // --- sharing a game preset as text ----------------------------------------------

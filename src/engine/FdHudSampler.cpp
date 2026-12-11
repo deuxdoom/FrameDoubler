@@ -28,7 +28,7 @@ bool layoutOf(DXGI_FORMAT format, hud::PixelLayout& layout) {
 void FdHudSampler::start(uint32_t samples, uint32_t intervalMs) {
     std::lock_guard lock(m_);
     running_ = true; done_ = false; failed_ = false; error_.clear();
-    target_ = std::clamp<uint32_t>(samples, uint32_t(hud::kMinFrames), 32);
+    target_ = samples==1?1:std::clamp<uint32_t>(samples, uint32_t(hud::kMinFrames), 32);
     intervalMs_ = std::clamp<uint32_t>(intervalMs, 50, 5000);
     nextDue_ = {};
     frames_.clear(); preview_.clear(); detection_ = {};
@@ -107,7 +107,7 @@ void FdHudSampler::discarded() {
 }
 
 void FdHudSampler::finishLocked() {
-    detection_ = hud::detect(frames_);
+    if(target_>1)detection_ = hud::detect(frames_);
     running_ = false; done_ = true;
     frames_.clear();
     // Nothing is in flight now: give the readback memory (up to 66 MB at 4K FP16) and the device back.

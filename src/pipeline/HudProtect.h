@@ -18,7 +18,7 @@ public:
     using Counters=std::array<uint32_t,countersPerRegion*regionCount>;
     bool initialize(ID3D12Device* device,DXGI_FORMAT format,uint32_t width,uint32_t height,
                     unsigned outputMode,const engine::HudProtectRegions& regions,
-                    bool externalMotion,unsigned generatedCount);
+                    bool externalMotion,unsigned generatedCount,float manualFeather=-1);
     void createViews(ID3D12Device* device,DescriptorStager& stager,
                      ID3D12Resource* const (&real)[2],ID3D12Resource* const* generated,ID3D12Resource* denseFlow);
     void prepare(ID3D12GraphicsCommandList* list,StateTracker& tracker,diagnostics::GpuTimer& timer,
@@ -59,6 +59,7 @@ private:
     D3D12_BOX bounds_{};
     std::array<float,regionCount> densityLimits_{};
     unsigned generatedCount_=0;
+    bool manual_=false;
     Constants constants_{};
     ID3D12Resource* real_[2]{};
     ID3D12Resource* denseFlow_=nullptr;

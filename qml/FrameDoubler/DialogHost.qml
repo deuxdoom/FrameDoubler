@@ -139,6 +139,7 @@ Item {
     LazyDialog { id: helpLoader; lazyKey: "help"; sourceComponent: Component { FdHelpDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "games"; sourceComponent: Component { FdGamePresetsDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "hud"; sourceComponent: Component { FdHudDialog { dialogHost: host } } }
+    LazyDialog { lazyKey: "hud-manual"; sourceComponent: Component { FdHudDialog { dialogHost: host; manualProtection: true } } }
     LazyDialog { lazyKey: "capturetools"; sourceComponent: Component { FdCaptureToolsDialog { dialogHost: host } } }
     FdOptimizeDialog { dialogHost: host }
     LazyDialog { lazyKey: "diagnose"; sourceComponent: Component { FdDiagnoseDialog { dialogHost: host } } }

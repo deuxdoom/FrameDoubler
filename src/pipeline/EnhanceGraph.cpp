@@ -799,7 +799,7 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     if(desc.additionalColorCount>desc.additionalColors.size()||!desc.color.validate().empty())return false;
     for(unsigned i=0;i<desc.additionalColorCount;++i)if(!desc.additionalColors[i].validate().empty())return false;
     if(!desc.protection.validate().empty())return false;
-    if(desc.hudProtect>engine::HudProtectMode::Regions)return false;
+    if(desc.hudProtect>engine::HudProtectMode::Manual||!desc.manualHud.validate().empty())return false;
     if(const auto error=desc.exclusion.validate();!error.empty()){
         log::error("exclusion",error);return false;
     }
@@ -972,10 +972,13 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     const auto protectRegions=engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion);
     const auto hudBounds=HudProtect::regionBounds(workW_,workH_,protectRegions);
     const bool hasHud=fgEnabled_&&hudBounds.right>hudBounds.left;
-    const uint64_t hudBytes=hasHud?
+    const auto manualBounds=HudProtect::regionBounds(workW_,workH_,engine::manualHudRegions(desc_.manualHud));
+    const uint64_t manualBytes=fgEnabled_?
+        uint64_t(manualBounds.right-manualBounds.left)*(manualBounds.bottom-manualBounds.top)*outputBytes:0;
+    const uint64_t hudBytes=manualBytes+(hasHud?
         uint64_t(workW_)*workH_*(2*outputBytes+(desc_.fgUsesFlow()?4u:0u))+
         uint64_t(hudBounds.right-hudBounds.left)*(hudBounds.bottom-hudBounds.top)*
-            (18u+outputBytes):0;
+            (18u+outputBytes):0);
     const auto spatialBytes = [&](uint32_t quality, Extent input, Extent output) -> uint64_t {
         if (!srEnabled_) return 0;
         if (quality == engine::kVideoSrNis) {
@@ -1651,18 +1654,18 @@ bool EnhanceGraph::initSpatialSr()
 // frame generation as it was and reports state 2.
 bool EnhanceGraph::initHudProtect() {
     hudProtect_.reset();
+    manualHud_.reset();
     if(!fgEnabled_)return true;
-    const auto regions=engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion);
-    if(HudProtect::regionBounds(workW_,workH_,regions).right==0)return true;
-    auto pass=std::make_unique<HudProtect>();
-    if(!pass->initialize(context_.device(),outputFormat(),workW_,workH_,
-                         hdr10Output()?2u:desc_.hdrOutput?1u:0u,regions,desc_.fgUsesFlow(),
-                         kGeneratedPoolSlots)){
-        log::error("hud-protect","could not allocate HUD protection passes");
+    const auto init=[&](auto& pass,const auto& regions,bool flow,float feather){
+        if(HudProtect::regionBounds(workW_,workH_,regions).right==0)return true;
+        pass=std::make_unique<HudProtect>();
+        if(pass->initialize(context_.device(),outputFormat(),workW_,workH_,hdr10Output()?2u:desc_.hdrOutput?1u:0u,
+                            regions,flow,kGeneratedPoolSlots,feather))return true;
+        log::error("hud-protect","could not allocate HUD protection pass");
         return false;
-    }
-    hudProtect_=std::move(pass);
-    return true;
+    };
+    return init(hudProtect_,engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion),desc_.fgUsesFlow(),-1)&&
+           init(manualHud_,engine::manualHudRegions(desc_.manualHud),false,desc_.manualHud.featherPixels);
 }
 
 ID3D12Resource* EnhanceGraph::fgInput(unsigned slot) const {
@@ -1680,10 +1683,12 @@ ID3D12Resource* EnhanceGraph::hudProtectionCounters(unsigned slot) const {
 
 void EnhanceGraph::composeHudProtect(ID3D12GraphicsCommandList* list,unsigned slot,unsigned parity,
                                      unsigned subframe,unsigned multiplier) {
-    if(!hudProtect_)return;
+    if(!hudProtect_&&!manualHud_)return;
     const auto stage=GpuStage(unsigned(GpuStage::HudCompose1)+subframe-1);
     gpuTimer_.mark(list,stage);
-    hudProtect_->compose(list,tracker_,slot,genFrame_[slot].Get(),parity,subframe*2<=multiplier?1-parity:parity);
+    auto* generated=genFrame_[slot].Get();
+    if(hudProtect_)hudProtect_->compose(list,tracker_,slot,generated,parity,subframe*2<=multiplier?1-parity:parity);
+    if(manualHud_)manualHud_->compose(list,tracker_,slot,generated,0,1-parity);
     gpuTimer_.mark(list,stage,true);
 }
 
@@ -2507,13 +2512,14 @@ bool EnhanceGraph::createViews()
 {
     bindSignedHdrRestore(firstSrHdrRestore_,srStageInput(),firstSrLinear_.Get());
     bindSignedHdrRestore(srHdrRestore_,desc_.dualSr?srPrescaled_.Get():srStageInput(),workRgba_.Get());
-    if(hudLock_||hudProtect_||crosshair_||fgAntiFlicker_){
+    if(hudLock_||hudProtect_||manualHud_||crosshair_||fgAntiFlicker_){
         ID3D12Resource* const real[2]={videoFrame_[0].Get(),videoFrame_[1].Get()};
         std::array<ID3D12Resource*,kGeneratedPoolSlots> generated{};
         for(size_t i=0;i<kGeneratedPoolSlots;++i)generated[i]=genFrame_[i].Get();
         if(hudLock_)hudLock_->createViews(context_.device(),stager_,real,generated.data(),unsigned(generated.size()));
         if(hudProtect_)hudProtect_->createViews(context_.device(),stager_,real,generated.data(),
             desc_.fgUsesFlow()?(flowRefine_?fgBaseFlow_.Get():baseFlow_.Get()):nullptr);
+        if(manualHud_)manualHud_->createViews(context_.device(),stager_,real,generated.data(),nullptr);
         if(crosshair_){
             ID3D12Resource* const base[2]={hudProtect_?hudProtect_->input(0):real[0],hudProtect_?hudProtect_->input(1):real[1]};
             crosshair_->createViews(context_.device(),stager_,real,base,generated.data(),unsigned(generated.size()));
@@ -4448,7 +4454,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         cpuTrace.mark("fgPrepare");
         if(previewCheckpoint&&!reset)previewCheckpoint();
         if(!fgBackend_->evaluate(flist,ngxParams_,fe,st)){failedBackend_=engine::FailedBackend::Fg;return false;}
-        if((desc_.exclusion.enabled||hudProtect_||hudLock_||fgAntiFlicker_)&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Anr){
+        if((desc_.exclusion.enabled||hudProtect_||manualHud_||hudLock_||fgAntiFlicker_)&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Anr){
             // ANR's Vulkan bridge fulfills the recorded evaluation when this
             // list is submitted. Post-generation composition in the same list
             // runs before that output exists and is then overwritten. Submit
@@ -4643,8 +4649,8 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s){
     // tolerance are uniforms. Neither used to reach a running graph (field report
     // 2026-10-01: switching it on mid-play did nothing until something else rebuilt).
     if(s.exclusion.enabled!=desc_.exclusion.enabled)return false;
-    if(fgEnabled_&&engine::hudProtectRegions(s.hudProtect,s.exclusion)!=
-        engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion))return false;
+    if(fgEnabled_&&(s.activeManualHud()!=desc_.manualHud||
+        engine::hudProtectRegions(s.hudProtect,s.exclusion)!=engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion)))return false;
     if((s.nrHoldStrength>0.0f)!=(desc_.nrHoldStrength>0.0f))return false;
     // NR inference reuse: a preview graph allocates its pass only when built
     // with reuse on, so on/off rebuilds; Auto and the manual ratios are live.
@@ -4703,6 +4709,7 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s){
     for(size_t i=0;i<beautyPasses_.size();++i)if(beautyPasses_[i])beautyPasses_[i]->refresh(desc_.beauty[i]);
     if(faceTracker_)faceTracker_->configure(desc_.beautyDetection,beautyMinConfidence());
     desc_.contentRate=s.content;desc_.model=s.model;desc_.residual=s.residual;desc_.protection=s.protection;desc_.exclusion=s.exclusion;desc_.hudProtect=s.hudProtect;desc_.settingsRevision=s.revision;
+    desc_.manualHud=s.activeManualHud();
     desc_.nrHoldStrength=s.nrHoldStrength;desc_.nrHoldTolerance=s.nrHoldTolerance;
     if(desc_.nrReusePreview&&s.nr){
         const auto previousReuse=desc_.nrReuse;desc_.nrReuse=s.nrReuse;
@@ -4989,6 +4996,7 @@ void EnhanceGraph::shutdown()
     proxyTex_.Reset();
     exclusionPass_={};exclusionScratch_.Reset();
     hudProtect_.reset();
+    manualHud_.reset();
     hudLock_.reset();
     crosshair_.reset();
     fgAntiFlicker_.reset();

@@ -278,7 +278,7 @@ struct NrLayerSettings {
     bool usesTemporal() const {return residual.correction.enabled?residual.correction.usesHistory():temporal;}
 };
 enum class ExclusionContent : uint8_t { All, FrameGeneration, Hud };
-enum class HudProtectMode : uint8_t { Off, Center, Regions };
+enum class HudProtectMode : uint8_t { Off, Center, Regions, Manual };
 
 struct ProtectionRect {
     float left=0,top=0,right=0,bottom=0;
@@ -314,6 +314,12 @@ struct ProtectionSettings {
     }
 };
 using HudProtectRegions = std::array<ProtectionRect,5>;
+inline HudProtectRegions manualHudRegions(const ProtectionSettings& protection) {
+    HudProtectRegions regions{};
+    if(protection.enabled)std::copy(protection.regions.begin(),protection.regions.end(),regions.begin()+1);
+    return regions;
+}
+
 inline HudProtectRegions hudProtectRegions(HudProtectMode mode,const ProtectionSettings& exclusion) {
     HudProtectRegions result{};
     if(mode==HudProtectMode::Center)result[0]={0.44f,0.40f,0.56f,0.60f};
@@ -547,6 +553,10 @@ struct EnhancementSettings {
     // frame and kept out of graph frame generation. Its passes exist only when on.
     bool hudLock=false;
     HudProtectMode hudProtect=HudProtectMode::Off;
+    ProtectionSettings manualHud{false,0};
+    ProtectionSettings activeManualHud() const {
+        return hudProtect==HudProtectMode::Manual&&manualHud.enabled?manualHud:ProtectionSettings{};
+    }
     bool dynamicHud=false;
     ContentRate content=ContentRate::Transport;
     AudioSyncMode audioSync=AudioSyncMode::Automatic;
@@ -641,6 +651,7 @@ struct EnhancementSettings {
             active.dynamicHud=defaults.dynamicHud;
         }
         if(multiplier<=1)active.hudProtect=defaults.hudProtect;
+        active.manualHud=active.activeManualHud();
         return active;
     }
     bool sameActiveVideoParameters(const EnhancementSettings& other) const {
@@ -713,7 +724,8 @@ struct EnhancementSettings {
         if(!hdrMetadata.valid())return "invalid HDR metadata parameters";
         auto range=[](float v,float hi){return std::isfinite(v)&&v>=0&&v<=hi;};
         if(auto error=protection.validate();!error.empty())return error;
-        if(hudProtect>HudProtectMode::Regions)return "invalid HUD protection mode";
+        if(hudProtect>HudProtectMode::Manual)return "invalid HUD protection mode";
+        if(const auto error=manualHud.validate();!error.empty())return error;
         if(auto error=exclusion.validate();!error.empty())return error;
         if(!revision)return "settingsRevision must be nonzero";
         if(!validNrRuntime(nrRuntime))return "invalid NR runtime";

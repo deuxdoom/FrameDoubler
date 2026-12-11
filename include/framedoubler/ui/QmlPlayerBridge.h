@@ -711,6 +711,8 @@ public:
     Q_INVOKABLE void fdCancelHudDetection();
     Q_INVOKABLE QVariantMap fdHudDetection();
     Q_INVOKABLE bool fdSetExclusionRegions(const QVariantList& regions, double feather);
+    Q_INVOKABLE QVariantList fdHudProtectRegions() const;
+    Q_INVOKABLE bool fdSetHudProtectRegions(const QVariantList& regions);
     Q_INVOKABLE bool fdCopyText(const QString& text);
     Q_INVOKABLE QString fdImportTextFile(const QString& title);
     Q_INVOKABLE bool fdExportTextFile(const QString& title, const QString& suggestedName, const QString& text);
@@ -1596,6 +1598,7 @@ private:
     // engine has been asked to apply. Every settings property reads this, so
     // they can never disagree with each other.
     engine::EnhancementSettings settings() const;
+    bool restoreHudProtectPreferences(engine::EnhancementSettings& settings) const;
     void startGpuSampler();
     enum class ExitAction { None, Quit, Restart, OverlayRestart, RuntimeUpdate, RuntimeReload };
     bool requestApplicationExit(ExitAction action);

@@ -1,4 +1,5 @@
 #include "HudProtect.hlsli"
+#include "NrProtection.hlsli"
 #include "HdrColor.hlsli"
 
 Texture2D<float4> generatedTex : register(t0);
@@ -97,6 +98,19 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(any(id.xy>=roiSize))return;
     const uint2 p=id.xy+roiOrigin;
     const float4 generated=generatedTex.Load(int3(p,0));
+    [branch]
+    if(manualFeather>=0) {
+        float weight=0;
+        for(uint i=1;i<5;++i)
+            weight=max(weight,ProtectionRegionWeight(float2(p)+0.5,frameSize,manualFeather,hudRegions[i]));
+        float3 rgb=generated.rgb;
+        if(weight>0) {
+            const float3 held=heldTex.Load(int3(p,0)).rgb;
+            rgb=weight>=1?held:encode(lerp(decode(rgb),decode(held),weight));
+        }
+        scratchTex[id.xy]=float4(rgb,generated.a);
+        return;
+    }
     const float hold=holdWeight(p);
     if(hold>=1) {
         scratchTex[id.xy]=float4(heldTex.Load(int3(p,0)).rgb,generated.a);

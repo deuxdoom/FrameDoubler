@@ -1,29 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
 // Ported from PushFPS 4.5.5 (qml/FrameDoubler/FdHudDialog.qml) on 2026-11-27.
-//
-// HUD protection: automatic HUD detection plus a box editor to correct it.
-// "Detect automatically" watches the playing picture for a few seconds
-// (engine/FdHud.h: what keeps its detail while the game moves) and proposes
-// up to four boxes; the player moves, resizes, adds or deletes boxes on a
-// recent frame of their own game, then applies them as the "Exclude all
-// effects" regions (fdSetExclusionRegions), so those parts keep the
-// console's own pixels and are never interpolated. Opened with the current
-// regions, so it also edits what a game preset or Professional mode set.
 import QtQuick
 import QtQuick.Layouts
 
 DialogLayer {
     id: hud
-    objectName: "fd-hud-dialog"
-    key: "hud"
+    objectName: manualProtection ? "fd-hud-manual-dialog" : "fd-hud-dialog"
+    key: manualProtection ? "hud-manual" : "hud"
+    property bool manualProtection: false
     glyph: "scan"
-    title: qsTr("HUD 保护")
-    sub: qsTr("小地图、血量和弹药等不动的部分保持主机原画，不补帧，所以不会糊。自动识别后可以拖动方框修正")
+    title: manualProtection ? qsTr("手动指定区域") : qsTr("HUD 保护")
+    sub: manualProtection ? qsTr("在游戏画面上圈出要保护的 HUD。生成帧会沿用这些区域的真实画面。")
+                          : qsTr("小地图、血量和弹药等不动的部分保持主机原画，不补帧，所以不会糊。自动识别后可以拖动方框修正")
     dialogWidth: 720
 
     readonly property int maxBoxes: 4
     readonly property real minSize: 0.02
+    readonly property bool previewReady: framedoubler.running === true && !framedoubler.captureEnhancementLoading
+    onPreviewReadyChanged: {
+        if (previewReady && shown && phase === "idle" && picture.length === 0)
+            takePicture()
+    }
     // idle, picture (taking a fresh frame for the editor) or watching (detecting).
     property string phase: "idle"
     property var lastState: ({})
@@ -60,6 +58,10 @@ DialogLayer {
         hud.selected = -1
     }
     function loadCurrent() {
+        if (hud.manualProtection) {
+            hud.setBoxes(framedoubler.fdHudProtectRegions())
+            return
+        }
         const ex = framedoubler.exclusionState || {}
         hud.feather = ex.feather !== undefined ? Number(ex.feather) : 8
         hud.setBoxes(ex.enabled ? (ex.regions || []) : [])
@@ -96,7 +98,7 @@ DialogLayer {
     }
 
     function takePicture() {
-        if (!framedoubler.hasSource) return
+        if (!framedoubler.hasSource || (hud.manualProtection && !hud.previewReady)) return
         if (framedoubler.fdStartHudDetection(1)) { hud.phase = "picture"; hud.startedAt = Date.now(); poll.start() }
     }
     function detect() {
@@ -143,6 +145,14 @@ DialogLayer {
         framedoubler.logUi("push-hud", "detected regions=" + boxModel.count + " motion=" + Number(s.motion).toFixed(1))
     }
     function apply() {
+        if (hud.manualProtection) {
+            if (!framedoubler.fdSetHudProtectRegions(hud.regions())) {
+                hud.say(qsTr("HUD 保护区域没有应用"), true)
+                return false
+            }
+            hud.dialogHost.close()
+            return true
+        }
         if (!framedoubler.fdSetExclusionRegions(hud.regions(), hud.feather)) { hud.say(qsTr("HUD 保护区域没有应用"), true); return false }
         hud.say(boxModel.count > 0 ? qsTr("已应用：%1 个区域保持主机原画").arg(boxModel.count)
                                    : qsTr("已关闭 HUD 保护，整个画面都补帧"), false)
@@ -367,6 +377,7 @@ DialogLayer {
         spacing: 6
         VButton {
             objectName: "fd-hud-detect"
+            visible: !hud.manualProtection
             primary: true
             iconName: "scan"
             text: qsTr("自动识别")

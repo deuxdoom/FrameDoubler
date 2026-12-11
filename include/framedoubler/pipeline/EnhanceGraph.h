@@ -164,6 +164,7 @@ struct EnhanceGraphDesc {
     uint32_t vfgFlowResolution=engine::kDefaultVfgFlowResolution;
     bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), graph frame generation only
     engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
+    engine::ProtectionSettings manualHud;
     bool dynamicHud=false;
     // FrameDoubler (from PushFPS, todo P3-2): the still rule (FdHudStill.h, preference fdHudStill): what stands
     // still in front of a moving picture keeps its real pixels in generated frames.
@@ -1207,7 +1208,7 @@ private:
     void initCrosshairHold();
     void composeCrosshair(ID3D12GraphicsCommandList* list,unsigned slot,unsigned parity,float fraction);
     bool initHudLock();
-    std::unique_ptr<HudProtect> hudProtect_;
+    std::unique_ptr<HudProtect> hudProtect_,manualHud_;
     bool initHudProtect();
     std::unique_ptr<FgAntiFlicker> fgAntiFlicker_;
     void initFgAntiFlicker();
