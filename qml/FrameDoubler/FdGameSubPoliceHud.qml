@@ -359,9 +359,7 @@ Item {
             values.push(factColumns+clothingMetrics.advanceWidth(locationObj.place))
         }
         if (appearanceColumns.length || threatObj) {
-            values.push(metaMetrics.advanceWidth("파악된 인상착의")+14+2*Math.max(18,
-                (threatObj ? metaMetrics.advanceWidth(threatText(threatObj))+12 : 0)
-                +(identityInAppearanceHeader ? smallMetaMetrics.advanceWidth("신원 확인")+17 : 0)))
+            values.push(appearanceHeader.implicitWidth)
             if (appearanceColumns.length) {
                 const widths = appearanceColumns.map(person => Math.max(
                     metaMetrics.advanceWidth(appearanceSubjectLabel(person)),
@@ -2069,11 +2067,19 @@ Item {
                                         id: appearanceHeader
                                         objectName: "policeAppearanceHeader"
                                         width: parent.width
-                                        implicitHeight: Math.max(18,metaMetrics.height,appearanceBadges.implicitHeight)
+                                        readonly property int gap: 7
+                                        readonly property int badgeWidth: Math.ceil(appearanceBadges.implicitWidth)
+                                        readonly property bool badgesBelow: badgeWidth > 0 && width < implicitWidth
+                                        readonly property real titleHeight: Math.max(18, metaMetrics.height,
+                                            badgesBelow ? 0 : appearanceBadges.implicitHeight)
+                                        implicitWidth: appearanceIcon.width + 2 * gap + Math.ceil(appearanceTitle.implicitWidth)
+                                            + Math.max(appearanceIcon.width, badgeWidth)
+                                        implicitHeight: titleHeight + (badgesBelow ? 4 + appearanceBadges.implicitHeight : 0)
                                         HudCanvas {
+                                            id: appearanceIcon
                                             width: 18; height: 14
                                             anchors.left: parent.left
-                                            anchors.verticalCenter: parent.verticalCenter
+                                            y: (appearanceHeader.titleHeight - height) / 2
                                             onPaint: ctx => {
                                                 ctx.translate(2,0)
                                                 ctx.strokeStyle = root.cInkMuted; ctx.lineWidth = 1.2
@@ -2085,10 +2091,15 @@ Item {
                                             }
                                         }
                                         HudText {
-                                            anchors.centerIn: parent
-                                            width: Math.max(0,parent.width-2*Math.max(18,appearanceBadges.width)-14)
-                                            elide: Text.ElideRight
+                                            id: appearanceTitle
                                             objectName: "policeAppearanceHeading"
+                                            readonly property bool badgesBeside: appearanceHeader.badgeWidth > 0 && !appearanceHeader.badgesBelow
+                                            anchors.left: appearanceIcon.right
+                                            anchors.leftMargin: appearanceHeader.gap
+                                            anchors.right: badgesBeside ? appearanceBadges.left : parent.right
+                                            anchors.rightMargin: appearanceHeader.gap + (badgesBeside ? 0 : appearanceIcon.width)
+                                            y: (appearanceHeader.titleHeight - height) / 2
+                                            elide: Text.ElideRight
                                             text: "파악된 인상착의"
                                             horizontalAlignment: Text.AlignHCenter
                                             color: root.cInkMuted
@@ -2097,8 +2108,9 @@ Item {
                                         RowLayout {
                                             id: appearanceBadges
                                             anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            spacing: 7
+                                            y: appearanceHeader.badgesBelow ? appearanceHeader.titleHeight + 4
+                                                : (appearanceHeader.titleHeight - height) / 2
+                                            spacing: appearanceHeader.gap
                                             Rectangle {
                                                 objectName: "policeThreatChip"
                                                 Layout.alignment: Qt.AlignVCenter
