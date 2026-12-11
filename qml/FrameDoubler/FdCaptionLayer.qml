@@ -12,10 +12,14 @@ Item {
     property int captionSize: 1
     property var supplementalLines: []
     readonly property bool grouped: captionLayout === "center"
+    property bool channelHud: gameSub && !grouped
+    readonly property bool showPolice: framedoubler.preferences.gameSubShowPolice !== false
+    readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
+    readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
     readonly property var protectedRegions: (framedoubler.protectionEnabled ? framedoubler.protectionRegions : [])
         .concat(framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : [])
-    readonly property real captionFont: Math.max(15, Math.min(54, height * 0.038)) * [0.84, 1, 1.16][captionSize]
-    readonly property int sideFont: Math.round(captionFont * 0.82)
+    readonly property real captionFont: Math.max(15, height * 0.048) * [0.84, 1, 1.16][captionSize]
+    readonly property int sideFont: Math.round(captionFont * 0.90)
     readonly property real margin: Math.max(8, height * 0.045)
     readonly property var cue: controller ? controller.cue : ({})
     readonly property var music: gameSub && controller ? controller.music : ({})
@@ -24,9 +28,18 @@ Item {
         const list = cue.channels && cue.channels.length ? cue.channels : [cue]
         return list.filter(line => (line.source_kind || line.channel) !== "music" &&
             (line.source || line.translation || line.source_text || line.translated_text || line.text))
-            .map(line => ({ kind: line.source_kind || line.channel || "", speaker: line.speaker_role || line.speaker || "",
+            .map(line => ({ kind: line.source_kind || line.channel || "", speaker: line.speaker || "",
+                 speakerRole: line.speaker_role || line.speaker || "",
+                 audioId: line.audio_id || "", presentationId: line.presentation_id || "",
+                 updatedAt: line.police_started_us ? line.police_started_us / 1000000 : undefined,
                  original: line.source_text || line.original || (line.source_kind ? line.source : "") || "",
                  translation: line.translated_text || line.translation || line.text || "" }))
+            .filter(line => {
+                if (!gameSub) return true
+                if (line.kind === "police") return showPolice
+                if (line.kind === "podcast" || line.kind === "radio") return showRadio
+                return showNpc
+            })
             .filter(line => format(line.original, line.translation, line.kind) !== "")
     }
     readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio").slice(-1)
@@ -128,7 +141,35 @@ Item {
         Qt.callLater(root.renderOverlay)
     }
     function renderOverlay() {
-        if (!visible || !hasContent || width < 16 || height < 16) {
+        if (!visible || width < 16 || height < 16) {
+            framedoubler.clearSubtitleOverlay(gameSub)
+            return
+        }
+        const canvas = Qt.size(Math.round(width), Math.round(height))
+        if (channelHud && (hasContent || (showPolice && police.lastReport?.confirmed))
+                && typeof framedoubler.renderGameSubChannelHud === "function") {
+            const channels = captionLines.map(line => ({
+                visible: true, source: line.kind, audioId: line.audioId, presentationId: line.presentationId,
+                original: line.original, translation: line.translation, speaker: line.speaker,
+                speakerRole: line.speakerRole, updatedAt: line.updatedAt
+            }))
+            const song = !music.audio_id ? null : ({
+                audioId: music.audio_id, title: music.title, artist: music.artist,
+                currentIndex: music.current_index, positionSeconds: music.position_seconds,
+                instrumental: music.instrumental,
+                cues: (music.cues || []).map(cue => ({ index: cue.index, startSeconds: cue.start_seconds,
+                    endSeconds: cue.end_seconds, original: cue.original, translation: cue.translation }))
+            })
+            if (framedoubler.renderGameSubChannelHud(Qt.resolvedUrl("FdGameSubChannelHud.qml"), canvas, {
+                    active: true, caption: { visible: channels.length > 0, channels: channels }, music: song,
+                    policeStatus: showPolice ? police : null, policeEnabled: showPolice,
+                    radioEnabled: showRadio, npcEnabled: showNpc, reducedMotion: Theme.reduced, pixelRatio: 1,
+                    displayMode: displayMode === "original" ? 1 : displayMode === "both" ? 2 : 0,
+                    size: captionSize, style: captionStyle, backgroundOpacity: backgroundOpacity,
+                    position: captionPosition === "top" ? "top" : captionPosition === "middle" ? "middle" : "belowOfficial"
+                })) return
+        }
+        if (!hasContent) {
             framedoubler.clearSubtitleOverlay(gameSub)
             return
         }
@@ -138,8 +179,7 @@ Item {
         const panels = activePanels.map(panel => ({x: panel.x, y: panel.y, width: panel.width, height: panel.height,
                 scale: panel.scale, bodySize: panel.bodySize, centered: panel.centered,
                 rightAligned: panel.rightAligned, lines: panel.lines}))
-        framedoubler.renderSubtitleOverlay(Qt.size(Math.round(width), Math.round(height)), panels,
-                                            Theme.fontUi, captionStyle, backgroundOpacity, gameSub)
+        framedoubler.renderSubtitleOverlay(canvas, panels, Theme.fontUi, captionStyle, backgroundOpacity, gameSub)
     }
     onOverlayKeyChanged: invalidate()
     onHasContentChanged: invalidate()
@@ -150,6 +190,12 @@ Item {
     onCaptionSizeChanged: invalidate()
     onDisplayModeChanged: invalidate()
     onProtectedRegionsChanged: invalidate()
+    onCueChanged: if (channelHud) invalidate()
+    onMusicChanged: if (channelHud) invalidate()
+    onPoliceChanged: if (channelHud) invalidate()
+    onShowPoliceChanged: invalidate()
+    onShowRadioChanged: invalidate()
+    onShowNpcChanged: invalidate()
     onWidthChanged: invalidate()
     onHeightChanged: invalidate()
     onVisibleChanged: invalidate()
@@ -157,9 +203,6 @@ Item {
     Component.onDestruction: framedoubler.clearSubtitleOverlay(gameSub)
 
     component CaptionText: Text {
-        style: root.captionStyle === "outline" ? Text.Outline
-             : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
-        styleColor: "black"
         textFormat: Text.PlainText
     }
 
@@ -174,7 +217,11 @@ Item {
         opacity: 0
         color: root.captionStyle === "background" ? Qt.rgba(0, 0, 0, root.backgroundOpacity / 100) : "transparent"
         radius: 7
-        function layoutLines() { content.forceLayout() }
+        function layoutLines() {
+            for (let index = 0; index < lineItems.count; ++index)
+                lineItems.itemAt(index)?.forceLayout()
+            content.forceLayout()
+        }
         onHeightChanged: if (lines && lines.length) root.invalidate()
 
         Column {
@@ -183,6 +230,7 @@ Item {
             width: Math.max(1, parent.width - 22)
             spacing: 4
             Repeater {
+                id: lineItems
                 model: panel.lines
                 delegate: Column {
                     required property var modelData
@@ -193,7 +241,7 @@ Item {
                         width: parent.width
                         elide: Text.ElideRight
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
-                        font.family: Theme.fontUi; font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.64))
+                        font.family: Theme.fontUi; font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.76))
                         font.weight: Font.Medium; color: "white"
                     }
                     CaptionText {
@@ -203,9 +251,9 @@ Item {
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
                         wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                         font.family: Theme.fontUi
-                        font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(panel.bodySize * 0.76)) : panel.bodySize
+                        font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(panel.bodySize * 0.82)) : panel.bodySize
                         font.weight: parent.modelData.muted ? Font.Medium : Font.DemiBold
-                        color: parent.modelData.muted ? "#b5bac5" : "white"
+                        color: parent.modelData.muted ? "#d6dae4" : "white"
                     }
                 }
             }
@@ -213,7 +261,7 @@ Item {
     }
 
     function panelLine(line) {
-        const speaker = line.kind === "podcast" && line.speaker ? line.speaker : label(line.kind, line.speaker)
+        const speaker = line.kind === "podcast" && line.speaker ? line.speaker : label(line.kind, line.speakerRole)
         const text = format(line.original, line.translation, line.kind)
         return { text: speaker ? "[" + speaker + "] " + text : text }
     }

@@ -1009,6 +1009,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
     src/ui/GameSubAssets.cpp src/ui/GameSubAssets.h
     src/ui/GameSubController.cpp src/ui/GameSubController.h
+    src/ui/GameSubHudRenderer.cpp src/ui/GameSubHudRenderer.h
     src/ui/AsrAudioTap.cpp src/ui/AsrModels.cpp src/ui/AsrWorker.cpp
     src/ui/LiveSentences.cpp src/ui/LiveAsr.cpp src/ui/LiveAsr.h
     src/ui/LiveGameCaptions.cpp src/ui/LiveGameCaptions.h
@@ -1060,6 +1061,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # piece of the old shell worth keeping, and its own dialog is what users
   # expect from a desktop app. No QWidget UI is created.
   target_link_libraries(framedoubler_qml_bridge PUBLIC framedoubler_engine Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Network PRIVATE shell32 ole32 oleaut32 uuid uiautomationcore iphlpapi ws2_32 ${FFMPEG_LIBRARIES})
+  target_link_libraries(framedoubler_qml_bridge PRIVATE Qt6::GuiPrivate)
   add_executable(framedoubler_playlist_tests tests/unit/PlaylistModelTests.cpp src/ui/PlaylistModel.cpp include/framedoubler/ui/PlaylistModel.h)
   set_target_properties(framedoubler_playlist_tests PROPERTIES AUTOMOC ON)
   target_compile_features(framedoubler_playlist_tests PRIVATE cxx_std_20)

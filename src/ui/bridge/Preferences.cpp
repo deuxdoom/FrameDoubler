@@ -451,6 +451,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
                                    "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
                                    "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay", "gameSubNpcCompletion",
+                                   "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc",
                                    "captureSubtitles"};
     QVariant stored;
     if (ranges.contains(key)) {

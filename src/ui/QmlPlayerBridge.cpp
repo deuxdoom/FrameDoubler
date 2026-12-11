@@ -2,6 +2,7 @@
 #include "QmlPlayerBridge_p.h"
 #include "GameCover.h"
 #include "GameSubAssets.h"
+#include "GameSubHudRenderer.h"
 #include "GameSubController.h"
 #include "LiveGameCaptions.h"
 #include "framedoubler/sink/AudioGain.h"
@@ -44,8 +45,15 @@ QObject* QmlPlayerBridge::gameSub() {
     return gameSub_;
 }
 
+bool QmlPlayerBridge::renderGameSubChannelHud(const QUrl& source, QSize canvas, const QVariantMap& state) {
+    if (!gameSubHudRenderer_)
+        gameSubHudRenderer_ = new GameSubHudRenderer(impl_->engine.subtitleOverlays().gameSubHud, this);
+    return static_cast<GameSubHudRenderer*>(gameSubHudRenderer_)->update(source, canvas, state);
+}
+
 void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& panels,
                                            const QString& family, const QString& style, int opacity, bool gameSub) {
+    if (gameSub && gameSubHudRenderer_) static_cast<GameSubHudRenderer*>(gameSubHudRenderer_)->stop();
     if(canvas.isEmpty()||panels.isEmpty()){clearSubtitleOverlay(gameSub);return;}
     const double scale=std::min(1.0,1920.0/canvas.width());
     QImage image(canvas*scale,QImage::Format_RGBA8888_Premultiplied);
@@ -69,9 +77,9 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             font.setWeight(weight);
             return font;
         };
-        const auto titleFont=makeFont(std::max(10,qRound(bodySize*.64)),QFont::Medium);
+        const auto titleFont=makeFont(std::max(10,qRound(bodySize*.76)),QFont::Medium);
         const auto bodyFont=makeFont(bodySize,QFont::DemiBold);
-        const auto quietFont=makeFont(std::max(10,qRound(bodySize*.76)),QFont::Medium);
+        const auto quietFont=makeFont(std::max(10,qRound(bodySize*.82)),QFont::Medium);
         const QFontMetricsF titleMetrics(titleFont), bodyMetrics(bodyFont), quietMetrics(quietFont);
         double widest=0;
         for(const auto& value:lines){
@@ -103,11 +111,6 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             QTextOption option(centered?Qt::AlignHCenter:rightAligned?Qt::AlignRight:Qt::AlignLeft);
             option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
             layout.setTextOption(option);
-            if(style==QLatin1String("outline")){
-                QTextCharFormat format;
-                format.setTextOutline(QPen(Qt::black,1.5));
-                layout.setFormats({{0,int(text.size()),format}});
-            }
             double lineY=0;
             layout.beginLayout();
             for(int i=0;i<maxLines;++i){
@@ -118,19 +121,28 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
                 lineY+=line.height();
             }
             layout.endLayout();
-            if(style==QLatin1String("shadow")){
+            const QPointF position(11,y);
+            if(style==QLatin1String("outline")){
+                constexpr QPointF directions[]{
+                    {1,0}, {-1,0}, {0,1}, {0,-1},
+                    {.707,.707}, {.707,-.707}, {-.707,.707}, {-.707,-.707}
+                };
+                const double radius=std::clamp(font.pixelSize()*.048,1.2,5.2);
                 painter.setPen(Qt::black);
-                layout.draw(&painter,QPointF(12,y+1));
+                for(const auto& direction:directions)layout.draw(&painter,position+direction*radius);
+            }else if(style==QLatin1String("shadow")){
+                painter.setPen(Qt::black);
+                layout.draw(&painter,position+QPointF(1,1));
             }
             painter.setPen(color);
-            layout.draw(&painter,QPointF(11,y));
+            layout.draw(&painter,position);
             y+=lineY;
         };
         for(const auto& value:lines){
             const auto line=value.toMap();
             drawText(line.value("title").toString(),titleFont,1);
             if(line.value("muted").toBool())
-                drawText(line.value("text").toString(),quietFont,3,QColor(181,186,197));
+                drawText(line.value("text").toString(),quietFont,3,QColor(214,218,228));
             else
                 drawText(line.value("text").toString(),bodyFont,3);
             y+=4;
@@ -160,6 +172,7 @@ QObject* QmlPlayerBridge::liveGameCaptions() {
 }
 
 void QmlPlayerBridge::clearSubtitleOverlay(bool gameSub) {
+    if (gameSub && gameSubHudRenderer_) static_cast<GameSubHudRenderer*>(gameSubHudRenderer_)->stop();
     auto& stack = impl_->engine.subtitleOverlays();
     (gameSub ? stack.gameSubHud : stack.subtitles).publish({});
 }

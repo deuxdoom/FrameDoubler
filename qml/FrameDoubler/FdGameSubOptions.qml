@@ -66,4 +66,18 @@ VGroup {
             onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)
         }
     }
+    Repeater {
+        model: [{ key: "gameSubShowPolice", label: qsTr("경찰 무전") },
+                { key: "gameSubShowRadio", label: qsTr("라디오와 팟캐스트") },
+                { key: "gameSubShowNpc", label: qsTr("주변 인물 대사") }]
+        delegate: VRow {
+            required property var modelData
+            id: channel
+            label: modelData.label
+            VSwitch {
+                checked: framedoubler.preferences[channel.modelData.key] !== false
+                onToggled: framedoubler.setPreference(channel.modelData.key, checked)
+            }
+        }
+    }
 }

@@ -22,6 +22,11 @@ FdGameSubPackages 1.0 FdGameSubPackages.qml
 FdGameSubOptions 1.0 FdGameSubOptions.qml
 FdLiveGameCaptionsOptions 1.0 FdLiveGameCaptionsOptions.qml
 FdCaptionLayer 1.0 FdCaptionLayer.qml
+FdGameSubChannelHud 1.0 FdGameSubChannelHud.qml
+FdGameSubVideoHud 1.0 FdGameSubVideoHud.qml
+FdGameSubBroadcastHud 1.0 FdGameSubBroadcastHud.qml
+FdGameSubLyricsHud 1.0 FdGameSubLyricsHud.qml
+FdGameSubPoliceHud 1.0 FdGameSubPoliceHud.qml
 VH1 1.0 VH1.qml
 VH2 1.0 VH2.qml
 VH3 1.0 VH3.qml

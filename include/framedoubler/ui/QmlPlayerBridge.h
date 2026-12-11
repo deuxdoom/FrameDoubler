@@ -1263,6 +1263,7 @@ public:
     QObject* gameSubAssets();
     QObject* gameSub();
     QObject* liveGameCaptions();
+    Q_INVOKABLE bool renderGameSubChannelHud(const QUrl& source, QSize canvas, const QVariantMap& state);
     Q_INVOKABLE void renderSubtitleOverlay(QSize canvas, const QVariantList& panels,
                                            const QString& family, const QString& style, int opacity, bool gameSub);
     Q_INVOKABLE void clearSubtitleOverlay(bool gameSub);
@@ -1645,6 +1646,7 @@ private:
     QString gameSubImportRoot_;
     QObject* gameSubAssets_ = nullptr;
     QObject* gameSub_ = nullptr;
+    QObject* gameSubHudRenderer_ = nullptr;
     QObject* liveGameCaptions_ = nullptr;
     QObject* updates_ = nullptr;
 };
