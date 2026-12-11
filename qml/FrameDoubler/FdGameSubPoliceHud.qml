@@ -19,6 +19,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import "FdGameSubPoliceText.js" as PoliceText
 
 Item {
     id: root
@@ -189,10 +190,10 @@ Item {
             || locationForDisplay(value) !== null
             || inputFact(value.suspects) && ["identified","multiple","split"].indexOf(value.suspects.state)>=0) return true
         const people = value.appearances != null ? value.appearances : value.appearance ? [value.appearance] : []
-        if (people.some(p => inputFact(p) && (p.description || p.marking || p.known === true
+        if (people.some(p => inputFact(p) && (appearanceText(p)
             || p.identityConfirmed === true))) return true
         if ((value.clothing || []).some(p => p.subjectId !== "suspect_c"
-            && ["headgear","top","bottom","fullBody"].some(k => inputFact((p.parts || {})[k]) && p.parts[k].description))) return true
+            && ["headgear","top","bottom","fullBody"].some(k => inputFact((p.parts || {})[k]) && PoliceText.garment(p.parts[k])))) return true
         return settledDeployments.some(item => availableDeploymentItems.some(current => current.unit === item.unit))
     }
     function refreshStatusPresentation() {
@@ -954,8 +955,7 @@ Item {
         case "lost": return "용의자 놓침"
         case "reported": return "신고 접수"
         case "suspected": return "용의자 추정"
-        default: return visualObj && visualObj.detail ? String(visualObj.detail)
-                       : searchObj ? (isStandDown ? "각 팀 철수" : "수색 상황") : ""
+        default: return PoliceText.label(visualObj?.detail) || (searchObj ? (isStandDown ? "각 팀 철수" : "수색 상황") : "")
         }
     }
     readonly property string visualHeadline: visualStale ? "마지막 보고 · " + visualStateLabel : visualStateLabel
@@ -965,7 +965,7 @@ Item {
         case "active": return "수색 계속"
         case "ordered": return "수색 지시"
         case "standdown": return "철수 지시"
-        default: return searchObj.label || ""
+        default: return PoliceText.label(searchObj.label) || "수색 상황"
         }
     }
     // Merge compatible simultaneous reports, preserving distinct clocks when
@@ -988,12 +988,12 @@ Item {
     readonly property bool trackerHasNewLoc: trackerObj !== null && trackerObj.hasNewLocation === true
     readonly property string trackerLabel: trackerStale
         ? (trackerLost ? "신호 끊김 (이전 보고)" : trackerObj.state === "restored" ? "신호 복구 (이전 보고)" : "추적 신호 (이전 보고)")
-        : trackerObj ? String(trackerObj.label ||
-        (trackerLost ? "추적 신호 끊김" : trackerObj.state === "restored" ? "추적 신호 복구" : "추적 신호 정상")) : ""
+        : trackerObj ? PoliceText.label(trackerObj.label) ||
+        (trackerLost ? "추적 신호 끊김" : trackerObj.state === "restored" ? "추적 신호 복구" : "추적 신호 정상") : ""
     function locationForDisplay(value) {
         if (!value) return null
         const fact = value.displayLocation !== undefined ? value.displayLocation : value.location
-        if (!fact || !String(fact.place || "").trim() || !reportedFact(fact)) return null
+        if (!reportedFact(fact)) return null
         const role = fact.role || "reported"
         const deployment = fact.kind === "deployment" || ["unit_destination","police_destination",
             "deployment_destination","support_destination","search_area","police_search_area",
@@ -1013,43 +1013,23 @@ Item {
             && visual.timeScope !== "historical" && reportedFact(visual)
             && !(value.wantedStyle && ["heat_known","heat_unknown","inactive"].indexOf(value.wantedStyle.state)>=0)) {
             const point = value.deploymentLocation
-            return point && reportedFact(point) && String(point.place || "").trim()
-                ? Object.assign({},point,{kind:"deployment"}) : null
+            const place = PoliceText.location(point)
+            return place && reportedFact(point) ? Object.assign({}, point, {place, kind: "deployment"}) : null
         }
-        return Object.assign({},fact,{kind: deployment ? "deployment" : "known"})
+        const place = PoliceText.location(fact)
+        return place ? Object.assign({}, fact, {place, kind: deployment ? "deployment" : "known"}) : null
     }
     readonly property var locationObj: locationForDisplay(displayedStatus)
     readonly property var mobilityObj: displayedStatus && displayedStatus.mobility && (displayedStatus.mobility.description || displayedStatus.mobility.mode)
                                         ? reportedFact(displayedStatus.mobility) : null
-    function mobilityText(fact) {
-        if (!fact) return "차종 미확인"
-        const text = String(fact.description || fact.model || fact.vehicleClass || "")
-        if (text && !/[\u3400-\u9fff]/.test(text)) return text
-        const kinds = {foot:"도보", motorcycle:"오토바이", bicycle:"자전거", boat:"보트", aircraft:"항공기",
-                       train:"열차", car:"자동차", vehicle:"차량", swimming:"수영 중", parachute:"낙하산", airborne:"공중"}
-        const classes = {sedan:"세단", suv:"SUV", truck:"트럭", van:"밴", hatchback:"해치백",
-                         "station wagon":"스테이션 왜건", convertible:"컨버터블", "sports car":"스포츠카",
-                         motorcycle:"오토바이", bicycle:"자전거", "dirt bike":"더트 바이크", pickup:"픽업트럭"}
-        const colors = {black:"검은색", white:"흰색", grey:"회색", "dark grey":"짙은 회색", silver:"은색",
-                        blue:"파란색", "dark blue":"짙은 파란색", red:"빨간색", green:"녹색", brown:"갈색",
-                        orange:"주황색", yellow:"노란색", purple:"보라색", pink:"분홍색", gold:"금색", beige:"베이지색"}
-        const models = { "albany manana": "올버니 마나나", manana: "마나나" }
-        const modelKey = String(fact.modelKey || "").trim()
-        const model = models[modelKey.toLowerCase()] || modelKey.replace(/\b[a-z]/g, letter => letter.toUpperCase())
-        const kind = model || classes[String(fact.vehicleClassKey || "").toLowerCase()]
-            || kinds[fact.reportedMode || fact.mode] || "차종 미확인"
-        const era = String(fact.era || "").match(/\d{2}/)
-        return [fact.certainty === "possible" ? "추정" : "", era ? era[0] + "년대" : "",
-            colors[fact.colorKey] || "", kind].filter(Boolean).join(" ")
-    }
-    readonly property string mobilityLabel: mobilityText(mobilityObj)
+    readonly property string mobilityLabel: PoliceText.mobility(mobilityObj)
     readonly property var appearanceItems: {
         if (!displayedStatus) return []
         // An explicit list, including [], is authoritative. Never resurrect an
         // old aggregate description after the caller has cleared the people.
         const candidates = displayedStatus.appearances != null ? displayedStatus.appearances
             : displayedStatus.appearance ? [displayedStatus.appearance] : []
-        return candidates.filter(item => item && (item.description || item.marking || item.known === true
+        return candidates.filter(item => item && (appearanceText(item)
             || item.identityConfirmed === true) && reportedFact(item) !== null)
     }
     // Kept for existing single-report callers; all rendering uses the list.
@@ -1065,9 +1045,11 @@ Item {
             const useOutfit = outfit && separates.every(p => Number(p.updatedAt) <= Number(outfit.updatedAt))
             for (const key of (useOutfit ? ["headgear","fullBody"] : ["headgear","top","bottom"])) {
                 const part = person.parts ? person.parts[key] : null
-                if (!part || !part.description || reportedFact(part) === null) continue
+                if (!reportedFact(part)) continue
+                const description = PoliceText.garment(part)
+                if (!description) continue
                 rows.push({part: key, label: labels[key], subjectId: person.subjectId,
-                    description: String(part.type || ""), colorKey: part.colorKey || "",
+                    description, colorKey: part.colorKey || "",
                     colorLabel: part.colorLabel || "", updatedAt: part.updatedAt})
             }
         }
@@ -1107,7 +1089,8 @@ Item {
         return Qt.rgba(color.r*level,color.g*level,color.b*level,1)
     }
     function appearanceSubjectLabel(item) {
-        if (item.identityConfirmed === true && String(item.name || "").trim()) return String(item.name)
+        const name = PoliceText.label(item.name)
+        if (item.identityConfirmed === true && name) return name
         switch (item.subjectId) {
         case "suspect_a": return "용의자 A"
         case "suspect_b": return "용의자 B"
@@ -1116,7 +1099,7 @@ Item {
         }
     }
     function appearanceText(item) {
-        const parts = [String(item.description || ""),String(item.marking || "")]
+        const parts = [PoliceText.appearance(item.description), PoliceText.appearance(item.marking)]
             .filter((text,index,array) => text && array.indexOf(text) === index)
         return parts.join(" · ") || (item.known === true ? "인상착의 확인" : "")
     }
@@ -1127,7 +1110,7 @@ Item {
         if (fact.certainty === "suspected" || fact.label === "可能携带武器") return "무기 소지 가능"
         if (fact.label === "重武装嫌犯") return "중무장 확인"
         if (fact.certainty === "confirmed" || fact.label === "武装嫌犯") return "무기 소지 확인"
-        return String(fact.label || "")
+        return PoliceText.label(fact.label) || "위험 정보 확인"
     }
     readonly property var suspectsObj: displayedStatus && displayedStatus.suspects
         && ["identified", "multiple", "split"].indexOf(displayedStatus.suspects.state) >= 0
@@ -1190,26 +1173,27 @@ Item {
         }
     }
     function stageLabel(item) {
-        const unit = item.unit || "지원"
-        const phase = supportPhase(item.stage,unit,item.direction)
-        // Roadblocks are set rather than arriving as a responding unit.
-        if (unit === "路障") {
+        const unit = PoliceText.label(item.unit) || "지원 병력"
+        const phase = supportPhase(item.stage, item.unit, item.direction)
+        if (item.unit === "路障") {
             if (phase === "pending") return "차단선 설치 대기"
             if (phase === "on_scene") return "차단선 설치"
         }
         switch (phase) {
-        case "outbound_order": return unit
-            + (item.stage === "authorized" ? "승인" : item.stage === "requested" ? "요청" : "명령")
-            + (item.action === "stand_down" ? "철수" : "복귀")
-        case "pending": return "대기" + unit
-        case "incoming": return unit + "이동 중"
-        case "on_scene": return unit + "도착"
-        case "leaving": return unit + "철수 중"
-        case "withdrawn": return unit + "철수 완료"
-        case "unavailable": return unit + "투입 불가"
-        case "deploying": return unit + "배치 중"
+        case "outbound_order": {
+            const action = item.action === "stand_down" ? "철수" : "복귀"
+            const order = item.stage === "authorized" ? "승인" : item.stage === "requested" ? "요청" : "명령"
+            return unit + " " + action + " " + order
+        }
+        case "pending": return unit + " 대기"
+        case "incoming": return unit + " 이동 중"
+        case "on_scene": return unit + " 도착"
+        case "leaving": return unit + " 철수 중"
+        case "withdrawn": return unit + " 철수 완료"
+        case "unavailable": return unit + " 투입 불가"
+        case "deploying": return unit + " 배치 중"
         case "reported": return ""
-        default: return String(item.label || unit)
+        default: return PoliceText.label(item.label) || unit
         }
     }
     readonly property var availableDeploymentItems: {
@@ -1800,6 +1784,8 @@ Item {
                                         horizontalAlignment: Text.AlignHCenter
                                         color: root.isStandDown ? root.cInkSecondary : root.cInkPrimary
                                         font.pixelSize: root.mergeSearch ? root.pxBody : root.pxHeadline
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: root.pxBody
                                         elide: Text.ElideRight
                                     }
 
@@ -1891,7 +1877,7 @@ Item {
                                             id: mobilityMotion
                                             factKey: "mobility"
                                             available: mobilityBlock.presented !== null
-                                            revision: JSON.stringify([root.mobilityText(mobilityBlock.presented), mobilityBlock.presented && mobilityBlock.presented.colorKey,
+                                            revision: JSON.stringify([PoliceText.mobility(mobilityBlock.presented), mobilityBlock.presented && mobilityBlock.presented.colorKey,
                                                 mobilityBlock.presented && mobilityBlock.presented.updatedAt])
                                         }
 
@@ -1949,10 +1935,8 @@ Item {
                                         }
 
                                         FactText {
-                                            text: root.mobilityText(mobilityBlock.presented)
+                                            text: PoliceText.mobility(mobilityBlock.presented)
                                             horizontalAlignment: Text.AlignHCenter
-                                            Accessible.name: root.mobilityText(mobilityBlock.presented) + (mobilityBlock.presented && mobilityBlock.presented.colorLabel
-                                                ? "，" + mobilityBlock.presented.colorLabel : "")
                                             objectName: "policeMobilityValue"
                                             Layout.minimumWidth: 0
                                             Layout.alignment: Qt.AlignVCenter
@@ -2156,7 +2140,7 @@ Item {
                                                     id: identityText
                                                     objectName: "policeIdentityLabel"
                                                     anchors.centerIn: parent
-                                                    text: root.suspectsObj ? String(root.suspectsObj.label || "신원 확인")
+                                                    text: root.suspectsObj ? (PoliceText.label(root.suspectsObj.label) || "신원 확인")
                                                         : "신원 확인"
                                                     color: root.cInkSecondary
                                                     font.pixelSize: Math.max(11, root.pxMeta - 1)
@@ -2334,7 +2318,8 @@ Item {
                                             anchors.centerIn: parent
                                             text: {
                                                 if (!root.suspectsObj) return ""
-                                                if (root.suspectsObj.label) return String(root.suspectsObj.label)
+                                                const label = PoliceText.label(root.suspectsObj.label)
+                                                if (label) return label
                                                 switch (root.suspectsObj.state) {
                                                 case "split":      return "⑂ 용의자 분산"
                                                 case "multiple":   return "◈ 용의자 여러 명"

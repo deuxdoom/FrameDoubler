@@ -1,4 +1,5 @@
 import QtQuick
+import "FdGameSubPoliceText.js" as PoliceText
 
 Item {
     id: root
@@ -60,15 +61,11 @@ Item {
         return lines
     }
     readonly property var policeFacts: {
-        const result = []
-        if (!policeLines.length) return result
-        const place = police.location || {}
-        const vehicle = police.mobility || {}
+        if (!policeLines.length) return []
         const appearance = police.appearance || {}
-        if (place.label && translatedFact(place.label)) result.push(place.label)
-        if (vehicle.model && translatedFact(vehicle.model)) result.push(vehicle.model)
-        if (appearance.description && translatedFact(appearance.description)) result.push(appearance.description)
-        return result
+        return [PoliceText.location(police.displayLocation ?? police.location),
+            police.mobility ? PoliceText.mobility(police.mobility) : "",
+            PoliceText.appearance(appearance.description)].filter(Boolean)
     }
     readonly property bool hasContent: captionLines.length > 0 || lyricPanelLines.length > 0 || policeFacts.length > 0
     readonly property var dialoguePanelLines: dialogueLines.map(root.panelLine)
@@ -80,9 +77,6 @@ Item {
         policePanelLines, lyricPanelLines,
         grouped ? supplementalLines : []])
 
-    function translatedFact(value) {
-        return displayMode === "original" || !/[\u3400-\u9fff]/.test(value)
-    }
     function format(original, translation, kind) {
         original = original || ""
         translation = translation || ""
