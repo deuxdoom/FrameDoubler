@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FrameDoubler · 콘솔 게임을 위한 실시간 프레임 생성</title>
 <meta name="description" content="캡처 카드의 콘솔 게임을 NVIDIA VFG와 DLSS로 더 부드럽게 즐기고, 고정 프레임률로 녹화하세요. Windows 10·11용 무료 오픈소스 앱입니다.">
-<meta name="theme-color" content="#0f1316">
+<meta name="theme-color" content="#101115">
 <link rel="canonical" href="https://deuxdoom.github.io/FrameDoubler/">
 <link rel="icon" href="img/symbol.svg" type="image/svg+xml">
 <link rel="preload" href="media/capture-preview.webp" as="image">
@@ -52,6 +52,7 @@
       </details>
     </nav>
     <div class="top-actions">
+      <button type="button" class="motion-toggle" aria-label="페이지 애니메이션과 영상 자동 재생" title="페이지 애니메이션과 영상 자동 재생" data-label="motion" aria-pressed="true" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a9 9 0 1 1 0 8M3 5v4h4"/><path d="M10.5 9v6m4-6v6" class="pause-bars"/><path d="m10.5 9 5 3-5 3z" class="play-arrow" fill="currentColor"/></svg></button>
       <div class="lang" role="group" aria-label="언어" data-label="lang">
         <button type="button" data-lang="ko" aria-label="한국어" aria-pressed="true">한국어</button>
         <button type="button" data-lang="en" aria-label="English" aria-pressed="false">EN</button>
@@ -65,36 +66,53 @@
   <section class="hero">
     <div class="wrap hero-layout">
       <div class="hero-copy">
-        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.3" data-release-link>FrameDoubler <span data-version>3.2.3</span></a></p>
+        <p class="product">
+          <a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.3" data-release-link>
+            <img class="wordmark" src="media/framedoubler.webp" width="714" height="140" alt="FrameDoubler">
+            <span data-version>3.2.3</span>
+          </a>
+        </p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
-        <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
+        <p class="lead" data-copy="heroLead">캡처 카드와 NVIDIA RTX로 30fps 게임을 60fps로 즐기고, 보이는 그대로 녹화하세요.</p>
         <div class="actions">
           <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.3/FrameDoubler_v323.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
         <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
       </div>
-      <figure class="demo">
-        <div class="player" role="group" aria-label="도심 주행 프레임률 비교" data-label="preview">
-          <video id="preview" width="1920" height="540" muted loop playsinline controls preload="none" poster="media/capture-preview.webp" src="media/capture-preview.mp4"></video>
-          <canvas id="compare-frame" width="960" height="540" aria-hidden="true" hidden></canvas>
-          <div class="compare-labels" aria-hidden="true">
-            <span><b>30 fps</b><small data-copy="original">원본</small></span>
-            <span><b>60 fps</b><small data-copy="withFg">FG 적용</small></span>
+      <figure class="demo" data-active="compare">
+        <div class="demo-surface">
+          <div class="player" role="group" aria-label="도심 주행 프레임률 비교" data-label="preview">
+            <video id="preview" width="1920" height="540" muted loop playsinline controls preload="none" poster="media/capture-preview.webp" src="media/capture-preview.mp4"></video>
+            <canvas id="compare-frame" width="960" height="540" aria-hidden="true" hidden></canvas>
+            <div class="compare-labels" aria-hidden="true">
+              <span><b>30 fps</b><small data-copy="original">원본</small></span>
+              <span><b>60 fps</b><small data-copy="withFg">FG 적용</small></span>
+            </div>
+            <input id="compare-position" type="range" min="0" max="100" value="50" aria-label="30fps와 60fps 비교 경계" data-label="compare" hidden>
+            <div class="compare-divider" aria-hidden="true" hidden><span>‹ ›</span></div>
           </div>
-          <input id="compare-position" type="range" min="0" max="100" value="50" aria-label="30fps와 60fps 비교 경계" data-label="compare" hidden>
-          <div class="compare-divider" aria-hidden="true" hidden><span>‹ ›</span></div>
+          <button type="button" class="demo-shot" aria-label="화면 확대" data-label="enlarge" aria-haspopup="dialog" hidden><img alt=""></button>
+        </div>
+        <div class="demo-tools">
+          <div class="demo-switch" role="group" aria-label="미리보기 선택" data-label="views" hidden>
+            <button type="button" data-view="compare" aria-pressed="true" data-copy="clip">주행 비교</button>
+            <button type="button" data-view="pro" aria-pressed="false" data-copy="placePro">프로 모드</button>
+            <button type="button" data-view="min" aria-pressed="false" data-copy="simple">간단 모드</button>
+          </div>
+          <button type="button" id="playback" aria-controls="preview" hidden data-copy="play">영상 재생</button>
+          <button type="button" class="enlarge" aria-haspopup="dialog" aria-label="화면 확대" title="화면 확대" data-label="enlarge" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
         </div>
         <figcaption>
-          <span data-copy="drive">30fps 쪽은 녹화본의 프레임을 줄여 재현했습니다.</span>
-          <button type="button" id="playback" aria-controls="preview" hidden data-copy="play">영상 재생</button>
+          <span data-copy="drive">30fps 쪽은 60fps 녹화본의 프레임을 줄여 재현했습니다.</span>
+          <span data-copy="sample" hidden>GTA 6 예시 화면입니다. 이미지를 누르면 크게 볼 수 있습니다.</span>
         </figcaption>
       </figure>
     </div>
     <div class="wrap hero-facts">
-      <div><b>30 → 60 fps</b><span data-copy="factFps">30fps 콘솔 게임에서 2배 생성 시</span></div>
-      <div><b>NVIDIA VFG · DLSS FG</b><span data-copy="factFg">두 가지 실시간 프레임 생성 방식</span></div>
-      <div><b data-copy="factRecTitle">고정 프레임률 녹화</b><span data-copy="factRec">H.264 · HEVC · 즉시 리플레이</span></div>
+      <a href="#how"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="translate(2.2) skewX(-10)"><rect x="2" y="5" width="9" height="14" rx="2"/><rect x="13" y="5" width="9" height="14" rx="2"/><rect x="8" y="4" width="8" height="16" rx="2" fill="currentColor" stroke="none"/></g></svg><span><b>30 → 60 fps</b><small data-copy="factFps">30fps 콘솔 게임에서 2배 생성 시</small></span></a>
+      <a href="#features"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg><span><b>NVIDIA VFG · DLSS FG</b><small data-copy="factFg">두 가지 실시간 프레임 생성 방식</small></span></a>
+      <a href="#recording"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></svg><span><b data-copy="factRecTitle">고정 프레임률 녹화</b><small data-copy="factRec">H.264 · HEVC · 즉시 리플레이</small></span></a>
     </div>
   </section>
 
@@ -128,7 +146,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="benchmark-title" data-copy="benchmarkTitle">4K60 캡처 성능 비교</h2>
-        <p data-copy="benchmarkLead">NR 화질 개선을 끄면 FrameDoubler의 평균 지연은 25.5ms, 켜면 30.9ms였습니다. NR을 켠 상태에서 FrameDoubler는 Veyra보다 1.9ms 짧았습니다. 같은 조건의 PushFPS 평균은 32.1ms였습니다. 세 앱의 평균 제출 프레임률은 59.6~59.9fps였습니다. PushFPS는 NR을 끈 다섯 회차 모두에서 GPU 코어 클럭 중앙값이 1,275~1,320MHz였습니다. Veyra와의 NR 켬 차이는 반복 측정의 변동 폭과 비슷했습니다.</p>
+        <p data-copy="benchmarkLead">4K60 입력에서 FrameDoubler의 평균 처리 지연은 NR을 끄면 25.5ms, 켜면 30.9ms였습니다. 막대가 짧을수록 화면을 더 빨리 제출합니다. 세 앱 모두 초당 평균 59.6~59.9프레임을 제출했습니다.</p>
       </div>
       <div class="benchmark-scroll" tabindex="0" role="region" aria-labelledby="benchmark-title">
         <table class="benchmark-table" aria-labelledby="benchmark-title">
@@ -148,8 +166,11 @@
           </tbody>
         </table>
       </div>
-      <p class="benchmark-note"><span data-copy="benchmarkSetup">세 앱 모두 같은 RTX 4080 SUPER와 144Hz 모니터에서 GTA VI 캐릭터 선택 메뉴의 루시아 화면을 처리했습니다. 4K60 NV12 입력, VFG 높음 2배와 자동 중복 제거를 적용했습니다. FrameDoubler와 PushFPS는 CUDA, Veyra는 기본 DirectML + HLSL 엔진을 사용했습니다.</span> <span data-copy="benchmarkMethod">앱마다 NR 끔·켬을 각각 5회 실행했습니다. 지연은 5회 평균이고 아래 작은 숫자는 가장 짧은 회차와 가장 긴 회차입니다. 첫 캡처 10초 이후를 측정했으며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 5회 평균을 소수 첫째 자리까지 표시했습니다.</span></p>
-      <p class="benchmark-note" data-copy="benchmarkMore">기본 엔진 30회와 Veyra CUDA 보조 측정 10회의 지연, 95% 신뢰구간, GPU 클럭을 보고서에 실었습니다. 원자료 ZIP의 프레임별 CSV와 계산 스크립트로 표를 다시 계산할 수 있습니다.</p>
+      <details class="benchmark-details">
+        <summary data-copy="testSetup">측정 조건과 결과 읽는 법</summary>
+        <p class="benchmark-note"><span data-copy="benchmarkSetup">세 앱 모두 같은 RTX 4080 SUPER와 144Hz 모니터에서 GTA VI 캐릭터 선택 메뉴의 루시아 화면을 처리했습니다. 4K60 NV12 입력, VFG 높음 2배와 자동 중복 제거를 적용했습니다. FrameDoubler와 PushFPS는 CUDA, Veyra는 기본 DirectML + HLSL 엔진을 사용했습니다. NR을 켰을 때 FrameDoubler와 Veyra의 평균 지연 차이 1.9ms는 회차별 변동 폭과 비슷했습니다. PushFPS는 NR을 끈 다섯 회차의 GPU 코어 클럭 중앙값이 1,275~1,320MHz였습니다.</span> <span data-copy="benchmarkMethod">앱마다 NR 끔·켬을 각각 5회 실행했습니다. 지연은 5회 평균이고 아래 작은 숫자는 가장 짧은 회차와 가장 긴 회차입니다. 첫 캡처 10초 이후를 측정했으며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 5회 평균을 소수 첫째 자리까지 표시했습니다.</span></p>
+        <p class="benchmark-note" data-copy="benchmarkMore">기본 엔진 30회와 Veyra CUDA 보조 측정 10회의 지연, 95% 신뢰구간, GPU 클럭을 보고서에 실었습니다. 원자료 ZIP의 프레임별 CSV와 계산 스크립트로 표를 다시 계산할 수 있습니다.</p>
+      </details>
       <div class="benchmark-links">
         <a class="button compact" href="benchmark/FrameDoubler-3.2.0-4K60-benchmark-ko.pdf" data-href-en="benchmark/FrameDoubler-3.2.0-4K60-benchmark-en.pdf" data-copy="benchmarkReport">측정 보고서 (PDF)</a>
         <a class="button compact quiet" href="benchmark/FrameDoubler-3.2.0-4K60-benchmark-data.zip" data-copy="benchmarkData">원자료·계산 스크립트 (ZIP, 11.8 MB)</a>
@@ -247,8 +268,17 @@
           <p class="section-label">NVIDIA VFG · DLSS FG</p>
           <h3 data-copy="fgTitle">실시간 프레임 생성</h3>
           <p data-copy="fgBody">NVIDIA VFG와 DLSS 프레임 생성에서 1X~4X를 고르거나 자동 중복 제거와 자동 배율 선택으로 게임 FPS에 맞출 수 있습니다. VFG 보통·높음에서는 CUDA(기본)와 DirectML + HLSL을 지원합니다. DLSS용 윤곽 보호는 기본으로 꺼져 있습니다.</p>
-          <div class="frame-example" aria-hidden="true"><span>30</span><i></i><span>60</span><i></i><span>120</span><small>fps</small></div>
-          <p class="feature-note" data-copy="fgNote">30fps 게임의 자동 배율 예 · 60fps 목표는 2X, 120fps 목표는 4X</p>
+          <div class="frame-example">
+            <div class="multiplier" role="group" aria-label="프레임 생성 배율 예시" data-label="multiplier" hidden>
+              <button type="button" value="1" aria-pressed="false">1×</button>
+              <button type="button" value="2" aria-pressed="true">2×</button>
+              <button type="button" value="3" aria-pressed="false">3×</button>
+              <button type="button" value="4" aria-pressed="false">4×</button>
+            </div>
+            <div class="rate-example">30 <small>fps</small> <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h19m-7-7 7 7-7 7"/></svg> <output aria-live="polite"><span>60</span> <small>fps</small></output></div>
+            <div class="sequence" aria-hidden="true"></div>
+          </div>
+          <p class="feature-note" data-copy="fgNote">30fps 게임의 목표 출력입니다. 주황색은 두 원본 사이에 생성하는 프레임입니다.</p>
         </article>
         <article class="feature">
           <h3 data-copy="hudTitle">HUD와 조준점 보호</h3>
@@ -303,7 +333,7 @@
           <div>
             <h4 data-copy="gtaMigration">송그릴 자막 마이그레이션</h4>
             <p data-copy="gtaMigrationBody">GTA 6 자막 설치 후 ‘송그릴 자막 마이그레이션 → 다운로드 및 적용’을 누르세요. 앱이 정식 배포본을 검증한 뒤 경찰 무전, 주변 인물 대사, 라디오와 팟캐스트에 송그릴 번역을 적용합니다. 가사는 기본 번역을 유지합니다.</p>
-            <a class="report-link" href="https://www.youtube.com/@SongGrylls" data-copy="songAuthor">제작자 송그릴 ↗</a> · <a class="report-link" href="https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch/releases/latest" data-copy="songRelease">원본 패치 ↗</a>
+            <a class="report-link" href="https://www.youtube.com/@SongGrylls" data-copy="songAuthor">제작자 송그릴 ↗</a> · <a class="report-link" href="https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch" data-copy="songRelease">GitHub ↗</a>
           </div>
           <div><h4 data-copy="gtaLayout">자막 위치 바꾸기</h4><p data-copy="gtaZones">‘채널별 → 자막 위치’에서 채널을 선택하고 미리보기의 일곱 구역 중 하나를 누르세요. 경찰 무전은 왼쪽 위에, 가사는 오른쪽에 두거나 ‘한곳에 모아 보기’로 함께 읽을 수 있습니다.</p></div>
           <div><h4 data-copy="speechTitle">일반 게임 음성 자막</h4><p data-copy="speechBody">다른 게임은 ‘모든 게임’에서 음성 모델을 설치하세요. PC에서 게임 음성을 인식하고 번역해 원문이나 번역을 표시하거나 두 언어를 함께 보여 줍니다.</p></div>
@@ -411,7 +441,8 @@
 
   <section class="download-section" id="download">
     <div class="wrap download-panel">
-      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.3" data-release-link>FrameDoubler <span data-version>3.2.3</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div class="download-mark" aria-hidden="true"><img src="media/framedoubler.webp" width="714" height="140" alt="" loading="lazy"></div>
+      <div class="download-intro"><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.3" data-release-link>FrameDoubler <span data-version>3.2.3</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
       <div class="download-actions">
         <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.3/FrameDoubler_v323.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>

@@ -4,7 +4,7 @@ const english = {
   "gtaMigration": "Migrate SongGrylls subtitles",
   "gtaMigrationBody": "After installing the GTA 6 pack, select Migrate SongGrylls subtitles → Download and apply. The app verifies the latest stable release and switches police radio, nearby dialogue, radio shows and podcasts to the SongGrylls Korean translation. Lyrics keep the default translation.",
   "songAuthor": "By SongGrylls ↗",
-  "songRelease": "Original patch ↗",
+  "songRelease": "GitHub ↗",
   "qMigration": "How do I update SongGrylls subtitles or switch back?",
   "aMigration": "Go to Settings → Enhanced Sub → GTA 6. Under Migrate SongGrylls subtitles, click Check and apply update. The app downloads and applies the patch only when a newer stable release is available. Select Restore default or Use SongGrylls to switch without downloading again.",
   "gtaUpdate": "Once the GTA 6 pack is installed, select GitHub and click Check for updates next to Translation version. Choose Update translation to refresh all four default translations without downloading the recognition files again.",
@@ -47,13 +47,13 @@ const english = {
   "benchmarkMenu": "Performance comparison",
   "benchmarkMenuNote": "4K60 capture latency and frame submission rate",
   "benchmarkTitle": "4K60 capture performance",
-  "benchmarkLead": "FrameDoubler averaged 25.5 ms with noise reduction off and 30.9 ms with it on. With NR on, FrameDoubler’s mean was 1.9 ms lower than Veyra’s. PushFPS averaged 32.1 ms in that condition. Mean submission rates across the three apps ranged from 59.6 to 59.9 fps. Median GPU clocks in the five PushFPS NR-off runs ranged from 1,275 to 1,320 MHz. The NR-on gap to Veyra was comparable to the variation between runs.",
+  "benchmarkLead": "At 4K60, FrameDoubler averaged 25.5 ms with noise reduction off and 30.9 ms with it on. Shorter bars mean less time to submit a frame. All three apps averaged 59.6 to 59.9 frames submitted per second.",
   "benchmarkMetric": "Metric",
   "benchmarkOff": "Avg. latency · NR off (ms)",
   "benchmarkOn": "Avg. latency · NR on (ms)",
   "benchmarkFpsOff": "Avg. submission rate · NR off (fps)",
   "benchmarkFpsOn": "Avg. submission rate · NR on (fps)",
-  "benchmarkSetup": "All three apps processed the GTA VI character selection menu with Lucia selected, on the same RTX 4080 SUPER and 144 Hz monitor. Capture was 4K60 NV12 with 2× VFG High and automatic duplicate-frame removal. FrameDoubler and PushFPS used CUDA. Veyra used its default DirectML + HLSL engine.",
+  "benchmarkSetup": "All three apps processed the GTA VI character selection menu with Lucia selected, on the same RTX 4080 SUPER and 144 Hz monitor. Capture was 4K60 NV12 with 2× VFG High and automatic duplicate-frame removal. FrameDoubler and PushFPS used CUDA. Veyra used its default DirectML + HLSL engine. With NR on, the 1.9 ms gap between FrameDoubler and Veyra was comparable to the variation between runs. Median GPU clocks in the five PushFPS runs with NR off ranged from 1,275 to 1,320 MHz.",
   "benchmarkMethod": "Each app ran five times with NR off and five times with it on. Latency is the five-run average, with the shortest and longest run below it. Measurements start 10 seconds after capture begins, and latency runs from the capture callback to the return of Present. Submission rates are five-run averages rounded to one decimal place.",
   "benchmarkMore": "The reports give latency, 95% confidence intervals and GPU clocks for the 30 default-engine runs and 10 supplementary Veyra CUDA runs. The data ZIP includes frame-level CSVs and the script used to compute the tables.",
   "benchmarkReport": "Measurement report (PDF)",
@@ -69,7 +69,11 @@ const english = {
   "download": "Download",
   "heroFirst": "Console play.",
   "heroSecond": "Smoother.",
-  "heroLead": "Play through your capture card with real-time NVIDIA frame generation. Record the result directly in FrameDoubler.",
+  "heroLead": "Play 30 fps console games at 60 fps with a capture card and NVIDIA RTX. Record exactly what you see.",
+  "clip": "Compare",
+  "simple": "Simple mode",
+  "sample": "GTA 6 sample image. Select the preview to enlarge it.",
+  "testSetup": "Test setup and how to read the results",
   "getWindows": "Download for Windows",
   "seeScreens": "See the app",
   "platform": "Windows 10/11 · NVIDIA GeForce RTX",
@@ -97,7 +101,7 @@ const english = {
   "featureLead": "Match the output to your display, protect the HUD, and adjust the sharpness and brightness of your game.",
   "fgTitle": "Real-time frame generation",
   "fgBody": "Choose 1× to 4× for NVIDIA VFG or DLSS Frame Generation, or use automatic deduplication and multiplier selection to follow the game’s frame rate. VFG supports CUDA (default) and DirectML + HLSL at Medium and High quality. Edge protection for DLSS is off by default.",
-  "fgNote": "Auto multiplier for a 30 fps game · 2× for a 60 fps target, 4× for 120 fps",
+  "fgNote": "Target output for a 30 fps game. Orange frames are generated between the originals.",
   "hudTitle": "HUD and crosshair protection",
   "hudBody": "Use a game preset or automatic HUD detection, or draw up to four rectangles or ellipses. Save the regions in a preset to protect them during frame generation and keep captions clear of them.",
   "qualityTitle": "Image quality and color",
@@ -194,6 +198,10 @@ const english = {
 
 const labels = {
   nav: "Product menu",
+  views: "Choose a preview",
+  enlarge: "Enlarge preview",
+  multiplier: "Example frame generation multiplier",
+  motion: "Page animations and video autoplay",
   lang: "Language",
   preview: "City driving frame rate comparison",
   compare: "Divider between 30 fps and 60 fps",
@@ -266,10 +274,64 @@ function showTile(index) {
   }
 }
 
-tiles.forEach((tile, index) => tile.addEventListener("click", () => {
+const demo = document.querySelector(".demo");
+const previewModes = [...demo.querySelectorAll("[data-view]")];
+const demoShot = demo.querySelector(".demo-shot");
+const enlarge = demo.querySelector(".enlarge");
+const wordmark = document.querySelector(".wordmark");
+const motionToggle = document.querySelector(".motion-toggle");
+const hero = document.querySelector(".hero");
+let viewerOpener;
+let demoVisible = false;
+let wantsPlayback = false;
+let motionOverride;
+try { motionOverride = localStorage.getItem("fd-motion"); } catch {}
+
+function showScreen(index, opener) {
+  viewerOpener = opener;
   showTile(index);
   if (typeof viewer.showModal === "function") viewer.showModal();
-}));
+}
+tiles.forEach((tile, index) => tile.addEventListener("click", () => showScreen(index, tile)));
+for (const opener of [demoShot, enlarge]) {
+  opener.addEventListener("click", () => {
+    const index = tiles.findIndex(tile => tile.dataset.tile === demo.dataset.active);
+    showScreen(index, opener);
+  });
+}
+
+function updateDemo() {
+  const mode = demo.dataset.active;
+  const compare = mode === "compare";
+  for (const button of previewModes) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === mode));
+  }
+  player.hidden = !compare;
+  playback.hidden = !compare || Boolean(video.error);
+  demoShot.hidden = enlarge.hidden = compare;
+  demo.querySelector('[data-copy="drive"]').hidden = !compare;
+  demo.querySelector('[data-copy="sample"]').hidden = compare;
+  if (!compare) {
+    const img = demoShot.querySelector("img");
+    img.src = "img/" + language + "-" + tourFocus[mode][0] + ".webp";
+    img.alt = demo.querySelector('[data-view="' + mode + '"]').textContent;
+  }
+  syncPlayback();
+}
+for (const button of previewModes) {
+  button.addEventListener("click", () => {
+    if (demo.dataset.active === button.dataset.view) return;
+    demo.dataset.active = button.dataset.view;
+    updateDemo();
+  });
+}
+demoShot.querySelector("img").addEventListener("load", event => {
+  if (!demoShot.hidden && document.documentElement.dataset.motion === "on") {
+    event.target.animate([{opacity: .35, transform: "translateX(8px)"}, {opacity: 1, transform: "none"}], {duration: 280, easing: "ease-out"});
+  }
+});
+demo.querySelector(".demo-switch").hidden = false;
+
 viewer.addEventListener("click", event => {
   const action = event.target.closest("[data-viewer]")?.dataset.viewer;
   if (action === "close" || event.target === viewer) viewer.close();
@@ -280,7 +342,7 @@ viewer.addEventListener("keydown", event => {
   if (event.key === "ArrowLeft") showTile(viewerIndex - 1);
   else if (event.key === "ArrowRight") showTile(viewerIndex + 1);
 });
-viewer.addEventListener("close", () => tiles[viewerIndex].focus({preventScroll: true}));
+viewer.addEventListener("close", () => viewerOpener?.focus({preventScroll: true}));
 
 const report = document.querySelector(".report-form");
 report.addEventListener("submit", event => {
@@ -307,9 +369,11 @@ report.addEventListener("submit", event => {
 
 function updatePlaybackLabel() {
   const playing = !video.paused;
+  playback.classList.toggle("is-playing", playing);
   playback.textContent = language === "en"
     ? english[playing ? "pause" : "play"]
     : playing ? "영상 일시정지" : "영상 재생";
+  playback.title = playback.textContent;
 }
 
 function setLanguage(value) {
@@ -328,6 +392,7 @@ function setLanguage(value) {
     button.setAttribute("aria-pressed", String(button.dataset.lang === value));
   }
   updateTiles();
+  updateDemo();
   updatePlaybackLabel();
   updateComparisonLabel();
 }
@@ -392,19 +457,110 @@ if (pictureContext) {
   document.querySelector(".compare-divider").hidden = false;
 }
 
-playback.hidden = false;
+function syncPlayback() {
+  if (wantsPlayback && demoVisible && !document.hidden && !player.hidden && !video.error) {
+    if (video.paused) video.play().catch(updatePlaybackLabel);
+  } else {
+    video.pause();
+  }
+}
+
 video.controls = false;
 playback.addEventListener("click", () => {
-  if (video.paused) video.play().catch(() => {});
-  else video.pause();
+  wantsPlayback = video.paused;
+  syncPlayback();
 });
 video.addEventListener("play", updatePlaybackLabel);
 video.addEventListener("pause", updatePlaybackLabel);
 video.addEventListener("error", () => { playback.hidden = true; });
-motion.addEventListener("change", () => {
-  if (motion.matches) video.pause();
+document.addEventListener("visibilitychange", syncPlayback);
+
+function setMotion(enabled) {
+  document.documentElement.dataset.motion = enabled ? "on" : "off";
+  motionToggle.setAttribute("aria-pressed", String(enabled));
+  wordmark.src = enabled ? "media/framedoubler-motion.webp" : "media/framedoubler.webp";
+  wantsPlayback = enabled;
+  syncPlayback();
+}
+motionToggle.hidden = false;
+motionToggle.addEventListener("click", () => {
+  motionOverride = motionToggle.getAttribute("aria-pressed") === "true" ? "off" : "on";
+  try { localStorage.setItem("fd-motion", motionOverride); } catch {}
+  setMotion(motionOverride === "on");
 });
-if (!motion.matches) video.play().catch(() => {});
+motion.addEventListener("change", () => {
+  if (!motionOverride) setMotion(!motion.matches);
+});
+setMotion(motionOverride ? motionOverride === "on" : !motion.matches);
+
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver(([entry]) => {
+    demoVisible = entry.isIntersecting;
+    syncPlayback();
+  }).observe(demo);
+  const reveal = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      reveal.unobserve(entry.target);
+      if (document.documentElement.dataset.motion === "on") {
+        entry.target.classList.add("arrive");
+        entry.target.addEventListener("animationend", function finished(event) {
+          if (event.target !== this) return;
+          this.classList.remove("arrive");
+          this.removeEventListener("animationend", finished);
+        });
+      }
+    }
+  }, {rootMargin: "0px 0px -4% 0px"});
+  document.querySelectorAll(".flow-panel, .benchmark-scroll, .tile, .feature, .caption-examples article, .download-panel")
+    .forEach(element => reveal.observe(element));
+} else {
+  demoVisible = true;
+  syncPlayback();
+}
+
+hero.addEventListener("pointermove", event => {
+  if (event.pointerType !== "mouse" || document.documentElement.dataset.motion !== "on" || innerWidth <= 800) return;
+  const box = hero.getBoundingClientRect();
+  hero.style.setProperty("--light-x", ((event.clientX - box.left) / box.width - .5) * 32 + "%");
+  hero.style.setProperty("--light-y", ((event.clientY - box.top) / box.height - .5) * 25 + "%");
+});
+hero.addEventListener("pointerleave", () => {
+  hero.style.removeProperty("--light-x");
+  hero.style.removeProperty("--light-y");
+});
+
+const multiplier = document.querySelector(".multiplier");
+const sequence = document.querySelector(".sequence");
+function previewRate(factor) {
+  for (const button of multiplier.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(Number(button.value) === factor));
+  }
+  document.querySelector(".rate-example output span").textContent = String(30 * factor);
+  const frames = document.createDocumentFragment();
+  for (let i = 0; i <= 4 * factor; ++i) {
+    const frame = document.createElement("i");
+    if (i % factor) frame.className = "generated";
+    frame.style.setProperty("--i", i);
+    frames.append(frame);
+  }
+  sequence.replaceChildren(frames);
+}
+multiplier.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (button) previewRate(Number(button.value));
+});
+multiplier.hidden = false;
+previewRate(2);
+for (const group of document.querySelectorAll(".frames")) {
+  [...group.children].forEach((frame, i) => frame.style.setProperty("--i", i));
+}
+
+// Compare both latency rows on a common scale, without copying release-specific numbers.
+const latencyCells = [...document.querySelectorAll(".benchmark-table tbody tr:nth-child(-n+2) td")];
+const latencies = latencyCells.map(cell => Number(cell.firstChild.textContent));
+const maxLatency = Math.max(...latencies);
+latencyCells.forEach((cell, index) => cell.style.setProperty("--ratio", latencies[index] / maxLatency));
 
 const menu = document.querySelector(".primary-nav");
 const groups = [...menu.querySelectorAll(".nav-group")];
@@ -446,6 +602,8 @@ let current;
 let navFrame = 0;
 function updateNavigation() {
   navFrame = 0;
+  const distance = document.documentElement.scrollHeight - innerHeight;
+  masthead.style.setProperty("--progress", distance > 0 ? Math.max(0, Math.min(1, scrollY / distance)) : 0);
   const edge = masthead.offsetHeight + 42;
   let active = anchors[0];
   for (const anchor of anchors) {
@@ -465,6 +623,7 @@ function scheduleNavigationUpdate() {
 }
 addEventListener("scroll", scheduleNavigationUpdate, {passive: true});
 addEventListener("resize", scheduleNavigationUpdate);
+if ("ResizeObserver" in window) new ResizeObserver(scheduleNavigationUpdate).observe(document.body);
 scheduleNavigationUpdate();
 
 // The latest app release sets the download buttons' ZIP and the version labels; the HTML keeps the last known one.
