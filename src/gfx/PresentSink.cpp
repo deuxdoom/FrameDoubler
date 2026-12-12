@@ -1,3 +1,4 @@
+#include "framedoubler/gfx/DxgiDisplayObservation.h"
 #include "framedoubler/gfx/PresentSink.h"
 #include "FenceEventWait.h"
 #include "framedoubler/gfx/PresentationHooks.h"
@@ -419,7 +420,7 @@ bool PresentSink::present(Status& status)
     presentTiming_.beforeMs=split();
     // Vsync and Automatic Present(0,0) frames are shown at a vblank; a torn
     // frame has no single vblank to date it by.
-    const bool trackScanout=displayLatencyEnabled_&&!(flags&DXGI_PRESENT_ALLOW_TEARING);
+    const bool trackScanout=displayLatencyEnabled_&&(variableRefresh_||!(flags&DXGI_PRESENT_ALLOW_TEARING));
     if(trackScanout)sampleDisplayLatency();
     LARGE_INTEGER presentQpc{};QueryPerformanceCounter(&presentQpc);
     const HRESULT hr = swapChain_->Present(syncInterval, flags);
@@ -592,9 +593,9 @@ void PresentSink::sampleDisplayLatency(){
     if(!swapChain_)return;
     const auto result=swapChain_->GetFrameStatistics(&stats);
     if(result==DXGI_ERROR_FRAME_STATISTICS_DISJOINT){resetDisplayStatistics();return;}
-    if(FAILED(result)||!stats.PresentCount||!stats.PresentRefreshCount||!stats.SyncRefreshCount||stats.SyncQPCTime.QuadPart<=0)return;
-    if(stats.PresentCount<lastDisplayedPresent_||stats.PresentRefreshCount<lastPresentRefresh_||
-       stats.SyncRefreshCount<lastSyncRefresh_||stats.SyncQPCTime.QuadPart<lastSyncQpc_)
+    if(FAILED(result)||!usableDisplayObservation(stats,variableRefresh_))return;
+    if(stats.PresentCount<lastDisplayedPresent_||(!variableRefresh_&&(stats.PresentRefreshCount<lastPresentRefresh_||
+       stats.SyncRefreshCount<lastSyncRefresh_||stats.SyncQPCTime.QuadPart<lastSyncQpc_)))
         resetDisplayStatistics();
     // Measured vblank period from successive statistics, else the monitor rate.
     if(!variableRefresh_&&lastSyncQpc_&&stats.SyncRefreshCount>lastSyncRefresh_&&stats.SyncQPCTime.QuadPart>lastSyncQpc_){
@@ -607,6 +608,7 @@ void PresentSink::sampleDisplayLatency(){
             stableRefreshSamples_=std::min(stableRefreshSamples_+1,8u);
         }
     }
+    const auto previousSyncRefresh=lastSyncRefresh_;
     lastSyncQpc_=stats.SyncQPCTime.QuadPart;lastSyncRefresh_=stats.SyncRefreshCount;
     if(stats.PresentCount==lastDisplayedPresent_)return;
     const UINT previous=lastDisplayedPresent_;
@@ -616,16 +618,17 @@ void PresentSink::sampleDisplayLatency(){
     // with every other counter still reading full rate (field log 2026-10-31).
     if(!variableRefresh_&&previous&&stats.PresentCount>previous&&stats.PresentRefreshCount>=lastPresentRefresh_){
         const UINT presents=stats.PresentCount-previous,refreshes=stats.PresentRefreshCount-lastPresentRefresh_;
-        if(presents>refreshes)replacedPresents_+=presents-refreshes;
+        const UINT repeats=previousSyncRefresh>lastPresentRefresh_?previousSyncRefresh-lastPresentRefresh_:0;
+        replacedPresents_+=minimumReplacedPresents(presents,refreshes,repeats);
     }
     lastPresentRefresh_=stats.PresentRefreshCount;
     // With VRR, the reported QPC dates the named present only when both
     // refresh counters point at the same refresh. Never extrapolate across it.
-    double newestQpc=0;
-    for(const auto& pending:pendingPresents_)if(pending.qpc&&pending.id==stats.PresentCount)newestQpc=double(pending.qpc);
+    int64_t newestQpc=0;
+    for(const auto& pending:pendingPresents_)if(pending.qpc&&pending.id==stats.PresentCount)newestQpc=pending.qpc;
     if(newestQpc>0){
         ++namedPresents_;
-        const auto current=stats.SyncRefreshCount==stats.PresentRefreshCount?stats.SyncQPCTime.QuadPart:0;
+        const auto current=namedDisplayQpc(stats,newestQpc,!desc_.vsync&&desc_.tearing&&tearingSupported_);
         if(current>lastNamedSyncQpc_&&lastNamedSyncQpc_&&stats.PresentCount-previous==1){
             const double ms=(current-lastNamedSyncQpc_)*1000./frequency;
             if(!namedIntervals_)minNamedIntervalMs_=maxNamedIntervalMs_=ms;

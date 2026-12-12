@@ -16,6 +16,7 @@
 #include "framedoubler/source/CaptureBuffer.h"
 #include "framedoubler/source/CaptureFormatRank.h"
 #include "framedoubler/source/CaptureFrameIntervals.h"
+#include "framedoubler/source/DirectShowAudioFormats.h"
 #include "framedoubler/source/DirectShowFormatDiscovery.h"
 #include "framedoubler/source/CaptureCodec.h"
 #include "framedoubler/source/CaptureCompressedDecoder.h"
@@ -379,41 +380,7 @@ bool audioPcm(const AM_MEDIA_TYPE& type,sink::WavePcmFormat& pcm){
 constexpr auto kSurroundInputUnavailable=L"선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.";
 constexpr auto kCaptureAudioUnavailable=L"采集卡音频启动失败，画面继续。可在采集卡设置中选择其他音频输入或关闭音频。";
 
-std::vector<dshow::OwnedCaptureType> audioPinTypes(IPin* pin,bool includeCaps){
-    std::vector<dshow::OwnedCaptureType> result;
-    ComPtr<IAMStreamConfig> config;
-    if(SUCCEEDED(dshow::guardDriverOutput(config.GetAddressOf(), [&](auto out) { return pin->QueryInterface(IID_PPV_ARGS(out)); }))&&config){
-        AM_MEDIA_TYPE* raw=nullptr;
-        const auto currentHr=dshow::guardDriverOutput(&raw, [&](auto out) { return config->GetFormat(out); });
-        auto current=dshow::ownCaptureType(raw);
-        if(SUCCEEDED(currentHr)&&current){
-            if(includeCaps&&current->majortype==MEDIATYPE_Video)return result;
-            result.push_back(std::move(current));
-        }
-        int count=0,size=0;
-        if(includeCaps&&dshow::guardDriverQuery([&] { return config->GetNumberOfCapabilities(&count,&size); })==S_OK&&count>0&&count<=65536&&size>0&&size<=65536){
-            std::vector<BYTE> buffer(size);
-            for(int index=0;index<count;++index){
-                raw=nullptr;
-                const auto hr=dshow::guardDriverOutput(&raw, [&](auto out) { return config->GetStreamCaps(index,out,buffer.data()); });
-                if(hr==dshow::kDriverQueryFault)break;
-                auto type=dshow::ownCaptureType(raw);
-                if(hr==S_OK&&type&&type->majortype==MEDIATYPE_Audio)result.push_back(std::move(type));
-            }
-        }
-    }
-    ComPtr<IEnumMediaTypes> types;
-    if(SUCCEEDED(dshow::guardDriverOutput(types.GetAddressOf(), [&](auto out) { return pin->EnumMediaTypes(out); }))&&types){
-        for(;;){
-            AM_MEDIA_TYPE* raw=nullptr;
-            const auto hr=dshow::guardDriverOutput(&raw, [&](auto out) { return types->Next(1,out,nullptr); });
-            auto type=dshow::ownCaptureType(raw);
-            if(hr!=S_OK||!type)break;
-            result.push_back(std::move(type));
-        }
-    }
-    return result;
-}
+using dshow::audioPinTypes;
 struct PcmPinFormat {
     ComPtr<IPin> pin;
     dshow::OwnedCaptureType mediaType;
@@ -426,7 +393,7 @@ std::vector<PcmPinFormat> surroundPcmFormats(IBaseFilter* filter){
     for(ComPtr<IPin> pin;dshow::guardDriverOutput(pin.GetAddressOf(), [&](auto out) { return pins->Next(1,out,nullptr); })==S_OK&&pin;pin.Reset()){
         PIN_DIRECTION direction{};
         if(FAILED(dshow::guardDriverQuery([&] { return pin->QueryDirection(&direction); }))||direction!=PINDIR_OUTPUT)continue;
-        for(auto& type:audioPinTypes(pin.Get(),true)){
+        for(auto& type:audioPinTypes(pin.Get())){
             sink::WavePcmFormat pcm;
             if(!audioPcm(*type,pcm))continue;
             switch(pcm.layout.mask){
@@ -444,7 +411,7 @@ std::vector<PcmPinFormat> surroundPcmFormats(IBaseFilter* filter){
 // Most PCM channels any type of the pin offers (current, capabilities, enumerated).
 unsigned maxPcmChannels(IPin* pin){
     unsigned best=0;if(!pin)return best;
-    for(const auto& type:audioPinTypes(pin,true)){sink::WavePcmFormat pcm;if(audioPcm(*type,pcm))best=std::max(best,pcm.layout.channels);}
+    for(const auto& type:audioPinTypes(pin)){sink::WavePcmFormat pcm;if(audioPcm(*type,pcm))best=std::max(best,pcm.layout.channels);}
     return best;
 }
 std::wstring pinName(IPin* pin){
@@ -537,7 +504,9 @@ HRESULT audioPinFor(ICaptureGraphBuilder2* builder,IBaseFilter* filter,ComPtr<IP
     ComPtr<IPin> best;unsigned bestChannels=0;
     for(int index=0;index<32;++index){
         ComPtr<IPin> candidate;
-        if(FAILED(builder->FindPin(filter,PINDIR_OUTPUT,&PIN_CATEGORY_CAPTURE,&MEDIATYPE_Audio,FALSE,index,&candidate))||!candidate)break;
+        if(FAILED(dshow::guardDriverOutput(candidate.GetAddressOf(), [&](auto out) {
+            return builder->FindPin(filter,PINDIR_OUTPUT,&PIN_CATEGORY_CAPTURE,&MEDIATYPE_Audio,FALSE,index,out);
+        }))||!candidate)break;
         keepWidestAudioPin(best,bestChannels,candidate);
     }
     if(best){pin=best;return S_OK;}
@@ -2295,7 +2264,7 @@ bool CaptureCardSource::connectDirectShowAudio(const SourceOpenDesc& desc){
         audioTypes=surroundPcmFormats(audioFilter.Get());
         std::erase_if(audioTypes,[&](const auto& format){return format.pcm.layout.channels!=selection.audioChannels;});
     }
-    auto candidates=audioPin?audioPinTypes(audioPin.Get(),false):std::vector<dshow::OwnedCaptureType>{};
+    auto candidates=audioPin?audioPinTypes(audioPin.Get()):std::vector<dshow::OwnedCaptureType>{};
 std::vector<dshow::OwnedCaptureType> bitstreamTypes;unsigned typeIndex=0;
 // Dolby/DTS bitstream capability probe: the capture card may expose AC-3 /
 // E-AC-3 (Dolby Digital Plus, includes Atmos over DD+) / TrueHD / DTS instead
@@ -2392,13 +2361,16 @@ if(audioTypes.empty()&&(!allowBitstream||bitstreamTypes.empty())){log::warn("cap
             // Some devices reject this advisory API, so do not fail capture.
             if(SUCCEEDED(hr)&&selection.audioChannels){
                 ComPtr<IAMStreamConfig> config;
-                if(SUCCEEDED(pcmPin->QueryInterface(IID_PPV_ARGS(&config)))){
-                    const auto set=config->SetFormat(type);
+                if(SUCCEEDED(dshow::guardDriverOutput(config.GetAddressOf(), [&](auto out) {return pcmPin->QueryInterface(IID_PPV_ARGS(out));}))&&config){
+                    const auto set=dshow::guardDriverQuery([&] {return config->SetFormat(type);});
                     log::info("capture-audio",std::format("explicit PCM channels={} mask=0x{:X} SetFormat hr=0x{:08X}",parsed.layout.channels,parsed.layout.mask,uint32_t(set)));
                 }
             }
             if(SUCCEEDED(hr))suggestCaptureAudioBuffering(pcmPin,parsed.wave);
-            if(SUCCEEDED(hr))hr=p.graph->ConnectDirect(pcmPin,terminal.Get(),type);
+            if(SUCCEEDED(hr)){
+                const auto connect=[&] { return p.graph->ConnectDirect(pcmPin,terminal.Get(),type); };
+                hr=!selection.audioChannels && parsed.layout.channels>2 ? dshow::connectAutoSurround(pcmPin,type,connect) : connect();
+            }
             if(SUCCEEDED(hr)){p.audioSink=candidate;p.audioSession=std::move(session);p.carrierProbe=probe;connectedAudio=true;log::info("capture-audio",std::format("selected media type channels={} mask=0x{:X} rate={} containerBits={} validBits={} floating={}",parsed.layout.channels,parsed.layout.mask,parsed.wave.nSamplesPerSec,parsed.wave.wBitsPerSample,parsed.validBits,parsed.floating?1:0));}
             else if(candidate)p.graph->RemoveFilter(candidate.Get());
             log::info("capture-audio",std::format("PCM ConnectDirect hr=0x{:X}",unsigned(hr)));

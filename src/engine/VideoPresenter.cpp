@@ -550,12 +550,12 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         const bool fixedScanout=scanout.namedPresentIds>0&&!vrrActive&&
             (scanout.compositionMode==1||scanout.compositionMode==2);
         if(scanout.samples||scanout.compositionMode>=0)framedoubler::log::info("display-latency",std::format("presentToScanoutP50Ms={:.3f} presentToScanoutP95Ms={:.3f} presentToScanoutMaxMs={:.3f} samples={} replacedAtLeast={} namedPresentIds={} fixedScanout={} compositionMode={} refreshHz={:.3f} vrrCapable={} vrrActive={} (DXGI names sampled presents; the display FPS and frame times between them are unavailable here)",scanout.p50Ms,scanout.p95Ms,scanout.maxMs,scanout.samples,scanout.replacedAtLeast,scanout.namedPresentIds,fixedScanout?"observed":"unavailable",scanout.compositionMode,sink_.displayRefreshHz(),vrrCapable,vrrActive));
-        if(vrrActive&&scanout.namedPresentIds)framedoubler::log::info("display-vrr-samples",std::format(
-            "namedPresentIds={} consecutiveDatedIntervals={} minMs={:.3f} maxMs={:.3f}",
-            scanout.namedPresentIds,scanout.namedIntervals,scanout.minNamedIntervalMs,scanout.maxNamedIntervalMs));
         const double sampleSeconds = scanoutSampleAt_.time_since_epoch().count() > 0
             ? std::chrono::duration<double>(presentEnd - scanoutSampleAt_).count() : 0;
         scanoutSampleAt_ = presentEnd;
+        if(vrrActive&&scanout.namedPresentIds&&sampleSeconds>0)framedoubler::log::info("display-vrr-samples",std::format(
+            "namedPresentIds={} observedIdsPerSecond={:.2f} consecutiveDatedIntervals={} minMs={:.3f} maxMs={:.3f}",
+            scanout.namedPresentIds,scanout.namedPresentIds/sampleSeconds,scanout.namedIntervals,scanout.minNamedIntervalMs,scanout.maxNamedIntervalMs));
         const bool countersValid = stats.supported && refreshQueried_
             && observedDisplayGeneration_ == displayGeneration_ && sink_.lastPresentTiming().result == S_OK;
         if (tearingDetector_.sample({sampleSeconds, refreshHz_, scanout.p50Ms, stats.refreshes,
