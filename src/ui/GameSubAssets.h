@@ -26,6 +26,12 @@ class GameSubAssets final : public QObject {
     Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY operationChanged)
     Q_PROPERTY(qint64 updateBytes READ updateBytes NOTIFY operationChanged)
     Q_PROPERTY(QUrl mirrorUrl READ mirrorUrl CONSTANT)
+    Q_PROPERTY(QUrl songGryllsSource READ songGryllsSource CONSTANT)
+    Q_PROPERTY(QUrl songGryllsAuthor READ songGryllsAuthor CONSTANT)
+    Q_PROPERTY(bool songGryllsInstalled READ songGryllsInstalled NOTIFY packagesChanged)
+    Q_PROPERTY(bool songGryllsActive READ songGryllsActive NOTIFY packagesChanged)
+    Q_PROPERTY(bool migrationBusy READ migrationBusy NOTIFY operationChanged)
+    Q_PROPERTY(QString migrationStatus READ migrationStatus NOTIFY operationChanged)
 
 public:
     GameSubAssets(const QString& libraryDirectory, const QString& importRoot, const QUrl& catalogUrl,
@@ -51,6 +57,18 @@ public:
     bool updating() const { return updating_; }
     bool translationBusy() const { return updating_ || (checking() && checkingTranslations_); }
 
+    QUrl songGryllsSource() const;
+    QUrl songGryllsAuthor() const;
+    bool songGryllsInstalled() const { return songGryllsInstalled_; }
+    bool songGryllsActive() const { return songGryllsActive_; }
+    bool migrationBusy() const { return migrating_; }
+    QString migrationStatus() const { return migrationStatus_; }
+    QString subtitleOverride(const QString& engineId) const;
+    void importSongGryllsFrom(const QString& directory);
+
+    Q_INVOKABLE void useSongGrylls();
+    Q_INVOKABLE void importSongGrylls();
+    Q_INVOKABLE void restoreTranslations();
     Q_INVOKABLE void checkTranslations();
     Q_INVOKABLE void updateTranslations();
     Q_INVOKABLE void download();
@@ -84,6 +102,9 @@ private:
     void setLocalInstallPending(bool pending);
     bool startInstall(bool localOnly);
     void startArchiveCleanup();
+    void startMigration(const QString& directory);
+    void selectTranslation(bool songGrylls);
+    QString translationChoicePath() const;
 
     const QString root_;
     const QString stateDirectory_;
@@ -95,6 +116,10 @@ private:
     QByteArray pendingCatalog_;
     bool hasTranslations_ = false;
     bool checkingTranslations_ = false;
+    bool songGryllsInstalled_ = false;
+    bool songGryllsActive_ = false;
+    bool migrating_ = false;
+    QString migrationStatus_;
     bool updating_ = false;
     bool cancelledUpdate_ = false;
     std::array<bool, 5> present_{}, installed_{};

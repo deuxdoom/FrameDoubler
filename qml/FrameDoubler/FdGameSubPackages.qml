@@ -9,6 +9,7 @@ VGroup {
     readonly property bool busy: assets.busy
     readonly property bool inUse: framedoubler.gameSub.enabled
     readonly property bool translationBusy: assets.translationBusy
+    readonly property bool migrating: assets.migrationBusy
     readonly property bool updateAvailable: !!assets.availableVersion && !useDrive
     readonly property bool useDrive: framedoubler.preferences.gameSubSource === "drive"
 
@@ -79,7 +80,7 @@ VGroup {
 
     VRow {
         visible: group.assets.hasTranslations
-        label: qsTr("번역 버전")
+        label: "FrameDoubler · " + qsTr("번역 버전")
         helpTopic: "sub-source"
         hintBelow: true
         hintColor: group.updateAvailable ? Theme.accent : Theme.t2
@@ -104,11 +105,61 @@ VGroup {
         }
     }
 
+    VRow {
+        label: qsTr("자막 번역 마이그레이션")
+        helpTopic: "sub-migration"
+        hintBelow: true
+        hintColor: group.assets.migrationStatus || group.assets.songGryllsActive ? Theme.accent : Theme.t2
+        hint: !group.assets.ready ? qsTr("먼저 GTA 6 자막 자료를 설치하세요.")
+            : group.assets.migrationStatus || (group.assets.songGryllsActive
+                ? qsTr("송그릴 1.2 적용 중 · 가사는 기본 번역을 사용합니다.")
+                : qsTr("기본 번역 사용 중 · 경찰 무전, 주변 인물, 라디오와 팟캐스트를 전환합니다."))
+        Row {
+            spacing: 6
+            VButton {
+                objectName: "gamesub-migration-folder"
+                visible: group.assets.ready && !group.assets.songGryllsInstalled && !group.migrating
+                enabled: !group.busy
+                text: qsTr("폴더에서 가져오기")
+                onClicked: group.assets.importSongGrylls()
+            }
+            VButton {
+                objectName: "gamesub-migration-apply"
+                enabled: group.assets.ready && (!group.busy || group.migrating)
+                primary: !group.assets.songGryllsActive && !group.busy
+                text: group.migrating ? qsTr("取消")
+                    : group.assets.songGryllsActive ? qsTr("기본 번역으로 복원")
+                    : group.assets.songGryllsInstalled ? qsTr("송그릴 번역 사용") : qsTr("다운로드 및 적용")
+                onClicked: {
+                    if (group.migrating) group.assets.cancel()
+                    else if (group.assets.songGryllsActive) group.assets.restoreTranslations()
+                    else group.assets.useSongGrylls()
+                }
+            }
+        }
+    }
+    Text {
+        objectName: "gamesub-migration-credit"
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.topMargin: 3
+        textFormat: Text.StyledText
+        text: qsTr("제작") + ' <a href="author">송그릴 (SongGrylls)</a>  ·  '
+            + qsTr("출처") + ' <a href="source">GitHub · GTA6-Veyra-Korean-Patch 1.2</a>  ·  113.4 MB'
+        color: Theme.t2
+        linkColor: Theme.accent
+        font.family: Theme.fontUi
+        font.pixelSize: 12
+        wrapMode: Text.Wrap
+        onLinkActivated: link => Qt.openUrlExternally(link === "author" ? group.assets.songGryllsAuthor : group.assets.songGryllsSource)
+        HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+    }
+
     Basic.ProgressBar {
         Layout.fillWidth: true
         Layout.topMargin: 4
         Layout.bottomMargin: 6
-        visible: group.translationBusy || (group.busy && !group.assets.ready)
+        visible: group.migrating || group.translationBusy || (group.busy && !group.assets.ready)
         indeterminate: group.assets.checking
         value: group.assets.progress
         palette.highlight: Theme.accent

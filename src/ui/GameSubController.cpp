@@ -184,9 +184,16 @@ bool GameSubController::prepareManifest() {
     auto document = QJsonDocument::fromJson(source.readAll()).object();
     QJsonArray installed;
     for (const auto& value : document.value("resources").toArray()) {
-        const auto id = packageId(value.toObject().value("id").toString());
-        if (!assets_.installed(id)) continue;
         auto row = value.toObject();
+        const auto engineId = row.value("id").toString();
+        const auto id = packageId(engineId);
+        if (!assets_.installed(id)) continue;
+        const auto alternate = assets_.subtitleOverride(engineId);
+        if (!alternate.isEmpty()) {
+            auto subtitles = row.value("subtitles").toObject();
+            subtitles.insert(QStringLiteral("ko"), alternate);
+            row.insert(QStringLiteral("subtitles"), subtitles);
+        }
         if (id == u"music" && !prepareLegacyMusic(root, row, legacyMusicIndex_)) return false;
         installed.append(row);
     }

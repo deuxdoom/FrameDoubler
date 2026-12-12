@@ -102,7 +102,10 @@ Item {
         return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas, channel)
     }
     function translated(value) {
-        return gameSub && PoliceText.hasHan(value) ? "" : String(value ?? "")
+        const text = String(value ?? "")
+        if (!gameSub || !PoliceText.hasHan(text)) return text
+        // Keep Korean readings with a parenthesized Hanja gloss, e.g. 무(無).
+        return PoliceText.hasHan(text.replace(/[가-힣]\([\u3400-\u9fff]\)/g, "")) ? "" : text
     }
     function trackLabel(value) {
         const text = String(value ?? "")
