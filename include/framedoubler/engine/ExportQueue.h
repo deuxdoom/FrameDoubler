@@ -39,7 +39,8 @@ public:
     void setContainer(ExportContainer container);
     bool start(const std::wstring& directory,EnhancementSettings settings,bool hevc,sink::ExportRateControl rate,
                std::wstring& error,ExportOutputPreset preset=ExportOutputPreset::SourceTimed,bool resizeDeblur=false);
-    void cancel();bool tick();
+    void cancel();
+    bool tick(); // True for queue changes beyond worker progress.
     bool busy()const{return running_||snapshot_.active();}
     bool needsTick()const;
     size_t readyCount()const;

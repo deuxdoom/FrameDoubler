@@ -24,16 +24,25 @@ void QmlPlayerBridge::pollScreenshot() {
 // Poll the export job once per UI tick. Its snapshot is the source of the
 // numbers below; nothing here keeps a parallel counter that could drift.
 void QmlPlayerBridge::pollExport() {
-    const auto& queue=impl_->exportQueue.queue();
-    const bool changed=impl_->exportQueue.tick();
-    impl_->exportSnapshot=queue.snapshot();
+    auto& queue = impl_->exportQueue.queue();
+    const bool changed = queue.tick();
+    const auto& next = queue.snapshot();
+    auto& previous = impl_->exportSnapshot;
+    const bool rowChanged = previous.progress != next.progress || previous.message != next.message;
+    const bool progressChanged = rowChanged || previous.state != next.state || previous.encoded != next.encoded ||
+                                 previous.generated != next.generated || previous.etaSeconds != next.etaSeconds;
+    previous = next;
     const auto event=queue.successEvent();
     if(event&&event!=impl_->exportNotifiedBatch){
         impl_->exportNotifiedBatch=event;
         exportCompletionNotice(exportCompletionSound(),event,"video-batch");
         emit notice(uiText(queue.status()),false);
     }
-    if(changed)emit exportChanged();
+    if (changed) impl_->exportQueue.refresh();
+    else if (progressChanged) {
+        if (rowChanged) impl_->exportQueue.refreshProgress();
+        emit exportProgressChanged();
+    }
 }
 
 bool QmlPlayerBridge::exportRunning() const { return impl_->exportQueue.queue().busy(); }

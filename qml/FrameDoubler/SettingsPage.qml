@@ -24,6 +24,7 @@ VPage {
     property bool hdrAdvancedExpanded: false
     // The shortcut row waiting for a new key ("" = none).
     property string capturingKey: ""
+    onVisibleChanged: if (!visible) capturingKey = ""
     onSectionChanged: {
         capturingKey = ""
         if (settingsBodyScroll) settingsBodyScroll.contentY = settingsBodyScroll.originY
@@ -1368,6 +1369,7 @@ VPage {
                                 { id: "record", a: qsTr("开始 / 停止录制") },
                                 { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 播放」开启即时回放") },
                                 { id: "clipMarker", a: qsTr("클립 마커 추가") },
+                                { id: "micMute", a: qsTr("마이크 음소거"), note: qsTr("녹화는 계속하고 마이크 소리만 뺍니다.") },
                                 { id: "fullscreenStats", a: qsTr("显示 / 隐藏全屏帧率") },
                                 { id: "latencyToggle", a: qsTr("지연 시간 표시 켜기 / 끄기") },
                                 { id: "toggleMode", a: qsTr("切换极简 / 专业") }
@@ -1377,25 +1379,37 @@ VPage {
                                 required property var modelData
                                 label: modelData.a
                                 hint: modelData.note || ""
-                                Rectangle {
-                                    objectName: "key-" + keyRow.modelData.id
-                                    readonly property bool capturing: root.capturingKey === keyRow.modelData.id
-                                    implicitWidth: Math.max(64, keyText.implicitWidth + 20)
-                                    implicitHeight: 26
-                                    radius: 7
-                                    color: capturing ? Theme.accentSoft : Qt.rgba(1, 1, 1, 0.06)
-                                    border.width: 1
-                                    border.color: capturing ? Theme.accent : Theme.stroke
-                                    Text {
-                                        id: keyText
-                                        anchors.centerIn: parent
-                                        text: parent.capturing ? qsTr("按下新按键…") : (framedoubler.shortcuts[keyRow.modelData.id] || qsTr("未设置"))
-                                        color: Theme.t1
-                                        font.family: Theme.fontUi
-                                        font.pixelSize: Theme.fsSmall
+                                RowLayout {
+                                    spacing: 6
+                                    VButton {
+                                        objectName: "key-clear-" + keyRow.modelData.id
+                                        visible: root.capturingKey === keyRow.modelData.id && !!framedoubler.shortcuts[keyRow.modelData.id]
+                                        ghost: true
+                                        icon: true
+                                        iconName: "x"
+                                        tip: qsTr("단축키 해제")
+                                        onClicked: if (framedoubler.setShortcut(keyRow.modelData.id, "")) root.capturingKey = ""
                                     }
-                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: { root.capturingKey = keyRow.modelData.id; keyCatcher.forceActiveFocus() } }
+                                    Rectangle {
+                                        objectName: "key-" + keyRow.modelData.id
+                                        readonly property bool capturing: root.capturingKey === keyRow.modelData.id
+                                        implicitWidth: Math.max(64, keyText.implicitWidth + 20)
+                                        implicitHeight: 26
+                                        radius: 7
+                                        color: capturing ? Theme.accentSoft : Qt.rgba(1, 1, 1, 0.06)
+                                        border.width: 1
+                                        border.color: capturing ? Theme.accent : Theme.stroke
+                                        Text {
+                                            id: keyText
+                                            anchors.centerIn: parent
+                                            text: parent.capturing ? qsTr("按下新按键…") : (framedoubler.shortcuts[keyRow.modelData.id] || qsTr("未设置"))
+                                            color: Theme.t1
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: Theme.fsSmall
+                                        }
+                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: { root.capturingKey = keyRow.modelData.id; keyCatcher.forceActiveFocus() } }
+                                    }
                                 }
                             }
                         }
@@ -1430,6 +1444,7 @@ VPage {
                         Keys.onPressed: event => {
                             if (root.capturingKey === "") return
                             event.accepted = true
+                            if (event.isAutoRepeat) return
                             if (event.key === Qt.Key_Escape) { root.capturingKey = ""; return }
                             const modifierOnly = [Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta].indexOf(event.key) >= 0
                             if (modifierOnly) return

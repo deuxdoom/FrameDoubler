@@ -378,6 +378,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     impl_->engine.setFullscreenMemoryProtection(impl_->prefBool("fullscreenMemoryProtection",false));
     applyPreference(QStringLiteral("fullscreenFrameStats"));
     connect(&impl_->exportQueue,&QmlExportQueueModel::changed,this,&QmlPlayerBridge::exportChanged);
+    connect(this, &QmlPlayerBridge::exportChanged, this, &QmlPlayerBridge::exportProgressChanged);
     loadExportRestore();
     impl_->captureClipPreviewPool.setMaxThreadCount(1);
     impl_->exportSaveTimer=new QTimer(this);impl_->exportSaveTimer->setSingleShot(true);impl_->exportSaveTimer->setInterval(500);

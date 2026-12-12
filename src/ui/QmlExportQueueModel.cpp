@@ -1,5 +1,6 @@
 #include "framedoubler/ui/QmlExportQueueModel.h"
 #include <QDateTime>
+#include <algorithm>
 #include <QFileInfo>
 #include "framedoubler/ui/UiLanguage.h"
 
@@ -80,5 +81,17 @@ void QmlExportQueueModel::clearWaiting(){
     const bool busy=queue_.busy();
     for(int i=rowCount()-1;i>=0;--i){const auto& item=queue_.items()[i];if(!busy||item.state==S::Ready||item.state==S::Queued||item.state==S::Cancelled||item.state==S::Missing)removeItem(item.id);}
 }
-bool QmlExportQueueModel::tick(){const bool changed=queue_.tick();if(changed)refresh();return changed;}
+int QmlExportQueueModel::completedCount() const {
+    const auto& items = queue_.items();
+    return int(std::count_if(items.begin(), items.end(), [](const auto& item) {
+        return item.state == engine::ExportItemState::Done;
+    }));
+}
+void QmlExportQueueModel::refreshProgress() {
+    for (int row = 0; row < rowCount(); ++row) {
+        if (queue_.items()[row].state != engine::ExportItemState::Running) continue;
+        emit dataChanged(index(row), index(row), {Progress, Note});
+        break;
+    }
+}
 }

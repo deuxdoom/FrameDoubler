@@ -56,7 +56,7 @@ bool ExportQueue::relink(uint64_t id, const std::wstring& input, ExportSourceSta
 bool ExportQueue::remove(uint64_t id){
     if(id==active_)return false;
     const auto size=items_.size();
-    if(const auto* item=find(id);item&&running_&&item->batch==batch_)interrupted_=true;
+    if(const auto* item=find(id);item&&running_&&item->batch==batch_&&item->state!=ExportItemState::Done)interrupted_=true;
     std::erase_if(items_,[&](const auto& item){return item.id==id;});return size!=items_.size();
 }
 void ExportQueue::clearWaiting(){
@@ -149,8 +149,9 @@ bool ExportQueue::tick(){
     bool changed=false;
     if(active_){
         snapshot_=worker_.poll();auto* item=mutableItem(active_);
-        if(item&&item->job==snapshot_.jobId){item->progress=snapshot_.progress;item->note=snapshot_.message;changed=true;
+        if(item&&item->job==snapshot_.jobId){item->progress=snapshot_.progress;item->note=snapshot_.message;
             if(!snapshot_.active()){
+                changed=true;
                 if(snapshot_.state==ExportState::Succeeded){item->state=ExportItemState::Done;++successes_;}
                 else if(snapshot_.state==ExportState::Cancelled)item->state=ExportItemState::Cancelled;
                 else{item->state=ExportItemState::Failed;++failures_;}

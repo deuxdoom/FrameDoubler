@@ -943,7 +943,8 @@ const QVariantMap& shortcutDefaults() {
     static const QVariantMap d{{"playPause", "Space"}, {"fullscreen", "F"}, {"lock", "Ctrl+L"},
                                {"hold", "V"}, {"screenshot", "F7"}, {"record", "F8"}, {"replay", "F9"}, {"fullscreenStats", "F10"}, {"latencyToggle", "F11"}, {"toggleMode", "Tab"},
                                {"presetPrev", "F1"}, {"presetNext", "F2"}, {"fgMultiplierCycle", "F3"},
-                               {"fgToggle", "F4"}, {"dedupToggle", "F5"}, {"enhanceToggle", "F6"}, {"clipMarker", QString{}}};
+                               {"fgToggle", "F4"}, {"dedupToggle", "F5"}, {"enhanceToggle", "F6"}, {"clipMarker", QString{}},
+                               {"micMute", QString{}}};
     return d;
 }
 }
@@ -978,8 +979,11 @@ void QmlPlayerBridge::logShortcuts() {
 bool QmlPlayerBridge::setShortcut(const QString& action, const QString& sequence) {
     if (!shortcutDefaults().contains(action)) return false;
     const QKeySequence seq(sequence, QKeySequence::PortableText);
-    if (seq.isEmpty() || seq.count() != 1) { emit notice(tr("无效的按键"), true); return false; }
     const QString text = seq.toString(QKeySequence::PortableText);
+    if (!sequence.isEmpty() && (seq.count() != 1 || text.isEmpty() || seq[0].key() == Qt::Key_unknown)) {
+        emit notice(tr("无效的按键"), true);
+        return false;
+    }
     // Fixed keys in Main.qml, the help window and the file conversion trim: a binding
     // to one of them would make both shortcuts ambiguous, so neither would fire.
     static const QStringList reserved{"Esc", "F12", "Shift+F7", "Shift+F8", "Alt+Return", "Alt+Enter", "Home", "Left", "Right", "Up", "Down",
@@ -987,7 +991,7 @@ bool QmlPlayerBridge::setShortcut(const QString& action, const QString& sequence
     if (reserved.contains(text)) { emit notice(tr("%1 已被固定功能占用").arg(text), true); return false; }
     const auto current = shortcuts();
     for (auto it = current.begin(); it != current.end(); ++it)
-        if (it.key() != action && it.value().toString() == text) {
+        if (!text.isEmpty() && it.key() != action && it.value().toString() == text) {
             emit notice(tr("%1 已用于其他操作").arg(text), true); return false;
         }
     auto custom = impl_->prefs.value("shortcuts").toMap();
@@ -995,6 +999,10 @@ bool QmlPlayerBridge::setShortcut(const QString& action, const QString& sequence
     const auto previous = impl_->prefs;
     impl_->prefs["shortcuts"] = custom;
     if (!impl_->savePrefs()) { impl_->prefs = previous; emit notice(tr("快捷键保存失败"), true); return false; }
+    if (action == u"hold" && impl_->holdKeyDown) {
+        impl_->holdKeyDown = false;
+        holdOriginal(false);
+    }
     framedoubler::log::info("ui-prefs", std::format("shortcut {}={}", action.toStdString(), text.toStdString()));
     logShortcuts();
     emit preferencesChanged();
@@ -1003,7 +1011,11 @@ bool QmlPlayerBridge::setShortcut(const QString& action, const QString& sequence
 void QmlPlayerBridge::resetShortcuts() {
     const auto previous = impl_->prefs;
     impl_->prefs.remove("shortcuts");
-    if (!impl_->savePrefs()) { impl_->prefs = previous; return; }
+    if (!impl_->savePrefs()) { impl_->prefs = previous; emit notice(tr("快捷键保存失败"), true); return; }
+    if (impl_->holdKeyDown) {
+        impl_->holdKeyDown = false;
+        holdOriginal(false);
+    }
     logShortcuts();
     emit preferencesChanged();
 }
@@ -1064,12 +1076,13 @@ bool QmlPlayerBridge::eventFilter(QObject* watched, QEvent* event) {
             const bool typing = focus && (focus->inherits("QQuickTextInput") || focus->inherits("QQuickTextEdit"));
             // The walkthrough owns keyboard input, including custom hold-to-compare bindings.
             const bool onboarding = watched->property("onboardingActive").toBool();
-            if (!hold.isEmpty() && hold[0].toCombined() == pressed && !typing && !onboarding && impl_->prefBool("holdCompare", true)) {
+            if (!hold.isEmpty() && hold[0].toCombined() == pressed && !typing && !onboarding &&
+                !watched->property("rebindingShortcut").toBool() && impl_->prefBool("holdCompare", true)) {
                 const bool down = type == QEvent::KeyPress;
                 if (down != impl_->holdKeyDown) { impl_->holdKeyDown = down; holdOriginal(down); }
                 return true;
             }
-            if (type == QEvent::KeyRelease && impl_->holdKeyDown && key->key() == QKeySequence(hold)[0].key()) {
+            if (type == QEvent::KeyRelease && impl_->holdKeyDown && !hold.isEmpty() && key->key() == hold[0].key()) {
                 impl_->holdKeyDown = false; holdOriginal(false);
             }
         }
@@ -1320,10 +1333,11 @@ void QmlPlayerBridge::setExportCompletionSound(bool enabled){
     emit exportChanged();
 }
 void QmlPlayerBridge::clearFinishedExportItems() {
-    for(int row=impl_->exportQueue.count()-1;row>=0;--row){const auto& item=impl_->exportQueue.queue().items()[row];
-        if(item.state==engine::ExportItemState::Done||item.state==engine::ExportItemState::Failed||item.state==engine::ExportItemState::Cancelled)impl_->exportQueue.removeItem(item.id);
+    auto& model = impl_->exportQueue;
+    for (int row = model.count() - 1; row >= 0; --row) {
+        const auto& item = model.queue().items()[row];
+        if (item.state == engine::ExportItemState::Done) model.removeItem(item.id);
     }
-    emit exportChanged();
 }
 // A thumbnail of any file (export queue rows), through the same provider.
 QString QmlPlayerBridge::fileThumbnailId(const QString& path, double seconds) const {

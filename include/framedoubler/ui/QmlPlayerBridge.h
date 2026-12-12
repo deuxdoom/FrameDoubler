@@ -509,7 +509,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool colourCanRedo READ colourCanRedo NOTIFY settingsChanged)
     Q_PROPERTY(bool colourCanPaste READ colourCanPaste NOTIFY settingsChanged)
     // Export queue rows: [{name, input, output, state, progress, note, current}].
-    Q_PROPERTY(QVariantList exportItems READ exportItems NOTIFY exportChanged)
+    Q_PROPERTY(QVariantList exportItems READ exportItems NOTIFY exportProgressChanged)
     Q_PROPERTY(QObject* exportQueueModel READ exportQueueModel CONSTANT)
     Q_PROPERTY(QObject* filePreview READ filePreview CONSTANT)
     Q_PROPERTY(QVariantMap exportSelectedInfo READ exportSelectedInfo NOTIFY exportChanged)
@@ -593,18 +593,18 @@ class QmlPlayerBridge : public QObject {
     // Backed by the real ExportJobManager: state, progress and encoded counts come
     // from its snapshot, not from a counter this file keeps.
     Q_PROPERTY(bool exportRunning READ exportRunning NOTIFY exportChanged)
-    Q_PROPERTY(bool exportPaused READ exportPaused NOTIFY exportChanged)
-    Q_PROPERTY(double exportProgress READ exportProgress NOTIFY exportChanged)
-    Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY exportChanged)
+    Q_PROPERTY(bool exportPaused READ exportPaused NOTIFY exportProgressChanged)
+    Q_PROPERTY(double exportProgress READ exportProgress NOTIFY exportProgressChanged)
+    Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY exportProgressChanged)
     Q_PROPERTY(QString exportTarget READ exportTarget NOTIFY exportChanged)
-    Q_PROPERTY(int exportEncoded READ exportEncoded NOTIFY exportChanged)
-    Q_PROPERTY(int exportGenerated READ exportGenerated NOTIFY exportChanged)
+    Q_PROPERTY(int exportEncoded READ exportEncoded NOTIFY exportProgressChanged)
+    Q_PROPERTY(int exportGenerated READ exportGenerated NOTIFY exportProgressChanged)
     Q_PROPERTY(int exportOutputPreset READ exportOutputPreset WRITE setExportOutputPreset NOTIFY exportChanged)
     Q_PROPERTY(bool exportDlssFg READ exportDlssFg WRITE setExportDlssFg NOTIFY exportChanged)
     Q_PROPERTY(bool exportHevc READ exportHevc WRITE setExportHevc NOTIFY exportChanged)
     Q_PROPERTY(int exportBitrateMbps READ exportBitrateMbps WRITE setExportBitrateMbps NOTIFY exportChanged)
     Q_PROPERTY(int exportRateControl READ exportRateControl WRITE setExportRateControl NOTIFY exportChanged)
-    Q_PROPERTY(double exportEtaSeconds READ exportEtaSeconds NOTIFY exportChanged)
+    Q_PROPERTY(double exportEtaSeconds READ exportEtaSeconds NOTIFY exportProgressChanged)
     Q_PROPERTY(int exportQueueCount READ exportQueueCount NOTIFY exportChanged)
     // Queue items that could not start, and why the latest one failed.
     Q_PROPERTY(int exportQueueFailures READ exportQueueFailures NOTIFY exportChanged)
@@ -1563,6 +1563,7 @@ signals:
     void presetsChanged();
     void currentPresetNameChanged();
     void exportChanged();
+    void exportProgressChanged();
     // Emitted when the capture device or screen-target lists are re-enumerated.
     void captureChanged();
     void uiDeviceGenerationChanged();

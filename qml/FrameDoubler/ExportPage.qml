@@ -240,10 +240,21 @@ VPage {
                 VButton { objectName: "export-restore-discard"; ghost: true; text: qsTr("버리기"); onClicked: framedoubler.discardExportRestore() }
             }
         }
+        VButton {
+            id: clearCompleted
+            objectName: "export-clear-completed"
+            readonly property int completed: framedoubler.exportQueueModel.completedCount ?? 0
+            visible: completed > 0
+            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 6 }
+            text: qsTr("완료한 %1개만 목록에서 지우기").arg(completed)
+            maxTextWidth: queueCard.width - 48
+            ghost: true
+            onClicked: framedoubler.clearFinishedExportItems()
+        }
         ListView {
             id: queueList
             objectName: "export-queue-list"
-            anchors { top: restoreBar.visible ? restoreBar.bottom : queueHead.bottom; topMargin: 6; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
+            anchors { top: restoreBar.visible ? restoreBar.bottom : queueHead.bottom; topMargin: 6; left: parent.left; right: parent.right; bottom: clearCompleted.visible ? clearCompleted.top : parent.bottom; margins: 8 }
             clip: true
             spacing: 4
             model: framedoubler.exportQueueModel

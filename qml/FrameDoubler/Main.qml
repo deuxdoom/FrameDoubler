@@ -25,6 +25,7 @@ Window {
     // app screenshot can be compared under the same name.
     property string page: "pro"
     readonly property bool onboardingActive: onboarding.visible
+    readonly property bool rebindingShortcut: settingsPage.capturingKey !== ""
     // Every navigation goes through here: "专业" means the node page while the
     // node configuration is active, so the dock never drops into the list UI.
     function goPageTarget(p) { return p }
@@ -842,14 +843,25 @@ Window {
     // application event filter because it needs the key release too.
     // 파일 변환 plays its own file preview; the capture stays as it is.
     readonly property bool filePreviewShortcuts: root.page === "exp" && framedoubler.filePreview.loaded && dialogs.dialog === ""
-    Shortcut { sequence: framedoubler.shortcuts.playPause; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.toggle() }
-    Shortcut { sequence: framedoubler.shortcuts.fullscreen; onActivated: root.toggleFullscreen() }
+    Shortcut { sequence: framedoubler.shortcuts.playPause; autoRepeat: false; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.toggle() }
+    Shortcut { sequence: framedoubler.shortcuts.fullscreen; autoRepeat: false; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: framedoubler.shortcuts.fullscreenStats
+        autoRepeat: false
         enabled: root.fullscreen && dialogs.dialog === ""
         onActivated: framedoubler.setPreference("fullscreenFrameStats", !framedoubler.preferences.fullscreenFrameStats)
     }
-    Shortcut { sequence: framedoubler.shortcuts.screenshot; onActivated: framedoubler.takeScreenshot() }
+    Shortcut {
+        sequence: framedoubler.shortcuts.micMute
+        autoRepeat: false
+        enabled: !root.rebindingShortcut && framedoubler.recordingMicrophone && dialogs.dialog === ""
+        onActivated: {
+            const muted = framedoubler.preferences.micMuted !== true
+            if (framedoubler.setPreference("micMuted", muted))
+                root.shortcutToast(qsTr("마이크 음소거"), muted)
+        }
+    }
+    Shortcut { sequence: framedoubler.shortcuts.screenshot; autoRepeat: false; onActivated: framedoubler.takeScreenshot() }
     Shortcut { sequence: framedoubler.shortcuts.record; autoRepeat: false; onActivated: framedoubler.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
     Shortcut { sequence: framedoubler.shortcuts.replay; autoRepeat: false; onActivated: framedoubler.saveReplay("shortcut") }
     Shortcut {
@@ -872,7 +884,7 @@ Window {
         autoRepeat: false
         onActivated: framedoubler.addRecordingMarker()
     }
-    Shortcut { sequences: ["F12", "Alt+Return", "Alt+Enter"]; onActivated: root.toggleFullscreen() }
+    Shortcut { sequences: ["F12", "Alt+Return", "Alt+Enter"]; autoRepeat: false; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
         enabled: root.fullscreen && !maskInput.moving && !dialogs.captureGuideOpen && dialogs.dialog !== "help"
@@ -887,6 +899,7 @@ Window {
     // Home: the fullscreen quick-adjust panel over the capture picture (from 간단 모드 too).
     Shortcut {
         sequence: "Home"
+        autoRepeat: false
         enabled: root.fullscreen && !root.fullLocked && dialogs.dialog === "" &&
                  (root.page === "min" || root.page === "pro")
         onActivated: root.toggleQuickPanel()
@@ -895,6 +908,7 @@ Window {
     // Tab keeps moving the focus.
     Shortcut {
         sequence: framedoubler.shortcuts.toggleMode
+        autoRepeat: false
         enabled: dialogs.dialog === "" && (root.page === "min" || root.page === "pro") &&
                  (framedoubler.shortcuts.toggleMode !== "Tab" || !root.activeFocusItem || !root.activeFocusItem.activeFocusOnTab)
         onActivated: root.goPage(root.page === "min" ? "pro" : "min")
@@ -970,43 +984,43 @@ Window {
     Shortcut {
         sequence: framedoubler.shortcuts.presetPrev
         autoRepeat: false
-        enabled: settingsPage.capturingKey === ""
+        enabled: !root.rebindingShortcut
         onActivated: root.cyclePreset(-1)
     }
     Shortcut {
         sequence: framedoubler.shortcuts.presetNext
         autoRepeat: false
-        enabled: settingsPage.capturingKey === ""
+        enabled: !root.rebindingShortcut
         onActivated: root.cyclePreset(1)
     }
     Shortcut {
         sequence: framedoubler.shortcuts.fgMultiplierCycle
         autoRepeat: false
-        enabled: settingsPage.capturingKey === ""
+        enabled: !root.rebindingShortcut
         onActivated: root.cycleFgMultiplier()
     }
     Shortcut {
         sequence: framedoubler.shortcuts.fgToggle
         autoRepeat: false
-        enabled: settingsPage.capturingKey === ""
+        enabled: !root.rebindingShortcut
         onActivated: root.toggleFrameGeneration()
     }
     Shortcut {
         sequence: framedoubler.shortcuts.dedupToggle
         autoRepeat: false
-        enabled: settingsPage.capturingKey === ""
+        enabled: !root.rebindingShortcut
         onActivated: root.toggleDeduplication()
     }
     Shortcut {
         sequence: framedoubler.shortcuts.enhanceToggle
         autoRepeat: false
-        enabled: settingsPage.capturingKey === ""
+        enabled: !root.rebindingShortcut
         onActivated: root.toggleNoiseReduction()
     }
     Shortcut {
         sequence: framedoubler.shortcuts.latencyToggle
         autoRepeat: false
-        enabled: settingsPage.capturingKey === ""
+        enabled: !root.rebindingShortcut
         onActivated: {
             const on = framedoubler.preferences.fdLatencyOverlay !== true
             framedoubler.setPreference("fdLatencyOverlay", on)
@@ -1021,6 +1035,7 @@ Window {
     Shortcut { sequence: "Ctrl+E"; onActivated: root.page = "exp" }
     Shortcut {
         sequence: framedoubler.shortcuts.lock
+        autoRepeat: false
         enabled: root.fullscreen
         onActivated: root.toggleLock()
     }
