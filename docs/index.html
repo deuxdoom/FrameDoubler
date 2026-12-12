@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="site.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FrameDoubler">
-<meta property="og:title" content="FrameDoubler 3.2.2 · Smoother console play">
+<meta property="og:title" content="FrameDoubler 3.2.3 · Smoother console play">
 <meta property="og:description" content="Real-time NVIDIA VFG and DLSS frame generation for capture-card console games, with CFR recording and file conversion.">
 <meta property="og:url" content="https://deuxdoom.github.io/FrameDoubler/">
 <meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
@@ -65,11 +65,11 @@
   <section class="hero">
     <div class="wrap hero-layout">
       <div class="hero-copy">
-        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.2" data-release-link>FrameDoubler <span data-version>3.2.2</span></a></p>
+        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.3" data-release-link>FrameDoubler <span data-version>3.2.3</span></a></p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
         <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.2/FrameDoubler_v322.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.3/FrameDoubler_v323.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
         <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
@@ -198,7 +198,7 @@
         <button class="tile" type="button" data-tile="subs">
           <span class="tile-media"><img src="img/ko-tile-subs.webp" alt="" loading="lazy"></span>
           <span class="tile-place" data-copy="placeSub">설정 · 자막 강화</span>
-          <span class="tile-copy"><strong data-copy="tileSubTitle">게임 자막 설정</strong><span data-copy="tileSubBody">GTA 6 자막이나 일반 게임 음성 모델을 설치하고 글꼴과 하단 여백을 미리 보며 조절합니다.</span></span>
+          <span class="tile-copy"><strong data-copy="tileSubTitle">게임 자막 설정</strong><span data-copy="tileSubBody">글꼴과 자막 크기를 미리 보고, TV 모드와 게임 자막용 하단 여백을 설정합니다.</span></span>
         </button>
         <button class="tile" type="button" data-tile="rec">
           <span class="tile-media"><img src="img/ko-tile-rec.webp" alt="" loading="lazy"></span>
@@ -265,7 +265,7 @@
           <h3 id="gta-title" data-copy="gtaTitle">GTA 6 한국어 자막</h3>
         </div>
         <p data-copy="gtaBody">설정 → 자막 강화 → GTA 6에서 자막 자료를 설치하세요. 캡처 중에 프리뷰의 CC 버튼이나 Shift+F7로 켜면 게임 소리와 일치하는 대사와 가사가 표시됩니다.</p>
-        <p data-copy="gtaUpdate">이미 설치했다면 GitHub를 선택하고 ‘번역 버전’ 옆의 ‘업데이트 확인’을 누르세요. 새 버전과 용량을 확인한 다음 ‘번역 업데이트’를 누르면 공통 런타임과 음성 인식 자료는 그대로 두고 아래 네 채널의 번역만 교체합니다.</p>
+        <p data-copy="gtaTV">TV에서 1.5~2m 떨어져 플레이한다면 ‘자막 크기 → TV 모드’를 선택해 보세요. 다섯 단계 중 가장 큰 크기로, 경찰 상황 카드와 무전 대사, 곡 정보와 가사에도 적용됩니다.</p>
         <p data-copy="gtaSettings">기본 글꼴은 나눔스퀘어 네오입니다. 프리텐다드와 맑은 고딕도 미리 보고 선택할 수 있습니다. 게임 자체 자막과 겹치면 ‘게임 자막용 하단 여백’을 조절하세요. 기본값은 화면 높이의 15%이며 0~25%로 조절할 수 있습니다.</p>
         <a class="report-link" href="#report" data-copy="reportMenu">GTA 6 번역 제보</a>
         <div class="caption-examples">
@@ -299,6 +299,12 @@
           </article>
         </div>
         <div class="caption-options">
+          <div><h4 data-copy="gtaUpdateTitle">기본 번역 업데이트</h4><p data-copy="gtaUpdate">GTA 6 자막을 설치한 뒤 GitHub를 선택하고 ‘번역 버전’ 옆의 ‘업데이트 확인’을 누르세요. ‘번역 업데이트’를 누르면 음성 인식 자료는 그대로 두고 네 채널의 기본 번역만 갱신합니다.</p></div>
+          <div>
+            <h4 data-copy="gtaMigration">송그릴 자막 마이그레이션</h4>
+            <p data-copy="gtaMigrationBody">GTA 6 자막 설치 후 ‘송그릴 자막 마이그레이션 → 다운로드 및 적용’을 누르세요. 앱이 정식 배포본을 검증한 뒤 경찰 무전, 주변 인물 대사, 라디오와 팟캐스트에 송그릴 번역을 적용합니다. 가사는 기본 번역을 유지합니다.</p>
+            <a class="report-link" href="https://www.youtube.com/@SongGrylls" data-copy="songAuthor">제작자 송그릴 ↗</a> · <a class="report-link" href="https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch/releases/latest" data-copy="songRelease">원본 패치 ↗</a>
+          </div>
           <div><h4 data-copy="gtaLayout">자막 위치 바꾸기</h4><p data-copy="gtaZones">‘채널별 → 자막 위치’에서 채널을 선택하고 미리보기의 일곱 구역 중 하나를 누르세요. 경찰 무전은 왼쪽 위에, 가사는 오른쪽에 두거나 ‘한곳에 모아 보기’로 함께 읽을 수 있습니다.</p></div>
           <div><h4 data-copy="speechTitle">일반 게임 음성 자막</h4><p data-copy="speechBody">다른 게임은 ‘모든 게임’에서 음성 모델을 설치하세요. PC에서 게임 음성을 인식하고 번역해 원문이나 번역을 표시하거나 두 언어를 함께 보여 줍니다.</p></div>
         </div>
@@ -350,6 +356,7 @@
         <details><summary data-copy="q3">NVIDIA 런타임은 어떻게 설치하나요?</summary><p data-copy="a3">첫 실행 안내에서 설치를 진행하세요. 수동으로 설치하려면 다운로드한 ZIP을 FrameDoubler.exe가 있는 폴더에 푸세요.</p><a href="https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip" data-copy="runtime">NVIDIA 런타임</a></details>
         <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 생성된 프레임을 포함해 고정 프레임률로 녹화합니다. 화면에 표시되는 자막도 녹화와 스크린샷에 기본으로 포함합니다. 영상만 저장하려면 설정 → 자막 강화에서 자막 포함 옵션을 끄세요. 이전에 끈 경우에는 꺼진 상태가 유지됩니다.</p></details>
         <details><summary data-copy="qTranslation">Google Drive로 설치했거나 ‘버전 정보 없음’으로 표시돼도 업데이트할 수 있나요?</summary><p data-copy="aTranslation">네. 설정 → 자막 강화 → GTA 6에서 GitHub를 선택하고 ‘번역 버전’ 옆의 ‘업데이트 확인’을 누르세요. 새 번역을 적용하는 동안 인식이 잠시 멈췄다가 자동으로 다시 시작됩니다. 파일 교체에 실패하면 기존 번역을 복원합니다.</p></details>
+        <details><summary data-copy="qMigration">송그릴 번역은 어떻게 업데이트하거나 기본 번역으로 되돌리나요?</summary><p data-copy="aMigration">설정 → 자막 강화 → GTA 6의 ‘송그릴 자막 마이그레이션’에서 ‘업데이트 확인 및 적용’을 누르세요. 새 정식판이 있을 때만 내려받아 적용합니다. ‘기본 번역으로 복원’과 ‘송그릴 번역 사용’으로 다시 내려받지 않고 두 번역을 전환할 수 있습니다.</p></details>
         <details><summary data-copy="qGameSub">GTA 6 자막은 어떻게 켜나요?</summary><p data-copy="aGameSub">설정 → 자막 강화 → GTA 6에서 자료를 설치한 뒤 프리뷰의 CC 버튼이나 Shift+F7을 누르세요. 라디오·팟캐스트, 가사, 주변 인물 대사와 경찰 무전을 한국어로 볼 수 있습니다. 다른 게임에서는 ‘모든 게임’에서 음성 모델을 따로 설치하고 음성 자막을 켜세요.</p></details>
         <details><summary data-copy="q5">FrameDoubler 2.x는 어디에서 받을 수 있나요?</summary><p><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v2.0.3" data-copy="a5">이전 버전 v2.0.3 릴리스 보기</a></p></details>
       </div>
@@ -404,9 +411,9 @@
 
   <section class="download-section" id="download">
     <div class="wrap download-panel">
-      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.2" data-release-link>FrameDoubler <span data-version>3.2.2</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.3" data-release-link>FrameDoubler <span data-version>3.2.3</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
       <div class="download-actions">
-        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.2/FrameDoubler_v322.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.3/FrameDoubler_v323.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>
       </div>
     </div>
