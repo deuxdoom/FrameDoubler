@@ -1,9 +1,11 @@
 """Assemble local GameSub release ZIPs from staged resources and Korean DBs."""
 
 import argparse
+from datetime import datetime
 from contextlib import closing
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -228,6 +230,24 @@ def build_police(output, vendor, entries, source_metadata):
         return compact_police_zip(output, vendor, [(metadata, metadata.name), *entries], work)
 
 
+def versioned_subtitles(source, target, version):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    with closing(sqlite3.connect(target)) as db, db:
+        db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('fd_translation_version',?)", (version,))
+
+
+def write_catalog(output, packages, translations, version):
+    catalog = {"schema": 1, "translation_version": version, "packages": packages}
+    if set(packages) == {"worker", *CHANNELS}:
+        snapshot = (json.dumps(catalog, indent=2) + "\n").encode("utf-8")
+        catalog["translation_update"] = build_zip(output, "translations", [
+            *translations, (snapshot, "gamesub-manifest.json"),
+        ])
+    (output / "gamesub-manifest.json").write_text(
+        json.dumps(catalog, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vendor", type=Path, required=True)
@@ -235,21 +255,37 @@ def main():
     parser.add_argument("--expanded-police", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--channels", nargs="+", choices=CHANNELS, default=CHANNELS)
+    parser.add_argument("--translation-version", default=datetime.now().strftime("%Y.%m.%d.%H%M%S"),
+                        help="Subtitle revision YYYY.MM.DD.N, independent of the app version")
     args = parser.parse_args()
+    if not re.fullmatch(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{1,6}", args.translation_version):
+        parser.error("use YYYY.MM.DD.N for the translation version")
+    try:
+        datetime.strptime(args.translation_version.rsplit(".", 1)[0], "%Y.%m.%d")
+    except ValueError:
+        parser.error("invalid translation date")
     if args.out.exists() and any(args.out.iterdir()):
         parser.error("choose an empty output directory")
     resources = selected_resources(args.vendor, args.channels)
     args.out.mkdir(parents=True, exist_ok=True)
     packages = {"worker": build_zip(args.out, "worker", worker_files(args.vendor, resources))}
-    for component in args.channels:
-        members = channel_files(args.vendor, args.expanded_police, args.korean_db, component)
-        if component == "police":
-            packages[component] = build_police(args.out, args.vendor, list(members),
-                                               args.expanded_police / "police/police-metadata.sqlite")
-        else:
-            packages[component] = build_zip(args.out, component, members)
-    (args.out / "gamesub-manifest.json").write_text(json.dumps({"schema": 1, "packages": packages}, indent=2) + "\n",
-                                                  encoding="utf-8")
+    with tempfile.TemporaryDirectory(dir=args.out) as tmp:
+        translations = []
+        for component in args.channels:
+            members = list(channel_files(args.vendor, args.expanded_police, args.korean_db, component))
+            source, name = members[-1]
+            if name != "subtitles.ko.sqlite":
+                raise ValueError(f"Missing Korean subtitle database: {component}")
+            target = Path(tmp) / component / name
+            versioned_subtitles(source, target, args.translation_version)
+            translations.append((target, f"{component}/{name}"))
+            members[-1] = (target, name)
+            if component == "police":
+                packages[component] = build_police(args.out, args.vendor, members,
+                                                   args.expanded_police / "police/police-metadata.sqlite")
+            else:
+                packages[component] = build_zip(args.out, component, members)
+        write_catalog(args.out, packages, translations, args.translation_version)
 
 
 if __name__ == "__main__":
