@@ -1,8 +1,7 @@
 <h1 align="center" id="top">
 <picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="assets/brand/logo-on-dark.svg">
-  <source media="(prefers-reduced-motion: reduce)" srcset="assets/brand/logo-on-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/readme-motion-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/readme-motion-light.png">
   <img src="assets/brand/readme-motion-light.png" width="484" alt="FrameDoubler">
 </picture>
 </h1>
