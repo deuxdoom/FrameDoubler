@@ -10,6 +10,7 @@ VGroup {
         hint: group.captions.status || (group.captions.available
             ? qsTr("라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.") + " (Shift+F7)"
             : qsTr("아래에서 GTA 6 자막 자료를 설치하세요."))
+        hintColor: group.captions.available ? Theme.t3 : Theme.warn
         helpTopic: "gamesub"
         VSwitch {
             objectName: "settings-gamesub-enabled"
