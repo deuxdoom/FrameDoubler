@@ -147,8 +147,7 @@ VGroup {
         Layout.topMargin: 3
         textFormat: Text.StyledText
         text: qsTr("제작") + ' <a href="author">송그릴 (SongGrylls)</a>  ·  '
-            + qsTr("출처") + ' <a href="source">GitHub · GTA6-Veyra-Korean-Patch'
-            + (group.assets.songGryllsVersion ? " " + group.assets.songGryllsVersion : "") + '</a>'
+            + qsTr("출처") + ' <a href="source">GitHub</a>'
         color: Theme.t2
         linkColor: Theme.accent
         font.family: Theme.fontUi

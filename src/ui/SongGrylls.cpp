@@ -103,10 +103,7 @@ SongGrylls::~SongGrylls() {
 
 QString SongGrylls::version() const { return number(tag_).toString(); }
 
-QUrl SongGrylls::source() const {
-    return QUrl(QString::fromLatin1(brand::kSongGryllsReleasesUrl) +
-                (installed() ? QStringLiteral("tag/") + tag_ : QStringLiteral("latest")));
-}
+QUrl SongGrylls::source() const { return QUrl(QString::fromLatin1(brand::kSongGryllsRepositoryUrl)); }
 
 QUrl SongGrylls::author() const { return QUrl(QString::fromLatin1(brand::kSongGryllsAuthorUrl)); }
 

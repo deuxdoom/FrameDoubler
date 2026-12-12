@@ -27,7 +27,7 @@ class GameSubAssets final : public QObject {
     Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY operationChanged)
     Q_PROPERTY(qint64 updateBytes READ updateBytes NOTIFY operationChanged)
     Q_PROPERTY(QUrl mirrorUrl READ mirrorUrl CONSTANT)
-    Q_PROPERTY(QUrl songGryllsSource READ songGryllsSource NOTIFY packagesChanged)
+    Q_PROPERTY(QUrl songGryllsSource READ songGryllsSource CONSTANT)
     Q_PROPERTY(QString songGryllsVersion READ songGryllsVersion NOTIFY packagesChanged)
     Q_PROPERTY(QUrl songGryllsAuthor READ songGryllsAuthor CONSTANT)
     Q_PROPERTY(bool songGryllsInstalled READ songGryllsInstalled NOTIFY packagesChanged)
