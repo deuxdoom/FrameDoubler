@@ -1,10 +1,28 @@
 #include "framedoubler/engine/ExportQueue.h"
 #include "framedoubler/Brand.h"
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <format>
 
 namespace framedoubler::engine {
+namespace {
+std::wstring sourceIssue(const ExportQueueItem& item) {
+    if (item.sourceStamp.size < 0) return {};
+    const std::filesystem::path path(item.input);
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec) return L"원본 없음";
+    const auto modified = std::filesystem::last_write_time(path, ec);
+    if (ec) return L"원본 없음";
+    using namespace std::chrono;
+    const auto ms = floor<milliseconds>(clock_cast<system_clock>(modified)).time_since_epoch().count();
+    if (size != uintmax_t(item.sourceStamp.size) || ms != item.sourceStamp.modifiedMs)
+        return L"원본이 변경되었습니다.";
+    return {};
+}
+}
+
 ExportQueue::ExportQueue(ExportJobManager& worker):worker_(worker){}
 ExportQueue::~ExportQueue(){stopProbe_=true;if(probe_.valid())probe_.wait();}
 ExportQueueItem* ExportQueue::mutableItem(uint64_t id){for(auto& item:items_)if(item.id==id)return &item;return nullptr;}
@@ -22,6 +40,8 @@ bool ExportQueue::relink(uint64_t id, const std::wstring& input, ExportSourceSta
     if (!item || item->state != ExportItemState::Missing) return false;
     item->input = input;
     item->sourceStamp = stamp;
+    item->info = {};
+    item->progress = 0;
     item->state = ExportItemState::Ready;
     item->note.clear();
     if (resetEdits) {
@@ -153,7 +173,14 @@ bool ExportQueue::tick(){
         for(auto& item:items_)if(item.state==ExportItemState::Queued&&item.batch==batch_){next=&item;break;}
         if(!next){finishBatch();changed=true;}
         else if(next->inspected==next->revision){
-            if(!next->info.error.empty()){
+            // Check after probing, just before the worker can use the saved edits.
+            if (const auto issue = sourceIssue(*next); !issue.empty()) {
+                next->state = ExportItemState::Missing;
+                next->note = issue;
+                next->info = {};
+                ++failures_;
+                changed = true;
+            } else if(!next->info.error.empty()){
                 next->state=ExportItemState::Failed;next->note=next->info.error;++failures_;changed=true;
             }else{
                 std::error_code ec;const auto free=std::filesystem::space(directory_,ec);

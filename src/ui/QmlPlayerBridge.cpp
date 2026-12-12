@@ -382,10 +382,14 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     impl_->captureClipPreviewPool.setMaxThreadCount(1);
     impl_->exportSaveTimer=new QTimer(this);impl_->exportSaveTimer->setSingleShot(true);impl_->exportSaveTimer->setInterval(500);
     connect(impl_->exportSaveTimer,&QTimer::timeout,this,&QmlPlayerBridge::saveExportQueue);
-    connect(this,&QmlPlayerBridge::exportChanged,impl_->exportSaveTimer,qOverload<>(&QTimer::start));
+    connect(this, &QmlPlayerBridge::exportChanged, this, [this] {
+        if (!impl_->exportSaveTimer->isActive()) impl_->exportSaveTimer->start();
+    });
     connect(&impl_->exportQueue,&QmlExportQueueModel::changed,this,[this]{
         const QString previewed=impl_->filePreview.path();if(previewed.isEmpty())return;
-        for(const auto& item:impl_->exportQueue.queue().items())if(utf8Of(item.input)==previewed)return;
+        const auto& queue = impl_->exportQueue.queue();
+        const auto* selected = queue.find(impl_->exportQueue.selectedId());
+        if (selected && selected->state != engine::ExportItemState::Missing && utf8Of(selected->input) == previewed) return;
         impl_->filePreview.close();
     });
     if (qApp) qApp->installEventFilter(this);

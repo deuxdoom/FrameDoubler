@@ -12,6 +12,7 @@
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QImage>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 #include <algorithm>
@@ -129,8 +130,10 @@ bool QmlPlayerBridge::fdExportTextFile(const QString& title, const QString& sugg
         QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(base + QStringLiteral(".fdpreset")),
         tr("FrameDoubler 게임 프리셋 (*.fdpreset)"));
     if (path.isEmpty()) return false;
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(text.toUtf8()) < 0) {
+    const auto bytes = text.toUtf8();
+    QSaveFile file(path);
+    if (bytes.isEmpty() || bytes.size() > 256 * 1024 || !file.open(QIODevice::WriteOnly) ||
+        file.write(bytes) != bytes.size() || !file.commit()) {
         emit notice(tr("无法保存文件：%1").arg(path), true);
         return false;
     }

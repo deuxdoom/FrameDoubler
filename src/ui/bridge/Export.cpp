@@ -466,6 +466,11 @@ void QmlPlayerBridge::relinkExportSource(qulonglong id, bool chooseFile) {
         return;
     }
     if (queue.relink(id, wideOf(file.absoluteFilePath()), stamp, changed)) {
+        if (impl_->exportQueue.selectedId() == id && changed) {
+            impl_->exportTrimStartSeconds = impl_->exportTrimEndSeconds = 0;
+        }
+        ++impl_->thumbnailGeneration;
+        emit thumbnailGenerationChanged();
         impl_->exportQueue.refresh();
         saveExportQueue();
     }
