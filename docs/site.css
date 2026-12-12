@@ -172,6 +172,25 @@ h1 em { color: var(--light-accent); font-style: normal; }
 .frame-example i { width: clamp(16px,4vw,46px); height: 1px; align-self: center; background: #a26049; }
 .frame-example small { color: var(--dim); }
 .feature-note { margin-top: 10px; font-size: .875rem; }
+.captions { padding-block: clamp(32px, 5vw, 60px) 14px; }
+.caption-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.caption-head h3 { font-size: clamp(1.75rem, 3.5vw, 2.8rem); }
+.caption-view { display: flex; background: var(--dark); border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+.caption-view button { padding: 7px 16px; color: var(--muted); font-size: .95rem; font-weight: 650; background: none; border: 0; border-radius: 7px; }
+.caption-view button[aria-pressed="true"] { background: var(--accent); color: var(--ink); }
+.captions > p:not(.section-label) { max-width: 81ch; }
+.caption-examples, .caption-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 30px 24px; margin-top: 24px; }
+.caption-examples a:not(.ride-link) { display: block; text-decoration: none; }
+.caption-examples img { width: 100%; border-radius: 10px; background: var(--dark); }
+.caption-examples h4 { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin: 16px 0 9px; font-size: 1.25rem; }
+.caption-examples h4 span:last-child, .ride-link { color: var(--light-accent); font-size: .9rem; letter-spacing: normal; font-weight: 620; text-underline-offset: 4px; }
+.caption-examples a:hover h4 span:last-child { text-decoration: underline; }
+.ride-link { display: inline-block; margin-top: 8px; }
+.caption-options { padding-top: 24px; border-top: 1px solid var(--line); }
+.caption-options h4 { margin-bottom: 8px; font-size: 1.12rem; }
+@media (max-width: 720px) {
+  .caption-examples, .caption-options { grid-template-columns: minmax(0,1fr); gap: 24px; }
+}
 .recording { margin-top: 22px; padding: 24px 0 4px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(20px, 3.5vw, 46px); }
 .recording h4 { margin-bottom: 9px; font-size: 1.12rem; }
 .guide-section { background: #12181b; }

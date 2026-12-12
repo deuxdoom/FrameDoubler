@@ -92,13 +92,26 @@ const english = {
   "placeSub": "Settings · Enhanced Game Subtitles",
   "tileSubTitle": "Game caption settings",
   "tileSubBody": "Install the GTA 6 pack or a speech model for other games, then choose caption placement and language.",
-  "captionsLabel": "Game captions",
+  "captionsLabel": "Enhanced game subtitles",
   "shotConv": "File conversion",
-  "captionsHeadline": "Read dialogue as you play.",
   "gtaTitle": "Korean subtitles for GTA 6",
-  "gtaBody": "Place podcasts, lyrics, ambient dialogue and police radio in seven screen zones or group them together. Recognized songs show the title, artist and current lyric.",
+  "gtaBody": "Install the GTA 6 pack in Settings → Enhanced Game Subtitles → GTA 6. During capture, click CC in the preview or press Shift+F7 to show Korean lines and lyrics that match the game audio.",
+  "captionZoom": "Close-ups",
+  "captionScene": "Gameplay",
+  "captionOpen": "View in 4K ↗",
+  "policeTitle": "Police radio and status cards",
+  "policeBody": "The card lists details heard over the radio, such as a suspect’s appearance, location or vehicle. Below it, dispatch calls for a search and an officer responds on a separate line. The card moves with the captions.",
+  "npcTitle": "Nearby NPC dialogue",
+  "npcBody": "The yellow label marks a passerby’s dialogue. If lines go missing during a conversation, press Shift+F8 to help the app find the next line using the preceding exchange.",
+  "podcastTitle": "Radio shows and podcasts",
+  "podcastBody": "Radio hosts and podcasts share a caption position. Speaker names appear when available. The close-up pairs the Final Act cover with the same Korean line typeset across two lines for clarity.",
+  "lyricsTitle": "Track details and lyrics",
+  "lyricsBody": "Vice City FM is playing “Valerie” by Steve Winwood. The song title appears in green and the artist in blue. The current lyric stands out between the previous and next lines. Lyrics stay on even with radio and podcast dialogue turned off.",
+  "rideLink": "View lyrics while riding ↗",
+  "gtaLayout": "Choose where captions appear",
+  "gtaZones": "Under By channel → Subtitle position, select a channel and click one of seven zones. Put police calls at the top left and lyrics on the right, or choose Group together to read everything in one place.",
   "speechTitle": "Live speech captions for other games",
-  "speechBody": "Install a speech model to transcribe and translate game audio from the capture card on your PC. Show the original, the translation or both.",
+  "speechBody": "For other games, install a speech model under All Games. Your PC transcribes and translates the captured audio. Show the original, the translation or both.",
   "qGameSub": "How do I turn on GTA 6 subtitles?",
   "aGameSub": "Install the GTA 6 pack under Settings → Enhanced Game Subtitles, then click CC in the preview or press Shift+F7. The pack provides Korean subtitles for radio shows, podcasts, song lyrics, ambient dialogue and police radio. For other games, install a speech model and enable live speech captions under All games.",
   "q1": "Can I use it with a 60 fps game?",
@@ -148,6 +161,7 @@ const english = {
 
 const labels = {
   nav: "Product menu",
+  captionView: "GTA 6 screenshot view",
   lang: "Language",
   preview: "City driving frame rate comparison",
   compare: "Divider between 30 fps and 60 fps",
@@ -235,6 +249,22 @@ viewer.addEventListener("keydown", event => {
   else if (event.key === "ArrowRight") showTile(viewerIndex + 1);
 });
 viewer.addEventListener("close", () => tiles[viewerIndex].focus({preventScroll: true}));
+
+const captionView = document.querySelector(".caption-view");
+const captionImages = document.querySelectorAll(".caption-examples img");
+for (const image of captionImages) image.dataset.closeup = image.src;
+captionView.hidden = false;
+captionView.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button || button.getAttribute("aria-pressed") === "true") return;
+  const gameplay = button.dataset.copy === "captionScene";
+  for (const option of captionView.querySelectorAll("button")) {
+    option.setAttribute("aria-pressed", String(option === button));
+  }
+  for (const image of captionImages) {
+    image.src = gameplay ? image.closest("a").href : image.dataset.closeup;
+  }
+});
 
 function updatePlaybackLabel() {
   const playing = !video.paused;

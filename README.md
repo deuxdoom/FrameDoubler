@@ -41,6 +41,7 @@
   <a href="#how-it-works"><img src="https://img.shields.io/badge/%EC%9E%91%EB%8F%99_%EB%B0%A9%EC%8B%9D-2f353a?style=for-the-badge" alt="작동 방식"></a>
   <a href="#benchmark"><img src="https://img.shields.io/badge/%EC%84%B1%EB%8A%A5_%EB%B9%84%EA%B5%90-2f353a?style=for-the-badge" alt="성능 비교"></a>
   <a href="#usage"><img src="https://img.shields.io/badge/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C_%EB%B0%8F_%EC%8B%A4%ED%96%89-2f353a?style=for-the-badge" alt="다운로드 및 실행"></a>
+  <a href="#gta6"><img src="https://img.shields.io/badge/GTA_6_%ED%95%9C%EA%B5%AD%EC%96%B4_%EC%9E%90%EB%A7%89-2f353a?style=for-the-badge" alt="GTA 6 한국어 자막"></a>
   <a href="#features"><img src="https://img.shields.io/badge/%ED%99%94%EB%A9%B4%EB%B3%84_%EA%B8%B0%EB%8A%A5-2f353a?style=for-the-badge" alt="화면별 기능"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/%EC%8B%9C%EC%8A%A4%ED%85%9C_%EC%9A%94%EA%B5%AC_%EC%82%AC%ED%95%AD-2f353a?style=for-the-badge" alt="시스템 요구 사항"></a>
   <a href="#shortcuts"><img src="https://img.shields.io/badge/%EB%8B%A8%EC%B6%95%ED%82%A4-2f353a?style=for-the-badge" alt="단축키"></a>
@@ -55,6 +56,7 @@
 
 - **FrameDoubler**는 캡처 카드로 받은 콘솔 게임 화면에 NVIDIA 프레임 생성을 실시간으로 적용하는 Windows 프로그램입니다.
 - 30fps 게임은 60fps로, 60fps 게임은 120fps로 보여 주며, 화면에 보이는 결과를 그대로 녹화합니다.
+- [GTA 6 게임 자막 강화](#gta6)로 경찰 무전, 주변 인물 대사, 라디오와 팟캐스트, 노래 가사를 한국어로 볼 수 있습니다.
 - 캡처 카드가 없어도 **파일 변환**으로 저장해 둔 30fps 영상을 60fps로 바꿀 수 있습니다.
 - 인터페이스는 15개 언어를 지원합니다. Windows 표시 언어를 따르고, 설정에서 직접 고를 수도 있습니다.
 - 새 버전이 나오면 프로그램 안에서 내려받아 검증한 뒤 교체하고 다시 시작합니다.
@@ -116,6 +118,46 @@ NR 화질 개선을 끄면 FrameDoubler의 평균 지연은 25.5ms, 켜면 30.9m
 
 ---
 
+<a id="gta6"></a>
+
+## 💬 GTA 6 게임 자막 강화
+
+경찰이 무전으로 전한 인상착의, 길을 지날 때 들리는 대화, 팟캐스트와 노래 가사를 한국어로 읽을 수 있습니다. FrameDoubler가 캡처 카드로 들어오는 게임 소리를 GTA 6 전용 자료와 대조해 일치하는 구절을 표시합니다.
+
+1. **설정 → 게임 자막 강화 → GTA 6**에서 **GTA 6 자막 자료**를 설치합니다. **모든 게임**의 음성 모델은 따로 설치할 필요가 없습니다.
+2. 캡처 중에 프로 모드 프리뷰의 **CC** 버튼이나 `Shift+F7`로 자막을 켭니다. 녹색 CC는 켜짐, 사선이 있는 CC는 꺼짐입니다.
+3. **채널별 → 자막 위치**에서 채널을 고르고 미리보기의 일곱 구역 중 한 곳을 누릅니다. 자막을 한곳에서 읽으려면 **한곳에 모아 보기**를 선택하세요.
+
+아래 이미지를 누르면 자막이 표시된 **4K 게임 화면**이 열립니다.
+
+### 경찰 무전과 상황 카드
+
+위쪽 상황 카드에는 무전에서 확인된 인상착의, 위치, 이동 수단이 표시됩니다. 이 장면에서는 경찰이 오토바이 헬멧을 확인했습니다. 카드 아래에는 **상황실**의 경계 지시와 **현장 경찰**의 응답이 한 줄씩 나옵니다. 무전 위치를 옮기면 카드도 함께 이동합니다.
+
+[![오토바이 헬멧이 표시된 인상착의 카드와 그 아래 상황실·현장 경찰의 무전 두 줄](docs/img/gta6/police.webp)](docs/img/gta6/police-4k.webp?raw=true)
+
+### 주변 인물 대사(NPC)
+
+거리를 지날 때 들리는 행인의 말도 자료와 일치하면 **주변 인물**이라는 표시와 함께 나옵니다. 여러 사람이 이어서 말할 때 대사가 자주 빠지면 캡처 중에 `Shift+F8`로 **주변 인물 대사 보완**을 켜 보세요. 앞서 인식한 대화의 흐름을 참고해 다음 대사를 찾습니다.
+
+[![길가에서 들리는 대화가 노란색 주변 인물 표시 옆에 두 줄로 나온 모습](docs/img/gta6/npc.webp)](docs/img/gta6/npc-4k.webp?raw=true)
+
+### 라디오와 팟캐스트
+
+라디오 진행자의 멘트와 팟캐스트 대사는 같은 위치에 표시됩니다. 화자 정보가 있으면 누가 말하는지도 함께 나옵니다. 아래는 **파이널 액트**의 방송 선택 화면과 화면 하단의 대사입니다. 확대 예시에서는 원래 문장을 읽기 쉽게 두 줄로 다시 배치했습니다.
+
+[![파이널 액트의 팟캐스트 자막 “2014년이었죠. 자동차 라디오의 다이얼을 돌리면”](docs/img/gta6/podcast.webp)](docs/img/gta6/podcast-4k.webp?raw=true)
+
+### 곡 정보와 노래 가사
+
+VICE CITY FM에서 Steve Winwood의 〈Valerie〉가 나오는 장면입니다. 곡과 재생 구간을 인식하면 **곡명은 녹색**, **아티스트는 하늘색**으로 표시하고, 이전 줄과 다음 줄 사이에서 지금 부르는 가사를 밝게 강조합니다.
+
+[![Valerie와 Steve Winwood 아래에 이전 가사, 강조된 현재 가사, 다음 가사가 표시된 모습](docs/img/gta6/lyrics.webp)](docs/img/gta6/lyrics-4k.webp?raw=true)
+
+[주행 중 가사가 표시되는 4K 화면](docs/img/gta6/ride-4k.webp?raw=true)에서도 같은 곡을 확인할 수 있습니다. 노래 가사는 별도 스위치가 없어 **GTA 6 게임 자막**을 켜 두면 **라디오와 팟캐스트**를 꺼도 표시됩니다.
+
+---
+
 <a id="features"></a>
 
 ## ✨ 화면별 기능
@@ -160,7 +202,7 @@ PS5에서 Dolby Audio를 쓰려면 호환 캡처 카드의 다중 채널 모드�
 
 오디오 탭에서 캡처 입력과 PC 출력의 채널별 피크를 따로 봅니다. `이 PC에서 듣기`를 꺼도 캡처 입력이 들어오는지 확인할 수 있습니다. 캡처 오디오 채널을 자동으로 두면 카드가 제공하는 입력 중 PCM 채널 수가 가장 많은 입력을 사용합니다. 녹화용 마이크의 레벨·음량·음소거를 바로 조절하고, 장치·별도 트랙·필터는 **마이크 세부 설정**에서 엽니다.
 
-**게임 자막 강화**에서 GTA 6 자료를 설치하면 프리뷰의 **CC** 버튼이나 `Shift+F7`로 한국어 자막을 켭니다. 경찰 무전, 라디오·팟캐스트, 주변 인물 대사, 가사는 미리보기의 일곱 구역에 채널별로 배치하거나 한곳에 모을 수 있습니다. 곡이 인식되면 제목·아티스트와 현재 가사가 나옵니다. 전체 화면 독의 옵션에서는 프레임 생성 배율과 초해상도도 바로 바꿀 수 있습니다.
+프리뷰의 **CC** 버튼이나 `Shift+F7`로 [GTA 6 한국어 자막](#gta6)을 켜고 끕니다. 전체 화면 독의 옵션에서는 프레임 생성 배율과 초해상도도 바로 바꿀 수 있습니다.
 
 ![게임 자막 강화 설정의 음성 모델과 자막 표시 옵션](assets/screenshots/game-subtitles.webp)
 

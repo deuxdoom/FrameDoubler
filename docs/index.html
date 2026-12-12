@@ -36,6 +36,7 @@
           <a href="#how"><strong data-copy="pipeline">작동 방식</strong><span data-copy="pipelineMenu">중복 제거와 프레임 생성</span></a>
           <a href="#benchmark"><strong data-copy="benchmarkMenu">성능 비교</strong><span data-copy="benchmarkMenuNote">4K60 캡처 지연과 제출 프레임률</span></a>
           <a href="#features"><strong data-copy="featureMenu">프레임 생성과 화질</strong><span data-copy="featureMenuNote">NVIDIA VFG, DLSS, HUD 보호</span></a>
+          <a href="#captions"><strong data-copy="captionsLabel">게임 자막 강화</strong><span data-copy="gtaTitle">GTA 6 한국어 자막</span></a>
           <a href="#recording"><strong data-copy="recTitle">녹화와 파일 변환</strong><span data-copy="recMenu">CFR 녹화, 리플레이, 일괄 변환</span></a>
         </div>
       </details>
@@ -257,11 +258,52 @@
           <p data-copy="qualityBody">NR 화질 개선, AI 디블러·DLSS SR·RTX Video SR·NIS 초해상도, RTX Video HDR과 색 보정을 조합할 수 있습니다. HDR 영상은 전체 화면에서 Windows HDR이 자동으로 켜지도록 설정할 수 있습니다.</p>
         </article>
       </div>
-      <div class="recording" id="captions">
-        <div><p class="section-label" data-copy="captionsLabel">게임 자막</p><h3 data-copy="captionsHeadline">플레이하면서 대사를 읽으세요.</h3></div>
-        <article><h4 data-copy="gtaTitle">GTA 6 한국어 자막</h4><p data-copy="gtaBody">팟캐스트, 가사, 주변 인물 대사와 경찰 무전을 일곱 구역에 나누거나 한곳에 모으세요. 곡이 인식되면 제목과 아티스트, 현재 가사가 함께 표시됩니다.</p></article>
-        <article><h4 data-copy="speechTitle">일반 게임 음성 자막</h4><p data-copy="speechBody">음성 모델을 설치하면 캡처 카드의 게임 음성을 PC에서 인식하고 번역합니다. 원문이나 번역을 고르거나 두 언어를 함께 볼 수 있습니다.</p></article>
-      </div>
+      <section class="captions" id="captions" aria-labelledby="gta-title">
+        <p class="section-label" data-copy="captionsLabel">게임 자막 강화</p>
+        <div class="caption-head">
+          <h3 id="gta-title" data-copy="gtaTitle">GTA 6 한국어 자막</h3>
+          <div class="caption-view" role="group" aria-label="자막 예시 보기 방식" data-label="captionView" hidden>
+            <button type="button" data-copy="captionZoom" aria-pressed="true">자막 확대</button>
+            <button type="button" data-copy="captionScene" aria-pressed="false">게임 화면</button>
+          </div>
+        </div>
+        <p data-copy="gtaBody">설정 → 게임 자막 강화 → GTA 6에서 자막 자료를 설치하세요. 캡처 중에 프리뷰의 CC 버튼이나 Shift+F7로 켜면 게임 소리와 일치하는 대사와 가사가 표시됩니다.</p>
+        <div class="caption-examples">
+          <article>
+            <a href="img/gta6/police-4k.webp">
+              <img src="img/gta6/police.webp" width="1120" height="560" loading="lazy" alt="">
+              <h4><span data-copy="policeTitle">경찰 무전과 상황 카드</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+            </a>
+            <p data-copy="policeBody">위쪽 카드에는 무전에서 확인한 인상착의, 위치, 이동 수단이 나타납니다. 아래쪽에는 상황실의 경계 지시와 현장 경찰의 응답이 한 줄씩 표시됩니다. 자막 위치를 바꾸면 카드도 따라갑니다.</p>
+          </article>
+          <article>
+            <a href="img/gta6/npc-4k.webp">
+              <img src="img/gta6/npc.webp" width="1808" height="904" loading="lazy" alt="">
+              <h4><span data-copy="npcTitle">주변 인물 대사(NPC)</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+            </a>
+            <p data-copy="npcBody">길을 지날 때 들리는 행인의 말은 ‘주변 인물’로 표시됩니다. 대화가 이어질 때 빠지는 줄이 많다면 Shift+F8로 ‘주변 인물 대사 보완’을 켜 보세요. 앞뒤 대화를 참고해 다음 대사를 찾습니다.</p>
+          </article>
+          <article>
+            <a href="img/gta6/podcast-4k.webp">
+              <img src="img/gta6/podcast.webp" width="1344" height="672" loading="lazy" alt="">
+              <h4><span data-copy="podcastTitle">라디오와 팟캐스트</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+            </a>
+            <p data-copy="podcastBody">라디오 진행자의 멘트와 팟캐스트 대사는 같은 위치에 나옵니다. 화자 정보가 있으면 이름도 표시됩니다. 확대 예시에서는 ‘파이널 액트’의 방송 표지 아래에 실제 대사를 두 줄로 옮겼습니다.</p>
+          </article>
+          <article>
+            <a href="img/gta6/lyrics-4k.webp">
+              <img src="img/gta6/lyrics.webp" width="840" height="420" loading="lazy" alt="">
+              <h4><span data-copy="lyricsTitle">곡 정보와 노래 가사</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+            </a>
+            <p data-copy="lyricsBody">VICE CITY FM에서 재생 중인 〈Valerie〉입니다. 곡명은 녹색, 아티스트는 하늘색으로 표시됩니다. 이전 줄과 다음 줄 사이에서 지금 부르는 가사를 밝게 강조합니다. ‘라디오와 팟캐스트’를 꺼도 가사는 표시됩니다.</p>
+            <a class="ride-link" href="img/gta6/ride-4k.webp" data-copy="rideLink">주행 중 가사 보기 ↗</a>
+          </article>
+        </div>
+        <div class="caption-options">
+          <div><h4 data-copy="gtaLayout">자막 위치 바꾸기</h4><p data-copy="gtaZones">‘채널별 → 자막 위치’에서 채널을 선택하고 미리보기의 일곱 구역 중 하나를 누르세요. 경찰 무전은 왼쪽 위에, 가사는 오른쪽에 두거나 ‘한곳에 모아 보기’로 함께 읽을 수 있습니다.</p></div>
+          <div><h4 data-copy="speechTitle">일반 게임 음성 자막</h4><p data-copy="speechBody">다른 게임은 ‘모든 게임’에서 음성 모델을 설치하세요. PC에서 게임 음성을 인식하고 번역해 원문이나 번역을 표시하거나 두 언어를 함께 보여 줍니다.</p></div>
+        </div>
+      </section>
       <div class="recording" id="recording">
         <div><p class="section-label" data-copy="recTitle">녹화와 파일 변환</p><h3 data-copy="recHeadline">플레이한 순간을 파일로.</h3></div>
         <article><h4 data-copy="recCfr">CFR 녹화와 즉시 리플레이</h4><p data-copy="recBody">생성된 프레임까지 H.264나 HEVC로 녹화하고, 즉시 리플레이로 지난 장면을 저장합니다. 설정 → 오디오에서 녹화용 마이크의 장치, 별도 트랙과 필터를 조절합니다.</p></article>
