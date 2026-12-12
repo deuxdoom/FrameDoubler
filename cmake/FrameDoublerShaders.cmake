@@ -24,7 +24,7 @@ endfunction()
 # to leave the .dxil untouched, so the build silently kept running the old
 # shader - the kind of no-op that makes "I changed the shader" unverifiable.
 function(framedoubler_shader_includes out_var)
-  file(GLOB includes "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.hlsli")
+  file(GLOB includes CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.hlsli")
   list(SORT includes)
   set(${out_var} "${includes}" PARENT_SCOPE)
 endfunction()

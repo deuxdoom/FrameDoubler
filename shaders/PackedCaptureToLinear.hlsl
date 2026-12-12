@@ -3,12 +3,13 @@
 // UYVY / YVYU with the same color contract as RgbToLinear / Yuy2ToLinear.
 // packing: 1 BGR24, 2 RGB555, 3 RGB565, 4 UYVY, 5 YVYU.
 #include "HdrColor.hlsli"
+#include "Chroma422.hlsli"
 #include "HdrToSdr.hlsli"
 #include "ColorGrade.hlsli"
 cbuffer Params : register(b0) {
     uint width; uint height; uint transfer; uint limitedU;
     float limited; float matrix709; float primaries2020; uint packing;
-    float hdrWorking; float sourcePeak; float targetPeak; float reserved;
+    float hdrWorking; float sourcePeak; float targetPeak; uint chromaLocation;
     float4 colorRow0; float4 colorRow1; float4 colorRow2; float4 colorControls; float4 colorFlags;
 };
 Texture2D<float4> packedBytes : register(t0);
@@ -39,12 +40,11 @@ void main(uint3 p : SV_DispatchThreadID) {
     const bool odd = (p.x & 1) != 0;
     const float luma = float(((odd ? hi : lo) >> 6) & 1023);
     float2 cbcr = float2(lo >> 22, hi >> 22);
-    const uint chromaLocation = asuint(reserved);
-    const bool centered = chromaLocation != 0 && (chromaLocation & 1) == 0;
-    if (centered || odd) {
-        const int neighbor = clamp(int(pair) + (centered && !odd ? -1 : 1), 0, int(width / 2) - 1);
+    const float weight = Chroma422Weight(p.x, chromaLocation);
+    if (weight > 0) {
+        const uint neighbor = Chroma422Neighbor(p.x, width);
         const float2 adjacent = float2(wordAt(p.y, neighbor * 2) >> 22, wordAt(p.y, neighbor * 2 + 1) >> 22);
-        cbcr = lerp(cbcr, adjacent, centered ? 0.25 : 0.5);
+        cbcr = lerp(cbcr, adjacent, weight);
     }
     const float y = saturate(limited > 0.5 ? (luma - 64.0) / 876.0 : luma / 1023.0);
     const float2 uv = (cbcr - 512.0) / (limited > 0.5 && limited < 1.5 ? 896.0 : 1023.0);
@@ -74,13 +74,11 @@ void main(uint3 p : SV_DispatchThreadID) {
         float y, cb, cr;
         if (packing == 4) { y = second ? pair.w : pair.y; cb = pair.x; cr = pair.z; }
         else { y = second ? pair.z : pair.x; cb = pair.w; cr = pair.y; }
-        // Co-sited 4:2:2 chroma: the odd pixel averages its pair's chroma with
-        // the next pair's, as in Yuy2ToLinear.hlsl (and OBS), instead of
-        // repeating it, so coloured edges do not step in two-pixel blocks.
-        if (second) {
-            const float4 next = packedBytes[uint2(min(p.x / 2 + 1, width / 2 - 1), p.y)];
-            cb = 0.5 * (cb + (packing == 4 ? next.x : next.w));
-            cr = 0.5 * (cr + (packing == 4 ? next.z : next.y));
+        const float weight = Chroma422Weight(p.x, chromaLocation);
+        if (weight > 0) {
+            const float4 adjacent = packedBytes[uint2(Chroma422Neighbor(p.x, width), p.y)];
+            cb = lerp(cb, packing == 4 ? adjacent.x : adjacent.w, weight);
+            cr = lerp(cr, packing == 4 ? adjacent.z : adjacent.y, weight);
         }
         float2 uv = float2(cb, cr) - 128.0 / 255.0;
         if (limited > 0.5) { y = (y - 16.0 / 255.0) * (255.0 / 219.0); uv *= 255.0 / 224.0; }

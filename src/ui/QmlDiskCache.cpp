@@ -43,11 +43,9 @@ QmlDiskCacheChoice chooseQmlDiskCache(const QString& moduleDir, const QString& c
     }
 
     QStringList files;
-    QDirIterator it(moduleDir, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        const QString name = module.relativeFilePath(it.next());
-        if (name != QLatin1String(kQmlCacheDigestFile)) files << name;
-    }
+    const QStringList compiled{QStringLiteral("*.qml"), QStringLiteral("*.js"), QStringLiteral("*.mjs"), QStringLiteral("qmldir")};
+    QDirIterator it(moduleDir, compiled, QDir::Files | QDir::Hidden | QDir::System | QDir::CaseSensitive, QDirIterator::Subdirectories);
+    while (it.hasNext()) files << module.relativeFilePath(it.next());
     files.sort();   // the same tree gives the same digest whatever the listing order
 
     QCryptographicHash hash(QCryptographicHash::Sha256);

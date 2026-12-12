@@ -58,8 +58,7 @@ Window {
     onAlwaysOnTopChanged: applyOnTop()
     onVisibilityChanged: Qt.callLater(root.applyOnTop)
 
-    // Cinema geometry: the main window ends at the picture. The independent pill
-    // can extend below it without leaving an opaque strip in this window.
+    // The simple-mode dock overlays the picture.
     // 16:9 until a source reports its own shape: a PS5 / capture session has no
     // aspect while it connects, and 2.39 then left a thin black strip.
     property real filmAspect: 16 / 9
@@ -67,13 +66,10 @@ Window {
     onReportedAspectChanged: if (reportedAspect < 0.2) fitToFilm(16 / 9)
     property string lastPage: "pro"
     property real heightBeforeCinema: 0
-    // The tallest picture that still fits on the screen with the pill (46px) under
-    // it. A portrait video or a captured portrait window used to make the window
-    // taller than the screen (field report 2026-10-01).
     // The screen under the window's top centre (Screen.desktopAvailable* is the whole
     // virtual desktop, wrong on multi-monitor setups).
     readonly property rect screenArea: framedoubler.screenAvailableAt(root.x + root.width / 2, root.y + 20)
-    readonly property real maxPictureHeight: Math.max(200, root.screenArea.height - 46 - 16)
+    readonly property real maxPictureHeight: Math.max(minimumHeight, root.screenArea.height)
     readonly property real pictureHeight: Math.min(Math.round(width / filmAspect), maxPictureHeight)
     // The width a tall film took away, given back when a wider film fits again.
     property real widthBeforeNarrow: 0
@@ -93,13 +89,12 @@ Window {
         }
         if (widthBeforeNarrow > 0 && w >= widthBeforeNarrow) widthBeforeNarrow = 0
         height = Math.round(pictureHeight)
-        keepPillOnScreen()
+        Qt.callLater(keepPictureOnScreen)
     }
-    // The pill hangs 46px below the picture: lift the window if that leaves the screen.
-    function keepPillOnScreen() {
-        const a = root.screenArea
-        const bottom = a.y + a.height
-        if (y + pictureHeight + 46 + 8 > bottom) y = Math.max(a.y, bottom - pictureHeight - 46 - 8)
+    function keepPictureOnScreen() {
+        if (page !== "min" || screenSized) return
+        const a = screenArea
+        root.y = Math.max(a.y, Math.min(root.y, a.y + a.height - root.height))
     }
     // .vy.cine transition: height .7s var(--spring-soft)
     Behavior on height {
@@ -114,7 +109,10 @@ Window {
     // to follow every step of that animation. Without this the host kept its
     // previous height and the picture sat inside black bars - exactly what cinema
     // mode exists to avoid.
-    onHeightChanged: videoHost.syncRect()
+    onHeightChanged: {
+        if (cinema && !screenSized) Qt.callLater(keepPictureOnScreen)
+        videoHost.syncRect()
+    }
     onMaximizedChanged: {
         if (visibility === Window.Windowed && cinema && !fullTarget && !fullRestorePending) height = Math.round(pictureHeight)
         videoHost.syncRect()

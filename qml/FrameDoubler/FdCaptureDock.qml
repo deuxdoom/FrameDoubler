@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import "EffectSupport.js" as Support
 
 Rectangle {
     id: dock
@@ -389,6 +390,25 @@ Rectangle {
         objectName: "capture-dock-options-popup"
         contentItem: ColumnLayout {
             spacing: 8
+            VRow {
+                label: qsTranslate("ProPage", "补帧")
+                enabled: Support.available(framedoubler, "frame-generation")
+                VSeg {
+                    objectName: "capture-dock-fg-multiplier"
+                    options: [{ id: "1", label: "1X" }].concat(framedoubler.fgMultiplierChoices)
+                    current: String(framedoubler.fgMultiplier)
+                    onPicked: id => framedoubler.fgMultiplier = Number(id)
+                }
+            }
+            VRow {
+                label: qsTranslate("ProPage", "超分辨率")
+                enabled: Support.available(framedoubler, "sr")
+                VSwitch {
+                    objectName: "capture-dock-sr"
+                    checked: framedoubler.srEnabled
+                    onToggled: on => framedoubler.srEnabled = on
+                }
+            }
             FdCaptureDockOptions { id: dockOptions }
             VButton {
                 iconName: "video"
