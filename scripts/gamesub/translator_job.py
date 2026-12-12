@@ -1,4 +1,4 @@
-"""Windows memory and lifetime limit for the offline translation server."""
+"""Windows single-instance and lifetime management for the offline translation server."""
 
 import ctypes
 from ctypes import wintypes
@@ -30,11 +30,9 @@ class ExtendedLimits(ctypes.Structure):
 
 
 JOB_EXTENDED_LIMITS = 9
-JOB_MEMORY_LIMIT = 0x200
 KILL_ON_CLOSE = 0x2000
 SET_QUOTA_AND_TERMINATE = 0x101
 ALREADY_EXISTS = 183
-TRANSLATOR_MEMORY_LIMIT = 3 * 1024**3
 
 
 class TranslatorJob:
@@ -56,8 +54,7 @@ class TranslatorJob:
             raise RuntimeError("A GameSub translation server is already running in this Windows session")
 
         limits = ExtendedLimits()
-        limits.basic.flags = JOB_MEMORY_LIMIT | KILL_ON_CLOSE
-        limits.job_memory = TRANSLATOR_MEMORY_LIMIT
+        limits.basic.flags = KILL_ON_CLOSE
         if not api.SetInformationJobObject(self.handle, JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)):
             error = ctypes.WinError(ctypes.get_last_error())
             self.__exit__()

@@ -22,17 +22,18 @@ from translator_job import TranslatorJob
 
 
 NUMBER = re.compile(r"(?<![0-9A-Za-z])(?:\d+(?:,\d{3})*(?:[.:/-]\d+)*|\.\d+)(?![0-9A-Za-z])")
-GLOSSARY = {"New Guernsey": "뉴건지", "mosh pit": "모시 피트", "snare roll": "스네어 롤",
+GLOSSARY = {"Leonida": "리오나이다", "Vice City": "바이스 시티", "AfroBank": "아프로뱅크",
+            "Drunk Kings": "드렁크 킹스", "Final Act": "파이널 액트", "New Guernsey": "뉴건지", "mosh pit": "모시 피트", "snare roll": "스네어 롤",
             "spit game": "작업 걸다", "out-of-pocket": "선 넘는", "Bean Machine": "빈 머신(커피숍 상호)"}
 STYLES = {
     "radio": "진행자와 출연자의 말투 차이, 방송 광고의 과장, 농담과 풍자를 살려.",
     "music": "가사의 화자, 비유, 반복, 랩 은어를 살려. 운율을 억지로 맞추지 마.",
-    "npc": "주변 인물이 실제로 말하듯 써. 농담의 결말, 풍자의 대상, 빈정거림과 은어·욕설의 강도를 살려.",
+    "npc": "길에서 듣는 생생한 대화야. 친구끼린 반말, 손님에겐 해요체로. 불필요한 대명사는 빼고 농담과 빈정거림, 은어와 욕설의 강도를 살려.",
+    "podcast": "팟캐스트 진행자와 출연자의 대화야. 이야기의 흐름과 말투, 농담과 풍자를 살리고, 구어체로 간결하게 옮겨.",
     "police": "경찰 무전이야. 짧게 끝맺어. 호출 부호, 방향, 차종, 색과 숫자는 그대로 유지해.",
 }
 PROSE_VERSION = 4
-DEFAULT_JOBS = 2
-MAX_JOBS = 4
+DEFAULT_JOBS = 16
 
 
 def request(port, text, kind, track="", before="", after=""):
@@ -46,7 +47,7 @@ def request(port, text, kind, track="", before="", after=""):
     if glossary:
         user.append("용어 참고: " + ", ".join(glossary))
     if track:
-        user.append("가사에 포함하지 않을 곡 정보: " + track)
+        user.append("번역문에 넣지 않을 배경 정보: " + track)
     if before or after:
         user.append("앞뒤 대사는 상황·말투를 파악하는 참고 자료야. 번역문에 옮기거나 지금 문장을 앞당겨 완성하지 마.")
         if before:
@@ -79,7 +80,7 @@ def model_server(exe, model, directory, jobs):
     args = [exe, "--model", model, "--host", "127.0.0.1", "--port", str(port), "--offline", "--no-webui",
             "--device", "CUDA0", "--n-gpu-layers", "all", "--fit", "off", "--load-mode", "none", "--no-host",
             "--ctx-size", str(jobs * 768), "--parallel", str(jobs), "--flash-attn", "on",
-            "--threads", "2", "--threads-batch", "2", "--batch-size", "128", "--ubatch-size", "64"]
+            "--batch-size", "2048", "--ubatch-size", "512"]
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LLAMA_ARG_")}
     log_path = directory / "translator.log"
     with TranslatorJob() as job, log_path.open("wb") as log:
@@ -98,7 +99,7 @@ def model_server(exe, model, directory, jobs):
                     pass
                 time.sleep(0.25)
             else:
-                raise RuntimeError(f"The local translator could not start within its memory budget. See {log_path}")
+                raise RuntimeError(f"The local translator failed to start. See {log_path}")
             yield port
         finally:
             if process.poll() is None:
@@ -186,13 +187,22 @@ def sync_npc_group_cues(out, fingerprints):
 
 
 def refine(port, pool, kind, upstream, out, limit, tracks, review_only, repair_symbols=False, refresh_prose=False,
-           context_review=False):
+           context_review=False, batch_size=256):
     languages = track_languages(upstream)
-    song_titles = {}
+    titles = {}
+    podcasts = set()
     library = upstream.with_name("tracks.sqlite")
-    if kind == "music" and library.is_file():
+    if kind in ("music", "radio") and library.is_file():
         with closing(sqlite3.connect(library.as_uri() + "?mode=ro&immutable=1", uri=True)) as library_db:
-            song_titles = dict(library_db.execute("SELECT id,title FROM tracks"))
+            if kind == "music":
+                titles = dict(library_db.execute("SELECT id,title FROM tracks"))
+            else:
+                for audio_id, title, episode in library_db.execute("""
+                    SELECT id,title,json_extract(info,'$.episode_order') FROM tracks WHERE json_valid(info)
+                """):
+                    if episode is not None:
+                        podcasts.add(audio_id)
+                        titles[audio_id] = title
     out.execute("ATTACH DATABASE ? AS original", (upstream.as_uri() + "?mode=ro&immutable=1",))
     sql = """
         SELECT text.rowid,ko.zh,text.audio_id,text.src,text.zh FROM original.subtitle_cue AS text
@@ -251,12 +261,13 @@ def refine(port, pool, kind, upstream, out, limit, tracks, review_only, repair_s
         _, text = source_language(en, zh, languages.get(audio_id, ""))
         if not text:
             return rid, ""
-        candidate = request(port, text, kind, song_titles.get(audio_id, ""), before, after)
+        style = "podcast" if audio_id in podcasts else kind
+        candidate = request(port, text, style, titles.get(audio_id, ""), before, after)
         return rid, candidate if acceptable(candidate, text, old) else ""
 
     processed = accepted = 0
     while limit is None or processed < limit:
-        batch = rows.fetchmany(256)
+        batch = rows.fetchmany(batch_size)
         if not batch:
             break
         if limit is not None:
@@ -292,7 +303,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--source", nargs=2, action="append", required=True, metavar=("CHANNEL", "SQLITE"))
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
-                        help=f"Parallel translation slots (1–{MAX_JOBS}, default {DEFAULT_JOBS})")
+                        help=f"Parallel translation slots (default {DEFAULT_JOBS})")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--track", action="append", default=[])
     parser.add_argument("--review-only", action="store_true", help="Refine only cues flagged by the initial translation pass")
@@ -301,9 +312,10 @@ def main():
     scope.add_argument("--refresh-prose", action="store_true", help="Revisit cues with the current Korean style")
     parser.add_argument("--context-review", action="store_true", help="Save context-aware proposals without replacing cues")
     args = parser.parse_args()
-    if not 1 <= args.jobs <= MAX_JOBS or (args.limit is not None and args.limit < 1):
-        parser.error(f"choose 1–{MAX_JOBS} jobs and a positive limit")
-    if args.out.resolve() == args.draft_db.resolve() or any(kind not in STYLES for kind, _ in args.source):
+    if args.jobs < 1 or (args.limit is not None and args.limit < 1):
+        parser.error("choose a positive job count and a positive limit")
+    channels = ("npc", "music", "police", "radio")
+    if args.out.resolve() == args.draft_db.resolve() or any(kind not in channels for kind, _ in args.source):
         parser.error("choose a separate output directory and known channels")
     args.out.mkdir(parents=True, exist_ok=True)
     identity = digest(args.model) + ":3"
@@ -314,7 +326,7 @@ def main():
             upstream = Path(source).resolve()
             with closing(prepare_db(args.draft_db / name, args.out / name, upstream, identity)) as database:
                 refine(port, pool, kind, upstream, database, args.limit, set(args.track),
-                       args.review_only, args.repair_symbols, args.refresh_prose, args.context_review)
+                       args.review_only, args.repair_symbols, args.refresh_prose, args.context_review, max(256, args.jobs * 2))
 
 
 if __name__ == "__main__":
