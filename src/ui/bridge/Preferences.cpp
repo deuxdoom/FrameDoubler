@@ -1,6 +1,7 @@
 // QML bridge: Preferences responsibilities.
 #include "framedoubler/Brand.h"
 #include "../QmlPlayerBridge_p.h"
+#include "../GameSubController.h"
 #include <QJsonDocument>
 #include "framedoubler/pipeline/FdHudStill.h"
 #include "framedoubler/pipeline/FdOverlay.h"
@@ -451,7 +452,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
                                    "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
                                    "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay", "gameSubNpcCompletion",
-                                   "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc",
+                                   "gameSubEnabled", "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc",
                                    "captureSubtitles"};
     QVariant stored;
     if (ranges.contains(key)) {
@@ -690,6 +691,10 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     return true;
 }
 void QmlPlayerBridge::applyPreference(const QString& key) {
+    if (key == u"gameSubEnabled") {
+        if (gameSub_) static_cast<GameSubController*>(gameSub_)->setEnabled(impl_->prefs.value(key).toBool());
+        return;
+    }
     if (key == u"soundPreset" || key == u"soundEq") {
         sink::SoundProfileSettings sound;
         sound.preset=impl_->prefInt("soundPreset",0);

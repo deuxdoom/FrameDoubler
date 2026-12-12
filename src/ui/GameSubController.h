@@ -23,7 +23,7 @@ class GameSubAssets;
 class GameSubController final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available NOTIFY stateChanged)
-    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY stateChanged)
+    Q_PROPERTY(bool enabled READ enabled WRITE requestEnabled NOTIFY stateChanged)
     Q_PROPERTY(QString status READ status NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap cue READ cue NOTIFY presentationChanged)
     Q_PROPERTY(QVariantMap music READ music NOTIFY presentationChanged)
@@ -44,11 +44,13 @@ public:
     int offsetMs() const { return offsetMs_; }
     bool npcCompletion() const { return npcCompletion_; }
     void setEnabled(bool enabled);
+    void requestEnabled(bool enabled) { if (!enabled || available()) emit enabledRequested(enabled); }
     void setCapture(bool running, uint64_t session);
     void setOffsetMs(int offset);
     void setNpcCompletion(bool completion);
 
 signals:
+    void enabledRequested(bool enabled);
     void stateChanged();
     void presentationChanged();
 

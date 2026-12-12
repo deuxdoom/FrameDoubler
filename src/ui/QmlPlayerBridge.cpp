@@ -30,7 +30,18 @@ QObject* QmlPlayerBridge::gameSubAssets() {
 
 QObject* QmlPlayerBridge::gameSub() {
     if (!gameSub_) {
-        auto* controller = new GameSubController(*static_cast<GameSubAssets*>(gameSubAssets()), this);
+        auto* assets = static_cast<GameSubAssets*>(gameSubAssets());
+        auto* controller = new GameSubController(*assets, this);
+        gameSub_ = controller;
+        const auto restoreEnabled = [this, controller] {
+            controller->setEnabled(impl_->prefs.value(QStringLiteral("gameSubEnabled"), false).toBool());
+        };
+        restoreEnabled();
+        connect(assets, &GameSubAssets::packagesChanged, controller, restoreEnabled);
+        connect(controller, &GameSubController::enabledRequested, this, [this, controller](bool enabled) {
+            if (setPreference(QStringLiteral("gameSubEnabled"), enabled))
+                controller->setEnabled(enabled);
+        });
         const auto& snapshot = impl_->snapshot;
         controller->setCapture(snapshot.capture && snapshot.transport == engine::TransportState::Playing,
                                snapshot.sessionId);
@@ -40,7 +51,6 @@ QObject* QmlPlayerBridge::gameSub() {
         };
         apply();
         connect(this, &QmlPlayerBridge::preferencesChanged, controller, apply);
-        gameSub_ = controller;
     }
     return gameSub_;
 }
