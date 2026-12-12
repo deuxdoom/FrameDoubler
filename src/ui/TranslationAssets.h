@@ -66,7 +66,7 @@ public:
     qint64 received() const { return received_; }
     bool downloading() const { return bool(lock_); }
     QString status() const { return status_; }
-    void download(bool replaceExisting = false, bool localOnly = false, const QString& memberDirectory = {});
+    void download(bool replaceExisting = false, bool localOnly = false);
     void cancel();
     bool remove(const ModelAsset& asset);
 
@@ -120,7 +120,6 @@ private:
     bool replacementFailed_ = false;
     bool replaceExisting_ = false;
     bool localOnly_ = false;
-    QString memberDirectory_;
     QString local_;
     QStringList rejectedLocal_;
     QString importDirectory_;

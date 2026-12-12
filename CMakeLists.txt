@@ -1008,6 +1008,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/GameCover.cpp src/ui/GameCover.h
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
     src/ui/GameSubAssets.cpp src/ui/GameSubAssets.h
+    src/ui/SongGrylls.cpp src/ui/SongGrylls.h
     src/ui/GameSubController.cpp src/ui/GameSubController.h
     src/ui/GameSubHudRenderer.cpp src/ui/GameSubHudRenderer.h
     src/ui/AsrAudioTap.cpp src/ui/AsrModels.cpp src/ui/AsrWorker.cpp
@@ -1042,6 +1043,8 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/bridge/View.cpp
     src/ui/QmlPlayerBridge_p.h)
   set_target_properties(framedoubler_qml_bridge PROPERTIES AUTOMOC ON)
+  qt_add_resources(framedoubler_qml_bridge "songgrylls_validator" PREFIX "/gamesub"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gamesub" FILES scripts/gamesub/validate_songgrylls.py)
   # Interface language (UiLanguage.h): its own small library so the streaming models,
   # which are tested without the player, translate their messages too.
   add_library(framedoubler_ui_i18n STATIC src/ui/UiLanguage.cpp include/framedoubler/ui/UiLanguage.h)

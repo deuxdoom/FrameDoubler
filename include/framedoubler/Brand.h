@@ -22,10 +22,9 @@ inline constexpr const char* kReleaseDownloadPathPrefix = "/deuxdoom/FrameDouble
 inline constexpr const char* kGameSubCatalogUrl = "https://github.com/deuxdoom/FrameDoubler/releases/download/GameSub/gamesub-manifest.json";
 inline constexpr const char* kGameSubDriveFolderUrl = "https://drive.google.com/drive/folders/1dT5dEUzTvVFv3NLEn2Y6_MEXYu5erpCW";
 
-inline constexpr const char* kSongGryllsReleaseUrl = "https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch/releases/tag/1.2";
+inline constexpr const char* kSongGryllsReleasesUrl = "https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch/releases/";
+inline constexpr const char* kSongGryllsLatestApi = "https://api.github.com/repos/sogngrylls/GTA6-Veyra-Korean-Patch/releases/latest";
 inline constexpr const char* kSongGryllsAuthorUrl = "https://www.youtube.com/@SongGrylls";
-inline constexpr const char* kSongGryllsDownloadUrl =
-    "https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch/releases/download/1.2/GTA6_Veyra_2.2.5_Korean_v1.2.zip.zip";
 
 // NVIDIA runtime: Veyra's portable release by default, FrameDoubler's own release as the backup.
 inline constexpr const char* kVeyraRuntimeReleaseUrl = "https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.5";

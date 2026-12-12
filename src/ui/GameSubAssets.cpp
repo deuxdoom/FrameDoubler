@@ -8,7 +8,6 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -30,43 +29,6 @@ constexpr std::array workerEntries{"app", "libs", "runtime", "resources.json"};
 constexpr std::array translationEntries{"radio/subtitles.ko.sqlite", "music/subtitles.ko.sqlite",
                                         "npc/subtitles.ko.sqlite", "police/subtitles.ko.sqlite",
                                         "gamesub-manifest.json"};
-// SongGrylls 1.2 stores Korean in the original zh-Hans databases.
-constexpr std::array songFiles{
-    ModelFile{"npc/subtitles.zh-Hans.sqlite", "bd419857aba6e85c42f8f7ffc82818198b3abcced6a47e8b025df86729013823", 41959424},
-    ModelFile{"police/unified.subtitles.zh-Hans.sqlite", "d3f0482d283ef411fef1f8194c209861545f67f6d1a30ce5b3487748aaf1ef16", 382636032},
-    ModelFile{"radio/subtitles.zh-Hans.sqlite", "47748025cfe11d3a7f3add075dbfe8d6262bd43fc3c202b7f11470168a49dc79", 7131136}
-};
-constexpr ModelAsset songPack{
-    .destination = "songgrylls-1.2", .url = brand::kSongGryllsDownloadUrl,
-    .bytes = 113392171, .sha256 = "6a59e34ccecd118274dedcda9a316e16f7d78641b85eeed214104804d40743ff",
-    .members = songFiles, .archivePrefix = "*/GTA6_Veyra_2.2.5_Korean_v1.2/GameSub/",
-    .stripComponents = 3, .verifyExisting = true, .ownedDirectory = true
-};
-struct SongResource {
-    const char* id;
-    const char* revision;
-    const ModelFile& file;
-};
-constexpr std::array songResources{
-    SongResource{"npc", "2026-12-05-street-dogwalker-v5-packed-v1", songFiles[0]},
-    SongResource{"police_unified", "ee1740748603203501742270f54bf848a3fbe18891996f82ebd0c83d55356d97", songFiles[1]},
-    SongResource{"radio", "2026-12-07-snapmatic-mix-v1", songFiles[2]}
-};
-
-bool compatibleSongPack(const QString& root) {
-    QFile file(QDir(root).filePath(QStringLiteral("resources.json")));
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024) return false;
-    const auto resources = QJsonDocument::fromJson(file.readAll()).object().value("resources").toArray();
-    return std::ranges::all_of(songResources, [&](const SongResource& expected) {
-        for (const auto& item : resources) {
-            const auto row = item.toObject();
-            if (row.value("id").toString() == QLatin1String(expected.id))
-                return row.value("revision").toString() == QLatin1String(expected.revision);
-        }
-        return false;
-    });
-}
-
 constexpr qint64 catalogLimit = 8 * 1024 * 1024;
 constexpr qint64 maxMemberBytes = qint64(1) << 40;
 
@@ -244,7 +206,7 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
     : QObject(parent), root_(QDir(libraryDirectory).filePath(QStringLiteral("gamesub"))),
       stateDirectory_(dataDirectory.isEmpty() ? root_ : QDir(dataDirectory).filePath(QStringLiteral("gamesub"))),
       importDirectory_(QDir(importRoot).filePath(QStringLiteral("gamesub"))), catalogUrl_(catalogUrl),
-      installer_(root_, {}, importDirectory_, importRoot) {
+      installer_(root_, {}, importDirectory_, importRoot), song_(root_, stateDirectory_) {
     const QDir old(QDir(importRoot).filePath(QStringLiteral("user-data-2.0.0/gamesub")));
     const QDir installed(root_);
     const auto adoptWorker = [&](const QDir& from) {
@@ -277,22 +239,10 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
         }
     }
     refresh();
+    connect(&song_, &SongGrylls::changed, this, &GameSubAssets::operationChanged);
+    connect(&song_, &SongGrylls::applied, this, &GameSubAssets::packagesChanged);
     connect(&installer_, &ModelAssets::changed, this, [this] {
         if (!installing_) return;
-        if (migrating_) {
-            if (!installer_.downloading()) {
-                installing_ = migrating_ = false;
-                const bool success = installer_.succeeded();
-                migrationStatus_ = cancelledUpdate_ ? QString{} : installer_.status();
-                installer_.setAssets({});
-                if (success) {
-                    selectTranslation(true);
-                    return;
-                }
-            }
-            emit operationChanged();
-            return;
-        }
         status_ = updating_ && installer_.downloading()
             ? tr("번역 파일을 내려받아 검증하고 있습니다…") : installer_.status();
         if (!installer_.downloading()) {
@@ -382,10 +332,7 @@ void GameSubAssets::refresh(bool verifyTranslations) {
             const QFileInfo file(QDir(root_).filePath(QLatin1String(path)));
             return file.isFile() && !file.isSymLink() && file.size() > 0;
         });
-    songGryllsInstalled_ = ModelAssets::verify(root_, songPack, false);
-    QFile choice(translationChoicePath());
-    songGryllsActive_ = ready() && songGryllsInstalled_ && choice.open(QIODevice::ReadOnly)
-        && choice.read(64) == songPack.destination && compatibleSongPack(root_);
+    song_.refresh(ready());
     emit packagesChanged();
 }
 
@@ -394,7 +341,7 @@ bool GameSubAssets::ready() const {
 }
 
 bool GameSubAssets::hasFiles() const {
-    return songGryllsInstalled_ || std::ranges::any_of(present_, [](bool present) { return present; });
+    return song_.installed() || std::ranges::any_of(present_, [](bool present) { return present; });
 }
 
 bool GameSubAssets::installed(const QString& id) const {
@@ -406,92 +353,12 @@ QUrl GameSubAssets::mirrorUrl() const {
     return QUrl(QString::fromLatin1(brand::kGameSubDriveFolderUrl));
 }
 
-QUrl GameSubAssets::songGryllsSource() const {
-    return QUrl(QString::fromLatin1(brand::kSongGryllsReleaseUrl));
-}
-
-QUrl GameSubAssets::songGryllsAuthor() const {
-    return QUrl(QString::fromLatin1(brand::kSongGryllsAuthorUrl));
-}
-
-QString GameSubAssets::translationChoicePath() const {
-    return QDir(stateDirectory_).filePath(QStringLiteral("translation-source"));
-}
-
-QString GameSubAssets::subtitleOverride(const QString& engineId) const {
-    if (songGryllsActive_) {
-        for (const auto& channel : songResources) {
-            if (engineId == QLatin1String(channel.id))
-                return QString::fromLatin1(songPack.destination) + u'/' + QString::fromLatin1(channel.file.name);
-        }
-    }
-    return {};
-}
-
-void GameSubAssets::selectTranslation(bool songGrylls) {
-    migrationStatus_.clear();
-    const QFileInfo dir(stateDirectory_);
-    QSaveFile choice(translationChoicePath());
-    const QByteArray value = songGrylls ? songPack.destination : "framedoubler";
-    if (songGrylls && (!ModelAssets::verify(root_, songPack, false) || !compatibleSongPack(root_))) {
-        migrationStatus_ = tr("설치한 GTA 6 자료와 송그릴 1.2 번역이 호환되지 않습니다.");
-    } else if (!QDir().mkpath(stateDirectory_) || dir.isJunction() || dir.isSymLink() ||
-               QFileInfo(choice.fileName()).isSymLink() || !choice.open(QIODevice::WriteOnly) ||
-               choice.write(value) != value.size() || !choice.commit()) {
-        migrationStatus_ = tr("자막 번역 선택을 저장하지 못했습니다.");
-    }
-    refresh();
-    emit operationChanged();
-}
-
-void GameSubAssets::useSongGrylls() {
-    if (busy() || !ready() || songGryllsActive_) return;
-    if (songGryllsInstalled_ && ModelAssets::verify(root_, songPack, false)) selectTranslation(true);
-    else startMigration({});
-}
-
-void GameSubAssets::restoreTranslations() {
-    if (!busy() && songGryllsActive_) selectTranslation(false);
-}
-
-void GameSubAssets::importSongGrylls() {
-    if (busy() || !ready() || songGryllsActive_) return;
-    importSongGryllsFrom(QFileDialog::getExistingDirectory(nullptr, tr("송그릴 1.2 원본의 GameSub 폴더를 선택하세요.")));
-}
-
-void GameSubAssets::importSongGryllsFrom(const QString& directory) {
-    if (busy() || !ready() || songGryllsActive_ || directory.isEmpty()) return;
-    const auto nested = QDir(directory).filePath(QStringLiteral("GameSub"));
-    const auto source = QFileInfo(nested).isDir() ? nested : directory;
-    auto files = songPack;
-    files.destination = ".";
-    files.allowAdditionalFiles = true;
-    if (!ModelAssets::verify(source, files, false)) {
-        migrationStatus_ = tr("송그릴 1.2 원본의 GameSub 폴더를 선택하세요.");
-        emit operationChanged();
-        return;
-    }
-    startMigration(source);
-}
-
-void GameSubAssets::startMigration(const QString& directory) {
-    if (!compatibleSongPack(root_)) {
-        migrationStatus_ = tr("설치한 GTA 6 자료와 송그릴 1.2 번역이 호환되지 않습니다.");
-        emit operationChanged();
-        return;
-    }
-    if (!installer_.setAssets(std::span(&songPack, 1))) return;
-    cancelledUpdate_ = false;
-    installing_ = migrating_ = true;
-    migrationStatus_ = directory.isEmpty() ? tr("번역 파일을 내려받아 검증하고 있습니다…") : tr("번역 파일을 확인하고 있습니다…");
-    installer_.download(true, !directory.isEmpty(), directory);
-}
-
 void GameSubAssets::openDirectory() {
     if (QDir().mkpath(importDirectory_)) QDesktopServices::openUrl(QUrl::fromLocalFile(importDirectory_));
 }
 
 double GameSubAssets::progress() const {
+    if (song_.busy()) return song_.progress();
     return installing_ ? double(installer_.received()) / double(installer_.totalBytes()) : 0.0;
 }
 
@@ -754,14 +621,32 @@ void GameSubAssets::respondToLocalInstall(bool install) {
     }
 }
 
+void GameSubAssets::checkSongGrylls() {
+    if (!busy() && ready()) song_.checkAndApply();
+}
+
+void GameSubAssets::useSongGrylls() {
+    if (busy() || !ready()) return;
+    if (song_.installed()) song_.select(true);
+    else song_.checkAndApply();
+}
+
+void GameSubAssets::restoreTranslations() {
+    if (!busy() && song_.active()) song_.select(false);
+}
+
 void GameSubAssets::cancel() {
+    if (song_.busy()) {
+        song_.cancel();
+        return;
+    }
     setLocalInstallPending(false);
     localAttempted_ = true;
     if (checking()) {
         closeCatalog();
         emit operationChanged();
     } else {
-        cancelledUpdate_ = updating_ || migrating_;
+        cancelledUpdate_ = updating_;
         installer_.cancel();
     }
 }
@@ -780,9 +665,7 @@ void GameSubAssets::remove() {
         if (i == 0) asset.ownedEntries = workerEntries;
         if (!installer_.remove(asset)) removed = false;
     }
-    if (QFileInfo::exists(ModelAssets::path(root_, songPack)) && !installer_.remove(songPack)) removed = false;
-    if (QFileInfo::exists(translationChoicePath()) && !QFile::remove(translationChoicePath())) removed = false;
-    migrationStatus_.clear();
+    if (!song_.remove()) removed = false;
     status_ = removed ? QString{} : tr("게임 자막 자료를 완전히 삭제하지 못했습니다.");
     refresh();
     emit operationChanged();

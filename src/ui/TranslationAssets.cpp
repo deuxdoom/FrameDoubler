@@ -317,15 +317,9 @@ qint64 ModelAssets::totalBytes() const {
     return result;
 }
 
-void ModelAssets::download(bool replaceExisting, bool localOnly, const QString& memberDirectory) {
+void ModelAssets::download(bool replaceExisting, bool localOnly) {
     if (downloading() || extract_.state() != QProcess::NotRunning) return;
     succeeded_ = replacementFailed_ = false;
-    if (!memberDirectory.isEmpty() && (assets_.size() != 1 || assets_.front().members.empty() ||
-        !assets_.front().volumes.empty() || !assets_.front().fallbacks.empty() ||
-        !regularPath(memberDirectory, true))) {
-        finish(tr("다운로드 파일 검증에 실패했습니다."));
-        return;
-    }
     const QDir root(root_);
     if (!root.mkpath(QStringLiteral(".")) ||
         (std::ranges::any_of(assets_, &ModelAsset::ownedDirectory) && !regularPath(root_, true))) {
@@ -342,7 +336,7 @@ void ModelAssets::download(bool replaceExisting, bool localOnly, const QString& 
         if (!replaceExisting && verify(root_, asset, asset.verifyExisting)) continue;
         qint64 archiveBytes = asset.bytes;
         for (const auto& source : asset.fallbacks) archiveBytes = std::max(archiveBytes, source.bytes);
-        if (memberDirectory.isEmpty()) required += archiveBytes;
+        required += archiveBytes;
         for (const auto& member : asset.members)
             required += member.bytes >= 0 ? member.bytes : asset.bytes / qint64(asset.members.size()) * 2;
         for (const auto& member : asset.archiveMembers) {
@@ -367,8 +361,7 @@ void ModelAssets::download(bool replaceExisting, bool localOnly, const QString& 
     }
     cancelled_ = false;
     replaceExisting_ = replaceExisting;
-    memberDirectory_ = memberDirectory;
-    localOnly_ = localOnly || !memberDirectory_.isEmpty();
+    localOnly_ = localOnly;
     asset_ = 0;
     complete_ = received_ = 0;
     next();
@@ -393,7 +386,7 @@ const ModelSource* ModelAssets::fallback() const {
 
 bool ModelAssets::downloadsMembers() const {
     const auto* alternate = fallback();
-    return !memberDirectory_.isEmpty() || (alternate && alternate->memberFiles);
+    return alternate && alternate->memberFiles;
 }
 
 void ModelAssets::startSource() {
@@ -456,10 +449,6 @@ void ModelAssets::startFile() {
             return;
         }
     }
-    if (!memberDirectory_.isEmpty()) {
-        copyLocal(QDir(memberDirectory_).filePath(QString::fromLatin1(asset.members[member_].name)));
-        return;
-    }
     if (!importDirectory_.isEmpty() && !alternate && !downloadsMembers() && regularPath(importDirectory_, true)) {
         const auto source = localArchivePath(importDirectory_, QUrl(url));
         if (!rejectedLocal_.contains(source) && verifyFile(source, expectedBytes_, expectedSha_, false)) {
@@ -520,7 +509,7 @@ void ModelAssets::copyLocal(const QString& source) {
         rejectLocal();
         return;
     }
-    status_ = memberDirectory_.isEmpty() ? tr("로컬 자막 ZIP을 확인하고 있습니다…") : tr("번역 파일을 확인하고 있습니다…");
+    status_ = tr("로컬 자막 ZIP을 확인하고 있습니다…");
     localPump_.start(0);
     emit changed();
 }
@@ -541,7 +530,7 @@ void ModelAssets::readLocal() {
         rejectLocal();
         return;
     }
-    log::info("model-assets", std::format("verified local file {}", QFileInfo(local_).fileName().toStdString()));
+    log::info("model-assets", std::format("verified local archive part {}", QFileInfo(local_).fileName().toStdString()));
     localFile_.reset();
     local_.clear();
     completeFile();
@@ -551,7 +540,7 @@ void ModelAssets::rejectLocal() {
     rejectedLocal_.append(std::exchange(local_, {}));
     localFile_.reset();
     if (localOnly_) {
-        finish(memberDirectory_.isEmpty() ? tr("로컬 자막 ZIP의 검증에 실패했습니다.") : tr("다운로드 파일 검증에 실패했습니다."));
+        finish(tr("로컬 자막 ZIP의 검증에 실패했습니다."));
         return;
     }
     file_.reset();
@@ -791,7 +780,6 @@ void ModelAssets::finish(QString status) {
     localPump_.stop();
     localFile_.reset();
     local_.clear();
-    memberDirectory_.clear();
     file_.reset();
     transfer_.reset();
     stage_.reset();

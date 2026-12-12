@@ -106,22 +106,24 @@ VGroup {
     }
 
     VRow {
-        label: qsTr("자막 번역 마이그레이션")
+        label: qsTr("송그릴 자막 마이그레이션")
+            + (group.assets.songGryllsVersion ? " · " + group.assets.songGryllsVersion : "")
         helpTopic: "sub-migration"
         hintBelow: true
         hintColor: group.assets.migrationStatus || group.assets.songGryllsActive ? Theme.accent : Theme.t2
         hint: !group.assets.ready ? qsTr("먼저 GTA 6 자막 자료를 설치하세요.")
-            : group.assets.migrationStatus || (group.assets.songGryllsActive
-                ? qsTr("송그릴 1.2 적용 중 · 가사는 기본 번역을 사용합니다.")
-                : qsTr("기본 번역 사용 중 · 경찰 무전, 주변 인물, 라디오와 팟캐스트를 전환합니다."))
+            : group.migrating ? group.assets.migrationStatus
+            : (group.assets.songGryllsActive
+                ? qsTr("송그릴 %1 적용 중 · 가사는 기본 번역을 사용합니다.").arg(group.assets.songGryllsVersion)
+                : qsTr("기본 번역 사용 중 · 경찰 무전, 주변 인물, 라디오와 팟캐스트를 전환합니다.")) + (group.assets.migrationStatus ? "\n" + group.assets.migrationStatus : "")
         Row {
             spacing: 6
             VButton {
-                objectName: "gamesub-migration-folder"
-                visible: group.assets.ready && !group.assets.songGryllsInstalled && !group.migrating
+                objectName: "gamesub-migration-update"
+                visible: group.assets.ready && group.assets.songGryllsInstalled && !group.migrating
                 enabled: !group.busy
-                text: qsTr("폴더에서 가져오기")
-                onClicked: group.assets.importSongGrylls()
+                text: qsTr("업데이트 확인 및 적용")
+                onClicked: group.assets.checkSongGrylls()
             }
             VButton {
                 objectName: "gamesub-migration-apply"
@@ -145,7 +147,8 @@ VGroup {
         Layout.topMargin: 3
         textFormat: Text.StyledText
         text: qsTr("제작") + ' <a href="author">송그릴 (SongGrylls)</a>  ·  '
-            + qsTr("출처") + ' <a href="source">GitHub · GTA6-Veyra-Korean-Patch 1.2</a>  ·  113.4 MB'
+            + qsTr("출처") + ' <a href="source">GitHub · GTA6-Veyra-Korean-Patch'
+            + (group.assets.songGryllsVersion ? " " + group.assets.songGryllsVersion : "") + '</a>'
         color: Theme.t2
         linkColor: Theme.accent
         font.family: Theme.fontUi
@@ -160,8 +163,8 @@ VGroup {
         Layout.topMargin: 4
         Layout.bottomMargin: 6
         visible: group.migrating || group.translationBusy || (group.busy && !group.assets.ready)
-        indeterminate: group.assets.checking
-        value: group.assets.progress
+        indeterminate: group.assets.checking || (group.migrating && group.assets.progress < 0)
+        value: Math.max(0, group.assets.progress)
         palette.highlight: Theme.accent
         Accessible.name: qsTr("다운로드 진행률")
     }

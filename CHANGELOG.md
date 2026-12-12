@@ -11,7 +11,7 @@
 
 ### 새 기능
 
-- 설정 → 자막 강화 또는 구성 요소에서 [송그릴(SongGrylls)](https://www.youtube.com/@SongGrylls) 제작 [GTA6-Veyra-Korean-Patch 1.2](https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch/releases/tag/1.2)의 경찰 무전·주변 인물·라디오와 팟캐스트 번역을 선택할 수 있습니다. 원본을 직접 내려받거나 압축을 푼 폴더에서 가져올 수 있으며, 기본 번역으로 언제든 돌아갈 수 있습니다.
+- 설정 → 자막 강화 또는 구성 요소에 **송그릴 자막 마이그레이션**을 추가했습니다. [송그릴(SongGrylls)](https://www.youtube.com/@SongGrylls) 제작 [GTA6-Veyra-Korean-Patch](https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch/releases/latest)의 최신 정식판에서 경찰 무전·주변 인물·라디오와 팟캐스트 번역만 골라 적용합니다. ‘업데이트 확인 및 적용’을 누르면 새 버전이 있을 때만 원본을 받아 검증하고 전환합니다. 기본 번역으로 언제든 돌아갈 수 있습니다.
 - 설정 → 자막 강화 → 자막 크기에 **TV 모드**를 추가했습니다. 거실에서 TV와 1.5~2m 떨어져 볼 때 ‘크게’보다 한 단계 더 큰 자막을 선택할 수 있습니다.
 
 ### 수정
