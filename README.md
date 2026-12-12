@@ -107,9 +107,9 @@ NR 화질 개선을 끄면 FrameDoubler의 평균 지연은 25.5ms, 켜면 30.9m
 
 ## 🚀 다운로드 및 실행
 
-[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 Windows용 `FrameDoubler_v320.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드입니다.
+[최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 Windows용 `FrameDoubler_v321.zip`을 내려받아 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. GitHub의 `Code > Download ZIP`은 소스 코드입니다.
 
-3.1.0~3.1.8에서는 앱의 업데이트 알림으로 설치할 수 있습니다. 기존 사용자 설정과 NVIDIA 런타임은 유지됩니다.
+3.1.0~3.2.0에서는 앱의 업데이트 알림으로 설치할 수 있습니다. 기존 사용자 설정과 NVIDIA 런타임은 유지됩니다.
 
 1. NVIDIA 런타임이 없으면 첫 실행 안내에서 [Veyra 릴리스](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.5)(약 800MB, 런타임만 설치)에서 내려받습니다. 받지 못하면 [FrameDoubler 런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)(약 600MB)에서 한 번 더 받습니다. 경로는 설정 → 구성 요소와 라이선스에서 바꿀 수 있고, 한 번 설치하면 앱을 업데이트해도 유지됩니다.
 2. 홈에서 **캡처 카드 설정**으로 장치와 형식을 고르거나 **자동 연결**을 누릅니다. 자동 연결은 콘솔 출력에 맞는 16:9 형식을 먼저 고릅니다.
@@ -124,9 +124,15 @@ NR 화질 개선을 끄면 FrameDoubler의 평균 지연은 25.5ms, 켜면 30.9m
 
 경찰이 무전으로 전한 인상착의, 길을 지날 때 들리는 대화, 팟캐스트와 노래 가사를 한국어로 읽을 수 있습니다. FrameDoubler가 캡처 카드로 들어오는 게임 소리를 GTA 6 전용 자료와 대조해 일치하는 구절을 표시합니다.
 
-1. **설정 → 게임 자막 강화 → GTA 6**에서 **GTA 6 자막 자료**를 설치합니다. **모든 게임**의 음성 모델은 따로 설치할 필요가 없습니다.
+1. **설정 → 자막 강화 → GTA 6**에서 **GTA 6 자막 자료**를 설치합니다. **모든 게임**의 음성 모델은 따로 설치할 필요가 없습니다.
 2. 캡처 중에 프로 모드 프리뷰의 **CC** 버튼이나 `Shift+F7`로 자막을 켭니다. 녹색 CC는 켜짐, 사선이 있는 CC는 꺼짐입니다.
 3. **채널별 → 자막 위치**에서 채널을 고르고 미리보기의 일곱 구역 중 한 곳을 누릅니다. 자막을 한곳에서 읽으려면 **한곳에 모아 보기**를 선택하세요.
+
+**설정 → 자막 강화**에서 맑은 고딕, 나눔스퀘어 네오, 프리텐다드를 미리 보고 선택하세요. 게임 자체 자막과 겹치면 **게임 자막용 하단 여백**을 기본 20%에서 최대 25%까지 늘릴 수 있습니다. 0%로 설정하면 기존 배치로 돌아갑니다.
+
+**[GTA 6 번역 개선에 참여해 주세요](https://deuxdoom.github.io/FrameDoubler/#report)**
+
+Opus 5.5, Sol 6.2, Astra 6.2 세 AI 모델로 세 차례 다듬었지만, 여전히 직역투가 남거나 뜻이 잘못 전달된 대사가 있습니다. 어색한 표현이나 다른 언어로 나오는 자막을 발견하시면 스크린샷 한 장이나 문구 한 줄만 보내 주세요. 확인하는 대로 수정해 반영하겠습니다.
 
 아래 이미지를 누르면 자막이 표시된 **4K 게임 화면**이 열립니다.
 
@@ -228,6 +234,8 @@ PS5에서 Dolby Audio를 쓰려면 호환 캡처 카드의 다중 채널 모드�
 
 녹화는 고정 프레임률(CFR)이 기본이며, 코덱(H.264·HEVC), 비트레이트(50·60Mbps 포함), 녹화 프레임률, 2패스 인코딩을 고를 수 있습니다. 즉시 리플레이, 클립 마커, 녹화 보관함과 전후 비교를 제공합니다. **설정 → 오디오 → 마이크**에서 레벨을 보면서 장치, 별도 트랙과 필터를 설정합니다.
 
+**설정 → 자막 강화**에서 글꼴과 크기, 자막 스타일을 미리 보고 게임 자체 자막이 나올 하단 여백을 조절합니다. 프리텐다드와 나눔스퀘어 네오는 앱에 포함되며 맑은 고딕은 Windows에 설치된 글꼴을 사용합니다.
+
 **설정 → 재생**에서 HDR 입력이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 자동으로 켜도록 설정할 수 있습니다. 테마 9가지(선셋·황혼·에일리언 등)와 강조색, 15개 인터페이스 언어, NVIDIA 런타임 업데이트와 내려받기 경로도 설정에서 바꿉니다.
 
 ![녹화 폴더, 화질, 소리 설정을 보여 주는 설정의 녹화 탭](assets/screenshots/recording.webp)
@@ -289,9 +297,16 @@ FrameDoubler는 한 Windows 로그인 세션에서 창 하나만 사용합니다
 ## ❓ 자주 묻는 질문
 
 <details>
+<summary>게임 자체 자막과 겹치거나 글자가 흐리면 어떻게 하나요?</summary>
+
+3.2.1부터 4K 자막을 출력 해상도에 맞춰 그립니다. **설정 → 자막 강화**에서 글꼴과 크기를 미리 보고 **게임 자막용 하단 여백**을 조절하세요. GTA 6에서는 채널별로 일곱 구역 중 다른 위치를 선택할 수도 있습니다.
+
+</details>
+
+<details>
 <summary>GTA 6 자막과 일반 게임 음성 자막은 어떻게 켜나요?</summary>
 
-**설정 → 게임 자막 강화 → GTA 6**에서 자료를 설치합니다. GitHub는 앱에서 직접 설치합니다. Google Drive의 ZIP과 분할 파일은 이름을 유지한 채 모두 `runtime_local/gamesub`에 복사하고 확인 창에서 설치를 누르세요. 설치 후 GTA 6 스위치를 켭니다.
+**설정 → 자막 강화 → GTA 6**에서 자료를 설치합니다. GitHub는 앱에서 직접 설치합니다. Google Drive의 ZIP과 분할 파일은 이름을 유지한 채 모두 `runtime_local/gamesub`에 복사하고 확인 창에서 설치를 누르세요. 설치 후 GTA 6 스위치를 켭니다.
 
 다른 게임은 **모든 게임**에서 음성 모델을 설치하고 음성 자막을 켜세요. 원문·번역·두 언어 표시를 고를 수 있습니다. 두 기능 모두 기본적으로 화면에 표시되며, 녹화와 스크린샷에 담으려면 같은 설정에서 자막 포함 옵션을 켭니다.
 </details>
@@ -384,7 +399,7 @@ FrameDoubler 3.0은 아래 GPL-3.0 프로젝트를 수정한 저작물입니다.
 - 디코딩과 인코딩: [FFmpeg](https://ffmpeg.org/)
 - 캡처: [libdshowcapture](https://github.com/obsproject/libdshowcapture) (LGPL-2.1), Elgato NitLink (MIT), Magewell Capture SDK
 - 아이콘: [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT)
-- 글꼴: [Pretendard Variable](licenses/PRETENDARD-OFL.txt) (SIL OFL 1.1)
+- 글꼴: [Pretendard Variable](licenses/PRETENDARD-OFL.txt) · [나눔스퀘어 네오](licenses/NANUMSQUARENEO-OFL.txt) (SIL OFL 1.1)
 - 기타: NVIDIA NVAPI (MIT), Anime4K (MIT), Win32CaptureSample (MIT)
 - NVIDIA 런타임(DLSS, VFG 등)은 앱과 분리해 [런타임 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime)로 배포하며, NVIDIA의 배포 조건을 따릅니다.
 

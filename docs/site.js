@@ -1,4 +1,29 @@
 const english = {
+  "gtaSettings": "Choose Malgun Gothic, NanumSquare Neo or Pretendard and preview your choice under Settings → Enhanced Sub. If captions overlap the game’s subtitles, reserve up to 25% of the frame at the bottom. The default is 20%. Set it to 0% to restore the previous layout.",
+  "reportTitle": "Help improve the translation",
+  "reportMenu": "Report a GTA 6 translation",
+  "reportShort": "Share a line or screenshot",
+  "reportNotice": "We revised the Korean subtitles in three passes with the help of three AI models, Opus 5.5, Sol 6.2 and Astra 6.2. Some lines still sound unnatural, miss the meaning of the original or appear in another language.",
+  "reportInvite": "One line or screenshot from the game is enough. We’ll check each report and apply corrections as soon as we can. Thanks for helping make the Korean dialogue sound more natural.",
+  "reportBrowse": "Browse GTA 6 reports ↗",
+  "reportChannel": "Where did you hear it?",
+  "reportUnknown": "Not sure",
+  "reportNpc": "NPC dialogue",
+  "reportPodcast": "Podcast",
+  "reportRadio": "Radio",
+  "reportPolice": "Police dispatch",
+  "reportLyrics": "Song lyrics",
+  "reportKind": "What went wrong?",
+  "reportStiff": "Awkward or literal wording",
+  "reportWrong": "Mistranslation",
+  "reportMissing": "Untranslated line",
+  "reportTiming": "Wrong line or timing",
+  "reportOther": "Other or suggestion",
+  "reportLine": "Subtitle as shown",
+  "reportImage": "Only have a screenshot? Leave this blank and paste the image into the issue description on the next screen.",
+  "reportScene": "Context or suggested translation (optional)",
+  "reportSend": "Write a report on GitHub ↗",
+  "reportPublic": "Sign in to GitHub, review the draft and submit the issue. Reports are public. Please hide any personal information.",
   "skip": "Skip to content",
   "overview": "Overview",
   "features": "Features",
@@ -89,13 +114,13 @@ const english = {
   "toggleFg": "Frame generation",
   "toggleNr": "NR enhancement",
   "toggleRec": "Recording",
-  "placeSub": "Settings · Enhanced Game Subtitles",
+  "placeSub": "Settings · Enhanced Sub",
   "tileSubTitle": "Game caption settings",
-  "tileSubBody": "Install the GTA 6 pack or a speech model for other games, then choose caption placement and language.",
+  "tileSubBody": "Install the GTA 6 pack or a speech model for other games. Preview fonts and adjust the bottom margin.",
   "captionsLabel": "Enhanced game subtitles",
   "shotConv": "File conversion",
   "gtaTitle": "Korean subtitles for GTA 6",
-  "gtaBody": "Install the GTA 6 pack in Settings → Enhanced Game Subtitles → GTA 6. During capture, click CC in the preview or press Shift+F7 to show Korean lines and lyrics that match the game audio.",
+  "gtaBody": "Install the GTA 6 pack in Settings → Enhanced Sub → GTA 6. During capture, click CC in the preview or press Shift+F7 to show Korean lines and lyrics that match the game audio.",
   "captionZoom": "Close-ups",
   "captionScene": "Gameplay",
   "captionOpen": "View in 4K ↗",
@@ -113,7 +138,7 @@ const english = {
   "speechTitle": "Live speech captions for other games",
   "speechBody": "For other games, install a speech model under All Games. Your PC transcribes and translates the captured audio. Show the original, the translation or both.",
   "qGameSub": "How do I turn on GTA 6 subtitles?",
-  "aGameSub": "Install the GTA 6 pack under Settings → Enhanced Game Subtitles, then click CC in the preview or press Shift+F7. The pack provides Korean subtitles for radio shows, podcasts, song lyrics, ambient dialogue and police radio. For other games, install a speech model and enable live speech captions under All games.",
+  "aGameSub": "Install the GTA 6 pack under Settings → Enhanced Sub, then click CC in the preview or press Shift+F7. The pack provides Korean subtitles for radio shows, podcasts, song lyrics, ambient dialogue and police radio. For other games, install a speech model and enable live speech captions under All games.",
   "q1": "Can I use it with a 60 fps game?",
   "a1": "Yes. Applying 2× frame generation to 60 fps gameplay outputs 120 fps. Use an adaptive multiplier or limit the output frame rate to suit your display.",
   "q2": "Where can I check video processing latency?",
@@ -122,7 +147,7 @@ const english = {
   "a3": "Follow the prompts on first launch. To install the runtime manually, extract the downloaded ZIP next to FrameDoubler.exe.",
   "runtime": "NVIDIA runtime",
   "q4": "Do recordings include generated frames?",
-  "a4": "Yes. Recordings include generated frames at a constant frame rate. To save captions too, enable captions for recordings and screenshots under Settings → Enhanced Game Subtitles.",
+  "a4": "Yes. Recordings include generated frames at a constant frame rate. To save captions too, enable captions for recordings and screenshots under Settings → Enhanced Sub.",
   "q5": "Where can I find FrameDoubler 2.x?",
   "a5": "View the v2.0.3 release",
   "downloadTitle": "Ready for your next session.",
@@ -180,7 +205,7 @@ const tourFocus = {
   min: ["min", null],
   capture: ["capture", {ko: [0.2792, 0.4711, 0.4338, 0.3526], en: [0.2792, 0.4889, 0.4338, 0.3348]}],
   exp: ["exp", [0.4236, 0.5637, 0.3208, 0.303]],
-  subs: ["set-sub", {ko: [0.231, 0.6163, 0.5069, 0.2533], en: [0.231, 0.6341, 0.5069, 0.2533]}],
+  subs: ["set-sub", {ko: [0.231, 0.4696, 0.5069, 0.2911], en: [0.231, 0.4874, 0.5069, 0.2911]}],
   rec: ["set-rec", {ko: [0.2292, 0.3126, 0.5111, 0.6222], en: [0.2292, 0.3319, 0.5111, 0.6178]}],
   look: ["set-look", [0.2292, 0.1644, 0.5111, 0.2148]],
   comp: ["set-comp", [0.2292, 0.1244, 0.5111, 0.2207]]
@@ -264,6 +289,29 @@ captionView.addEventListener("click", event => {
   for (const image of captionImages) {
     image.src = gameplay ? image.closest("a").href : image.dataset.closeup;
   }
+});
+
+const report = document.querySelector(".report-form");
+report.addEventListener("submit", event => {
+  event.preventDefault();
+  const fields = new FormData(report);
+  const channel = fields.get("channel");
+  const kind = fields.get("kind");
+  const line = fields.get("body").trim();
+  const scene = fields.get("scene").trim();
+  const en = language === "en";
+  const screenshot = en ? "Screenshot" : "스크린샷";
+  const excerpt = Array.from(line.replace(/\s+/g, " ")).slice(0, 36).join("");
+  const title = "[GTA 6] " + channel + " · " + kind + " — " + (excerpt || screenshot);
+  const body = [
+    "### " + channel + " · " + kind,
+    line && "### " + (en ? "Subtitle" : "화면에 나온 자막") + "\n" + line,
+    scene && "### " + (en ? "Context or suggestion" : "상황이나 개선 의견") + "\n" + scene,
+    !line && "### " + screenshot + "\n\n"
+  ].filter(Boolean).join("\n\n");
+  const url = new URL(report.action);
+  url.search = new URLSearchParams({title, body});
+  window.open(url.href, "_blank", "noopener,noreferrer");
 });
 
 function updatePlaybackLabel() {

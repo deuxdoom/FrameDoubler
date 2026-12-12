@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="site.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FrameDoubler">
-<meta property="og:title" content="FrameDoubler 3.2.0 · Smoother console play">
+<meta property="og:title" content="FrameDoubler 3.2.1 · Smoother console play">
 <meta property="og:description" content="Real-time NVIDIA VFG and DLSS frame generation for capture-card console games, with CFR recording and file conversion.">
 <meta property="og:url" content="https://deuxdoom.github.io/FrameDoubler/">
 <meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
@@ -46,6 +46,7 @@
         <div class="submenu">
           <a href="#start"><strong data-copy="setup">설치와 연결</strong><span data-copy="setupMenu">ZIP 실행부터 콘솔 연결까지</span></a>
           <a href="#requirements"><strong data-copy="requirements">시스템 요구 사항</strong><span data-copy="requirementsMenu">Windows, GPU, 캡처 카드</span></a>
+          <a href="#report"><strong data-copy="reportMenu">GTA 6 번역 제보</strong><span data-copy="reportShort">자막 한 줄이나 스크린샷으로 참여</span></a>
           <a href="#faq"><strong data-copy="faq">자주 묻는 질문</strong><span data-copy="faqMenu">런타임, 지연, 이전 버전</span></a>
         </div>
       </details>
@@ -64,11 +65,11 @@
   <section class="hero">
     <div class="wrap hero-layout">
       <div class="hero-copy">
-        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.0" data-release-link>FrameDoubler <span data-version>3.2.0</span></a></p>
+        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.1" data-release-link>FrameDoubler <span data-version>3.2.1</span></a></p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
         <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.0/FrameDoubler_v320.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.1/FrameDoubler_v321.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
         <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
@@ -196,8 +197,8 @@
         </button>
         <button class="tile" type="button" data-tile="subs">
           <span class="tile-media"><img src="img/ko-tile-subs.webp" alt="" loading="lazy"></span>
-          <span class="tile-place" data-copy="placeSub">설정 · 게임 자막 강화</span>
-          <span class="tile-copy"><strong data-copy="tileSubTitle">게임 자막 설정</strong><span data-copy="tileSubBody">GTA 6 자막이나 일반 게임 음성 모델을 설치하고 표시할 위치와 언어를 고릅니다.</span></span>
+          <span class="tile-place" data-copy="placeSub">설정 · 자막 강화</span>
+          <span class="tile-copy"><strong data-copy="tileSubTitle">게임 자막 설정</strong><span data-copy="tileSubBody">GTA 6 자막이나 일반 게임 음성 모델을 설치하고 글꼴과 하단 여백을 미리 보며 조절합니다.</span></span>
         </button>
         <button class="tile" type="button" data-tile="rec">
           <span class="tile-media"><img src="img/ko-tile-rec.webp" alt="" loading="lazy"></span>
@@ -267,7 +268,9 @@
             <button type="button" data-copy="captionScene" aria-pressed="false">게임 화면</button>
           </div>
         </div>
-        <p data-copy="gtaBody">설정 → 게임 자막 강화 → GTA 6에서 자막 자료를 설치하세요. 캡처 중에 프리뷰의 CC 버튼이나 Shift+F7로 켜면 게임 소리와 일치하는 대사와 가사가 표시됩니다.</p>
+        <p data-copy="gtaBody">설정 → 자막 강화 → GTA 6에서 자막 자료를 설치하세요. 캡처 중에 프리뷰의 CC 버튼이나 Shift+F7로 켜면 게임 소리와 일치하는 대사와 가사가 표시됩니다.</p>
+        <p data-copy="gtaSettings">설정 → 자막 강화에서 맑은 고딕, 나눔스퀘어 네오, 프리텐다드를 미리 보고 선택하세요. 게임 자체 자막과 겹치면 ‘게임 자막용 하단 여백’을 조절하세요. 기본값은 20%이며, 최대 25%까지 늘리거나 0%로 설정해 기존 배치로 되돌릴 수 있습니다.</p>
+        <a class="report-link" href="#report" data-copy="reportMenu">GTA 6 번역 제보</a>
         <div class="caption-examples">
           <article>
             <a href="img/gta6/police-4k.webp">
@@ -349,18 +352,64 @@
         <details><summary data-copy="q1">60fps 게임에도 쓸 수 있나요?</summary><p data-copy="a1">네. 60fps 콘텐츠에 2배 프레임 생성을 적용하면 120fps가 됩니다. 모니터에 맞게 적응형 배수를 켜거나 출력 프레임률을 제한할 수 있습니다.</p></details>
         <details><summary data-copy="q2">영상 처리 지연은 어디서 확인하나요?</summary><p data-copy="a2">프로 모드 프리뷰 아래 그래프에서 최근 12초의 PC 내부 지연을 확인할 수 있습니다. 그래프에 마우스를 올리면 최근값과 최고값이 보입니다. 지연은 GPU, 입력 해상도, 프레임 생성 품질과 적용한 효과에 따라 달라집니다.</p></details>
         <details><summary data-copy="q3">NVIDIA 런타임은 어떻게 설치하나요?</summary><p data-copy="a3">첫 실행 안내에서 설치를 진행하세요. 수동으로 설치하려면 다운로드한 ZIP을 FrameDoubler.exe가 있는 폴더에 푸세요.</p><a href="https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip" data-copy="runtime">NVIDIA 런타임</a></details>
-        <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 생성된 프레임을 포함해 고정 프레임률로 녹화합니다. 게임 자막도 저장하려면 설정 → 게임 자막 강화에서 녹화와 스크린샷에 자막을 포함하는 옵션을 켜세요.</p></details>
-        <details><summary data-copy="qGameSub">GTA 6 자막은 어떻게 켜나요?</summary><p data-copy="aGameSub">설정 → 게임 자막 강화 → GTA 6에서 자료를 설치한 뒤 프리뷰의 CC 버튼이나 Shift+F7을 누르세요. 라디오·팟캐스트, 가사, 주변 인물 대사와 경찰 무전을 한국어로 볼 수 있습니다. 다른 게임에서는 ‘모든 게임’에서 음성 모델을 따로 설치하고 음성 자막을 켜세요.</p></details>
+        <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 생성된 프레임을 포함해 고정 프레임률로 녹화합니다. 게임 자막도 저장하려면 설정 → 자막 강화에서 녹화와 스크린샷에 자막을 포함하는 옵션을 켜세요.</p></details>
+        <details><summary data-copy="qGameSub">GTA 6 자막은 어떻게 켜나요?</summary><p data-copy="aGameSub">설정 → 자막 강화 → GTA 6에서 자료를 설치한 뒤 프리뷰의 CC 버튼이나 Shift+F7을 누르세요. 라디오·팟캐스트, 가사, 주변 인물 대사와 경찰 무전을 한국어로 볼 수 있습니다. 다른 게임에서는 ‘모든 게임’에서 음성 모델을 따로 설치하고 음성 자막을 켜세요.</p></details>
         <details><summary data-copy="q5">FrameDoubler 2.x는 어디에서 받을 수 있나요?</summary><p><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v2.0.3" data-copy="a5">이전 버전 v2.0.3 릴리스 보기</a></p></details>
       </div>
     </div>
   </section>
 
+  <section class="section guide-section" id="report" aria-labelledby="report-heading">
+    <div class="wrap report-layout">
+      <div class="report-intro">
+        <p class="section-label" data-copy="gtaTitle">GTA 6 한국어 자막</p>
+        <h2 id="report-heading" data-copy="reportTitle">번역 개선에 참여해 주세요</h2>
+        <p data-copy="reportNotice">GTA 6 자막은 Opus 5.5, Sol 6.2, Astra 6.2 세 AI 모델로 세 차례 다듬었습니다. 아직 사람이 직접 옮긴 번역에 비해 어색한 표현이 많고, 뜻이 잘못 전달되거나 원문이 그대로 나오는 대사도 있습니다.</p>
+        <p data-copy="reportInvite">게임 중 발견한 문구 한 줄이나 스크린샷 한 장이면 충분합니다. 보내 주신 제보는 확인하는 대로 수정해 반영하겠습니다. 함께 더 자연스러운 자막을 만들어 주세요.</p>
+        <a href="https://github.com/deuxdoom/FrameDoubler/issues?q=is%3Aissue%20in%3Atitle%20%22GTA%206%22" data-copy="reportBrowse">기존 GTA 6 제보 보기 ↗</a>
+      </div>
+      <form class="report-form" action="https://github.com/deuxdoom/FrameDoubler/issues/new" method="get" target="_blank" rel="noopener" aria-labelledby="report-heading">
+        <div class="report-fields">
+          <label><span data-copy="reportChannel">어디서 들었나요?</span>
+            <select name="channel">
+              <option data-copy="reportUnknown">잘 모르겠어요</option>
+              <option data-copy="reportNpc">주변 인물 대사 (NPC)</option>
+              <option data-copy="reportPodcast">팟캐스트</option>
+              <option data-copy="reportRadio">라디오</option>
+              <option data-copy="reportPolice">경찰 무전</option>
+              <option data-copy="reportLyrics">노래 가사</option>
+            </select>
+          </label>
+          <label><span data-copy="reportKind">어떤 문제인가요?</span>
+            <select name="kind">
+              <option data-copy="reportStiff">어색한 표현·직역</option>
+              <option data-copy="reportWrong">오역</option>
+              <option data-copy="reportMissing">영어 등 원문 노출</option>
+              <option data-copy="reportTiming">다른 대사·표시 시점</option>
+              <option data-copy="reportOther">기타·개선 의견</option>
+            </select>
+          </label>
+        </div>
+        <label><span data-copy="reportLine">화면에 나온 자막</span>
+          <textarea name="body" rows="2" maxlength="280" aria-describedby="report-hint"></textarea>
+        </label>
+        <p id="report-hint" data-copy="reportImage">스크린샷만 있다면 이 칸을 비워 두고, 다음 화면의 본문에 이미지를 붙여 넣어 주세요.</p>
+        <label><span data-copy="reportScene">상황이나 더 자연스러운 표현 (선택)</span>
+          <textarea name="scene" rows="2" maxlength="200"></textarea>
+        </label>
+        <div class="report-send">
+          <p data-copy="reportPublic">GitHub에 로그인한 뒤 새 이슈에서 내용을 확인하고 등록해 주세요. 제보는 공개되므로 개인정보는 가려 주세요.</p>
+          <button class="button primary" type="submit" data-copy="reportSend">GitHub에서 제보 작성 ↗</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
   <section class="download-section" id="download">
     <div class="wrap download-panel">
-      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.0" data-release-link>FrameDoubler <span data-version>3.2.0</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.1" data-release-link>FrameDoubler <span data-version>3.2.1</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
       <div class="download-actions">
-        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.0/FrameDoubler_v320.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.1/FrameDoubler_v321.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>
       </div>
     </div>

@@ -217,6 +217,27 @@ kbd { display: inline-block; min-width: 30px; padding: 1px 4px; border: 1px soli
 .faq details > p { padding-bottom: 14px; }
 .faq details > a { display: inline-block; margin-bottom: 14px; }
 .faq a, .download-actions div a { color: var(--light-accent); text-underline-offset: 4px; }
+.captions > p + p { margin-top: 10px; }
+.report-layout { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); align-items: start; gap: clamp(26px, 5vw, 76px); }
+.report-intro h2 { font-size: clamp(2rem, 3.3vw, 2.85rem); margin: 10px 0 22px; }
+.report-intro p + p { color: var(--text); margin-top: 14px; }
+.report-intro a, .report-link { display: inline-block; margin-top: 16px; color: var(--light-accent); text-underline-offset: 4px; }
+.report-form { display: grid; gap: 18px; padding: clamp(16px, 2.4vw, 32px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.report-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.report-form label { display: grid; min-width: 0; gap: 7px; font-size: .95rem; font-weight: 650; }
+.report-form :is(textarea, select) { width: 100%; min-width: 0; border: 1px solid #48555d; background: var(--dark); color: var(--text); font: 400 1rem/1.45 var(--font); border-radius: 7px; padding: 10px; }
+.report-form textarea { resize: vertical; min-height: 68px; }
+.report-form p { font-size: .9rem; line-height: 1.5; }
+#report-hint { margin-top: -11px; color: var(--light-accent); }
+.report-send { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.report-send p { flex: 1 1 235px; }
+@media (max-width: 960px) {
+  .report-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 580px) {
+  .report-fields { grid-template-columns: minmax(0, 1fr); }
+  .report-send .button { width: 100%; }
+}
 .download-section { padding-block: clamp(36px, 6vw, 80px); background: var(--dark); }
 .download-panel { display: flex; justify-content: space-between; align-items: center; gap: 20px 36px; padding: clamp(22px, 4.1vw, 50px); border: 1px solid #6c4840; border-radius: 14px; background: radial-gradient(ellipse at 87% 12%,#8c41294d,transparent 74%),#181b1d; }
 .download-panel h2 { margin: 6px 0 10px; }
