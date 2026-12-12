@@ -16,6 +16,8 @@ Item {
 
     FdGameSubVideoHud {
         id: layer
+        uiFont: root.state.fontFamily || Qt.application.font.family
+        bottomSpace: root.state.bottomSpace ?? 0
         captionStyle: root.state.style || "outline"
         backgroundOpacity: root.state.backgroundOpacity ?? 50
         anchors.fill: parent

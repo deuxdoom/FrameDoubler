@@ -168,9 +168,7 @@ bool GameSubHudRenderer::update(const QUrl& source, QSize canvas, const QVariant
         d.source = source;
     }
     if (d.source != source) return false;
-    const double scale = std::min(1.0, 1920.0 / canvas.width());
-    const QSize size = canvas * scale;
-    if (size != d.extent && !d.resize(size)) return false;
+    if (canvas != d.extent && !d.resize(canvas)) return false;
     d.active = true;
     d.item->setProperty("clockSeconds", sink::recordingClockUs() / 1000000.0);
     d.item->setProperty("hudState", state);

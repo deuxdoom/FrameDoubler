@@ -37,6 +37,9 @@ Item {
     property real bottomInset: 0
     property bool reducedMotion: false
     property string captionStyle: "outline"
+    property string uiFont: Qt.application.font.family
+    property real bottomSpace: 0
+    readonly property var areas: Zones.layout(bottomSpace)
     property int backgroundOpacity: 50
     default property alias hudItems: hudHost.data
     readonly property alias radio: radio
@@ -87,9 +90,9 @@ Item {
     readonly property var positions: hasZoneLayout ? Zones.allocate(channelZones, {
         police: policeRecentlyActive || policeInputs.length > 0, radio: radioCaption !== null,
         npc: npcCaption !== null, music: musicEnabled && hasSong
-    }, protectedRegions) : ({})
+    }, protectedRegions, areas) : ({})
     function channelRect(channel) {
-        return Zones.rect(positions[channel], videoRect)
+        return Zones.rect(positions[channel], videoRect, areas)
     }
     readonly property string dialoguePosition: entertainmentCaption && entertainmentCaption.source === "npc"
         ? gameSubPosition : "belowOfficial"
@@ -103,6 +106,7 @@ Item {
 
     FdGameSubBroadcastHud {
         id: radio
+        uiFont: root.uiFont
         captionStyle: root.captionStyle
         backgroundOpacity: root.backgroundOpacity
         anchors.fill: parent
@@ -120,6 +124,7 @@ Item {
     FdGameSubBroadcastHud {
         id: npc
         objectName: "gameSubNpcCaption"
+        uiFont: root.uiFont
         captionStyle: root.captionStyle
         backgroundOpacity: root.backgroundOpacity
         anchors.fill: parent
@@ -133,6 +138,7 @@ Item {
     }
     FdGameSubLyricsHud {
         id: music
+        uiFont: root.uiFont
         captionStyle: root.captionStyle
         backgroundOpacity: root.backgroundOpacity
         anchors.fill: parent
@@ -151,6 +157,7 @@ Item {
     FdGameSubPoliceHud {
         id: police
         objectName: "policeOverlay"
+        uiFont: root.uiFont
         captionStyle: root.captionStyle
         anchors.fill: parent
         videoRect: root.videoRect

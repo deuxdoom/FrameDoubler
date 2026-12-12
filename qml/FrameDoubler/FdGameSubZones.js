@@ -11,14 +11,33 @@ var zones = [
     { id: "bottomCenter", x: .250, y: .814, w: .500, h: .152 }
 ]
 
+var defaultBottomSpace = 20
+
+function bottomSpace(prefs) {
+    return Math.max(0, Math.min(25, prefs.captionBottomSpace ?? defaultBottomSpace)) / 100
+}
+
+// Keep the lower band clear without placing the middle row over its neighbours.
+function layout(space) {
+    const bottom = find("bottomCenter")
+    const top = Math.min(bottom.y, 1 - space - bottom.h)
+    return zones.map(zone => {
+        if (zone === bottom) return Object.assign({}, zone, { y: top })
+        if (!zone.id.startsWith("middle") || zone.y + zone.h <= top - .016) return zone
+        const upper = find(zone.id.replace("middle", "upper"))
+        const y = Math.max(upper.y + upper.h + .016, top - .016 - zone.h)
+        return Object.assign({}, zone, { y: y, h: top - .016 - y })
+    })
+}
+
 var channels = ["police", "radio", "npc", "music"]
 var keys = { police: "gameSubPoliceZone", radio: "gameSubRadioZone",
     npc: "gameSubNpcZone", music: "gameSubMusicZone" }
 var defaults = { police: "upperLeft", radio: "bottomCenter", npc: "bottomCenter", music: "middleRight" }
 var legacyNpc = { top: "upperCenter", middle: "middleCenter", bottom: "bottomCenter" }
 
-function find(id) {
-    return zones.find(zone => zone.id === id)
+function find(id, areas = zones) {
+    return areas.find(zone => zone.id === id)
 }
 
 function preferred(prefs) {
@@ -31,8 +50,8 @@ function preferred(prefs) {
     return result
 }
 
-function rect(id, video) {
-    const zone = find(id)
+function rect(id, video, areas = zones) {
+    const zone = find(id, areas)
     return zone ? Qt.rect(video.x + zone.x * video.width, video.y + zone.y * video.height,
         zone.w * video.width, zone.h * video.height) : Qt.rect(0, 0, 0, 0)
 }
@@ -43,9 +62,9 @@ function distance(a, b) {
     return x * x + y * y
 }
 
-function allocate(choices, active, protectedRegions) {
+function allocate(choices, active, protectedRegions, areas = zones) {
     const result = {}
-    const available = zones.filter(zone => !protectedRegions.some(region =>
+    const available = areas.filter(zone => !protectedRegions.some(region =>
         zone.x < region.right && zone.x + zone.w > region.left
         && zone.y < region.bottom && zone.y + zone.h > region.top))
     for (const channel of channels) {
@@ -55,7 +74,7 @@ function allocate(choices, active, protectedRegions) {
     }
     for (const channel of channels) {
         if (!active[channel] || result[channel]) continue
-        const target = find(choices[channel]) ?? find(defaults[channel])
+        const target = find(choices[channel], areas) ?? find(defaults[channel], areas)
         available.sort((a, b) => distance(a, target) - distance(b, target))
         if (available.length) result[channel] = available.shift().id
     }

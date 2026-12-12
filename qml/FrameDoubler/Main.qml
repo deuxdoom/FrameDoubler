@@ -213,11 +213,22 @@ Window {
         }
     }
 
+    // The preview and saved frame share one overlay. Rasterize for the larger target.
+    readonly property size subtitleCanvas: {
+        const saved = framedoubler.preferences.captureSubtitles ? framedoubler.subtitleOutputSize : null
+        const w = Math.round(videoHost.width * Screen.devicePixelRatio)
+        const h = Math.round(videoHost.height * Screen.devicePixelRatio)
+        const target = saved && saved.width > 0 && saved.height > 0 && saved.width >= w
+                     ? saved : Qt.size(w, h)
+        const scale = Math.min(1, 4096 / Math.max(1, target.width), 2160 / Math.max(1, target.height))
+        return Qt.size(Math.round(target.width * scale), Math.round(target.height * scale))
+    }
+
     Loader {
         id: gameSubLayer
         active: framedoubler.isCapture && framedoubler.gameSub.enabled && videoHost.width > 0 && videoHost.height > 0
         x: videoHost.x; y: videoHost.y
-        width: videoHost.width; height: videoHost.height
+        width: root.subtitleCanvas.width; height: root.subtitleCanvas.height
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.gameSub
             displayMode: framedoubler.preferences.gameSubDisplay || "translated"
@@ -234,7 +245,7 @@ Window {
         id: speechCaptionLayer
         active: framedoubler.isCapture && framedoubler.liveGameCaptions.enabled && videoHost.width > 0 && videoHost.height > 0
         x: videoHost.x; y: videoHost.y
-        width: videoHost.width; height: videoHost.height
+        width: root.subtitleCanvas.width; height: root.subtitleCanvas.height
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.liveGameCaptions
             gameSub: false

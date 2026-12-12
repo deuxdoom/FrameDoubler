@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(framedoubler VERSION 3.2.0 LANGUAGES C CXX)
+project(framedoubler VERSION 3.2.1 LANGUAGES C CXX)
 
 # The Windows runtime needs the resource compiler; Linux does not have one.
 if(WIN32)
@@ -1113,7 +1113,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # cannot ship without it. scripts/i18n/ builds it from the source strings.
   qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n" FILES i18n/catalog.json)
   qt_add_resources(framedoubler_qml_ui "framedoubler_fonts" PREFIX "/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
-    FILES assets/fonts/PretendardVariable.ttf)
+    FILES assets/fonts/PretendardVariable.ttf assets/fonts/NanumSquareNeo-Variable.ttf)
   qt_add_resources(framedoubler_qml_ui "framedoubler_tray" PREFIX "/tray" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tray"
     FILES assets/icons/tray/window.svg assets/icons/tray/flash.svg assets/icons/tray/copy.svg
           assets/icons/tray/sparkle.svg assets/icons/tray/globe.svg assets/icons/tray/power.svg)

@@ -12,6 +12,9 @@ Item {
     property string captionStyle: "outline"
     property int backgroundOpacity: 50
     property int captionSize: 0
+    readonly property string captionFamily: framedoubler.captionFonts[framedoubler.preferences.captionFont || "pretendard"] || Theme.fontUi
+    readonly property real bottomSpace: Zones.bottomSpace(framedoubler.preferences)
+    readonly property var areas: Zones.layout(bottomSpace)
     property var supplementalLines: []
     readonly property bool grouped: captionLayout === "center"
     property bool channelHud: gameSub && !grouped
@@ -33,6 +36,7 @@ Item {
         : Math.max(15, height * 0.048) * [0.70, 0.84, 1, 1.16][sizeIndex]
     readonly property int sideFont: Math.round(captionFont * 0.90)
     readonly property real margin: Math.max(8, height * 0.045)
+    readonly property real bottomMargin: Math.max(margin, height * bottomSpace)
     readonly property var cue: controller ? controller.cue : ({})
     readonly property var music: gameSub && controller ? controller.music : ({})
     readonly property var police: gameSub && controller ? controller.police : ({})
@@ -91,10 +95,10 @@ Item {
     readonly property var fallbackZones: channelZones ? Zones.allocate(channelZones, {
         police: policePanelLines.length > 0, radio: broadcastPanelLines.length > 0 || podcastPanelLines.length > 0,
         npc: dialoguePanelLines.length > 0, music: lyricPanelLines.length > 0
-    }, protectedRegions) : null
+    }, protectedRegions, areas) : null
 
     function fallbackRect(channel) {
-        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height))
+        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas)
     }
     function translated(value) {
         return gameSub && PoliceText.hasHan(value) ? "" : String(value ?? "")
@@ -126,7 +130,7 @@ Item {
     function avoidRegions(x, span, y, boxHeight, panels = []) {
         if (width <= 0 || height <= 0) return 0
         const low = Math.min(margin, Math.max(0, height - boxHeight))
-        const high = Math.max(low, height - boxHeight - margin)
+        const high = Math.max(low, height - boxHeight - bottomMargin)
         const preferred = Math.max(low, Math.min(high, y))
         const gap = 6
         const reserved = panels.filter(panel => panel.lines.length).map(panel => ({
@@ -156,7 +160,7 @@ Item {
     function preferredY(boxHeight) {
         if (captionPosition === "top") return margin
         if (captionPosition === "middle") return (height - boxHeight) / 2
-        return height - boxHeight - margin
+        return height - boxHeight - bottomMargin
     }
     function invalidate() {
         Qt.callLater(root.renderOverlay)
@@ -186,6 +190,7 @@ Item {
                     policeStatus: showPolice ? police : null, policeEnabled: showPolice,
                     radioEnabled: showRadio, npcEnabled: showNpc, reducedMotion: Theme.reduced, pixelRatio: 1,
                     channelZones: channelZones, protectedRegions: protectedRegions,
+                    fontFamily: captionFamily, bottomSpace: bottomSpace,
                     displayMode: displayMode === "original" ? 1 : displayMode === "both" ? 2 : 0,
                     size: captionSize, style: captionStyle, backgroundOpacity: backgroundOpacity,
                     position: captionPosition === "top" ? "top" : captionPosition === "middle" ? "middle" : "belowOfficial"
@@ -201,7 +206,7 @@ Item {
         const panels = activePanels.map(panel => ({x: panel.x, y: panel.y, width: panel.width, height: panel.height,
                 scale: panel.scale, bodySize: panel.bodySize, centered: panel.centered,
                 rightAligned: panel.rightAligned, lines: panel.lines}))
-        framedoubler.renderSubtitleOverlay(canvas, panels, Theme.fontUi, captionStyle, backgroundOpacity, gameSub)
+        framedoubler.renderSubtitleOverlay(canvas, panels, captionFamily, captionStyle, backgroundOpacity, gameSub)
     }
     onOverlayKeyChanged: invalidate()
     onHasContentChanged: invalidate()
@@ -211,6 +216,8 @@ Item {
     onCaptionStyleChanged: invalidate()
     onBackgroundOpacityChanged: invalidate()
     onCaptionSizeChanged: invalidate()
+    onCaptionFamilyChanged: invalidate()
+    onBottomSpaceChanged: invalidate()
     onDisplayModeChanged: invalidate()
     onProtectedRegionsChanged: invalidate()
     onCueChanged: if (channelHud) invalidate()
@@ -227,6 +234,8 @@ Item {
 
     component CaptionText: Text {
         textFormat: Text.PlainText
+        font.family: root.captionFamily
+        font.hintingPreference: Font.PreferNoHinting
     }
 
     component CaptionPanel: Rectangle {
@@ -264,7 +273,7 @@ Item {
                         width: parent.width
                         elide: Text.ElideRight
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
-                        font.family: Theme.fontUi; font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.76))
+                        font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.76))
                         font.weight: Font.Medium; color: "white"
                     }
                     CaptionText {
@@ -273,7 +282,6 @@ Item {
                         width: parent.width
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
                         wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                        font.family: Theme.fontUi
                         font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(panel.bodySize * 0.82)) : panel.bodySize
                         font.weight: parent.modelData.muted ? Font.Medium : Font.DemiBold
                         color: parent.modelData.muted ? "#d6dae4" : "white"
@@ -334,7 +342,7 @@ Item {
         objectName: "caption-podcast"
         width: root.width * 0.70
         x: (root.width - width) / 2
-        y: root.avoidRegions(x, width, root.height - height - root.margin, height, [policePanel])
+        y: root.avoidRegions(x, width, root.height - height - root.bottomMargin, height, [policePanel])
         centered: true
         bodySize: Math.round(root.captionFont)
         lines: root.grouped || root.fallbackZones ? [] : root.podcastPanelLines
@@ -358,7 +366,7 @@ Item {
         id: groupedPanel
         objectName: "caption-grouped"
         width: root.width * 0.72
-        scale: Math.min(1, Math.max(1, root.height - 2 * root.margin) / height)
+        scale: Math.min(1, Math.max(1, root.height - root.margin - root.bottomMargin) / height)
         transformOrigin: Item.TopLeft
         x: (root.width - width * scale) / 2
         y: root.avoidRegions(x, width * scale, root.preferredY(height * scale), height * scale)

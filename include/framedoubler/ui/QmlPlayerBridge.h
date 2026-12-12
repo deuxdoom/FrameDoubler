@@ -263,6 +263,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int thumbnailGeneration READ thumbnailGeneration NOTIFY thumbnailGenerationChanged)
     Q_PROPERTY(QString sourceName READ sourceName NOTIFY snapshotChanged)
     Q_PROPERTY(QString sourceSummary READ sourceSummary NOTIFY snapshotChanged)
+    Q_PROPERTY(QSize subtitleOutputSize READ subtitleOutputSize NOTIFY snapshotChanged)
     Q_PROPERTY(int sourceWidth READ sourceWidth NOTIFY snapshotChanged)
     Q_PROPERTY(int sourceHeight READ sourceHeight NOTIFY snapshotChanged)
     Q_PROPERTY(double sourceFps READ sourceFps NOTIFY snapshotChanged)
@@ -575,6 +576,7 @@ class QmlPlayerBridge : public QObject {
     // settings no longer match any stored preset. Derived, never guessed.
     Q_PROPERTY(QString currentPresetName READ currentPresetName NOTIFY currentPresetNameChanged)
     Q_PROPERTY(QObject* gameCover READ gameCover CONSTANT)
+    Q_PROPERTY(QVariantMap captionFonts READ captionFonts CONSTANT)
     Q_PROPERTY(QObject* gameSubAssets READ gameSubAssets CONSTANT)
     Q_PROPERTY(QObject* gameSub READ gameSub CONSTANT)
     Q_PROPERTY(QObject* liveGameCaptions READ liveGameCaptions CONSTANT)
@@ -890,6 +892,7 @@ public:
     QString sourceName() const;
     int thumbnailGeneration() const;
     QString sourceSummary() const;
+    QSize subtitleOutputSize() const;
     int sourceWidth() const;
     int sourceHeight() const;
     double sourceFps() const;
@@ -1262,6 +1265,7 @@ public:
     QVariantList presets() const;
     QString currentPresetName() const;
     QObject* gameCover() const { return gameCover_; }
+    QVariantMap captionFonts() const;
     QObject* gameSubAssets();
     QObject* gameSub();
     QObject* liveGameCaptions();

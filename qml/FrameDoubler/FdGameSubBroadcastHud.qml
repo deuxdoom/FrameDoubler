@@ -17,7 +17,6 @@ Item {
     property real bottomInset: 0
     property var layoutData: null // authoritative C++ projection, when supplied
     property rect topObstacle: Qt.rect(0, 0, 0, 0)
-    // Match the font selected for the previous Windows subtitle edition.
     property string uiFont: Qt.application.font.family
     property string captionStyle: "outline"
     property int backgroundOpacity: 50
@@ -69,7 +68,7 @@ Item {
         return Qt.rect(b.x,below,b.width,Math.max(0,b.y+b.height-below))
     }
     // Preserve the main caption before the optional source line in a narrow band.
-    FontMetrics { id: metrics; font.family: root.uiFont; font.pixelSize: 100 }
+    FontMetrics { id: metrics; font.family: root.uiFont; font.pixelSize: 100; font.weight: Font.DemiBold }
     readonly property real lineRatio: metrics.height/100
     readonly property bool showSecondary: secondary.length > 0 && band.height >= 9+12*1.8*lineRatio
     readonly property int primaryLines: band.height >= 6+(showSecondary ? 3 : 0)+(2+(showSecondary ? .8 : 0))*12*lineRatio ? 2 : 1
@@ -79,7 +78,7 @@ Item {
             : [20, 26, 32, 40][sizeIndex]
                 * Math.min(videoRect.width / 1920, videoRect.height / 1080)
         const fit = (band.height-6-(showSecondary ? 3 : 0))/((primaryLines+(showSecondary ? .8 : 0))*lineRatio)
-        return Math.min(Math.max([9, 11, 13, 15][sizeIndex], desired), fit)
+        return Math.max(1, Math.round(Math.min(Math.max([9, 11, 13, 15][sizeIndex], desired), fit)))
     }
     readonly property bool captionVisible: channelVisible && !!caption && caption.visible !== false && primary.trim().length > 0
         && band.width > 0 && band.height >= 6+12*lineRatio && (layoutData == null || layoutData.fontPx > 0)
@@ -89,7 +88,7 @@ Item {
     }
     Item {
         objectName: "gameSubBand"
-        x: root.band.x; y: root.band.y
+        x: Math.round(root.band.x); y: Math.round(root.band.y)
         width: root.band.width; height: root.band.height
         visible: root.captionVisible
         clip: true
@@ -100,9 +99,9 @@ Item {
             readonly property real fittedHeight: height * scale
             scale: height > 0 ? Math.min(1, Math.max(0, parent.height - 4) / height) : 1
             transformOrigin: Item.TopLeft
-            x: (parent.width - width * scale) / 2
-            y: root.position === "top" ? 2
-               : root.position === "middle" ? (parent.height - fittedHeight) / 2 : parent.height - fittedHeight - 2
+            x: Math.round((parent.width - width * scale) / 2)
+            y: Math.round(root.position === "top" ? 2
+               : root.position === "middle" ? (parent.height - fittedHeight) / 2 : parent.height - fittedHeight - 2)
             Rectangle {
                 anchors.centerIn: parent
                 width: Math.min(parent.width, Math.max(primaryLine.contentWidth, secondaryLine.visible ? secondaryLine.contentWidth : 0) + 18)
@@ -120,7 +119,9 @@ Item {
                 text: (root.prefix ? '<font color="'+(root.caption.source === "npc" ? '#F7E6A5' : '#F38DBD')+'">'+root.escaped(root.prefix)+'</font>' : '') + root.escaped(root.primary)
                 color: "#FAFAFA"
                 font.family: root.uiFont; font.pixelSize: root.fontPx
-                font.weight: Font.Normal
+                font.weight: Font.DemiBold
+                font.hintingPreference: Font.PreferNoHinting
+                renderTypeQuality: Text.VeryHighRenderTypeQuality
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
                 styleColor: "#141418"
                 horizontalAlignment: Text.AlignHCenter
@@ -135,8 +136,10 @@ Item {
                 text: root.secondary
                 textFormat: Text.PlainText
                 color: "#E5E5E5"
-                font.family: root.uiFont; font.pixelSize: root.fontPx*.80
-                font.weight: Font.Normal
+                font.family: root.uiFont; font.pixelSize: Math.round(root.fontPx*.80)
+                font.weight: Font.DemiBold
+                font.hintingPreference: Font.PreferNoHinting
+                renderTypeQuality: Text.VeryHighRenderTypeQuality
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
                 styleColor: "#141418"
                 horizontalAlignment: Text.AlignHCenter

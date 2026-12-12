@@ -10,6 +10,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "FdGameSubZones.js" as Zones
 
 VPage {
     id: root
@@ -1474,6 +1475,48 @@ VPage {
                     VGroup {
                         Layout.fillWidth: true
                         VRow {
+                            label: qsTr("자막 글꼴")
+                            helpTopic: "sub-font"
+                            Loader {
+                                id: captionFont
+                                active: secGameSub.visible
+                                sourceComponent: FdCaptionFontPicker {}
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: Math.max(54, sampleCaption.implicitHeight + 18)
+                            color: "#263243"
+                            radius: Theme.rCtl
+                            Text {
+                                id: sampleCaption
+                                objectName: "caption-font-sample"
+                                anchors.centerIn: parent
+                                width: parent.width - 24
+                                text: qsTr("자막 미리보기") + " · Aa 123"
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                                color: "white"
+                                font.family: captionFont.item?.family || Theme.fontUi
+                                font.pixelSize: [16, 20, 24, 30][(framedoubler.preferences.gameSubSize ?? 0) + 1]
+                                font.weight: Font.DemiBold
+                                font.hintingPreference: Font.PreferNoHinting
+                                renderTypeQuality: Text.VeryHighRenderTypeQuality
+                                readonly property string mode: framedoubler.preferences.gameSubStyle || "outline"
+                                style: mode === "shadow" ? Text.Raised : mode === "outline" ? Text.Outline : Text.Normal
+                                styleColor: "#141418"
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width, parent.contentWidth + 18)
+                                    height: parent.height + 10
+                                    visible: sampleCaption.mode === "background"
+                                    radius: 6
+                                    color: Qt.rgba(0, 0, 0, (framedoubler.preferences.captionBackgroundOpacity ?? 50) / 100)
+                                    z: -1
+                                }
+                            }
+                        }
+                        VRow {
                             label: qsTr("자막 스타일")
                             helpTopic: "sub-style"
                             VSeg {
@@ -1506,6 +1549,21 @@ VPage {
                                     { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") }]
                                 current: String(framedoubler.preferences.gameSubSize ?? 0)
                                 onPicked: id => framedoubler.setPreference("gameSubSize", Number(id))
+                            }
+                        }
+                        VRow {
+                            label: qsTr("게임 자막용 하단 여백")
+                            helpTopic: "sub-bottom-space"
+                            hint: qsTr("게임 자체 자막과 겹치면 여백을 늘리세요.")
+                            value: (framedoubler.preferences.captionBottomSpace ?? Zones.defaultBottomSpace) + "%"
+                            VSlider {
+                                objectName: "caption-bottom-space"
+                                from: 0; to: 25; stepSize: 1
+                                resettable: true
+                                defaultValue: Zones.defaultBottomSpace
+                                value: framedoubler.preferences.captionBottomSpace ?? Zones.defaultBottomSpace
+                                Accessible.name: qsTr("게임 자막용 하단 여백")
+                                onMoved: value => framedoubler.setPreference("captionBottomSpace", Math.round(value))
                             }
                         }
                         VRow {

@@ -55,7 +55,7 @@ Item {
     readonly property real mainFontPx: [23,29,34][Math.max(0,Math.min(2,sizePreset))]
     readonly property real englishFontPx: [20,25,30][Math.max(0,Math.min(2,sizePreset))]
     readonly property real englishSecondaryPx: [16,20,24][Math.max(0,Math.min(2,sizePreset))]
-    readonly property string uiFont: Qt.application.font.family
+    property string uiFont: Qt.application.font.family
     readonly property string englishFont: uiFont
     function usesUiFont(text) {
         return /[\uac00-\ud7a3\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u.test(text)
@@ -113,7 +113,7 @@ Item {
         id: lyricMetrics
         font.family: root.lyricFont(root.currentText || "字")
         font.pixelSize: root.lyricSize(root.currentText || "字")
-        font.weight: Font.Normal
+        font.weight: Font.Medium
     }
     FontMetrics {
         id: sourceMetrics
@@ -121,7 +121,7 @@ Item {
         font.family: root.lyricFont(source)
         font.pixelSize: root.secondarySize(source)
         font.italic: !root.usesUiFont(source)
-        font.weight: Font.Normal
+        font.weight: Font.Medium
     }
     // The lower subtitle band must stay clear of the original dialogue.
     // Fit only the bilingual pair when the selected fonts exceed that band.
@@ -300,6 +300,7 @@ Item {
             textFormat:Text.PlainText; wrapMode:Text.Wrap
             horizontalAlignment: root.position==="right" ? Text.AlignRight : Text.AlignLeft
             maximumLineCount:2; elide:Text.ElideRight
+            renderTypeQuality: Text.VeryHighRenderTypeQuality
             style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
         }
         Item {
@@ -315,6 +316,7 @@ Item {
                 text:head.text; font:head.font; color:head.color
                 textFormat:head.textFormat; wrapMode:head.wrapMode
                 horizontalAlignment:head.horizontalAlignment
+                renderTypeQuality: head.renderTypeQuality
                 style:head.style; styleColor:head.styleColor
             }
         }
@@ -415,8 +417,9 @@ Item {
             text: line.primaryText; textFormat:Text.PlainText
             font.family:root.lyricFont(text)
             font.pixelSize:Math.max(1,Math.floor(root.lyricSize(text)*line.fontFit))
-            font.weight:Font.Normal
+            font.weight:Font.Medium
             color:line.current ? "#FAFAFA" : "#E5E5E5"
+            renderTypeQuality: Text.VeryHighRenderTypeQuality
             style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
             horizontalAlignment:line.rowHorizontal || root.position === "top" ? Text.AlignHCenter
                 : root.position === "right" ? Text.AlignRight : Text.AlignLeft
@@ -432,7 +435,8 @@ Item {
             text:line.sourceText; textFormat:Text.PlainText
             font.family:root.lyricFont(text); font.pixelSize:Math.max(1,Math.floor(root.secondarySize(text)*line.fontFit))
             font.italic:!root.usesUiFont(text)
-            font.weight:Font.Normal; color:"#E5E5E5"; style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
+            renderTypeQuality: Text.VeryHighRenderTypeQuality
+            font.weight:Font.Medium; color:"#E5E5E5"; style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
             horizontalAlignment:primaryLine.horizontalAlignment
             wrapMode:Text.Wrap
             maximumLineCount:line.current ? 2147483647 : 1
@@ -596,6 +600,7 @@ Item {
                             ? root.uiFont
                             : root.englishFont
                         font.pixelSize:root.mainFontPx*.75; font.weight:Font.Medium
+                        renderTypeQuality: Text.VeryHighRenderTypeQuality
                         color: "#A8F0A6"; style: Text.Outline; styleColor: "#101820"
                         horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
                         wrapMode:Text.Wrap
@@ -604,6 +609,7 @@ Item {
                 Text {
                     objectName:"songArtist"; width:parent.width; text:root.hasTrack ? String(root.music.artist || "") : ""
                     textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.mainFontPx*.5625; font.weight:Font.Medium
+                    renderTypeQuality: Text.VeryHighRenderTypeQuality
                     color: "#A6DEFF"; style: Text.Outline; styleColor: "#101820"
                     horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
                     wrapMode:Text.Wrap

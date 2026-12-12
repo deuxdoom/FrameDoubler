@@ -7,6 +7,7 @@ ColumnLayout {
     id: root
     objectName: "settings-gamesub-zones"
     property string channel: "police"
+    readonly property real bottomSpace: Zones.bottomSpace(framedoubler.preferences)
     readonly property var currentZones: Zones.preferred(framedoubler.preferences)
     readonly property var channelNames: ({
         police: qsTr("경찰 무전"), radio: qsTr("라디오와 팟캐스트"),
@@ -78,8 +79,24 @@ ColumnLayout {
             width: parent.width * .12; height: 2
             color: Theme.stroke2
         }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width * .56
+            height: parent.height * root.bottomSpace
+            visible: height > 0
+            color: Theme.accentSoft
+            Text {
+                anchors.centerIn: parent
+                text: qsTr("게임 자체 자막")
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fsBody
+                color: Theme.accent
+                visible: parent.height > implicitHeight + 4
+            }
+        }
         Repeater {
-            model: Zones.zones
+            model: Zones.layout(root.bottomSpace)
             delegate: AbstractButton {
                 id: zone
                 required property var modelData

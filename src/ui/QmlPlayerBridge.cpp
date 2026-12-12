@@ -11,6 +11,8 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QImage>
 #include <QPainter>
 #include <QTextLayout>
@@ -19,6 +21,24 @@ namespace framedoubler::ui {
 
 QString QmlPlayerBridge::appName() const { return QString::fromLatin1(brand::kProductName); }
 QString QmlPlayerBridge::version() const { return QStringLiteral(FRAMEDOUBLER_DISPLAY_VERSION); }
+
+QVariantMap QmlPlayerBridge::captionFonts() const {
+    static const QVariantMap fonts = [] {
+        QVariantMap result{{QStringLiteral("pretendard"), QGuiApplication::font().family()}};
+        const auto neo = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NanumSquareNeo-Variable.ttf"));
+        const auto families = QFontDatabase::applicationFontFamilies(neo);
+        if (!families.isEmpty()) result.insert(QStringLiteral("nanum"), families.front());
+        else log::warn("caption-font", "bundled NanumSquare Neo could not be loaded");
+        for (const auto& family : {QStringLiteral("Malgun Gothic"), QStringLiteral("맑은 고딕")}) {
+            if (QFontDatabase::hasFamily(family)) {
+                result.insert(QStringLiteral("malgun"), family);
+                break;
+            }
+        }
+        return result;
+    }();
+    return fonts;
+}
 
 QObject* QmlPlayerBridge::gameSubAssets() {
     if (!gameSubAssets_) {
@@ -55,6 +75,12 @@ QObject* QmlPlayerBridge::gameSub() {
     return gameSub_;
 }
 
+QSize QmlPlayerBridge::subtitleOutputSize() const {
+    const auto& output = impl_->snapshot.metrics.resolution.output;
+    if (output.width && output.height) return QSize(int(output.width), int(output.height));
+    return QSize(sourceWidth(), sourceHeight());
+}
+
 bool QmlPlayerBridge::renderGameSubChannelHud(const QUrl& source, QSize canvas, const QVariantMap& state) {
     if (!gameSubHudRenderer_)
         gameSubHudRenderer_ = new GameSubHudRenderer(impl_->engine.subtitleOverlays().gameSubHud, this);
@@ -65,13 +91,11 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
                                            const QString& family, const QString& style, int opacity, bool gameSub) {
     if (gameSub && gameSubHudRenderer_) static_cast<GameSubHudRenderer*>(gameSubHudRenderer_)->stop();
     if(canvas.isEmpty()||panels.isEmpty()){clearSubtitleOverlay(gameSub);return;}
-    const double scale=std::min(1.0,1920.0/canvas.width());
-    QImage image(canvas*scale,QImage::Format_RGBA8888_Premultiplied);
+    QImage image(canvas,QImage::Format_RGBA8888_Premultiplied);
     if(image.isNull()){clearSubtitleOverlay(gameSub);return;}
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHints(QPainter::Antialiasing|QPainter::TextAntialiasing);
-    painter.scale(scale,scale);
     for(const auto& entry:panels){
         const auto panel=entry.toMap();
         const double width=panel.value("width").toDouble(), height=panel.value("height").toDouble();
@@ -85,6 +109,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             QFont font(family);
             font.setPixelSize(std::max(1,size));
             font.setWeight(weight);
+            font.setHintingPreference(QFont::PreferNoHinting);
             return font;
         };
         const auto titleFont=makeFont(std::max(10,qRound(bodySize*.76)),QFont::Medium);
@@ -143,7 +168,8 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
                 for(const auto& direction:directions)layout.draw(&painter,position+direction*radius);
             }else if(style==QLatin1String("shadow")){
                 painter.setPen(Qt::black);
-                layout.draw(&painter,position+QPointF(1,1));
+                const double offset=std::max(1,qRound(font.pixelSize()*.04));
+                layout.draw(&painter,position+QPointF(offset,offset));
             }
             painter.setPen(color);
             layout.draw(&painter,position);

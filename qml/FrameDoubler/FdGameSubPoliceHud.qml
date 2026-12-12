@@ -277,7 +277,7 @@ Item {
     FontMetrics { id: smallMetaMetrics; font.family: root.uiFont; font.pixelSize: Math.max(11,root.pxMeta-1); font.weight: Font.Medium }
     FontMetrics { id: ageMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
 
-    readonly property string uiFont: Qt.application.font.family
+    property string uiFont: Qt.application.font.family
     readonly property string englishFont: uiFont
     function captionFont(text) {
         return /[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u.test(text) ? uiFont : englishFont

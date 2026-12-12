@@ -22,6 +22,7 @@ FdGameSubPackages 1.0 FdGameSubPackages.qml
 FdGameSubOptions 1.0 FdGameSubOptions.qml
 FdGameSubZonePicker 1.0 FdGameSubZonePicker.qml
 FdLiveGameCaptionsOptions 1.0 FdLiveGameCaptionsOptions.qml
+FdCaptionFontPicker 1.0 FdCaptionFontPicker.qml
 FdCaptionLayer 1.0 FdCaptionLayer.qml
 FdGameSubChannelHud 1.0 FdGameSubChannelHud.qml
 FdGameSubVideoHud 1.0 FdGameSubVideoHud.qml
