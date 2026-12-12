@@ -92,7 +92,7 @@ Item {
         npc: npcCaption !== null, music: musicEnabled && hasSong
     }, protectedRegions, areas) : ({})
     function channelRect(channel) {
-        return Zones.rect(positions[channel], videoRect, areas)
+        return Zones.rect(positions[channel], videoRect, areas, channel)
     }
     readonly property string dialoguePosition: entertainmentCaption && entertainmentCaption.source === "npc"
         ? gameSubPosition : "belowOfficial"
@@ -146,8 +146,7 @@ Item {
         visible: !root.radioSharesLyricsPosition
         music: root.musicEnabled && (!root.hasZoneLayout || root.positions.music) ? root.gameSubMusic : null
         zoneRect: root.channelRect("music")
-        position: !root.hasZoneLayout ? root.musicPosition
-            : zoneRect.x + zoneRect.width / 2 < root.videoRect.x + root.videoRect.width / 2 ? "left" : "right"
+        position: root.hasZoneLayout ? Zones.alignment(root.positions.music) : root.musicPosition
         displayMode: root.gameSubDisplayMode
         sizePreset: root.musicSize
         bottomInset: root.bottomInset

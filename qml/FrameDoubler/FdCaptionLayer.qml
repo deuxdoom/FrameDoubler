@@ -98,7 +98,7 @@ Item {
     }, protectedRegions, areas) : null
 
     function fallbackRect(channel) {
-        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas)
+        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas, channel)
     }
     function translated(value) {
         return gameSub && PoliceText.hasHan(value) ? "" : String(value ?? "")
@@ -272,7 +272,7 @@ Item {
                         visible: text !== ""
                         width: parent.width
                         elide: Text.ElideRight
-                        horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
+                        horizontalAlignment: panel.centered ? Text.AlignHCenter : panel.rightAligned ? Text.AlignRight : Text.AlignLeft
                         font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.76))
                         font.weight: Font.Medium; color: "white"
                     }
@@ -280,7 +280,7 @@ Item {
                         text: parent.modelData.text
                         visible: text !== ""
                         width: parent.width
-                        horizontalAlignment: panel.centered ? Text.AlignHCenter : Text.AlignLeft
+                        horizontalAlignment: panel.centered ? Text.AlignHCenter : panel.rightAligned ? Text.AlignRight : Text.AlignLeft
                         wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                         font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(panel.bodySize * 0.82)) : panel.bodySize
                         font.weight: parent.modelData.muted ? Font.Medium : Font.DemiBold
@@ -302,7 +302,7 @@ Item {
         objectName: "caption-dialogue"
         readonly property rect zone: root.fallbackRect("npc")
         width: root.fallbackZones ? zone.width : root.width * 0.62
-        x: root.fallbackZones ? zone.x : (root.width - width) / 2
+        x: root.fallbackZones ? zone.x + (zone.width - width * scale) / 2 : (root.width - width) / 2
         y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.preferredY(height), height, [podcastPanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
@@ -353,11 +353,14 @@ Item {
         objectName: "caption-lyrics"
         readonly property rect zone: root.fallbackRect("music")
         width: root.fallbackZones ? zone.width : root.width * 0.32
-        x: root.fallbackZones ? zone.x : root.width - width - root.margin
+        readonly property string alignment: root.fallbackZones ? Zones.alignment(root.fallbackZones.music) : "right"
+        x: root.fallbackZones ? zone.x + (zone.width - width * scale) * (centered ? .5 : rightAligned ? 1 : 0)
+            : root.width * (1 - Zones.lyricMargin) - width
         y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
-        rightAligned: !zone.width || zone.x + zone.width / 2 >= root.width / 2
+        centered: alignment === "center"
+        rightAligned: alignment === "right"
         bodySize: Math.round(Math.max(11, root.height * 29 / 1080))
         lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.lyricPanelLines)
     }

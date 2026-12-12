@@ -50,8 +50,25 @@ function preferred(prefs) {
     return result
 }
 
-function rect(id, video, areas = zones) {
-    const zone = find(id, areas)
+var lyricMargin = .015
+
+function alignment(id) {
+    return id?.endsWith("Left") ? "left" : id?.endsWith("Right") ? "right" : "center"
+}
+
+function channelZone(zone, channel, areas = zones) {
+    if (!zone || channel !== "music") return zone
+    const side = alignment(zone.id)
+    if (side === "center") return zone
+    // Use the shared vertical space on both sides, clear of the taller police card.
+    const opposite = find(zone.id.replace(/(Left|Right)$/, side === "left" ? "Right" : "Left"), areas)
+    const y = Math.max(zone.y, opposite.y)
+    const h = Math.min(zone.y + zone.h, opposite.y + opposite.h) - y
+    return Object.assign({}, zone, { x: side === "left" ? lyricMargin : 1 - lyricMargin - zone.w, y: y, h: h })
+}
+
+function rect(id, video, areas = zones, channel) {
+    const zone = channelZone(find(id, areas), channel, areas)
     return zone ? Qt.rect(video.x + zone.x * video.width, video.y + zone.y * video.height,
         zone.w * video.width, zone.h * video.height) : Qt.rect(0, 0, 0, 0)
 }
@@ -64,19 +81,23 @@ function distance(a, b) {
 
 function allocate(choices, active, protectedRegions, areas = zones) {
     const result = {}
-    const available = areas.filter(zone => !protectedRegions.some(region =>
-        zone.x < region.right && zone.x + zone.w > region.left
-        && zone.y < region.bottom && zone.y + zone.h > region.top))
+    const available = areas.slice()
+    function fits(area, channel) {
+        const zone = channelZone(area, channel, areas)
+        return !protectedRegions.some(region => zone.x < region.right && zone.x + zone.w > region.left
+            && zone.y < region.bottom && zone.y + zone.h > region.top)
+    }
     for (const channel of channels) {
         if (!active[channel]) continue
-        const index = available.findIndex(zone => zone.id === choices[channel])
+        const index = available.findIndex(zone => zone.id === choices[channel] && fits(zone, channel))
         if (index >= 0) result[channel] = available.splice(index, 1)[0].id
     }
     for (const channel of channels) {
         if (!active[channel] || result[channel]) continue
         const target = find(choices[channel], areas) ?? find(defaults[channel], areas)
         available.sort((a, b) => distance(a, target) - distance(b, target))
-        if (available.length) result[channel] = available.shift().id
+        const index = available.findIndex(zone => fits(zone, channel))
+        if (index >= 0) result[channel] = available.splice(index, 1)[0].id
     }
     return result
 }

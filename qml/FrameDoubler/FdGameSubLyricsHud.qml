@@ -3,6 +3,7 @@
 // Passive song presentation. The worker selects cues on the playback audio clock.
 pragma ComponentBehavior: Bound
 import QtQuick
+import "FdGameSubZones.js" as Zones
 
 Item {
     id: root
@@ -28,14 +29,18 @@ Item {
         ? Qt.rect((zoneRect.x - canvasLeft) / hudScale, (zoneRect.y - canvasTop) / hudScale,
                   zoneRect.width / hudScale, zoneRect.height / hudScale) : Qt.rect(0, 0, 0, 0)
     readonly property bool horizontal: !hasZone && position === "bottom"
-    readonly property bool sideLyrics: position === "right" || position === "left"
+    readonly property bool sideLyrics: hasZone || position === "right" || position === "left"
+    readonly property real alignmentFactor: position === "left" ? 0 : position === "right" ? 1 : .5
+    readonly property int textAlignment: position === "left" ? Text.AlignLeft
+        : position === "right" ? Text.AlignRight : Text.AlignHCenter
     readonly property real pastLyricScale: .60
     readonly property real nextLyricScale: .66
-    readonly property real sidePanelWidth: hasZone ? Math.min(440, designZone.width - 12) : 360
-    readonly property real leftTextInset: 3
+    readonly property real sidePanelWidth: !hasZone ? 360
+        : position === "center" ? designZone.width : Math.min(440, designZone.width)
+    readonly property real textInset: 3
     readonly property real sidePanelX: hasZone
-        ? designZone.x + (position === "left" ? 0 : (designZone.width - sidePanelWidth) / 2)
-        : position === "left" ? 1920*.015 : 1920*(1-.015)-sidePanelWidth
+        ? designZone.x + (designZone.width - sidePanelWidth) * alignmentFactor
+        : 1920 * Zones.lyricMargin + (1920 * (1 - 2 * Zones.lyricMargin) - sidePanelWidth) * alignmentFactor
     readonly property bool hasTrack: !!music && music.visible !== false && String(music.audioId || "").length > 0
     readonly property int currentCueIndex: hasTrack ? Number(music.currentIndex === undefined ? -1 : music.currentIndex) : -1
     readonly property var lyricCues: hasTrack && music.cues ? music.cues : []
@@ -67,8 +72,10 @@ Item {
     readonly property rect lyricsRect: geometry()
     readonly property bool hasLyrics: hasTrack && (currentText.trim().length > 0 || hasContext)
         && lyricsRect.width > 0 && lyricsRect.height >= 64
-    readonly property real metadataGap: 8
+    readonly property bool compactMetadata: hasZone && designZone.height < 180
+    readonly property real metadataGap: compactMetadata ? 3 : 8
     readonly property real metadataY: {
+        if (hasZone && !hasLyrics) return designZone.y + (Math.min(designZone.height, designBottom - designZone.y) - metaColumn.height) / 2
         const top = lyricsRect.y - metaColumn.height - metadataGap
         if (!sideLyrics || !hasLyrics) return top
         let first = lyricsRect.height
@@ -134,7 +141,7 @@ Item {
     // space for the next lyric. This also works with ordinary cue timestamps.
     Text {
         id: sideMainMeasure
-        visible:false; width:root.sidePanelWidth-6
+        visible:false; width:root.sidePanelWidth-2*root.textInset
         text:root.sideLyrics ? root.currentText : ""; textFormat:Text.PlainText; wrapMode:Text.Wrap
         font:lyricMetrics.font
     }
@@ -197,9 +204,10 @@ Item {
     function geometry() {
         if (hasZone) {
             const metaHeight = metaColumn.height + metadataGap
-            const reserve = designZone.height >= metaHeight + 112 ? metaHeight : 0
-            const top = designZone.y + reserve
             const bottom = Math.min(designZone.y + designZone.height, designBottom)
+            const minBody = displayMode === 2 ? 112 : 84
+            const reserve = bottom - designZone.y >= metaHeight + minBody ? metaHeight : 0
+            const top = designZone.y + reserve
             return Qt.rect(sidePanelX, top, sidePanelWidth, Math.max(0, bottom - top))
         }
         let r=position === "top" ? Qt.rect(1920*.34,1080*.06,1920*.32,1080*.16)
@@ -295,10 +303,10 @@ Item {
         Text {
             id: head
             objectName:"lyricContinuationPreview"
-            x:root.leftTextInset; y:3; width:band.width-6
+            x:root.textInset; y:3; width:band.width-2*root.textInset
             visible:band.progress===0
             textFormat:Text.PlainText; wrapMode:Text.Wrap
-            horizontalAlignment: root.position==="right" ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment:root.textAlignment
             maximumLineCount:2; elide:Text.ElideRight
             renderTypeQuality: Text.VeryHighRenderTypeQuality
             style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
@@ -365,14 +373,17 @@ Item {
             const active=root.sideCurrentRow
             // The radii already include the scaled text and outline. Measure
             // from those edges so smaller neighbors can sit closer.
-            if (active) return active.incomingSideCenter+(beforeCenter ? -1 : 1)*(active.sideRadius+8+sideRadius)
+            if (active) {
+                const gap = Math.max(0, Math.min(8, sideFocus - active.sideRadius - 2*sideRadius - 5))
+                return active.incomingSideCenter+(beforeCenter ? -1 : 1)*(active.sideRadius+gap+sideRadius)
+            }
             return sideFocus+(beforeCenter ? -56*Math.min(1,Math.abs(wheelPhase)) : 28)
         }
         readonly property real sideVisibleOpacity: {
             if (current) return .45+.55*frontness
             // Fade a complete row into the edge rather than cutting glyphs.
             const edge = beforeCenter ? sideCenter-sideRadius : viewport.height-sideCenter-sideRadius
-            const mask = Math.max(0,Math.min(1,edge/14))
+            const mask = Math.max(0,Math.min(1,edge/5))
             if (root.hasContext)
                 return mask*(beforeCenter ? (root.contextCues.length===1 ? .25 : 0) : .45)
             // In reading mode the visible bands have a fixed height. The edge
@@ -389,7 +400,8 @@ Item {
         }
         width: rowHorizontal ? viewport.width*.5 : viewport.width
         height: inSideColumn ? textHeight : root.rowHeight
-        x: rowHorizontal ? viewport.width/2+wheelTravel*viewport.width*.375-width/2 : 0
+        x: rowHorizontal ? viewport.width/2+wheelTravel*viewport.width*.375-width/2
+            : root.textInset * (1-scale) * (1-2*root.alignmentFactor)
         y: rowHorizontal ? 0 : (inSideColumn ? sideCenter : fittedCenter)-height/2
         opacity: inSideColumn ? sideVisibleOpacity : (1-Math.min(1,Math.abs(wheelPhase))*(wheelPhase<0 ? .74 : .44))
             *Math.max(0,Math.min(1,2-Math.abs(wheelPhase)))*(root.hasContext ? .75 : 1)*edgeOpacity
@@ -410,9 +422,9 @@ Item {
         Text {
             id: primaryLine
             objectName: line.current ? (line.rowHorizontal ? "currentHorizontalLyric" : "currentVerticalLyric") : "neighborLyric"
-            x: line.rowHorizontal ? (parent.width-width)/2 : root.leftTextInset
+            x: line.rowHorizontal ? (parent.width-width)/2 : root.textInset
             y: (line.height-line.textHeight)/2
-            width: line.rowHorizontal ? viewport.width*(.25+.25*line.frontness)-12 : parent.width-6
+            width: line.rowHorizontal ? viewport.width*(.25+.25*line.frontness)-12 : parent.width-2*root.textInset
             visible:!line.readingContinuation
             text: line.primaryText; textFormat:Text.PlainText
             font.family:root.lyricFont(text)
@@ -421,8 +433,7 @@ Item {
             color:line.current ? "#FAFAFA" : "#E5E5E5"
             renderTypeQuality: Text.VeryHighRenderTypeQuality
             style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
-            horizontalAlignment:line.rowHorizontal || root.position === "top" ? Text.AlignHCenter
-                : root.position === "right" ? Text.AlignRight : Text.AlignLeft
+            horizontalAlignment:root.textAlignment
             wrapMode:Text.Wrap
             maximumLineCount:line.current ? 2147483647 : 1
             elide:line.current ? Text.ElideNone : Text.ElideRight
@@ -554,20 +565,19 @@ Item {
                 id: metaColumn
                 objectName:"songMetadata"
                 visible:root.metadataVisible
-                readonly property real inset: root.hasZone && root.position === "left" ? root.leftTextInset : 0
-                x: root.sidePanelX + inset
+                x: root.sidePanelX + root.textInset
                 y: root.metadataY
-                width: root.sidePanelWidth - inset
-                spacing: 3
+                width: root.sidePanelWidth - 2 * root.textInset
+                spacing: root.compactMetadata ? 0 : 3
                 Item {
                     id: songHeader
                     width:parent.width; height:Math.max(equalizer.height,songTitle.implicitHeight)
-                    readonly property real contentWidth: equalizer.width+12+songTitle.width
+                    readonly property real iconSpace: equalizer.width + 12
                     Item {
                         id: equalizer
                         objectName:"songEqualizer"
                         width:21; height:root.mainFontPx*.5
-                        x:root.position === "right" ? parent.width-songHeader.contentWidth : songTitle.width+12
+                        x: root.position === "left" ? songTitle.width + 12 : songTitle.x - songHeader.iconSpace
                         y:Math.max(0,songTitle.baselineOffset-height*.9)
                         readonly property bool animating: visible && root.hasTrack && !root.reducedMotion
                         property int phase:0
@@ -592,8 +602,8 @@ Item {
                     Text {
                         id: songTitle
                         objectName:"songTitle"
-                        x:root.position === "left" ? 0 : equalizer.x+equalizer.width+12
-                        width:Math.min(implicitWidth,parent.width-equalizer.width-12)
+                        x: (parent.width - width) * root.alignmentFactor
+                        width: Math.min(implicitWidth, parent.width - songHeader.iconSpace * (root.position === "center" ? 2 : 1))
                         text:root.hasTrack ? String(root.music.title || "") : ""
                         textFormat:Text.PlainText
                         font.family:root.usesUiFont(text)
@@ -602,7 +612,7 @@ Item {
                         font.pixelSize:root.mainFontPx*.75; font.weight:Font.Medium
                         renderTypeQuality: Text.VeryHighRenderTypeQuality
                         color: "#A8F0A6"; style: Text.Outline; styleColor: "#101820"
-                        horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
+                        horizontalAlignment:root.textAlignment
                         wrapMode:Text.Wrap
                     }
                 }
@@ -611,15 +621,15 @@ Item {
                     textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.mainFontPx*.5625; font.weight:Font.Medium
                     renderTypeQuality: Text.VeryHighRenderTypeQuality
                     color: "#A6DEFF"; style: Text.Outline; styleColor: "#101820"
-                    horizontalAlignment:root.position === "left" ? Text.AlignLeft : Text.AlignRight
+                    horizontalAlignment:root.textAlignment
                     wrapMode:Text.Wrap
                 }
                 Item {
-                    width:parent.width; height:12
+                    width:parent.width; height:root.compactMetadata ? 6 : 12
                     Rectangle {
                         objectName:"songMetadataDivider"
-                        x:root.position === "right" ? parent.width-width : 0
-                        y:6; width:96; height:1; color:"#2EFFFFFF"
+                        x:(parent.width-width)*root.alignmentFactor
+                        y:parent.height/2; width:96; height:1; color:"#2EFFFFFF"
                     }
                 }
             }

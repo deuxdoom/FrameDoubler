@@ -96,7 +96,7 @@ ColumnLayout {
             }
         }
         Repeater {
-            model: Zones.layout(root.bottomSpace)
+            model: Zones.layout(root.bottomSpace).map((area, index, areas) => Zones.channelZone(area, root.channel, areas))
             delegate: AbstractButton {
                 id: zone
                 required property var modelData
