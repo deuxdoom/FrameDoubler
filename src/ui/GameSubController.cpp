@@ -5,6 +5,7 @@
 #include "framedoubler/Log.h"
 #include "framedoubler/sink/RecordingAudioTap.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,9 +13,11 @@
 #include <QJsonDocument>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <utility>
 
@@ -42,6 +45,41 @@ bool hasKorean(const QString& value) {
 bool traceRecognition() {
     static const bool trace = qEnvironmentVariableIntValue("FRAMEDOUBLER_TEST_GAMESUB_TRACE") != 0;
     return trace;
+}
+
+// The first reviewed music pack changed display titles but shipped the vendor DB binding.
+bool prepareLegacyMusic(const QDir& root, QJsonObject& row, std::unique_ptr<QTemporaryDir>& view) {
+    if (row.value("database").toString() != u"music/tracks.sqlite" || row.value("index").toString() != u"music/postings.index.json")
+        return true;
+    QFile index(root.filePath(QStringLiteral("music/postings.index.json")));
+    if (!index.open(QIODevice::ReadOnly) || index.size() != 920) return true;
+    const auto data = index.readAll();
+    if (QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex() !=
+        "d2204fc5104e6dfdf814c9d0830273b67158819ee6f52fefa143092f17d91aec") return true;
+    QFile tracks(root.filePath(QStringLiteral("music/tracks.sqlite")));
+    if (tracks.size() != 3018752 || !tracks.open(QIODevice::ReadOnly)) return true;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&tracks)) return false;
+    const auto digest = hash.result().toHex();
+    if (digest != "00bf18c6bb5f4dca42b775e8ec58e87fc616a4fe64e11763345896655ca1bbaf") return true;
+
+    view = std::make_unique<QTemporaryDir>(root.filePath(QStringLiteral("music-index-XXXXXX")));
+    if (!view->isValid()) return false;
+    auto bound = QJsonDocument::fromJson(data).object();
+    bound.insert("metadata_bytes", tracks.size());
+    bound.insert("metadata_sha256", QString::fromLatin1(digest));
+    QFile corrected(view->filePath(QStringLiteral("index.json")));
+    const auto encoded = QJsonDocument(bound).toJson();
+    if (!corrected.open(QIODevice::WriteOnly) || corrected.write(encoded) != encoded.size() || !corrected.flush()) return false;
+    for (const auto* name : {"counts.npy", "offsets.npy", "packed.npy"}) {
+        const QFileInfo source(root.filePath(QStringLiteral("music/postings.") + QLatin1String(name)));
+        const auto target = view->filePath(QLatin1String(name));
+        std::error_code error;
+        std::filesystem::create_hard_link(source.filesystemFilePath(), QFileInfo(target).filesystemFilePath(), error);
+        if (error && !QFile::copy(source.filePath(), target)) return false;
+    }
+    row.insert("index", view->path());
+    return true;
 }
 }
 
@@ -73,6 +111,7 @@ GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
     connect(&worker_, &QProcess::finished, this, [this] {
         if (job_) CloseHandle(std::exchange(job_, nullptr));
         manifest_.reset();
+        legacyMusicIndex_.reset();
         const bool expected = std::exchange(stopping_, false);
         if (!expected && enabled_) fail(tr("게임 자막 프로세스가 종료되었습니다."));
     });
@@ -142,7 +181,10 @@ bool GameSubController::prepareManifest() {
     QJsonArray installed;
     for (const auto& value : document.value("resources").toArray()) {
         const auto id = packageId(value.toObject().value("id").toString());
-        if (assets_.installed(id)) installed.append(value);
+        if (!assets_.installed(id)) continue;
+        auto row = value.toObject();
+        if (id == u"music" && !prepareLegacyMusic(root, row, legacyMusicIndex_)) return false;
+        installed.append(row);
     }
     if (installed.isEmpty() || document.value("version").toInt() != 1) return false;
     document.insert(QStringLiteral("resources"), installed);
@@ -193,6 +235,7 @@ void GameSubController::stop() {
     ready_ = false;
     if (worker_.state() == QProcess::NotRunning) {
         manifest_.reset();
+        legacyMusicIndex_.reset();
         return;
     }
     if (stopping_) return;
@@ -213,7 +256,7 @@ void GameSubController::fail(const QString& reason) {
 }
 
 void GameSubController::clearPresentation() {
-    nextCaptionExpiryUs_ = lyricExpiryUs_ = 0;
+    nextCaptionExpiryUs_ = lyricExpiryUs_ = npcReadUntilUs_ = 0;
     keepCaptionsAcrossGap_ = keepMusicAcrossGap_ = false;
     captionExpiry_.stop();
     if (cue_.isEmpty() && music_.isEmpty() && police_.isEmpty()) return;
@@ -226,16 +269,41 @@ void GameSubController::clearPresentation() {
 void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
     auto channels = event.value("channels").toArray();
     if (channels.isEmpty() && event.value("valid_until_us").isDouble()) channels.append(event);
+    QVariantMap previousNpc;
+    for (const auto& entry : cue_.value(QStringLiteral("channels")).toList()) {
+        const auto line = entry.toMap();
+        if (line.value(QStringLiteral("source_kind")).toString() == u"npc") previousNpc = line;
+    }
     QVariantList visible;
     qint64 firstEnd = 0;
+    bool hasNpc = false;
     for (const auto& entry : channels) {
         const auto channel = entry.toObject();
-        const auto end = channel.value("valid_until_us").toInteger();
+        auto end = channel.value("valid_until_us").toInteger();
         if (end <= now) continue;
-        visible.append(channel.toVariantMap());
+        auto line = channel.toVariantMap();
+        if (channel.value("source_kind").toString() == u"npc") {
+            hasNpc = true;
+            const auto text = channel.value("translated_text").toString();
+            if (previousNpc.isEmpty() || line.value("audio_id") != previousNpc.value("audio_id")
+                || line.value("cue_start_seconds") != previousNpc.value("cue_start_seconds")
+                || line.value("translated_text") != previousNpc.value("translated_text")) {
+                // A late match may arrive just before the spoken cue ends.
+                const auto length = text.isEmpty() ? channel.value("source_text").toString().size() : text.size();
+                npcReadUntilUs_ = now + std::clamp<qint64>(length * 70000, 1200000, 2800000);
+            }
+            end = std::max(end, npcReadUntilUs_);
+            line.insert(QStringLiteral("valid_until_us"), end);
+        }
+        visible.append(line);
         if (!firstEnd || end < firstEnd) firstEnd = end;
     }
     if (visible.isEmpty() && keepCaptionsAcrossGap_ && nextCaptionExpiryUs_ > now) return;
+    if (!hasNpc && npcReadUntilUs_ > now && !previousNpc.isEmpty()) {
+        previousNpc.insert(QStringLiteral("valid_until_us"), npcReadUntilUs_);
+        visible.append(previousNpc);
+        if (!firstEnd || npcReadUntilUs_ < firstEnd) firstEnd = npcReadUntilUs_;
+    }
     keepCaptionsAcrossGap_ = false;
     nextCaptionExpiryUs_ = firstEnd;
     cue_ = visible.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("channels"), visible}};

@@ -109,11 +109,33 @@ def worker_files(source, resource_manifest):
     yield resource_manifest, "resources.json"
 
 
+def reviewed_music_index(directory, reviewed_tracks):
+    original = directory / "tracks.sqlite"
+    index = json.loads((directory / "postings.index.json").read_bytes())
+    original_id = file_identity(original)
+    if (index.get("binding") != "metadata_sha256" or index["metadata_sha256"] != original_id["sha256"]
+            or index["metadata_bytes"] != original_id["bytes"]):
+        raise ValueError("Music postings do not match the vendor track database")
+    query = "SELECT n, id, duration FROM tracks ORDER BY n"
+    with closing(sqlite3.connect(original.resolve().as_uri() + "?mode=ro", uri=True)) as source, \
+         closing(sqlite3.connect(reviewed_tracks.resolve().as_uri() + "?mode=ro", uri=True)) as reviewed:
+        if source.execute(query).fetchall() != reviewed.execute(query).fetchall():
+            raise ValueError("Reviewed music tracks differ from the fingerprint timeline")
+        meta = "SELECT key, value FROM meta ORDER BY key"
+        if source.execute(meta).fetchall() != reviewed.execute(meta).fetchall():
+            raise ValueError("Reviewed music fingerprint configuration differs")
+    identity = file_identity(reviewed_tracks)
+    index.update(metadata_sha256=identity["sha256"], metadata_bytes=identity["bytes"])
+    return (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def channel_files(vendor, police, db, component):
     reviewed_tracks = db / component / "tracks.sqlite"
     for source, name in files_under(vendor / component, original_subtitles=True):
-        if component == "music" and name == "tracks.sqlite" and reviewed_tracks.is_file():
+        if component == "music" and reviewed_tracks.is_file() and name == "tracks.sqlite":
             yield reviewed_tracks, name
+        elif component == "music" and reviewed_tracks.is_file() and name == "postings.index.json":
+            yield reviewed_music_index(vendor / component, reviewed_tracks), name
         elif name != "subtitles.ko.sqlite":
             yield source, name
     if component == "police":

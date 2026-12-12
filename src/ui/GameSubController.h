@@ -12,6 +12,7 @@
 #include <QVariantMap>
 
 class QTemporaryFile;
+class QTemporaryDir;
 
 namespace framedoubler::ui {
 
@@ -74,6 +75,7 @@ private:
     QTimer timer_;
     QTimer captionExpiry_;
     std::unique_ptr<QTemporaryFile> manifest_;
+    std::unique_ptr<QTemporaryDir> legacyMusicIndex_;
     HANDLE job_ = nullptr;
     QByteArray output_;
     std::unique_ptr<sink::CaptureAudioTap> tap_;
@@ -89,6 +91,7 @@ private:
     QString status_;
     QString traceCaption_;
     qint64 nextCaptionExpiryUs_ = 0;
+    qint64 npcReadUntilUs_ = 0;
     qint64 lyricExpiryUs_ = 0;
     qint64 nextAudioTraceUs_ = 0;
     int audioResets_ = 0, lateBlocks_ = 0;
