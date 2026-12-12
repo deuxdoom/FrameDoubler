@@ -17,6 +17,7 @@ class GameSubAssets final : public QObject {
     Q_PROPERTY(bool hasFiles READ hasFiles NOTIFY packagesChanged)
     Q_PROPERTY(bool checking READ checking NOTIFY operationChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY operationChanged)
+    Q_PROPERTY(bool localInstallPending READ localInstallPending NOTIFY localInstallPendingChanged)
     Q_PROPERTY(double progress READ progress NOTIFY operationChanged)
     Q_PROPERTY(QString status READ status NOTIFY operationChanged)
     Q_PROPERTY(QUrl mirrorUrl READ mirrorUrl CONSTANT)
@@ -33,6 +34,7 @@ public:
     bool hasFiles() const;
     bool checking() const { return reply_ != nullptr; }
     bool busy() const { return checking() || installing_ || bool(archiveCleanup_); }
+    bool localInstallPending() const { return localInstallPending_; }
     double progress() const;
     QString status() const { return status_; }
     QUrl mirrorUrl() const;
@@ -42,10 +44,12 @@ public:
     Q_INVOKABLE void remove();
     Q_INVOKABLE void openDirectory();
     Q_INVOKABLE void importLocal();
+    Q_INVOKABLE void respondToLocalInstall(bool install);
 
 signals:
     void packagesChanged();
     void operationChanged();
+    void localInstallPendingChanged();
 
 private:
     struct Package;
@@ -57,6 +61,8 @@ private:
     void finishCatalog();
     void closeCatalog();
     bool scanLocal();
+    bool localArchivesReady() const;
+    void setLocalInstallPending(bool pending);
     bool startInstall(bool localOnly);
     void startArchiveCleanup();
 
@@ -76,6 +82,7 @@ private:
     QTimer localScan_;
     bool installing_ = false;
     bool localAttempted_ = false;
+    bool localInstallPending_ = false;
     QString status_;
 };
 

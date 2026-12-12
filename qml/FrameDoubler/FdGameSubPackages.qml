@@ -26,7 +26,7 @@ VGroup {
         visible: group.useDrive && !group.assets.ready
         label: "Google Drive"
         helpTopic: "sub-drive"
-        hint: qsTr("받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.")
+        hint: qsTr("ZIP과 분할 파일을 %1 폴더에 모두 복사한 뒤 확인 창에서 설치를 선택하세요.")
                  .arg("runtime_local\\gamesub")
         hintBelow: true
         Row {

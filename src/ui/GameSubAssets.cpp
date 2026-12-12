@@ -286,6 +286,7 @@ double GameSubAssets::progress() const {
 
 void GameSubAssets::download() {
     if (busy() || ready()) return;
+    setLocalInstallPending(false);
     QNetworkRequest request(catalogUrl_);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setMaximumRedirectsAllowed(8);
@@ -345,15 +346,13 @@ void GameSubAssets::closeCatalog() {
 
 bool GameSubAssets::startInstall(bool localOnly) {
     if (!completeCatalog(catalog_) || ready()) return false;
+    if (localOnly && !localArchivesReady()) return false;
     pendingAssets_.clear();
     for (size_t i = 0; i < catalog_.size(); ++i) {
         if (installed_[i]) continue;
         const auto& assets = catalog_[i]->assets;
         pendingAssets_.insert(pendingAssets_.end(), assets.begin(), assets.end());
     }
-    if (localOnly && !std::ranges::all_of(pendingAssets_, [this](const auto& asset) {
-            return ModelAssets::localArchiveAvailable(importDirectory_, asset);
-        })) return false;
     if (!installer_.setAssets(pendingAssets_)) return false;
     installing_ = true;
     if (localOnly) {
@@ -361,6 +360,22 @@ bool GameSubAssets::startInstall(bool localOnly) {
         log::info("gamesub-assets", "installing GTA 6 subtitle components from local ZIPs");
     }
     installer_.download(true, localOnly);
+    return true;
+}
+
+void GameSubAssets::setLocalInstallPending(bool pending) {
+    if (localInstallPending_ == pending) return;
+    localInstallPending_ = pending;
+    emit localInstallPendingChanged();
+}
+
+bool GameSubAssets::localArchivesReady() const {
+    if (!completeCatalog(catalog_) || ready()) return false;
+    for (size_t i = 0; i < catalog_.size(); ++i) {
+        if (installed_[i]) continue;
+        for (const auto& asset : catalog_[i]->assets)
+            if (!ModelAssets::localArchiveAvailable(importDirectory_, asset)) return false;
+    }
     return true;
 }
 
@@ -377,7 +392,8 @@ bool GameSubAssets::scanLocal() {
         const auto path = file.absoluteFilePath();
         if (!watched.contains(path)) watcher_.addPath(path);
     }
-    return startInstall(true);
+    setLocalInstallPending(localArchivesReady());
+    return localInstallPending_;
 }
 
 void GameSubAssets::startArchiveCleanup() {
@@ -403,12 +419,25 @@ void GameSubAssets::importLocal() {
     localAttempted_ = false;
     if (scanLocal()) return;
     status_ = completeCatalog(catalog_)
-        ? tr("자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.")
+        ? tr("자막 ZIP과 분할 파일이 모두 복사되면 설치할지 묻습니다.")
         : tr("게임 자막 자료 목록을 검증하지 못했습니다.");
     emit operationChanged();
 }
 
+void GameSubAssets::respondToLocalInstall(bool install) {
+    if (!localInstallPending_) return;
+    setLocalInstallPending(false);
+    localAttempted_ = true;
+    if (!install || busy() || ready()) return;
+    if (!startInstall(true)) {
+        localAttempted_ = false;
+        status_ = tr("자막 ZIP과 분할 파일이 모두 복사되면 설치할지 묻습니다.");
+        emit operationChanged();
+    }
+}
+
 void GameSubAssets::cancel() {
+    setLocalInstallPending(false);
     localAttempted_ = true;
     if (checking()) {
         closeCatalog();
@@ -418,6 +447,7 @@ void GameSubAssets::cancel() {
 
 void GameSubAssets::remove() {
     if (busy() || !hasFiles()) return;
+    setLocalInstallPending(false);
     localAttempted_ = true;
     bool removed = true;
     for (size_t i = 0; i < present_.size(); ++i) {

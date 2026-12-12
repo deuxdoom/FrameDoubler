@@ -1109,6 +1109,23 @@ Window {
     }
 
     VConfirm {
+        id: localGameSubConfirm
+        objectName: "gamesub-local-install-confirm"
+        z: 1050
+        readonly property var assets: framedoubler.gameSubAssets
+        readonly property bool canPrompt: assets?.localInstallPending === true && !runtimeDialog.blocksUpdates
+            && !root.onboardingActive && dialogs.dialog === "" && !exitConfirm.shown && !overlayRestart.shown
+        onCanPromptChanged: if (canPrompt) open(); else close()
+        title: qsTr("GTA 6 자막 자료")
+        text: qsTr("로컬 폴더에서 GTA 6 자막 설치 파일을 찾았습니다. 지금 설치할까요?")
+        acceptText: qsTr("설치")
+        rejectText: qsTr("나중에")
+        focusCancel: true
+        onAccepted: assets.respondToLocalInstall(true)
+        onRejected: assets.respondToLocalInstall(false)
+    }
+
+    VConfirm {
         id: exitConfirm
         objectName: "fd-exit-confirm"
         z: 1300
