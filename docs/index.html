@@ -126,31 +126,31 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="benchmark-title" data-copy="benchmarkTitle">4K60 캡처 성능 비교</h2>
-        <p data-copy="benchmarkLead">NR 화질 개선을 켜면 세 앱의 평균 지연이 2.2ms 안쪽이었고, FrameDoubler는 PushFPS보다 0.6ms, Veyra보다 2.2ms 길었습니다. NR을 끄면 FrameDoubler는 Veyra보다 1.4ms 길었고, PushFPS는 5회 중 3회에서 GPU 클럭이 약 1,300MHz에 머물러 평균 지연이 길어졌습니다. Veyra를 FrameDoubler와 같은 CUDA VFG 엔진으로 바꿔 측정하면 FrameDoubler가 약 0.5~0.9ms 짧았습니다. 세 앱 모두 약 60fps를 제출했습니다.</p>
+        <p data-copy="benchmarkLead">NR 화질 개선을 끄면 FrameDoubler의 평균 지연은 25.5ms, 켜면 30.9ms였습니다. NR을 켠 상태에서 FrameDoubler는 Veyra보다 1.9ms 짧았습니다. 같은 조건의 PushFPS 평균은 32.1ms였습니다. 세 앱의 평균 제출 프레임률은 59.6~59.9fps였습니다. PushFPS는 NR을 끈 다섯 회차 모두에서 GPU 코어 클럭 중앙값이 1,275~1,320MHz였습니다. Veyra와의 NR 켬 차이는 반복 측정의 변동 폭과 비슷했습니다.</p>
       </div>
       <div class="benchmark-scroll" tabindex="0" role="region" aria-labelledby="benchmark-title">
         <table class="benchmark-table" aria-labelledby="benchmark-title">
           <thead>
             <tr>
               <th scope="col" data-copy="benchmarkMetric">지표</th>
-              <th scope="col">FrameDoubler <small>3.1.7</small></th>
-              <th scope="col">Veyra <small>2.2.4</small></th>
-              <th scope="col">PushFPS <small>4.7.1</small></th>
+              <th scope="col">FrameDoubler <small>3.2.0</small></th>
+              <th scope="col">Veyra <small>2.2.5</small></th>
+              <th scope="col">PushFPS <small>4.8.0</small></th>
             </tr>
           </thead>
           <tbody>
-            <tr><th scope="row" data-copy="benchmarkOff">평균 지연 · NR 끔 (ms)</th><td>25.8<small>25.7–26.2</small></td><td>24.5<small>24.2–24.9</small></td><td>33.2<small>25.4–38.6</small></td></tr>
-            <tr><th scope="row" data-copy="benchmarkOn">평균 지연 · NR 켬 (ms)</th><td>31.0<small>30.7–31.2</small></td><td>28.8<small>28.4–29.2</small></td><td>30.4<small>30.4–30.6</small></td></tr>
+            <tr><th scope="row" data-copy="benchmarkOff">평균 지연 · NR 끔 (ms)</th><td>25.5<small>25.2–25.8</small></td><td>24.8<small>23.9–25.4</small></td><td>37.6<small>34.3–38.6</small></td></tr>
+            <tr><th scope="row" data-copy="benchmarkOn">평균 지연 · NR 켬 (ms)</th><td>30.9<small>29.8–31.6</small></td><td>32.8<small>30.9–34.6</small></td><td>32.1<small>30.8–32.9</small></td></tr>
             <tr><th scope="row" data-copy="benchmarkFpsOff">평균 제출 프레임률 · NR 끔 (fps)</th><td>59.9</td><td>59.8</td><td>59.9</td></tr>
-            <tr><th scope="row" data-copy="benchmarkFpsOn">평균 제출 프레임률 · NR 켬 (fps)</th><td>59.9</td><td>59.8</td><td>59.9</td></tr>
+            <tr><th scope="row" data-copy="benchmarkFpsOn">평균 제출 프레임률 · NR 켬 (fps)</th><td>59.9</td><td>59.6</td><td>59.9</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="benchmark-note"><span data-copy="benchmarkSetup">세 앱 모두 4K60 NV12 캡처에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했고, 거의 멈춘 GTA VI 캐릭터 선택 메뉴에서 측정했습니다. Veyra는 기본 VFG 엔진(DirectML+HLSL)을 썼습니다.</span> <span data-copy="benchmarkMethod">앱마다 NR 끔·켬을 각각 5회 실행했습니다. 지연은 5회 평균이고 아래 작은 숫자는 가장 짧은 회차와 가장 긴 회차입니다. 첫 캡처 10초 이후를 측정했으며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 5회 평균을 소수 첫째 자리까지 표시했습니다.</span></p>
-      <p class="benchmark-note" data-copy="benchmarkMore">측정 방법, 오차, 집계 기준, 통계 분석, GPU 클럭 기록, Veyra CUDA 엔진 보조 측정과 40회 전체 결과는 보고서에 정리했습니다. 원자료와 계산 스크립트로 같은 숫자를 직접 다시 계산할 수 있습니다.</p>
+      <p class="benchmark-note"><span data-copy="benchmarkSetup">세 앱 모두 같은 RTX 4080 SUPER와 144Hz 모니터에서 GTA VI 캐릭터 선택 메뉴의 루시아 화면을 처리했습니다. 4K60 NV12 입력, VFG 높음 2배와 자동 중복 제거를 적용했습니다. FrameDoubler와 PushFPS는 CUDA, Veyra는 기본 DirectML + HLSL 엔진을 사용했습니다.</span> <span data-copy="benchmarkMethod">앱마다 NR 끔·켬을 각각 5회 실행했습니다. 지연은 5회 평균이고 아래 작은 숫자는 가장 짧은 회차와 가장 긴 회차입니다. 첫 캡처 10초 이후를 측정했으며, 지연은 캡처 콜백부터 화면 제출 완료(Present 반환)까지입니다. 제출 프레임률은 5회 평균을 소수 첫째 자리까지 표시했습니다.</span></p>
+      <p class="benchmark-note" data-copy="benchmarkMore">기본 엔진 30회와 Veyra CUDA 보조 측정 10회의 지연, 95% 신뢰구간, GPU 클럭을 보고서에 실었습니다. 원자료 ZIP의 프레임별 CSV와 계산 스크립트로 표를 다시 계산할 수 있습니다.</p>
       <div class="benchmark-links">
-        <a class="button compact" href="benchmark/FrameDoubler-3.1.7-4K60-benchmark-ko.pdf" data-href-en="benchmark/FrameDoubler-3.1.7-4K60-benchmark-en.pdf" data-copy="benchmarkReport">측정 보고서 (PDF)</a>
-        <a class="button compact quiet" href="benchmark/FrameDoubler-3.1.7-4K60-benchmark-data.zip" data-copy="benchmarkData">원자료·계산 스크립트 (ZIP, 11.8 MB)</a>
+        <a class="button compact" href="benchmark/FrameDoubler-3.2.0-4K60-benchmark-ko.pdf" data-href-en="benchmark/FrameDoubler-3.2.0-4K60-benchmark-en.pdf" data-copy="benchmarkReport">측정 보고서 (PDF)</a>
+        <a class="button compact quiet" href="benchmark/FrameDoubler-3.2.0-4K60-benchmark-data.zip" data-copy="benchmarkData">원자료·계산 스크립트 (ZIP, 11.8 MB)</a>
       </div>
     </div>
   </section>
