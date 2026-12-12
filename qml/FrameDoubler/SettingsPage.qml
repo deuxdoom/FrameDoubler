@@ -101,7 +101,7 @@ VPage {
         { id: "play",   label: qsTr("播放", "section"), icon: "play" },
         { id: "rec",    label: qsTr("녹화"), icon: "video" },  // FrameDoubler: own tab, as PushFPS (2026-11-27)
         { id: "audio",  label: qsTr("音频"), icon: "vol" },
-        { id: "gamesub", label: qsTr("게임 자막 강화"), icon: "cc", beta: true },
+        { id: "gamesub", label: qsTr("자막 강화"), icon: "cc", beta: true },
         { id: "perf",   label: qsTr("性能"), icon: "gauge" },
         { id: "compat", label: qsTr("兼容"), icon: "monitor" },
         { id: "keys",  label: qsTr("快捷键"), icon: "zap" },
@@ -148,7 +148,7 @@ VPage {
                 delegate: Rectangle {
                     required property var modelData
                     Layout.fillWidth: true
-                    implicitHeight: 36
+                    implicitHeight: Math.max(36, navLabel.implicitHeight + 8)
                     radius: 9
                     color: root.section === modelData.id ? Theme.card3
                          : navHover.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
@@ -170,7 +170,8 @@ VPage {
                             id: navLabel
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            elide: Text.ElideRight
+                            wrapMode: modelData.beta ? Text.Wrap : Text.NoWrap
+                            elide: modelData.beta ? Text.ElideNone : Text.ElideRight
                             text: modelData.label
                             color: root.section === modelData.id ? Theme.t1 : Theme.t2
                             font.family: Theme.fontUi
@@ -1457,7 +1458,7 @@ VPage {
                     visible: root.section === "gamesub"
                     RowLayout {
                         objectName: "sub-start"
-                        VH1 { text: qsTr("게임 자막 강화") }
+                        VH1 { text: qsTr("자막 강화") }
                         VTag { text: "Beta"; kind: "exp" }
                         VHelp { topicId: "sub-start" }
                     }
@@ -1663,7 +1664,7 @@ VPage {
                         font.pixelSize: Theme.fsBody
                         wrapMode: Text.WordWrap
                     }
-                    VH2 { text: qsTr("게임 자막 강화(GTA 6)") }
+                    VH2 { text: qsTr("자막 강화(GTA 6)") }
                     Loader {
                         Layout.fillWidth: true
                         active: secComp.visible

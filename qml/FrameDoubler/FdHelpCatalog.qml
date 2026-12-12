@@ -14,7 +14,7 @@ QtObject {
     readonly property string allGames: local("모든 게임", "All Games")
     readonly property string common: local("공통 표시와 저장", "Shared display and saving")
     function subtitle(id, group, ko, en, koBody, enBody, related, target = id, fallback = "") {
-        const path = [local("설정 → 게임 자막 강화", "Settings → Enhanced Game Subtitles"), group, local(ko, en)]
+        const path = [local("설정 → 자막 강화", "Settings → Enhanced Sub"), group, local(ko, en)]
         return entry(id, ko, en, path.filter(Boolean).join(" → "), local(koBody, enBody), group === gta ? "GTA VI GameSub" : "", related,
                      { page: "set", section: "gamesub", target: target, fallback: fallback })
     }
@@ -47,7 +47,7 @@ QtObject {
                         "With a supported card, set PS5 audio to Dolby Audio. FrameDoubler detects the incoming Dolby signal automatically. For AVerMedia cards, enable Multichannel in Assist Central Pro. For other cards, check the manufacturer’s utility for multichannel support.\n\nDirectShow PCM defaults to Automatic. Select a 5.1 or 7.1 PCM format only when the driver provides that channel layout. Multichannel audio is mixed down for stereo output."),
                   "AC-3 Dolby Audio LPCM PS5 AVerMedia Assist Central Pro 5.1 7.1", ["capture-audio", "meters"], { dialog: "capture" })
         ] },
-        { id: "subtitles", title: local("게임 자막 강화", "Enhanced Game Subtitles"), topics: [
+        { id: "subtitles", title: local("자막 강화", "Enhanced Sub"), topics: [
             subtitle("sub-start", '', "게임 자막은 무엇을 설치해야 하나요?", "Which subtitles should I install?",
                      "GTA 6 라디오·노래·주변 대사·경찰 무전을 보려면 아래 GTA 6에서 ‘GTA 6 자막 자료’를 설치하고 ‘GTA 6 게임 자막’을 켜세요. 위쪽 ‘모든 게임’의 음성 모델 설치와 스위치는 건너뛰어도 됩니다.\n\n다른 게임의 대사를 듣고 번역하려면 ‘모든 게임’에서 음성 모델을 고르고 설치한 뒤 ‘게임 음성 자막과 번역’을 켜세요. 두 기능은 설치 자료와 스위치가 따로 있습니다. 업데이트 후 GTA 6 자료가 ‘설치됨’이면 다시 받을 필요가 없습니다.",
                      "For GTA 6 radio, lyrics, ambient dialogue and police calls, install the subtitle pack in the GTA 6 section and turn on GTA 6 Game Subtitles. You can skip the speech model download and switch under All Games.\n\nTo transcribe and translate dialogue in other games, choose and install a speech model under All Games, then enable game speech captions and translation. Each feature has its own download and switch. After an update, an installed GTA 6 pack is ready to use.",
