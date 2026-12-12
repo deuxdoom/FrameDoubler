@@ -418,7 +418,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"subtitleSize", {16, 56}}, {"subtitleFont", {0, 5}}, {"subtitleOutline", {0, 3}},
         {"subtitleMargin", {0, 240}}, {"subtitleLines", {0, 8}},
         {"liveSubtitleSize", {0, 56}}, {"liveSubtitleShadow", {-1, 8}}, {"liveSubtitleLines", {0, 3}},
-        {"gameSubSize", {-1, 2}}, {"captionBackgroundOpacity", {0, 100}}, {"captionBottomSpace", {0, 25}},
+        {"gameSubSize", {-1, 3}}, {"captionBackgroundOpacity", {0, 100}}, {"captionBottomSpace", {0, 25}},
         {"gameSubOffset", {-5000, 5000}}, {"gameSpeechModel", {0, 1}},
         // 列表模式 parameter panel width (ProPage splitter); QML clamps it to the window.
         {"listInspectorWidth", {440, 4000}},

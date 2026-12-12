@@ -1,4 +1,5 @@
 import QtQuick
+import "FdCaptionSizes.js" as Sizes
 import "FdGameSubPoliceText.js" as PoliceText
 import "FdGameSubZones.js" as Zones
 
@@ -31,9 +32,9 @@ Item {
             other.left === region.left && other.top === region.top
             && other.right === region.right && other.bottom === region.bottom) === index)
     }
-    readonly property int sizeIndex: Math.max(-1, Math.min(2, captionSize)) + 1
-    readonly property real captionFont: gameSub ? Math.max([9, 11, 13, 15][sizeIndex], height * [20, 26, 32, 40][sizeIndex] / 1080)
-        : Math.max(15, height * 0.048) * [0.70, 0.84, 1, 1.16][sizeIndex]
+    readonly property var preset: Sizes.preset(captionSize)
+    readonly property real captionFont: gameSub ? Math.max(preset.minimum, height * preset.px / 1080)
+        : Math.max(15, height * 0.048) * preset.speech
     readonly property int sideFont: Math.round(captionFont * 0.90)
     readonly property real margin: Math.max(8, height * 0.045)
     readonly property real bottomMargin: Math.max(margin, height * bottomSpace)
@@ -361,7 +362,7 @@ Item {
         transformOrigin: Item.TopLeft
         centered: alignment === "center"
         rightAligned: alignment === "right"
-        bodySize: Math.round(Math.max(11, root.height * 29 / 1080))
+        bodySize: Math.round(Math.max(root.preset.minimum, root.height * 29 * Sizes.scale(root.captionSize) / 1080))
         lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.lyricPanelLines)
     }
 

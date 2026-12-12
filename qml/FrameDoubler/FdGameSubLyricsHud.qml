@@ -3,6 +3,7 @@
 // Passive song presentation. The worker selects cues on the playback audio clock.
 pragma ComponentBehavior: Bound
 import QtQuick
+import "FdCaptionSizes.js" as Sizes
 import "FdGameSubZones.js" as Zones
 
 Item {
@@ -13,7 +14,7 @@ Item {
     property var music: null
     property string position: "right"
     property int displayMode: 0
-    property int sizePreset: 1
+    property int sizePreset: 0
     property real bottomInset: 0
     property rect topObstacle: Qt.rect(0,0,0,0)
     property bool reducedMotion: false
@@ -57,9 +58,10 @@ Item {
     }
     readonly property real targetScrollIndex: currentCueIndex >= 0 ? currentCueIndex
         : !contextCues.length ? -1 : pastContextIndex >= 0 ? pastContextIndex+.5 : Number(contextCues[0].index)-.5
-    readonly property real mainFontPx: [23,29,34][Math.max(0,Math.min(2,sizePreset))]
-    readonly property real englishFontPx: [20,25,30][Math.max(0,Math.min(2,sizePreset))]
-    readonly property real englishSecondaryPx: [16,20,24][Math.max(0,Math.min(2,sizePreset))]
+    readonly property real sizeScale: Sizes.scale(sizePreset)
+    readonly property real mainFontPx: Math.round(29 * sizeScale)
+    readonly property real englishFontPx: Math.round(25 * sizeScale)
+    readonly property real englishSecondaryPx: Math.round(20 * sizeScale)
     property string uiFont: Qt.application.font.family
     readonly property string englishFont: uiFont
     function usesUiFont(text) {

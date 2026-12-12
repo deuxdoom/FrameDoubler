@@ -19,6 +19,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import "FdCaptionSizes.js" as Sizes
 import "FdGameSubPoliceText.js" as PoliceText
 
 Item {
@@ -32,6 +33,8 @@ Item {
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property string captionStyle: "outline"
+    property int sizePreset: 0
+    readonly property real sizeScale: Sizes.scale(sizePreset)
     readonly property bool captionShadow: captionStyle === "shadow"
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
     property real bottomInset: 0    // Optional extra inset (e.g., transport bar)
@@ -253,7 +256,7 @@ Item {
     readonly property real designWidth: hudScale > 0 ? vW/hudScale : 1920
     readonly property real designHeight: hudScale > 0 ? vH/hudScale : 1080
     readonly property bool hasVideoArea: hudScale > 0
-    readonly property bool hasZone: zoneRect.width > 0 && hudScale > 0
+    readonly property bool hasZone: zoneRect.width > 0 && zoneRect.height > 0 && hudScale > 0
     readonly property rect designZone: hasZone
         ? Qt.rect((zoneRect.x - videoRect.x) / hudScale, (zoneRect.y - videoRect.y) / hudScale,
                   zoneRect.width / hudScale, zoneRect.height / hudScale) : Qt.rect(0, 0, 0, 0)
@@ -297,7 +300,7 @@ Item {
     component HudCanvas: Item {
         id: artwork
         signal paint(var painter)
-        readonly property real rasterScale: Math.max(1,root.hudScale)
+        readonly property real rasterScale: Math.max(1, root.hudScale * root.sizeScale)
         readonly property real pixelRatio: root.pixelRatio
         function requestPaint() { raster.requestPaint() }
         Canvas {
@@ -348,8 +351,10 @@ Item {
     readonly property real hudTopMargin: 140
     // Leave the lower-right native interaction prompts a clear bottom band.
     readonly property real hudBottomMargin: 132
-    readonly property real statusWidthLimit: Math.max(0, Math.min(nativeMinimapWidth,statusMaxWidth, designWidth-2*hudLeftMargin))
-    readonly property real captionWidthLimit: Math.max(0, Math.min(captionMaxWidth, designWidth-2*hudLeftMargin))
+    // Let long dispatches scroll inside the scaled plate instead of shrinking all text.
+    readonly property real availableWidth: hasZone ? designZone.width / sizeScale : Math.max(0, designWidth-2*hudLeftMargin)
+    readonly property real statusWidthLimit: Math.min(nativeMinimapWidth, statusMaxWidth, availableWidth)
+    readonly property real captionWidthLimit: Math.min(captionMaxWidth, availableWidth)
     readonly property real statusHeightLimit: Math.max(0, Math.min(statusMaxHeight,
         designHeight*0.74-hudTopMargin-(hudScale > 0 ? topInset/hudScale : 0)))
     FontMetrics { id: headlineMetrics; font.family: root.uiFont; font.pixelSize: root.pxHeadline; font.weight: Font.Medium }
@@ -1566,11 +1571,21 @@ Item {
                     : root.bottomRight ? videoStage.width-videoStage.marginX-width : videoStage.marginX
                 y: root.hasZone ? root.designZone.y
                     : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
-                scale: root.hasZone ? Math.min(1, root.designZone.width / Math.max(1, width),
-                    root.designZone.height / Math.max(1, height)) : 1
+                readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
+                readonly property real speechHeight: !root.captionOutsideStack && captionBoxTop.shown
+                    ? captionBoxTop.height + captionGap.value : 0
+                // Keep the small preset's fit. Give speech first use of extra height at every larger size.
+                readonly property real baseScale: Math.min(1, root.designZone.height / Math.max(1, reportHeight + speechHeight))
+                readonly property real reportLimit: Math.max(baseScale,
+                    (root.designZone.height - speechHeight * Sizes.scale(3)) / Math.max(1, reportHeight))
+                scale: !root.hasZone ? 1 : Math.min(root.sizeScale, reportLimit,
+                    root.designZone.width / Math.max(1, statusWrapper.width, majorEventWrapper.width))
+                readonly property real speechScale: !root.hasZone ? 1 : Math.min(root.sizeScale,
+                    root.designZone.width / Math.max(1, captionBoxTop.width),
+                    speechHeight > 0 ? (root.designZone.height - reportHeight * scale) / speechHeight : root.sizeScale)
                 transformOrigin: Item.TopLeft
                 width: Math.max(statusWrapper.width,majorEventWrapper.width,topCaptionHost.width)
-                height: statusSlot.height+majorEventWrapper.height+topCaptionHost.height
+                height: reportHeight + topCaptionHost.height
 
                 // ===============================================================
                 // 1. STATUS INDICATOR CAPSULE (Confirmed Facts Only)
@@ -2635,8 +2650,9 @@ Item {
                     y: root.bottomRight ? 0 : statusSlot.height+majorEventWrapper.height
                     visible: !root.captionOutsideStack
                     DampedScalar { id: captionGap; target: statusPresence.shown || majorPresence.shown ? 8 : 0 }
-                    width: captionBoxTop.width
-                    height: !root.captionOutsideStack && captionBoxTop.shown ? captionBoxTop.height+captionGap.value : 0
+                    readonly property real relativeScale: policeStack.scale > 0 ? policeStack.speechScale / policeStack.scale : 1
+                    width: captionBoxTop.width * relativeScale
+                    height: policeStack.speechHeight * relativeScale
                 }
             }
 
@@ -2646,12 +2662,12 @@ Item {
                 id: captionBoxTop
                 objectName: root.captionOutsideStack ? "policeFallbackCaption" : "policeCaptionStack"
                 active: root.captionVisible
-                scale: root.captionOutsideStack ? 1 : policeStack.scale
+                scale: policeStack.speechScale
                 transformOrigin: Item.TopLeft
-                x: root.captionOutsideStack ? videoStage.marginX : policeStack.x + topCaptionHost.x * scale
+                x: root.captionOutsideStack ? videoStage.marginX : policeStack.x + topCaptionHost.x * policeStack.scale
                 y: root.captionOutsideStack ? videoStage.height - Math.round(Math.max(videoStage.height * 0.255,
                     (root.hudScale > 0 ? root.bottomInset/root.hudScale : 0) + 20)) - height
-                    : policeStack.y + (topCaptionHost.y + (root.bottomRight ? 0 : captionGap.value)) * scale
+                    : policeStack.y + topCaptionHost.y * policeStack.scale + (root.bottomRight ? 0 : captionGap.value * scale)
                 minWidth: root.captionMinWidth
                 maxWidth: videoStage.captionMaxWidth
             }

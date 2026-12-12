@@ -20,7 +20,6 @@ Item {
     property bool musicEnabled: true
     property bool policeEnabled: true
     property string musicPosition: "right"
-    property int musicSize: 1
     property real pixelRatio: Screen.devicePixelRatio
     property int gameSubDisplayMode: 0
     property int gameSubSize: 0
@@ -148,7 +147,7 @@ Item {
         zoneRect: root.channelRect("music")
         position: root.hasZoneLayout ? Zones.alignment(root.positions.music) : root.musicPosition
         displayMode: root.gameSubDisplayMode
-        sizePreset: root.musicSize
+        sizePreset: root.gameSubSize
         bottomInset: root.bottomInset
         topObstacle: police.statusBounds
         reducedMotion: root.reducedMotion
@@ -168,6 +167,7 @@ Item {
         showStatus: root.policeEnabled && root.showPoliceStatus && (!root.hasZoneLayout || !!root.positions.police)
         showCaption: root.policeEnabled && root.showPoliceCaption && (!root.hasZoneLayout || !!root.positions.police)
         zoneRect: root.channelRect("police")
+        sizePreset: root.gameSubSize
         position: root.policePosition
         showSourceText: root.showSourceText
         gameSubActive: radio.captionVisible
