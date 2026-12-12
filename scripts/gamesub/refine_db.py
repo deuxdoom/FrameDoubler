@@ -6,6 +6,7 @@ from contextlib import closing, contextmanager
 from functools import lru_cache
 from http.client import HTTPConnection, HTTPException
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -17,6 +18,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from translate_db import HANGUL, HAN, KO_PROFANITY, PLACEHOLDER, PROFANITY, digest, source_language, track_languages
+from translator_job import TranslatorJob
 
 
 NUMBER = re.compile(r"(?<![0-9A-Za-z])(?:\d+(?:,\d{3})*(?:[.:/-]\d+)*|\.\d+)(?![0-9A-Za-z])")
@@ -29,6 +31,8 @@ STYLES = {
     "police": "경찰 무전이야. 짧게 끝맺어. 호출 부호, 방향, 차종, 색과 숫자는 그대로 유지해.",
 }
 PROSE_VERSION = 4
+DEFAULT_JOBS = 2
+MAX_JOBS = 4
 
 
 def request(port, text, kind, track="", before="", after=""):
@@ -73,11 +77,16 @@ def model_server(exe, model, directory, jobs):
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     args = [exe, "--model", model, "--host", "127.0.0.1", "--port", str(port), "--offline", "--no-webui",
-            "--n-gpu-layers", "99", "--ctx-size", str(jobs * 768), "--parallel", str(jobs), "--flash-attn", "on"]
-    with (directory / "translator.log").open("wb") as log:
+            "--device", "CUDA0", "--n-gpu-layers", "all", "--fit", "off", "--load-mode", "none", "--no-host",
+            "--ctx-size", str(jobs * 768), "--parallel", str(jobs), "--flash-attn", "on",
+            "--threads", "2", "--threads-batch", "2", "--batch-size", "128", "--ubatch-size", "64"]
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LLAMA_ARG_")}
+    log_path = directory / "translator.log"
+    with TranslatorJob() as job, log_path.open("wb") as log:
         process = subprocess.Popen(args, cwd=exe.parent, stdout=log, stderr=subprocess.STDOUT,
-                                   creationflags=subprocess.CREATE_NO_WINDOW)
+                                   env=env, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
         try:
+            job.attach(process.pid)
             deadline = time.monotonic() + 120
             while process.poll() is None and time.monotonic() < deadline:
                 try:
@@ -89,10 +98,11 @@ def model_server(exe, model, directory, jobs):
                     pass
                 time.sleep(0.25)
             else:
-                raise RuntimeError("The local translator failed to load. See translator.log")
+                raise RuntimeError(f"The local translator could not start within its memory budget. See {log_path}")
             yield port
         finally:
-            process.terminate()
+            if process.poll() is None:
+                process.terminate()
             process.wait(timeout=10)
 
 
@@ -281,7 +291,8 @@ def main():
     parser.add_argument("--draft-db", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--source", nargs=2, action="append", required=True, metavar=("CHANNEL", "SQLITE"))
-    parser.add_argument("--jobs", type=int, default=16)
+    parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
+                        help=f"Parallel translation slots (1–{MAX_JOBS}, default {DEFAULT_JOBS})")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--track", action="append", default=[])
     parser.add_argument("--review-only", action="store_true", help="Refine only cues flagged by the initial translation pass")
@@ -290,14 +301,14 @@ def main():
     scope.add_argument("--refresh-prose", action="store_true", help="Revisit cues with the current Korean style")
     parser.add_argument("--context-review", action="store_true", help="Save context-aware proposals without replacing cues")
     args = parser.parse_args()
-    if not 1 <= args.jobs <= 64 or (args.limit is not None and args.limit < 1):
-        parser.error("choose 1–64 jobs and a positive limit")
+    if not 1 <= args.jobs <= MAX_JOBS or (args.limit is not None and args.limit < 1):
+        parser.error(f"choose 1–{MAX_JOBS} jobs and a positive limit")
     if args.out.resolve() == args.draft_db.resolve() or any(kind not in STYLES for kind, _ in args.source):
         parser.error("choose a separate output directory and known channels")
     args.out.mkdir(parents=True, exist_ok=True)
     identity = digest(args.model) + ":3"
-    with model_server(args.server.resolve(), args.model.resolve(), args.out, args.jobs) as port, \
-            ThreadPoolExecutor(args.jobs) as pool:
+    with ThreadPoolExecutor(args.jobs) as pool, \
+            model_server(args.server.resolve(), args.model.resolve(), args.out, args.jobs) as port:
         for kind, source in args.source:
             name = Path(kind) / "subtitles.ko.sqlite"
             upstream = Path(source).resolve()
