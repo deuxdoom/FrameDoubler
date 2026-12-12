@@ -19,27 +19,37 @@ ColumnLayout {
     })
 
     spacing: 8
-    Text {
-        Layout.fillWidth: true
-        text: qsTr("자막 위치")
-        color: Theme.t1
-        font.family: Theme.fontUi
-        font.pixelSize: Theme.fsBody
-        font.weight: Font.DemiBold
+    RowLayout {
+        Text {
+            text: qsTr("자막 위치")
+            color: Theme.t1
+            font.family: Theme.fontUi
+            font.pixelSize: Theme.fsBody
+            font.weight: Font.DemiBold
+        }
+        VHelp { topicId: "sub-zones" }
     }
     Flow {
         Layout.fillWidth: true
         spacing: 6
         Repeater {
             model: Zones.channels
-            delegate: VButton {
+            delegate: RowLayout {
+                id: channelItem
                 required property string modelData
-                objectName: "gamesub-zone-channel-" + modelData
-                text: root.channelNames[modelData]
-                primary: root.channel === modelData
-                Accessible.checkable: true
-                Accessible.checked: primary
-                onClicked: root.channel = modelData
+                spacing: 2
+                VButton {
+                    objectName: "gamesub-zone-channel-" + channelItem.modelData
+                    text: root.channelNames[channelItem.modelData]
+                    primary: root.channel === channelItem.modelData
+                    Accessible.checkable: true
+                    Accessible.checked: primary
+                    onClicked: root.channel = channelItem.modelData
+                }
+                VHelp {
+                    topicId: channelItem.modelData === "music" ? "sub-lyrics" : "sub-" + channelItem.modelData
+                    Accessible.name: root.channelNames[channelItem.modelData] + " · " + qsTr("帮助")
+                }
             }
         }
     }

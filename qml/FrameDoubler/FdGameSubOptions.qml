@@ -20,6 +20,7 @@ VGroup {
     }
     VRow {
         label: qsTr("자막 표시")
+        helpTopic: "sub-display"
         VSeg {
             options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원문만") },
                 { id: "both", label: qsTr("두 언어") }]
@@ -29,6 +30,7 @@ VGroup {
     }
     VRow {
         label: qsTr("GTA 6 자막 배치")
+        helpTopic: "sub-layout"
         hint: group.grouped ? qsTr("모든 자막을 영상의 가로 중앙에 모읍니다.") : ""
         hintBelow: true
         VSeg {
@@ -49,6 +51,7 @@ VGroup {
     VRow {
         visible: group.grouped
         label: qsTr("모아 본 자막 높이")
+        helpTopic: "sub-height"
         VSeg {
             objectName: "settings-gamesub-position"
             options: [{ id: "top", label: qsTr("화면 상단") }, { id: "middle", label: qsTr("화면 중앙") },
@@ -59,6 +62,7 @@ VGroup {
     }
     VRow {
         label: qsTr("자막 동기 오프셋")
+        helpTopic: "sub-offset"
         hint: (framedoubler.preferences.gameSubOffset || 0) + " ms · " + qsTr("양수는 자막을 앞당깁니다.")
         VSlider {
             from: -5000; to: 5000; stepSize: 50
@@ -68,13 +72,14 @@ VGroup {
         }
     }
     Repeater {
-        model: [{ key: "gameSubShowPolice", label: qsTr("경찰 무전") },
-                { key: "gameSubShowRadio", label: qsTr("라디오와 팟캐스트") },
-                { key: "gameSubShowNpc", label: qsTr("주변 인물 대사") }]
+        model: [{ key: "gameSubShowPolice", label: qsTr("경찰 무전"), topic: "sub-police" },
+                { key: "gameSubShowRadio", label: qsTr("라디오와 팟캐스트"), topic: "sub-radio" },
+                { key: "gameSubShowNpc", label: qsTr("주변 인물 대사"), topic: "sub-npc" }]
         delegate: VRow {
             required property var modelData
             id: channel
             label: modelData.label
+            helpTopic: modelData.topic
             VSwitch {
                 checked: framedoubler.preferences[channel.modelData.key] !== false
                 onToggled: framedoubler.setPreference(channel.modelData.key, checked)
@@ -83,6 +88,7 @@ VGroup {
     }
     VRow {
         label: qsTr("주변 인물 대사 보완")
+        helpTopic: "sub-completion"
         hint: qsTr("주변 인물 대사의 인식 방식을 바꿉니다.") + " (Shift+F8)"
         VSwitch {
             checked: framedoubler.preferences.gameSubNpcCompletion === true

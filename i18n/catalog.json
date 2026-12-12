@@ -1,6 +1,25 @@
 {
  "entries": [
   {
+   "zh": "GTA 6 전용 자막은 아래 GTA 6에서 자료를 설치하고 켜세요. ‘모든 게임’의 음성 모델 설치와 스위치는 건너뛰어도 됩니다.",
+   "src": "qml/SettingsPage.qml",
+   "zh-CN": "如需 GTA 6 专用字幕，请在下方 GTA 6 区域安装字幕包并开启字幕。可以跳过“所有游戏”中的语音模型和开关。",
+   "zh-TW": "若要使用 GTA 6 專用字幕，請在下方 GTA 6 區域安裝字幕包並開啟字幕。可以略過「所有遊戲」的語音模型與開關。",
+   "en": "For GTA 6 subtitles, install the pack and turn on subtitles in the GTA 6 section below. You can skip the speech model and switch under All Games.",
+   "ja": "GTA 6 専用字幕は、下の GTA 6 欄で字幕データをインストールして有効にしてください。「すべてのゲーム」の音声モデルのインストールやスイッチの操作は不要です。",
+   "ko": "GTA 6 전용 자막은 아래 GTA 6에서 자료를 설치하고 켜세요. ‘모든 게임’의 음성 모델 설치와 스위치는 건너뛰어도 됩니다.",
+   "nl": "Installeer voor GTA 6-ondertitels het pakket onder GTA 6 en schakel de ondertitels daar in. Je kunt het spraakmodel en de schakelaar onder Alle games overslaan.",
+   "de": "Installiere für GTA-6-Untertitel das Paket unten im Abschnitt GTA 6 und schalte dort die Untertitel ein. Das Sprachmodell und den Schalter unter „Alle Spiele“ kannst du überspringen.",
+   "es": "Para los subtítulos de GTA 6, instala el paquete y actívalos en la sección GTA 6 de abajo. Puedes omitir el modelo de voz y el interruptor de «Todos los juegos».",
+   "fr": "Pour les sous-titres de GTA 6, installez le pack et activez les sous-titres dans la section GTA 6 ci-dessous. Vous pouvez ignorer le modèle vocal et l’interrupteur de la section « Tous les jeux ».",
+   "it": "Per i sottotitoli di GTA 6, installa il pacchetto e attivali nella sezione GTA 6 qui sotto. Puoi ignorare il modello vocale e l’interruttore in «Tutti i giochi».",
+   "pt-BR": "Para usar as legendas de GTA 6, instale o pacote e ative as legendas na seção GTA 6 abaixo. Você pode pular o modelo de voz e o botão em “Todos os jogos”.",
+   "tr": "GTA 6 altyazıları için aşağıdaki GTA 6 bölümünden paketi kurup altyazıları açın. Tüm Oyunlar bölümündeki konuşma modelini ve anahtarı atlayabilirsiniz.",
+   "ar": "للاطّلاع على ترجمة GTA 6، ثبّت الحزمة وفعّل الترجمة في قسم GTA 6 أدناه. يمكنك تخطّي نموذج التعرّف على الكلام ومفتاح التشغيل في قسم «كل الألعاب».",
+   "pl": "Aby korzystać z napisów GTA 6, zainstaluj pakiet i włącz napisy w sekcji GTA 6 poniżej. Możesz pominąć model mowy i przełącznik w sekcji „Wszystkie gry”.",
+   "ru": "Для субтитров GTA 6 установите пакет и включите субтитры в разделе GTA 6 ниже. Речевую модель и переключатель в разделе «Все игры» можно пропустить."
+  },
+  {
    "zh": "카메라 권한 설정",
    "src": "qml/CaptureSourceDialog.qml",
    "zh-CN": "摄像头权限设置",

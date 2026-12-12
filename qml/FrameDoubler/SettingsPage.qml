@@ -31,9 +31,10 @@ VPage {
     }
     readonly property var sectionColumns: ({ look: secLook, window: secWindow, play: secPlay, rec: secRec, audio: secAudio, gamesub: secGameSub, perf: secPerf, compat: secCompat, keys: secKeys, comp: secComp, about: secAbout })
     // Opens a section and scrolls to one of its items (프로 모드 → 마이크 세부 설정).
-    function reveal(sectionId, name) {
+    function reveal(sectionId, name, fallback = "") {
         section = sectionId
         revealTimer.target = name
+        revealTimer.fallback = fallback
         revealTimer.pass = 0
         revealTimer.waits = 0
         revealTimer.settledHeight = -1
@@ -42,6 +43,7 @@ VPage {
     Timer {
         id: revealTimer
         property string target: ""
+        property string fallback: ""
         property int pass: 0
         property int waits: 0
         property real settledHeight: -1
@@ -50,14 +52,14 @@ VPage {
         // section's height holds still while its groups rise in.
         onTriggered: {
             if (!root.current && waits++ < 40) { restart(); return }
-            const find = item => {
-                if (!item) return null
-                if (item.objectName === target) return item
-                for (let i = 0; i < item.children.length; ++i) { const r = find(item.children[i]); if (r) return r }
+            const find = (item, name) => {
+                if (!item || !item.visible) return null
+                if (item.objectName === name || item.helpTopic === name) return item
+                for (let i = 0; i < item.children.length; ++i) { const r = find(item.children[i], name); if (r) return r }
                 return null
             }
             const column = root.sectionColumns[root.section]
-            const item = find(column)
+            const item = find(column, target) || (fallback && find(column, fallback))
             if (!item || !settingsBodyScroll) return
             const settled = column.height === settledHeight
             settledHeight = column.height
@@ -1453,8 +1455,18 @@ VPage {
                     spacing: 12
                     visible: root.section === "gamesub"
                     RowLayout {
+                        objectName: "sub-start"
                         VH1 { text: qsTr("게임 자막 강화") }
                         VTag { text: "Beta"; kind: "exp" }
+                        VHelp { topicId: "sub-start" }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("GTA 6 전용 자막은 아래 GTA 6에서 자료를 설치하고 켜세요. ‘모든 게임’의 음성 모델 설치와 스위치는 건너뛰어도 됩니다.")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                        wrapMode: Text.WordWrap
                     }
                     VH2 { text: qsTr("모든 게임") }
                     Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdLiveGameCaptionsOptions {} }
@@ -1463,6 +1475,7 @@ VPage {
                         Layout.fillWidth: true
                         VRow {
                             label: qsTr("자막 스타일")
+                            helpTopic: "sub-style"
                             VSeg {
                                 options: [{ id: "background", label: qsTr("검은 배경에 흰 글씨") },
                                     { id: "outline", label: qsTr("외곽선") }, { id: "shadow", label: qsTr("그림자") }]
@@ -1473,6 +1486,7 @@ VPage {
                         VRow {
                             visible: framedoubler.preferences.gameSubStyle === "background"
                             label: qsTr("자막 배경 불투명도")
+                            helpTopic: "sub-opacity"
                             hint: (framedoubler.preferences.captionBackgroundOpacity ?? 50) + "%"
                             VSlider {
                                 objectName: "caption-background-opacity"
@@ -1486,6 +1500,7 @@ VPage {
                         }
                         VRow {
                             label: qsTr("자막 크기")
+                            helpTopic: "sub-size"
                             VSeg {
                                 options: [{ id: "-1", label: qsTr("아주 작게") }, { id: "0", label: qsTr("작게") },
                                     { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") }]
@@ -1495,6 +1510,7 @@ VPage {
                         }
                         VRow {
                             label: qsTr("녹화와 스크린샷에 자막 포함")
+                            helpTopic: "sub-save"
                             VSwitch {
                                 checked: framedoubler.preferences.captureSubtitles === true
                                 onToggled: framedoubler.setPreference("captureSubtitles", checked)

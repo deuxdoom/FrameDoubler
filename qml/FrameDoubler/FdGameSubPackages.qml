@@ -12,6 +12,7 @@ VGroup {
 
     VRow {
         label: qsTr("내려받기 경로")
+        helpTopic: "sub-source"
         VSeg {
             objectName: "set-gamesub-source"
             enabled: !group.busy
@@ -24,6 +25,7 @@ VGroup {
     VRow {
         visible: group.useDrive && !group.assets.ready
         label: "Google Drive"
+        helpTopic: "sub-drive"
         hint: qsTr("받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.")
                  .arg("runtime_local\\gamesub")
         hintBelow: true
@@ -45,6 +47,7 @@ VGroup {
 
     VRow {
         label: qsTr("GTA 6 자막 자료")
+        helpTopic: "sub-install"
         hint: group.assets.status || (group.assets.ready ? qsTr("已安装")
             : group.busy ? qsTr("다운로드 목록 확인") : qsTr("공통 런타임과 자막 4종을 한 번에 설치합니다."))
         hintBelow: true
