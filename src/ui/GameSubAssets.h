@@ -20,6 +20,11 @@ class GameSubAssets final : public QObject {
     Q_PROPERTY(bool localInstallPending READ localInstallPending NOTIFY localInstallPendingChanged)
     Q_PROPERTY(double progress READ progress NOTIFY operationChanged)
     Q_PROPERTY(QString status READ status NOTIFY operationChanged)
+    Q_PROPERTY(bool translationBusy READ translationBusy NOTIFY operationChanged)
+    Q_PROPERTY(bool hasTranslations READ hasTranslations NOTIFY packagesChanged)
+    Q_PROPERTY(QString translationVersion READ translationVersion NOTIFY packagesChanged)
+    Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY operationChanged)
+    Q_PROPERTY(qint64 updateBytes READ updateBytes NOTIFY operationChanged)
     Q_PROPERTY(QUrl mirrorUrl READ mirrorUrl CONSTANT)
 
 public:
@@ -39,6 +44,15 @@ public:
     QString status() const { return status_; }
     QUrl mirrorUrl() const;
 
+    bool hasTranslations() const { return hasTranslations_; }
+    QString translationVersion() const { return ready() ? version_ : QString{}; }
+    QString availableVersion() const;
+    qint64 updateBytes() const;
+    bool updating() const { return updating_; }
+    bool translationBusy() const { return updating_ || (checking() && checkingTranslations_); }
+
+    Q_INVOKABLE void checkTranslations();
+    Q_INVOKABLE void updateTranslations();
     Q_INVOKABLE void download();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void remove();
@@ -48,15 +62,20 @@ public:
 
 signals:
     void packagesChanged();
+    void translationUpdateStarted();
     void operationChanged();
     void localInstallPendingChanged();
 
 private:
     struct Package;
+    struct Update;
     using Catalog = std::array<std::unique_ptr<Package>, 5>;
     static std::optional<Catalog> parseCatalog(const QByteArray& json, const QUrl& catalogUrl);
     static bool completeCatalog(const Catalog& catalog);
-    void refresh();
+    void saveInstalledCatalog();
+    void refresh(bool verifyTranslations = false);
+    void requestCatalog(bool translations);
+    void offerTranslations(const QByteArray& json, Catalog catalog);
     void readCatalog();
     void finishCatalog();
     void closeCatalog();
@@ -71,6 +90,13 @@ private:
     const QString importDirectory_;
     const QUrl catalogUrl_;
     Catalog catalog_;
+    std::unique_ptr<Update> update_;
+    QString version_;
+    QByteArray pendingCatalog_;
+    bool hasTranslations_ = false;
+    bool checkingTranslations_ = false;
+    bool updating_ = false;
+    bool cancelledUpdate_ = false;
     std::array<bool, 5> present_{}, installed_{};
     std::vector<ModelAsset> pendingAssets_;
     QNetworkAccessManager network_;

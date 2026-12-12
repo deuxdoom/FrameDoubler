@@ -8,6 +8,8 @@ VGroup {
     readonly property var assets: framedoubler.gameSubAssets
     readonly property bool busy: assets.busy
     readonly property bool inUse: framedoubler.gameSub.enabled
+    readonly property bool translationBusy: assets.translationBusy
+    readonly property bool updateAvailable: !!assets.availableVersion && !useDrive
     readonly property bool useDrive: framedoubler.preferences.gameSubSource === "drive"
 
     VRow {
@@ -48,14 +50,14 @@ VGroup {
     VRow {
         label: qsTr("GTA 6 자막 자료")
         helpTopic: "sub-install"
-        hint: group.assets.status || (group.assets.ready ? qsTr("已安装")
-            : group.busy ? qsTr("다운로드 목록 확인") : qsTr("공통 런타임과 자막 4종을 한 번에 설치합니다."))
+        hint: group.assets.status || (group.assets.checking ? qsTr("다운로드 목록 확인")
+            : group.assets.ready ? qsTr("已安装") : qsTr("공통 런타임과 자막 4종을 한 번에 설치합니다."))
         hintBelow: true
         Row {
             spacing: 6
             VButton {
                 objectName: group.busy ? "gamesub-cancel" : group.useDrive ? "gamesub-local-check" : "gamesub-install"
-                visible: !group.assets.ready
+                visible: !group.assets.ready && !group.translationBusy
                 enabled: !group.inUse
                 primary: !group.busy && !group.useDrive
                 text: group.busy ? qsTr("取消") : group.useDrive ? qsTr("로컬 ZIP 다시 확인") : qsTr("다운로드 및 설치")
@@ -75,11 +77,38 @@ VGroup {
         }
     }
 
+    VRow {
+        visible: group.assets.hasTranslations
+        label: qsTr("번역 버전")
+        helpTopic: "sub-source"
+        hintBelow: true
+        hintColor: group.updateAvailable ? Theme.accent : Theme.t2
+        readonly property string currentVersion: group.assets.translationVersion || qsTr("버전 정보 없음")
+        hint: group.useDrive ? currentVersion + " · " + qsTr("번역 업데이트는 GitHub에서 확인할 수 있습니다.")
+            : group.updateAvailable ? currentVersion + " → " + group.assets.availableVersion
+                + " · " + (group.assets.updateBytes / 1000000).toFixed(1) + " MB"
+            : currentVersion
+        VButton {
+            objectName: group.translationBusy ? "gamesub-translation-cancel"
+                : group.updateAvailable ? "gamesub-translation-update" : "gamesub-translation-check"
+            visible: !group.useDrive
+            enabled: !group.busy || group.translationBusy
+            primary: group.updateAvailable && !group.busy
+            text: group.translationBusy ? qsTr("取消")
+                : group.updateAvailable ? qsTr("번역 업데이트") : qsTr("업데이트 확인")
+            onClicked: {
+                if (group.translationBusy) group.assets.cancel()
+                else if (group.updateAvailable) group.assets.updateTranslations()
+                else group.assets.checkTranslations()
+            }
+        }
+    }
+
     Basic.ProgressBar {
         Layout.fillWidth: true
         Layout.topMargin: 4
         Layout.bottomMargin: 6
-        visible: group.busy && !group.assets.ready
+        visible: group.translationBusy || (group.busy && !group.assets.ready)
         indeterminate: group.assets.checking
         value: group.assets.progress
         palette.highlight: Theme.accent

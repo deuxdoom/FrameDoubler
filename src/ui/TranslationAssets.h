@@ -7,6 +7,7 @@
 #include <QProcess>
 #include <QStringList>
 #include <QTimer>
+#include <functional>
 #include <memory>
 #include <span>
 
@@ -55,7 +56,10 @@ class ModelAssets final : public QObject {
 public:
     ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory = {}, QString stagingDirectory = {});
     ~ModelAssets() override;
-    bool setAssets(std::span<const ModelAsset> assets);
+    using CheckStaged = std::function<bool(const QString&)>;
+    bool setAssets(std::span<const ModelAsset> assets, CheckStaged check = {});
+    bool succeeded() const { return succeeded_; }
+    bool replacementFailed() const { return replacementFailed_; }
     bool installed() const { return installed_; }
     void refreshInstalled();
     qint64 totalBytes() const;
@@ -111,6 +115,9 @@ private:
     QCryptographicHash hash_{QCryptographicHash::Sha256};
     QCryptographicHash archiveHash_{QCryptographicHash::Sha256};
     bool installed_ = false, cancelled_ = false, preparing_ = false;
+    CheckStaged checkStaged_;
+    bool succeeded_ = false;
+    bool replacementFailed_ = false;
     bool replaceExisting_ = false;
     bool localOnly_ = false;
     QString local_;

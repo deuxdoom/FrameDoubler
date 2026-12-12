@@ -115,6 +115,9 @@ GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
         const bool expected = std::exchange(stopping_, false);
         if (!expected && enabled_) fail(tr("게임 자막 프로세스가 종료되었습니다."));
     });
+    connect(&assets_, &GameSubAssets::translationUpdateStarted, this, [this] {
+        if (enabled_) stop();
+    });
     connect(&assets_, &GameSubAssets::packagesChanged, this, [this] {
         if (enabled_) {
             if (!available()) setEnabled(false);
@@ -428,7 +431,7 @@ void GameSubController::tick() {
         if (now - stopUs_ >= quitUs) worker_.kill();
         return;
     }
-    if (!enabled_) { timer_.stop(); return; }
+    if (!enabled_ || assets_.updating()) { timer_.stop(); return; }
     if (worker_.state() == QProcess::NotRunning) {
         if (capturing_) start();
         else timer_.stop();

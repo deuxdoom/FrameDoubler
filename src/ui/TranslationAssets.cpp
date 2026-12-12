@@ -175,6 +175,11 @@ EntryTransfer replaceEntries(const QString& source, const QString& target, const
     for (const auto* entry : entries) {
         const auto name = QString::fromLatin1(entry);
         const auto path = to.filePath(name);
+        for (auto slash = name.indexOf(u'/'); slash >= 0; slash = name.indexOf(u'/', slash + 1)) {
+            const auto parent = name.left(slash);
+            if (!regularPath(to.filePath(parent), true) ||
+                (!previous.isEmpty() && !backup.mkpath(parent))) return EntryTransfer::Failed;
+        }
         if ((!source.isEmpty() && !regularEntry(from.filePath(name))) ||
             (QFileInfo::exists(path) && (previous.isEmpty() || !regularEntry(path)))) return EntryTransfer::Failed;
     }
@@ -234,8 +239,9 @@ ModelAssets::~ModelAssets() {
     }
 }
 
-bool ModelAssets::setAssets(std::span<const ModelAsset> assets) {
+bool ModelAssets::setAssets(std::span<const ModelAsset> assets, CheckStaged check) {
     if (downloading()) return false;
+    checkStaged_ = std::move(check);
     assets_ = assets;
     status_.clear();
     refreshInstalled();
@@ -313,6 +319,7 @@ qint64 ModelAssets::totalBytes() const {
 
 void ModelAssets::download(bool replaceExisting, bool localOnly) {
     if (downloading() || extract_.state() != QProcess::NotRunning) return;
+    succeeded_ = replacementFailed_ = false;
     const QDir root(root_);
     if (!root.mkpath(QStringLiteral(".")) ||
         (std::ranges::any_of(assets_, &ModelAsset::ownedDirectory) && !regularPath(root_, true))) {
@@ -364,6 +371,7 @@ void ModelAssets::next() {
     while (!replaceExisting_ && asset_ < assets_.size() && verify(root_, assets_[asset_], assets_[asset_].verifyExisting))
         complete_ += assets_[asset_++].bytes;
     if (asset_ == assets_.size()) {
+        succeeded_ = true;
         finish(tr("本地模型已就绪"));
         return;
     }
@@ -692,6 +700,10 @@ void ModelAssets::installDirectory(bool prepare) {
 void ModelAssets::commitDirectory() {
     const auto& asset = assets_[asset_];
     QString unpacked = transfer_->filePath(QStringLiteral("model"));
+    if (checkStaged_ && !checkStaged_(unpacked)) {
+        finish(tr("다운로드 파일 검증에 실패했습니다."));
+        return;
+    }
     if (asset.groupedDirectory) {
         const QDir merged(stage_->filePath(QStringLiteral("merged")));
         if (!merged.mkpath(QStringLiteral("."))) {
@@ -720,6 +732,7 @@ void ModelAssets::commitDirectory() {
     if (!asset.ownedEntries.empty()) {
         const auto changed = replaceEntries(unpacked, target, previous, asset.ownedEntries);
         if (changed != EntryTransfer::Done) {
+            replacementFailed_ = true;
             if (changed == EntryTransfer::RestoreFailed) {
                 stage_->setAutoRemove(false);
                 log::warn("model-assets", std::format("previous installation retained at {}", previous.toStdString()));
