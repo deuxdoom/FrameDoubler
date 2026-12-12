@@ -458,22 +458,22 @@
   "pl": "FPS z najwolniejszego 1% odstępów z ostatnich 10 s, jak w RTSS.",
   "ru": "FPS по самым медленным 1% интервалов за 10 с, как в RTSS."
  },
- "导入的 .cube 保存在程序目录 runtime_local/luts，导出也使用同一份。": {
-  "ko": "불러온 .cube 파일은 runtime_local/luts에 보관됩니다.",
-  "en": "Imported .cube files are kept in runtime_local/luts.",
-  "zh-CN": "导入的 .cube 保存在 runtime_local/luts。",
-  "zh-TW": "匯入的 .cube 儲存在 runtime_local/luts。",
-  "ja": "読み込んだ .cube は runtime_local/luts に保存されます。",
-  "nl": "Geïmporteerde .cube-bestanden staan in runtime_local/luts.",
-  "de": "Importierte .cube-Dateien liegen in runtime_local/luts.",
-  "es": "Los .cube importados se guardan en runtime_local/luts.",
-  "fr": "Les fichiers .cube importés sont gardés dans runtime_local/luts.",
-  "it": "I file .cube importati sono in runtime_local/luts.",
-  "pt-BR": "Arquivos .cube importados ficam em runtime_local/luts.",
-  "tr": "İçe aktarılan .cube dosyaları runtime_local/luts içinde tutulur.",
-  "ar": "تُحفظ ملفات .cube المستوردة في runtime_local/luts.",
-  "pl": "Zaimportowane pliki .cube są w runtime_local/luts.",
-  "ru": "Импортированные .cube хранятся в runtime_local/luts."
+ "导入的 .cube 保存在程序目录 user_data/luts，导出也使用同一份。": {
+  "ko": "불러온 .cube 파일은 user_data/luts에 보관됩니다.",
+  "en": "Imported .cube files are kept in user_data/luts.",
+  "zh-CN": "导入的 .cube 保存在 user_data/luts。",
+  "zh-TW": "匯入的 .cube 儲存在 user_data/luts。",
+  "ja": "読み込んだ .cube は user_data/luts に保存されます。",
+  "nl": "Geïmporteerde .cube-bestanden staan in user_data/luts.",
+  "de": "Importierte .cube-Dateien liegen in user_data/luts.",
+  "es": "Los .cube importados se guardan en user_data/luts.",
+  "fr": "Les fichiers .cube importés sont gardés dans user_data/luts.",
+  "it": "I file .cube importati sono in user_data/luts.",
+  "pt-BR": "Arquivos .cube importados ficam em user_data/luts.",
+  "tr": "İçe aktarılan .cube dosyaları user_data/luts içinde tutulur.",
+  "ar": "تُحفظ ملفات .cube المستوردة في user_data/luts.",
+  "pl": "Zaimportowane pliki .cube są w user_data/luts.",
+  "ru": "Импортированные .cube хранятся в user_data/luts."
  },
  "开启使用 Small 模型；关闭使用原模型。每层独立选择，切换会重建 NR，画面可能有所不同。": {
   "ko": "켜면 Small, 끄면 Original 모델입니다. 바꾸면 NR을 다시 만듭니다.",

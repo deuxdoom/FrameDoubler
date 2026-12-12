@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="site.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FrameDoubler">
-<meta property="og:title" content="FrameDoubler 3.1.8 · Smoother console play">
+<meta property="og:title" content="FrameDoubler 3.2.0 · Smoother console play">
 <meta property="og:description" content="Real-time NVIDIA VFG and DLSS frame generation for capture-card console games, with CFR recording and file conversion.">
 <meta property="og:url" content="https://deuxdoom.github.io/FrameDoubler/">
 <meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
@@ -63,11 +63,11 @@
   <section class="hero">
     <div class="wrap hero-layout">
       <div class="hero-copy">
-        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.1.8" data-release-link>FrameDoubler <span data-version>3.1.8</span></a></p>
+        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.0" data-release-link>FrameDoubler <span data-version>3.2.0</span></a></p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
         <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.1.8/FrameDoubler_v318.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.0/FrameDoubler_v320.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
         <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
@@ -193,6 +193,11 @@
           <span class="tile-place" data-copy="placeExp">파일 변환</span>
           <span class="tile-copy"><strong data-copy="tileExpTitle">파일 변환과 파일 정보</strong><span data-copy="tileExpBody">캡처를 유지한 채 파일을 미리 보고, 코덱·해상도·트랙 정보를 확인합니다.</span></span>
         </button>
+        <button class="tile" type="button" data-tile="subs">
+          <span class="tile-media"><img src="img/ko-tile-subs.webp" alt="" loading="lazy"></span>
+          <span class="tile-place" data-copy="placeSub">설정 · 게임 자막 강화</span>
+          <span class="tile-copy"><strong data-copy="tileSubTitle">게임 자막 설정</strong><span data-copy="tileSubBody">GTA 6 자막이나 일반 게임 음성 모델을 설치하고 표시할 위치와 언어를 고릅니다.</span></span>
+        </button>
         <button class="tile" type="button" data-tile="rec">
           <span class="tile-media"><img src="img/ko-tile-rec.webp" alt="" loading="lazy"></span>
           <span class="tile-place" data-copy="placeSetRec">설정 · 녹화</span>
@@ -245,12 +250,17 @@
         </article>
         <article class="feature">
           <h3 data-copy="hudTitle">HUD와 조준점 보호</h3>
-          <p data-copy="hudBody">HUD 잠금과 선명 유지로 정보 표시를 보호합니다. 게임 프리셋, 자동 HUD 감지, 크로스헤어 유지도 지원합니다.</p>
+          <p data-copy="hudBody">게임 프리셋과 자동 HUD 감지를 사용하거나 사각형·타원을 최대 네 개 그려 보호하세요. 보호 영역은 프리셋에 저장되며, 자막은 겹치는 영역을 피합니다.</p>
         </article>
         <article class="feature">
           <h3 data-copy="qualityTitle">화질과 색상 조정</h3>
           <p data-copy="qualityBody">NR 화질 개선, AI 디블러·DLSS SR·RTX Video SR·NIS 초해상도, RTX Video HDR과 색 보정을 조합할 수 있습니다. HDR 영상은 전체 화면에서 Windows HDR이 자동으로 켜지도록 설정할 수 있습니다.</p>
         </article>
+      </div>
+      <div class="recording" id="captions">
+        <div><p class="section-label" data-copy="captionsLabel">게임 자막</p><h3 data-copy="captionsHeadline">플레이하면서 대사를 읽으세요.</h3></div>
+        <article><h4 data-copy="gtaTitle">GTA 6 한국어 자막</h4><p data-copy="gtaBody">팟캐스트, 가사, 주변 인물 대사와 경찰 무전을 일곱 구역에 나누거나 한곳에 모으세요. 곡이 인식되면 제목과 아티스트, 현재 가사가 함께 표시됩니다.</p></article>
+        <article><h4 data-copy="speechTitle">일반 게임 음성 자막</h4><p data-copy="speechBody">음성 모델을 설치하면 캡처 카드의 게임 음성을 PC에서 인식하고 번역합니다. 원문이나 번역을 고르거나 두 언어를 함께 볼 수 있습니다.</p></article>
       </div>
       <div class="recording" id="recording">
         <div><p class="section-label" data-copy="recTitle">녹화와 파일 변환</p><h3 data-copy="recHeadline">플레이한 순간을 파일로.</h3></div>
@@ -297,7 +307,8 @@
         <details><summary data-copy="q1">60fps 게임에도 쓸 수 있나요?</summary><p data-copy="a1">네. 60fps 콘텐츠에 2배 프레임 생성을 적용하면 120fps가 됩니다. 모니터에 맞게 적응형 배수를 켜거나 출력 프레임률을 제한할 수 있습니다.</p></details>
         <details><summary data-copy="q2">영상 처리 지연은 어디서 확인하나요?</summary><p data-copy="a2">프로 모드 프리뷰 아래 그래프에서 최근 12초의 PC 내부 지연을 확인할 수 있습니다. 그래프에 마우스를 올리면 최근값과 최고값이 보입니다. 지연은 GPU, 입력 해상도, 프레임 생성 품질과 적용한 효과에 따라 달라집니다.</p></details>
         <details><summary data-copy="q3">NVIDIA 런타임은 어떻게 설치하나요?</summary><p data-copy="a3">첫 실행 안내에서 설치를 진행하세요. 수동으로 설치하려면 다운로드한 ZIP을 FrameDoubler.exe가 있는 폴더에 푸세요.</p><a href="https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip" data-copy="runtime">NVIDIA 런타임</a></details>
-        <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 화면에 표시되는 결과를 고정 프레임률로 녹화합니다.</p></details>
+        <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 생성된 프레임을 포함해 고정 프레임률로 녹화합니다. 게임 자막도 저장하려면 설정 → 게임 자막 강화에서 녹화와 스크린샷에 자막을 포함하는 옵션을 켜세요.</p></details>
+        <details><summary data-copy="qGameSub">GTA 6 자막은 어떻게 켜나요?</summary><p data-copy="aGameSub">설정 → 게임 자막 강화 → GTA 6에서 자료를 설치한 뒤 프리뷰의 CC 버튼이나 Shift+F7을 누르세요. 라디오·팟캐스트, 가사, 주변 인물 대사와 경찰 무전을 한국어로 볼 수 있습니다. 다른 게임에서는 ‘모든 게임’에서 음성 모델을 따로 설치하고 음성 자막을 켜세요.</p></details>
         <details><summary data-copy="q5">FrameDoubler 2.x는 어디에서 받을 수 있나요?</summary><p><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v2.0.3" data-copy="a5">이전 버전 v2.0.3 릴리스 보기</a></p></details>
       </div>
     </div>
@@ -305,9 +316,9 @@
 
   <section class="download-section" id="download">
     <div class="wrap download-panel">
-      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.1.8" data-release-link>FrameDoubler <span data-version>3.1.8</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.0" data-release-link>FrameDoubler <span data-version>3.2.0</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
       <div class="download-actions">
-        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.1.8/FrameDoubler_v318.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.0/FrameDoubler_v320.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>
       </div>
     </div>
