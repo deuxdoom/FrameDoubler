@@ -1005,13 +1005,14 @@ VPage {
                 component BarButton: Item {
                     id: barBtn
                     property string glyph: ""
+                    property color glyphColor: barHover.hovered ? Theme.t1 : Theme.t2
                     property string tip: ""
                     signal tapped()
                     implicitWidth: 28; implicitHeight: 28
                     VIcon {
                         anchors.centerIn: parent
                         name: barBtn.glyph
-                        color: barHover.hovered ? Theme.t1 : Theme.t2
+                        color: barBtn.glyphColor
                     }
                     HoverHandler { id: barHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: barBtn.tapped() }
@@ -1019,10 +1020,32 @@ VPage {
                     ToolTip.text: barBtn.tip
                 }
                 BarButton {
+                    id: captionButton
                     objectName: "pro-game-subtitles"
+                    readonly property bool captionsOn: framedoubler.gameSub.enabled
                     visible: framedoubler.isCapture && framedoubler.gameSub.available
                     glyph: "cc"
-                    tip: (framedoubler.gameSub.enabled ? qsTr("게임 자막 끄기") : qsTr("게임 자막 켜기")) + " (Shift+F7)"
+                    glyphColor: captionsOn ? Theme.bgOuter : Theme.t2
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: qsTr("GTA 6 게임 자막")
+                    Accessible.checked: captionsOn
+                    Accessible.onPressAction: tapped()
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 24; height: 22; radius: 5
+                        z: -1
+                        visible: captionButton.captionsOn
+                        color: Theme.ok
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 20; height: 2; radius: 1
+                        rotation: 45
+                        antialiasing: true
+                        visible: !captionButton.captionsOn
+                        color: captionButton.glyphColor
+                    }
+                    tip: (captionsOn ? qsTr("게임 자막 끄기") : qsTr("게임 자막 켜기")) + " (Shift+F7)"
                     onTapped: framedoubler.gameSub.enabled = !framedoubler.gameSub.enabled
                     TapHandler {
                         acceptedButtons: Qt.RightButton
