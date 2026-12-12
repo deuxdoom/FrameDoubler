@@ -12,7 +12,7 @@ Item {
     property string captionStyle: "outline"
     property int backgroundOpacity: 50
     property int captionSize: 0
-    readonly property string captionFamily: framedoubler.captionFonts[framedoubler.preferences.captionFont || "pretendard"] || Theme.fontUi
+    readonly property string captionFamily: framedoubler.captionFonts[framedoubler.preferences.captionFont || "nanum"] || Theme.fontUi
     readonly property real bottomSpace: Zones.bottomSpace(framedoubler.preferences)
     readonly property var areas: Zones.layout(bottomSpace)
     property var supplementalLines: []

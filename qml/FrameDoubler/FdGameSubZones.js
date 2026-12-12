@@ -11,7 +11,7 @@ var zones = [
     { id: "bottomCenter", x: .250, y: .814, w: .500, h: .152 }
 ]
 
-var defaultBottomSpace = 20
+var defaultBottomSpace = 15
 
 function bottomSpace(prefs) {
     return Math.max(0, Math.min(25, prefs.captionBottomSpace ?? defaultBottomSpace)) / 100
@@ -33,7 +33,7 @@ function layout(space) {
 var channels = ["police", "radio", "npc", "music"]
 var keys = { police: "gameSubPoliceZone", radio: "gameSubRadioZone",
     npc: "gameSubNpcZone", music: "gameSubMusicZone" }
-var defaults = { police: "upperLeft", radio: "bottomCenter", npc: "bottomCenter", music: "middleRight" }
+var defaults = { police: "upperLeft", radio: "bottomCenter", npc: "middleLeft", music: "middleRight" }
 var legacyNpc = { top: "upperCenter", middle: "middleCenter", bottom: "bottomCenter" }
 
 function find(id, areas = zones) {
