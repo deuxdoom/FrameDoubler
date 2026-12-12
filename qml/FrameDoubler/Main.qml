@@ -26,10 +26,7 @@ Window {
     property string page: "pro"
     readonly property bool onboardingActive: onboarding.visible
     readonly property bool rebindingShortcut: settingsPage.capturingKey !== ""
-    // Every navigation goes through here: "专业" means the node page while the
-    // node configuration is active, so the dock never drops into the list UI.
-    function goPageTarget(p) { return p }
-    function goPage(p) { page = goPageTarget(p) }
+    function goPage(p) { page = p }
     // Test switches from the command line (main.cpp, G0.3); empty in normal use.
     readonly property var test: typeof vyTest !== "undefined" ? vyTest : ({})
     readonly property real testAspect: test.aspect !== undefined ? test.aspect : 0
@@ -458,7 +455,7 @@ Window {
         forcedTip: root.test.tip !== undefined ? root.test.tip : ""
         // In fullscreen only the picture is on screen: leave fullscreen first for another page.
         onRequestPage: p => {
-            if (root.fullscreen && root.goPageTarget(p) !== root.page) root.toggleFullscreen()
+            if (root.fullscreen && p !== root.page) root.toggleFullscreen()
             root.goPage(p)
         }
         onRequestMinimize: root.showMinimized()
@@ -889,8 +886,6 @@ Window {
         sequence: "Esc"
         enabled: root.fullscreen && !maskInput.moving && !dialogs.captureGuideOpen && dialogs.dialog !== "help"
         onActivated: {
-            // Visible editing operations own the first Escape. Hidden pages and
-            // the hidden playlist must never compete with fullscreen's shortcut.
             if (root.quickPanelShown && framedoubler.protectionDrawShape.length > 0)
                 framedoubler.beginProtectionDraw("")
             else root.toggleFullscreen()

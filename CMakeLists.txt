@@ -1004,7 +1004,6 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   target_link_libraries(framedoubler_update_checker PUBLIC Qt6::Core Qt6::Gui Qt6::Network PRIVATE framedoubler_base)
   add_library(framedoubler_qml_bridge STATIC src/ui/QmlExportQueueModel.cpp include/framedoubler/ui/QmlExportQueueModel.h src/ui/QmlPlayerBridge.cpp src/ui/ThumbnailProvider.cpp
     src/ui/FilePreview.cpp include/framedoubler/ui/FilePreview.h
-    src/ui/PlaylistModel.cpp include/framedoubler/ui/PlaylistModel.h
     src/ui/GameCover.cpp src/ui/GameCover.h
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
     src/ui/GameSubAssets.cpp src/ui/GameSubAssets.h
@@ -1065,12 +1064,6 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # expect from a desktop app. No QWidget UI is created.
   target_link_libraries(framedoubler_qml_bridge PUBLIC framedoubler_engine Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Network PRIVATE shell32 ole32 oleaut32 uuid uiautomationcore iphlpapi ws2_32 ${FFMPEG_LIBRARIES})
   target_link_libraries(framedoubler_qml_bridge PRIVATE Qt6::GuiPrivate)
-  add_executable(framedoubler_playlist_tests tests/unit/PlaylistModelTests.cpp src/ui/PlaylistModel.cpp include/framedoubler/ui/PlaylistModel.h)
-  set_target_properties(framedoubler_playlist_tests PROPERTIES AUTOMOC ON)
-  target_compile_features(framedoubler_playlist_tests PRIVATE cxx_std_20)
-  target_compile_options(framedoubler_playlist_tests PRIVATE /utf-8)
-  target_include_directories(framedoubler_playlist_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_link_libraries(framedoubler_playlist_tests PRIVATE Qt6::Core)
   find_package(Qt6 COMPONENTS Test)
   if(TARGET Qt6::Test)
     add_executable(framedoubler_audio_volume_bridge_tests tests/integration/AudioVolumeBridgeTests.cpp)

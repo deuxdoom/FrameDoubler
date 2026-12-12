@@ -181,81 +181,13 @@ QString QmlPlayerBridge::backendWarning() const {
 }
 
 // --- commands ---------------------------------------------------------------
-void QmlPlayerBridge::openFileDialog() {
-    framedoubler::log::info("qml-file", "openFileDialog entered");
-    const QString path = QFileDialog::getOpenFileName(
-        nullptr, tr("打开视频或图片"), QString(),
-        tr("媒体文件 (*.mp4 *.mkv *.mov *.avi *.webm *.ts *.m2ts *.jpg *.jpeg *.png *.bmp *.webp);;所有文件 (*)"));
-    framedoubler::log::info("qml-file", path.isEmpty() ? "openFileDialog cancelled" : "openFileDialog selected file");
-    if (!path.isEmpty()) openPath(path);
-}
 int QmlPlayerBridge::thumbnailGeneration() const { return impl_->thumbnailGeneration; }
 
-QObject* QmlPlayerBridge::playlist() const { return impl_->playlist; }
-void QmlPlayerBridge::showPlaylist() { emit playlistRequested(); }
-void QmlPlayerBridge::addPlaylistFilesDialog() {
-    const auto paths = QFileDialog::getOpenFileNames(nullptr, tr("添加文件到播放列表"), {},
-        tr("媒体文件 (*.mp4 *.mkv *.mov *.avi *.webm *.ts *.m2ts *.mts *.m4v *.wmv *.mpg *.mpeg *.vob *.flv *.ogv *.asf *.3gp *.jpg *.jpeg *.png *.bmp *.webp);;所有文件 (*)"));
-    if (!paths.isEmpty()) { impl_->playlist->addPaths(paths); emit playlistRequested(); }
-}
-void QmlPlayerBridge::addPlaylistFolderDialog() {
-    const auto path = QFileDialog::getExistingDirectory(nullptr, tr("导入文件夹到播放列表"));
-    if (!path.isEmpty()) { impl_->playlist->addPaths({path}); emit playlistRequested(); }
-}
-void QmlPlayerBridge::openDroppedUrls(const QList<QUrl>& urls) {
-    // A single file on the video retains drag-to-open. Folder/multi-file drops
-    // append to the playlist; dropping inside PlaylistWindow always appends.
-    if (urls.size() == 1) {
-        const QUrl url = urls.front();
-        if(!url.isLocalFile()){openUrl(url);return;}
-        if (url.isLocalFile() && !QFileInfo(url.toLocalFile()).isDir()) { openUrl(url); return; }
-    }
-    impl_->playlist->addUrls(urls);
-    emit playlistRequested();
-}
-void QmlPlayerBridge::tickPlaylist() {
-    const auto& s = impl_->snapshot;
-    using T = engine::TransportState;
-    if (!impl_->playlistSession) return;
-    if (!impl_->liveKind.isEmpty() || utf8Of(impl_->sourceLabel) != impl_->playlistPath) {
-        impl_->playlistSession = 0; impl_->playlist->setPlayback({}, {}); return;
-    }
-    if (s.sessionId != impl_->playlistSession) return; // Ignore old session snapshots after open.
-    if (s.capture) { impl_->playlistSession = 0; impl_->playlist->setPlayback({}, {}); return; }
-    QString state = QStringLiteral("stopped");
-    switch (s.transport) {
-    case T::Opening: state = QStringLiteral("opening"); break;
-    case T::Playing: state = s.image ? QStringLiteral("image") : QStringLiteral("playing"); break;
-    case T::Paused: state = QStringLiteral("paused"); break;
-    case T::Ended: state = QStringLiteral("ended"); break;
-    case T::Failed: state = QStringLiteral("failed"); break;
-    default: break;
-    }
-    impl_->playlist->setPlayback(impl_->playlistPath, state);
-    if (s.transport != T::Ended || s.failed || s.image || impl_->openingSource ||
-        impl_->playlistCompletedSession == s.sessionId) return;
-    impl_->playlistCompletedSession = s.sessionId;
-    // Wait for this GUI tick to finish, then recheck the engine session. A stop,
-    // new file, or live source selected in between must cancel auto-advance.
-    QTimer::singleShot(0, this, [this, session = s.sessionId] {
-        const auto latest = impl_->engine.snapshot();
-        if (impl_->playlistSession == session && latest.sessionId == session &&
-            latest.transport == T::Ended && !latest.failed && !latest.image && impl_->liveKind.isEmpty())
-            impl_->playlist->advanceAfterEnd();
-    });
-}
-
 void QmlPlayerBridge::openPath(const QString& path) {
-    if (path.isEmpty() || media::networkMediaInput(wideOf(path))) return;
+    if (path.isEmpty() || media::networkMediaInput(wideOf(path)) || !QFileInfo(path).isFile()) return;
     endExclusionMove(false);
     impl_->exclusionSelected=-1;
     flushHdrMemory();impl_->hdrTitleApplied.clear();
-    if (QFileInfo(path).isDir()) {
-        impl_->playlist->addPaths({path}); emit playlistRequested(); return;
-    }
-    if (PlaylistModel::supported(path) && !impl_->playlist->containsPath(path)) impl_->playlist->addPaths({path});
-    impl_->playlistPath = path;
-    impl_->playlist->setPlayback(path, QStringLiteral("opening"));
     rememberPosition(true);
     impl_->exportQueue.setSelectedId(0);
     ++impl_->liveOpenGen; impl_->pendingLiveText.clear();   // a waiting live open is dropped
@@ -294,7 +226,6 @@ void QmlPlayerBridge::openPath(const QString& path) {
     options.network.corrupt=media::corruptPolicyFromId(impl_->prefString("networkCorrupt").toStdString());
     impl_->engine.open(impl_->videoWindow, wide, options);
     impl_->openingSessionId = impl_->engine.snapshot().sessionId;
-    impl_->playlistSession = impl_->openingSessionId;
     impl_->resumeSession = 0;
     if ((impl_->prefBool("rememberPosition", true)||impl_->prefBool("autoResume",false))) {
         const auto saved = impl_->prefs.value("positions").toMap().value(path).toMap();
@@ -321,8 +252,6 @@ void QmlPlayerBridge::togglePlayPause() {
 }
 void QmlPlayerBridge::stopPlayback() {
     flushHdrMemory();
-    impl_->playlistSession = 0;
-    impl_->playlist->setPlayback(impl_->playlistPath, QStringLiteral("stopped"));
     rememberPosition(true);
     ++impl_->liveOpenGen; impl_->pendingLiveText.clear();
     impl_->openingSource = false;
@@ -335,15 +264,6 @@ void QmlPlayerBridge::seekTo(double seconds) {
 }
 void QmlPlayerBridge::seekBy(double seconds) {
     seekTo(std::max(0.0, impl_->snapshot.position + seconds));
-}
-void QmlPlayerBridge::openUrl(const QUrl& url) {
-    if (!url.isLocalFile()) {
-        emit notice(tr("只能打开本地文件"), true);
-        return;
-    }
-    // Opened inside the drop, as AppShell's WM_DROPFILES does.
-    framedoubler::log::info("ui-drop", url.toLocalFile().toStdString());
-    openPath(QDir::toNativeSeparators(url.toLocalFile()));
 }
 void QmlPlayerBridge::logUi(const QString& channel, const QString& text) {
     const std::string c = channel.toStdString();

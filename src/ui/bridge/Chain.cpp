@@ -861,20 +861,6 @@ bool QmlPlayerBridge::setAllNrEnabled(bool enabled) {
     return true;
 }
 
-QVariantMap QmlPlayerBridge::nodeAnchors() const { return impl_->anchors; }
-bool QmlPlayerBridge::setNodeAnchor(const QString& key, double x, double y) {
-    if ((key != QLatin1String("input") && key != QLatin1String("flow") && key != QLatin1String("output")) ||
-        !std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 1000000 || std::abs(y) > 1000000) return false;
-    impl_->anchors[key] = QVariantMap{{"x", x}, {"y", y}};
-    if (!impl_->anchorsFile.empty()) {
-        QFile file(QString::fromStdWString(impl_->anchorsFile.wstring()));
-        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            file.write(QJsonDocument(QJsonObject::fromVariantMap(impl_->anchors)).toJson(QJsonDocument::Compact));
-        else framedoubler::log::warn("ui-node", "node anchor positions not saved");
-    }
-    emit nodeAnchorsChanged();
-    return true;
-}
 bool QmlPlayerBridge::setEffectPosition(int index, double x, double y) {
     auto& c = impl_->chain;
     if (index < 0 || uint32_t(index) >= c.nodeCount || !std::isfinite(x) || !std::isfinite(y) ||

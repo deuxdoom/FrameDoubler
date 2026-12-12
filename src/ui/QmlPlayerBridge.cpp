@@ -317,16 +317,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     updates_ = checker;
     checker->appUpdate()->setWorkPendingCheck([this] { return exitWorkPending(); });
     connect(checker, &UpdateChecker::notice, this, &QmlPlayerBridge::notice);
-    impl_->playlist = new PlaylistModel(utf8Of((impl_->dataDir / L"playlist.v1.json").wstring()), this);
-    connect(impl_->playlist, &PlaylistModel::playRequested, this, [this](const QString& path) {
-        openPath(path);
-        // Explicit playlist selection starts at the beginning; opening from
-        // recent files retains the existing resume-position preference.
-        impl_->resumeSession = 0;
-    });
-    connect(impl_->playlist, &PlaylistModel::error, this, [this](const QString& text) {
-        framedoubler::log::warn("playlist", text.toStdString()); emit notice(text, true);
-    });
     // The compute GPU decides which effects exist, so it is settled before
     // anything below samples the capabilities or restores the saved chain.
     impl_->loadPrefs();
@@ -920,7 +910,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         if (impl_->exportQueue.queue().needsTick()) pollExport();
         if (impl_->exiting && !exitWorkPending()) finishApplicationExit();
         applyPlayPriority();
-        tickPlaylist();
     });
     impl_->timer->start(16);
     startGpuSampler();

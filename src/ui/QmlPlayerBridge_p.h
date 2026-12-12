@@ -22,7 +22,6 @@
 #include "framedoubler/engine/FrameGenerationSelection.h"
 #include "framedoubler/ui/QmlExportQueueModel.h"
 #include "framedoubler/ui/FilePreview.h"
-#include "framedoubler/ui/PlaylistModel.h"
 #include "framedoubler/ui/UpdateChecker.h"
 #include "framedoubler/ui/UiLanguage.h"
 #include "framedoubler/ui/AutoWindowsHdr.h"
@@ -345,15 +344,8 @@ struct QmlPlayerBridge::Impl {
     ExitAction exitAction = ExitAction::None;
     bool exiting = false;
 
-    // Canvas positions of the fixed input / optical-flow / output boxes. They are
-    // editor furniture, not chain nodes, so they live beside the preferences.
-    std::filesystem::path anchorsFile;
-    QVariantMap anchors;
     // Where the user's own files live (the facade resolves the same default).
     std::filesystem::path dataDir;
-    PlaylistModel* playlist = nullptr;
-    QString playlistPath;
-    uint64_t playlistSession = 0, playlistCompletedSession = 0;
     QVariantMap prefs;
     // FrameDoubler (todo P3-2): the HUD detection's last frame, saved once per run for the box editor.
     QString hudPreviewPath;
@@ -769,11 +761,6 @@ struct QmlPlayerBridge::Impl {
     Impl(engine::EngineController& e, std::filesystem::path dataDirectory)
         : engine(e), facade(e, dataDirectory),
           dataDir(dataDirectory.empty() ? runtime::userDataDirectory() : dataDirectory) {
-        if (!dataDirectory.empty()) anchorsFile = dataDirectory / L"node-anchors.json";
-        if (!anchorsFile.empty()) {
-            QFile file(QString::fromStdWString(anchorsFile.wstring()));
-            if (file.open(QIODevice::ReadOnly)) anchors = QJsonDocument::fromJson(file.readAll()).object().toVariantMap();
-        }
         // Same high-performance DXGI ordering as the engine. This only seeds a
         // fresh session; loading saved settings below preserves manual choices.
         gfx::ComPtr<IDXGIFactory6> factory;

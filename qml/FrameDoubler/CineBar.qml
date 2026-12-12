@@ -20,7 +20,6 @@ Rectangle {
     // Windowed 极简: a drag on the pill's empty space moves the window, like a title bar.
     signal requestMove()
     signal requestHide()
-    signal requestPlaylist()
     // Set on the fullscreen bar: shows the lock button.
     property bool fullscreen: false
     // Set by FullscreenBar so upward menus stop above the playback pill.
@@ -67,7 +66,7 @@ Rectangle {
         anchors.rightMargin: 16
         spacing: 12
 
-        // --- left: artwork, title and playlist -----------------------
+        // --- left: artwork and title -----------------------
         RowLayout {
             Layout.preferredWidth: 230; Layout.minimumWidth: 112; Layout.maximumWidth: 230
             Layout.fillHeight: true
@@ -130,13 +129,6 @@ Rectangle {
                     font.pixelSize: 11
                     elide: Text.ElideRight
                 }
-            }
-            VButton {
-                objectName: "cine-playlist"
-                visible: false  // FrameDoubler: no playlist (P1)
-                icon: true; iconName: "list"; tip: qsTr("播放列表")
-                implicitWidth: 32; implicitHeight: 32
-                onClicked: bar.requestPlaylist()
             }
         }
 

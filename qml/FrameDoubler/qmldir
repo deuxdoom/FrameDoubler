@@ -1,7 +1,6 @@
 module FrameDoubler
 CaptureLegacyPicker 1.0 CaptureLegacyPicker.qml
 FullscreenTimingPanel 1.0 FullscreenTimingPanel.qml
-UpdateBanner 1.0 UpdateBanner.qml
 PlaybackRateButton 1.0 PlaybackRateButton.qml
 PlaybackRateDialog 1.0 PlaybackRateDialog.qml
 singleton Theme 1.0 Theme.qml
@@ -14,7 +13,6 @@ DialogHost 1.0 DialogHost.qml
 VBackdrop 1.0 VBackdrop.qml
 VAccentFill 1.0 VAccentFill.qml
 VButton 1.0 VButton.qml
-VCard 1.0 VCard.qml
 VDot 1.0 VDot.qml
 VEyebrow 1.0 VEyebrow.qml
 VGroup 1.0 VGroup.qml

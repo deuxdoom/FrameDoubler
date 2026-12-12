@@ -65,7 +65,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantList stageTimings READ stageTimings NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantList cpuTimings READ cpuTimings NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantMap nodeTimings READ nodeTimings NOTIFY snapshotChanged)
-    Q_PROPERTY(QVariantMap nodeAnchors READ nodeAnchors NOTIFY nodeAnchorsChanged)
     Q_PROPERTY(double stageBudgetMs READ stageBudgetMs NOTIFY snapshotChanged)
     // Existing measured enhancement-interval P95, NOT full-chain latency.
     Q_PROPERTY(double chainTotalMs READ chainTotalMs NOTIFY snapshotChanged)
@@ -570,7 +569,6 @@ class QmlPlayerBridge : public QObject {
 
     // --- dialogs the UI opens ----------------------------------------------
     Q_PROPERTY(QVariantList recentFiles READ recentFiles NOTIFY recentFilesChanged)
-    Q_PROPERTY(QObject* playlist READ playlist CONSTANT)
     Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
     // The name of the preset currently in effect, or "自定义" when the
     // settings no longer match any stored preset. Derived, never guessed.
@@ -650,11 +648,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantList colourLooks READ colourLooks NOTIFY colourLibraryChanged)
 
 public:
-    QObject* playlist() const;
-    Q_INVOKABLE void showPlaylist();
-    Q_INVOKABLE void addPlaylistFilesDialog();
-    Q_INVOKABLE void addPlaylistFolderDialog();
-    Q_INVOKABLE void openDroppedUrls(const QList<QUrl>& urls);
     QVariantMap effectCapabilities() const;
     QVariantList nrRuntimeChoices() const;
     QVariantList srBackendChoices() const;
@@ -681,8 +674,6 @@ public:
     QVariantList stageTimings() const;
     QVariantList cpuTimings() const;
     QVariantMap nodeTimings() const;
-    QVariantMap nodeAnchors() const;
-    Q_INVOKABLE bool setNodeAnchor(const QString& key, double x, double y);
     Q_INVOKABLE QVariantMap colourStateAt(int index) const;
     double stageBudgetMs() const;
     double chainTotalMs() const;
@@ -1360,15 +1351,9 @@ public:
     // --- commands exposed to QML -------------------------------------------
     // Every one returns immediately; none touches the GPU or waits for the
     // engine.
-    Q_INVOKABLE void openFileDialog();
-    // Custom (Chrome bridge): pull the player window to the foreground. The
-    // browser extension calls this before every /play so a click always shows
-    // the picture, even when FrameDoubler was behind the browser.
-    Q_INVOKABLE void openPath(const QString& path);
     Q_INVOKABLE void openCaptureDialog();
     // Reopens the last capture session with the same device and format.
     Q_INVOKABLE void resumeCaptureSession();
-    Q_INVOKABLE void openPs5Dialog();
     Q_INVOKABLE void openAudioDialog();
     Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void stopPlayback();
@@ -1377,8 +1362,6 @@ public:
     // V held down: the engine shows the unprocessed frame until release
     // (AppShell holdOriginal -> engine.comparison(1, false)).
     Q_INVOKABLE void holdOriginal(bool held);
-    // A dropped file (AppShell WM_DROPFILES): a local file URL goes to openPath.
-    Q_INVOKABLE void openUrl(const QUrl& url);
     // UI events the shell logs (fullscreen, lock) under the given channel.
     Q_INVOKABLE void logUi(const QString& channel, const QString& text);
     // Limits a window's pointer input to a rectangle (QWindow::setMask); the
@@ -1525,8 +1508,6 @@ public:
 signals:
     void mediaOpenRequested(); // Synchronous intent, before opening or waiting for success.
 
-    void playlistRequested();
-    void nodeAnchorsChanged();
     void audioDevicesChanged();
     void preferencesChanged();
     void recordingChanged();
@@ -1643,7 +1624,7 @@ private:
     void pollScreenshot();
     void tickCapture();
     void tickCaptureAudioProbe();
-    void tickPlaylist();
+    void openPath(const QString& path);
     void queryCapture(int kind, std::wstring device);
     // Opens a device/stream URI (capture, screen) the way openPath opens a file.
     void openSourceUri(const std::wstring& uri, const std::wstring& label);
