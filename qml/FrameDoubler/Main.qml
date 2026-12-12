@@ -215,12 +215,11 @@ Window {
 
     Loader {
         id: gameSubLayer
-        active: framedoubler.isCapture && videoHost.width > 0 && videoHost.height > 0
+        active: framedoubler.isCapture && framedoubler.gameSub.enabled && videoHost.width > 0 && videoHost.height > 0
         x: videoHost.x; y: videoHost.y
         width: videoHost.width; height: videoHost.height
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.gameSub
-            visible: controller.enabled
             displayMode: framedoubler.preferences.gameSubDisplay || "translated"
             captionPosition: framedoubler.preferences.gameSubGroupedPosition ?? framedoubler.preferences.gameSubPosition ?? "middle"
             captionLayout: framedoubler.preferences.gameSubLayout || "channels"
@@ -233,13 +232,13 @@ Window {
     }
     Loader {
         id: speechCaptionLayer
-        active: framedoubler.isCapture && videoHost.width > 0 && videoHost.height > 0
+        active: framedoubler.isCapture && framedoubler.liveGameCaptions.enabled && videoHost.width > 0 && videoHost.height > 0
         x: videoHost.x; y: videoHost.y
         width: videoHost.width; height: videoHost.height
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.liveGameCaptions
             gameSub: false
-            visible: controller.enabled && !(gameSubLayer.item && gameSubLayer.item.visible &&
+            visible: !(gameSubLayer.item && gameSubLayer.item.visible &&
                 (gameSubLayer.item.hasCentralSpeech || (gameSubLayer.item.grouped && gameSubLayer.item.hasContent)))
             displayMode: framedoubler.preferences.gameSpeechDisplay || "translated"
             captionPosition: framedoubler.preferences.gameSpeechPosition || "bottom"

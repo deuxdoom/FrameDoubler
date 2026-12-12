@@ -5011,5 +5011,22 @@
     "ar": "عتامة خلفية الترجمة",
     "pl": "Krycie tła napisów",
     "ru": "Непрозрачность фона субтитров"
+  },
+  "한국어": {
+    "en": "Korean",
+    "ko": "한국어",
+    "zh-CN": "韩语",
+    "zh-TW": "韓文",
+    "ja": "韓国語",
+    "nl": "Koreaans",
+    "de": "Koreanisch",
+    "es": "Coreano",
+    "fr": "Coréen",
+    "it": "Coreano",
+    "pt-BR": "Coreano",
+    "tr": "Korece",
+    "ar": "الكورية",
+    "pl": "Koreański",
+    "ru": "Корейский"
   }
 }

@@ -105,7 +105,7 @@ GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
         if (!error.isEmpty()) log::warn("gamesub", "subtitle worker stderr: " + error.toStdString());
     });
     connect(&worker_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart && enabled_ && !stopping_)
+        if (error == QProcess::FailedToStart && !std::exchange(stopping_, false) && enabled_)
             fail(tr("게임 자막 프로세스를 시작하지 못했습니다."));
     });
     connect(&worker_, &QProcess::finished, this, [this] {
@@ -119,7 +119,7 @@ GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
         if (enabled_) {
             if (!available()) setEnabled(false);
             else if (worker_.state() != QProcess::NotRunning) stop();
-            else timer_.start();
+            else if (capturing_) timer_.start();
         }
         emit stateChanged();
     });
@@ -143,8 +143,8 @@ void GameSubController::setEnabled(bool value) {
     if (enabled_ == value || (value && !available())) return;
     enabled_ = value;
     status_.clear();
-    if (value) timer_.start();
-    else stop();
+    if (!value) stop();
+    else if (capturing_) timer_.start();
     emit stateChanged();
 }
 
@@ -155,6 +155,7 @@ void GameSubController::setCapture(bool running, uint64_t session) {
     tap_.reset();
     cursor_ = block_.samples.size();
     resetAudio();
+    if (running && enabled_) timer_.start();
 }
 
 void GameSubController::setOffsetMs(int offset) {
@@ -234,12 +235,14 @@ void GameSubController::stop() {
     resetAudio();
     ready_ = false;
     if (worker_.state() == QProcess::NotRunning) {
+        timer_.stop();
         manifest_.reset();
         legacyMusicIndex_.reset();
         return;
     }
     if (stopping_) return;
     stopping_ = true;
+    timer_.start();
     stopUs_ = sink::recordingClockUs();
     if (worker_.state() == QProcess::Running) {
         worker_.write(subtitleWorker::frame(FrameType::Quit, epoch_, 0));
@@ -428,6 +431,7 @@ void GameSubController::tick() {
     if (!enabled_) { timer_.stop(); return; }
     if (worker_.state() == QProcess::NotRunning) {
         if (capturing_) start();
+        else timer_.stop();
         return;
     }
     if (!ready_) {
@@ -441,6 +445,7 @@ void GameSubController::tick() {
 
     if (!capturing_) {
         if (pendingReset_ && send(FrameType::Reset)) pendingReset_ = false;
+        if (!stopping_ && !inFlight_ && !pendingReset_) timer_.stop();
         return;
     }
     if (traceRecognition() && now >= nextAudioTraceUs_) {

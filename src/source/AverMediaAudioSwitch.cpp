@@ -483,24 +483,6 @@ std::vector<AverMediaUsbFunction> AverMediaAudioSwitch::findUsbFunctions(std::ws
         // display-name shape anyway, because it only needs vid_/pid_ from here
         // and re-enumerates the device tree itself afterwards.
         function.interfacePath = syntheticInterfacePath(instance);
-        // First interface of this function is enough: the vendor component
-        // re-enumerates the device tree itself once it has vid/pid, and it only
-        // needs one path that carries them.
-        for (DWORD interfaceIndex = 0;; ++interfaceIndex) {
-            SP_DEVICE_INTERFACE_DATA interfaceData{};
-            interfaceData.cbSize = sizeof(interfaceData);
-            if (!SetupDiEnumDeviceInterfaces(set, &info, nullptr, interfaceIndex, &interfaceData)) break;
-            DWORD required = 0;
-            SetupDiGetDeviceInterfaceDetailW(set, &interfaceData, nullptr, 0, &required, nullptr);
-            if (required == 0) continue;
-            std::vector<BYTE> buffer(required);
-            auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
-            detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-            if (SetupDiGetDeviceInterfaceDetailW(set, &interfaceData, detail, required, nullptr, nullptr)) {
-                function.interfacePath = detail->DevicePath;
-                break;
-            }
-        }
         result.push_back(std::move(function));
     }
     SetupDiDestroyDeviceInfoList(set);

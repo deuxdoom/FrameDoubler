@@ -117,6 +117,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
         const auto drawText=[&](QString text,const QFont& font,int maxLines,QColor color=Qt::white){
             if(text.isEmpty())return;
             if(maxLines==1)text=QFontMetrics(font).elidedText(text,Qt::ElideRight,int(textWidth));
+            text.replace(u'\n', QChar::LineSeparator);
             QTextLayout layout(text,font);
             QTextOption option(centered?Qt::AlignHCenter:rightAligned?Qt::AlignRight:Qt::AlignLeft);
             option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);

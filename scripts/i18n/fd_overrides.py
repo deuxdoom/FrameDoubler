@@ -837,7 +837,16 @@ def main():
         row["ko"], row["en"] = ko, en
         row.update(others)
     for key, translations in translated.items():
-        index[(key, "")].update(translations)
+        row = index.get((key, ""))
+        if row is None:
+            escaped = json.dumps(key, ensure_ascii=False)[1:-1]
+            if key not in source and escaped not in source:
+                continue
+            row = {"zh": key, "src": "FrameDoubler"}
+            out.append(row)
+            index[(key, "")] = row
+            added += 1
+        row.update(translations)
     doc["entries"] = [{k: row[k] for k in KEEP if k in row} for row in out]
     CATALOG.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{len(out)} entries, {changed} overridden, {added} added, {len(entries) + added - len(out)} removed")

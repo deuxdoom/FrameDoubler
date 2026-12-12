@@ -24,9 +24,15 @@ uint byteAt(uint y, uint index) {
     const float4 t = packedBytes[uint2(index >> 2, y)];
     return uint(round(saturate(t[index & 3]) * 255.0));
 }
-uint wordAt(uint y,uint index){
-    const uint base=index*4;
-    return byteAt(y,base)|(byteAt(y,base+1)<<8)|(byteAt(y,base+2)<<16)|(byteAt(y,base+3)<<24);
+uint wordAt(uint y, uint index) {
+    const uint4 bytes = uint4(round(saturate(packedBytes[uint2(index, y)]) * 255.0));
+    return bytes.x | (bytes.y << 8) | (bytes.z << 16) | (bytes.w << 24);
+}
+uint v210Component(uint y, uint component) {
+    return (wordAt(y, component / 3) >> ((component % 3) * 10)) & 1023;
+}
+float2 v210Chroma(uint y, uint pair) {
+    return float2(v210Component(y, pair * 4), v210Component(y, pair * 4 + 2));
 }
 [numthreads(16,16,1)]
 void main(uint3 p : SV_DispatchThreadID) {
@@ -54,12 +60,13 @@ void main(uint3 p : SV_DispatchThreadID) {
     rgb = saturate(rgb);
 #else
     if (packing == 6) {
-        const uint base=(p.x/6)*4,i=p.x%6;
-        const uint a=wordAt(p.y,base),b=wordAt(p.y,base+1),c=wordAt(p.y,base+2),d=wordAt(p.y,base+3);
-        const uint ys[6]={(a>>10)&1023,b&1023,(b>>20)&1023,(c>>10)&1023,d&1023,(d>>20)&1023};
-        const uint us[3]={a&1023,(b>>10)&1023,(c>>20)&1023},vs[3]={(a>>20)&1023,c&1023,(d>>10)&1023};
-        float y=float(ys[i])/1023.0;float2 uv=(float2(us[i/2],vs[i/2])-512.0)/1023.0;
-        if(limited>0.5){y=(float(ys[i])-64.0)/876.0;uv=(float2(us[i/2],vs[i/2])-512.0)/896.0;}
+        const float luma = v210Component(p.y, p.x * 2 + 1);
+        float2 cbcr = v210Chroma(p.y, p.x / 2);
+        const float weight = chromaLocation ? Chroma422Weight(p.x, chromaLocation) : 0.0;
+        if (weight > 0)
+            cbcr = lerp(cbcr, v210Chroma(p.y, Chroma422Neighbor(p.x, width)), weight);
+        const float y = limited > 0.5 ? (luma - 64.0) / 876.0 : luma / 1023.0;
+        const float2 uv = (cbcr - 512.0) / (limited > 0.5 ? 896.0 : 1023.0);
         rgb=matrix709>1.5?float3(y+1.4746*uv.y,y-.164553*uv.x-.571353*uv.y,y+1.8814*uv.x)
             :matrix709>.5?float3(y+1.5748*uv.y,y-.187324*uv.x-.468124*uv.y,y+1.8556*uv.x)
             :float3(y+1.402*uv.y,y-.344136*uv.x-.714136*uv.y,y+1.772*uv.x);

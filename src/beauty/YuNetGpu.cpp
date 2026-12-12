@@ -1,4 +1,5 @@
 #include "framedoubler/beauty/YuNetGpu.h"
+#include "../gfx/FenceEventWait.h"
 
 #include <algorithm>
 #include <cmath>
@@ -411,11 +412,9 @@ struct YuNetGpu::Impl {
         qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
         ComPtr<ID3D12CommandAllocator> allocator;
         ComPtr<ID3D12GraphicsCommandList> list;
-        ComPtr<ID3D12Fence> fence;
         if (FAILED(device->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue))) ||
             FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) ||
-            FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list))) ||
-            FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) { error = "weight upload queue creation failed"; return false; }
+            FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)))) { error = "weight upload queue creation failed"; return false; }
         list->CopyBufferRegion(weightBuffer.Get(), 0, upload.Get(), 0, bytes);
         D3D12_RESOURCE_BARRIER barrier{};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -424,21 +423,18 @@ struct YuNetGpu::Impl {
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         list->ResourceBarrier(1, &barrier);
-        list->Close();
+        if (FAILED(list->Close())) { error = "weight upload command list failed"; return false; }
         ID3D12CommandList* lists[] = {list.Get()};
         queue->ExecuteCommandLists(1, lists);
-        HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        queue->Signal(fence.Get(), 1);
-        fence->SetEventOnCompletion(1, event);
-        WaitForSingleObject(event, 10000);
-        CloseHandle(event);
-        if (fence->GetCompletedValue() < 1) { error = "weight upload timed out"; return false; }
+        if (!gfx::detail::drainForRelease(device, queue.Get(), 10000)) { error = "weight upload failed"; return false; }
 
         candidateBytes = 16 + uint64_t(cfg.candidateCapacity) * 64;
         zeroUpload = createBuffer(device, 16, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
         if (!zeroUpload) { error = "zero buffer allocation failed"; return false; }
         void* zero = nullptr;
-        if (SUCCEEDED(zeroUpload->Map(0, nullptr, &zero))) { std::memset(zero, 0, 16); zeroUpload->Unmap(0, nullptr); }
+        if (FAILED(zeroUpload->Map(0, nullptr, &zero))) { error = "zero buffer map failed"; return false; }
+        std::memset(zero, 0, 16);
+        zeroUpload->Unmap(0, nullptr);
         for (uint32_t s = 0; s < cfg.ringSlots; ++s) {
             candidates.push_back(createBuffer(device, candidateBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
             readbacks.push_back(createBuffer(device, candidateBytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST));

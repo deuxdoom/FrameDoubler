@@ -207,7 +207,7 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
     for (const auto& path : {cachePath(root_), bundled}) {
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly) || file.size() > catalogLimit) continue;
-        if (auto catalog = parseCatalog(file.readAll(), catalogUrl_)) {
+        if (auto catalog = parseCatalog(file.readAll(), catalogUrl_); catalog && completeCatalog(*catalog)) {
             catalog_ = std::move(*catalog);
             break;
         }

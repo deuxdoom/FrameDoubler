@@ -49,7 +49,14 @@ $pct.Location = New-Object Drawing.Point(366, 70); $pct.Size = New-Object Drawin
 $form.Controls.AddRange(@($label, $track, $pct))
 $form.Show(); [Windows.Forms.Application]::DoEvents()
 function Step([string]$text, [int]$p) { $label.Text = $text; $bar.Width = [int](340 * [Math]::Min(100, $p) / 100); $pct.Text = "$p%"; [Windows.Forms.Application]::DoEvents() }
-function Retry([scriptblock]$b) { for ($i = 0; $i -lt 40; $i++) { try { & $b; return $true } catch { Start-Sleep -Milliseconds 250 } }; return $false }
+function Retry([scriptblock]$b) {
+    $ErrorActionPreference = 'Stop'
+    for ($i = 0; $i -lt 40; $i++) {
+        try { & $b | Out-Null; return $true } catch { Start-Sleep -Milliseconds 250 }
+    }
+    Write-Log "update: operation failed: $b"
+    return $false
+}
 function Finish([string]$text, [int]$p, [int]$wait) { Step $text $p; Start-Sleep -Seconds $wait; $form.Close() }
 Get-ChildItem Env: | Where-Object { $_.Name -like 'FRAMEDOUBLER_TEST_*' } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
 $exe = Join-Path $Target 'FrameDoubler.exe'
@@ -63,8 +70,9 @@ $keep = @('runtime', 'runtime_local', 'user_data', '.fd-update-backup')
 $keepLib = @('gamesub', 'live-asr', 'live-translation')
 $names = @(@(Get-ChildItem -LiteralPath $Source -Force | Where-Object { $keep -notcontains $_.Name } | ForEach-Object { $_.Name }) + @('FrameDoubler.exe', 'lib', 'qt', 'shaders', 'licenses') | Select-Object -Unique)
 $backup = Join-Path $Target '.fd-update-backup'
-if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }
-New-Item -ItemType Directory -Force -Path $backup | Out-Null
+if (Test-Path -LiteralPath $backup) { $backup += '-' + [guid]::NewGuid().ToString('N') }
+try { New-Item -ItemType Directory -Path $backup -ErrorAction Stop | Out-Null }
+catch { Write-Log "update: cannot create backup at $backup"; Finish $t[8] 0 5; exit 1 }
 $moved = @(); $restoredLib = @(); $copying = $false
 function Restore() {
     Write-Log 'update: rolling back'
@@ -73,12 +81,27 @@ function Restore() {
         $oldPath = Join-Path $backup "lib\$n"
         if (-not (Retry { Move-Item -LiteralPath $path -Destination $oldPath })) {
             Write-Log "update: retained both copies because lib\$n could not move back"
-            Finish $t[6] 0 5; exit 1
+            Finish $t[8] 0 5; exit 1
         }
     }
-    if ($copying) { foreach ($n in $names) { $p = Join-Path $Target $n; if (Test-Path -LiteralPath $p) { Retry { Remove-Item -LiteralPath $p -Recurse -Force } | Out-Null } } }
-    foreach ($n in $moved) { Retry { Move-Item -LiteralPath (Join-Path $backup $n) -Destination (Join-Path $Target $n) } | Out-Null }
-    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+    $restored = $true
+    foreach ($n in $names) {
+        $path = Join-Path $Target $n
+        if ($copying -and (Test-Path -LiteralPath $path) -and
+            -not (Retry { Remove-Item -LiteralPath $path -Recurse -Force })) {
+            $restored = $false
+            continue
+        }
+        if ($moved -contains $n -and ((Test-Path -LiteralPath $path) -or
+            -not (Retry { Move-Item -LiteralPath (Join-Path $backup $n) -Destination $path }))) {
+            $restored = $false
+        }
+    }
+    if (-not $restored) {
+        Write-Log "update: incomplete rollback, retained previous files at $backup"
+        Finish $t[8] 0 5; exit 1
+    }
+    [IO.Directory]::Delete($backup)
     $env:FRAMEDOUBLER_UPDATE_RESULT = 'rolled-back'
     if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -WorkingDirectory $Target }
     Write-Log 'update: previous version restored'
@@ -116,10 +139,12 @@ foreach ($n in $keepLib) {
 }
 # The new version confirms its start by writing the ready file (FdAppUpdate::confirmStarted); otherwise roll back.
 Step $t[4] 90
-if (Test-Path -LiteralPath $Ready) { Remove-Item -LiteralPath $Ready -Force }
+if ((Test-Path -LiteralPath $Ready) -and -not (Retry { Remove-Item -LiteralPath $Ready -Force })) { Restore }
 $env:FRAMEDOUBLER_UPDATE_READY = $Ready
-$new = Start-Process -FilePath $exe -WorkingDirectory $Target -PassThru
-Remove-Item Env:FRAMEDOUBLER_UPDATE_READY
+try { $new = Start-Process -FilePath $exe -WorkingDirectory $Target -PassThru -ErrorAction Stop }
+catch { Write-Log "update: launch failed: $_" }
+finally { Remove-Item Env:FRAMEDOUBLER_UPDATE_READY }
+if (-not $new) { Restore }
 $end = (Get-Date).AddSeconds(60)
 while (-not (Test-Path -LiteralPath $Ready)) {
     if ($new.HasExited -or (Get-Date) -gt $end) {
@@ -371,7 +396,8 @@ bool FdAppUpdate::launchHelper(const QString& packageRoot) {
     // The helper window's lines, in the interface language: title|waiting|backup|copy|start|done|rolled back|still running.
     const QStringList texts{tr("FrameDoubler 업데이트"), tr("FrameDoubler가 닫히기를 기다리는 중…"), tr("이전 파일을 백업하는 중…"),
         tr("새 파일로 바꾸는 중…"), tr("새 버전을 시작하는 중…"), tr("업데이트를 마쳤습니다"),
-        tr("업데이트를 마치지 못해 이전 버전으로 되돌렸습니다"), tr("FrameDoubler가 닫히지 않아 업데이트하지 않았습니다")};
+        tr("업데이트를 마치지 못해 이전 버전으로 되돌렸습니다"), tr("FrameDoubler가 닫히지 않아 업데이트하지 않았습니다"),
+        tr("업데이트를 설치하지 못했습니다")};
     const QStringList arguments{
         QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
         QStringLiteral("-WindowStyle"), QStringLiteral("Hidden"), QStringLiteral("-File"), QDir::toNativeSeparators(script.fileName()),

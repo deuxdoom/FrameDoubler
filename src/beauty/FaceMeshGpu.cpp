@@ -1,4 +1,5 @@
 #include "framedoubler/beauty/FaceMeshGpu.h"
+#include "../gfx/FenceEventWait.h"
 
 #include "framedoubler/Log.h"
 #include "framedoubler/RuntimePaths.h"
@@ -64,24 +65,17 @@ struct Layer {
 struct Submit {
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> list;
-    ComPtr<ID3D12Fence> fence;
     bool open(ID3D12Device* device)
     {
         return SUCCEEDED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) &&
-               SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list))) &&
-               SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
+               SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)));
     }
-    bool run(ID3D12CommandQueue* queue)
+    bool run(ID3D12Device* device, ID3D12CommandQueue* queue)
     {
         if (FAILED(list->Close())) return false;
         ID3D12CommandList* lists[] = {list.Get()};
         queue->ExecuteCommandLists(1, lists);
-        HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        queue->Signal(fence.Get(), 1);
-        fence->SetEventOnCompletion(1, event);
-        WaitForSingleObject(event, 20000);
-        CloseHandle(event);
-        return fence->GetCompletedValue() >= 1;
+        return gfx::detail::drainForRelease(device, queue, 20000);
     }
 };
 
@@ -374,7 +368,7 @@ struct FaceMeshGpu::Impl {
         if (!s.open(device)) { error = "weight upload list creation failed"; return false; }
         s.list->CopyBufferRegion(weightBuffer.Get(), 0, staged.Get(), 0, bytes);
         barrier(s.list.Get(), weightBuffer.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        if (!s.run(queue)) { error = "weight upload timed out"; return false; }
+        if (!s.run(device, queue)) { error = "weight upload failed"; return false; }
         return true;
     }
 
@@ -645,7 +639,7 @@ bool FaceMeshGpu::runNetwork(ID3D12CommandQueue* queue, const std::vector<float>
     list->CopyBufferRegion(readback.Get(), 0, d.scratch.Get(), landmarks.offset * 16, landmarkBytes);
     list->CopyBufferRegion(readback.Get(), landmarkBytes, d.scratch.Get(), flag.offset * 16, flagBytes);
     barrier(list, d.scratch.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-    if (!s.run(queue)) { error = "network test timed out"; return false; }
+    if (!s.run(d.device, queue)) { error = "network test submission failed"; return false; }
     const float* result = nullptr;
     D3D12_RANGE range{0, SIZE_T(landmarkBytes + flagBytes)};
     if (FAILED(readback->Map(0, &range, reinterpret_cast<void**>(const_cast<float**>(&result))))) { error = "network test readback"; return false; }
