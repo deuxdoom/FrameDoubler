@@ -49,7 +49,10 @@ DialogLayer {
         { label: qsTr("保存预设"), primary: true, icon: "check" }
     ]
     onActionTriggered: label => {
-        if (label !== qsTr("保存预设")) { dialogHost.close(); return }
+        if (label === qsTr("保存预设")) saveDialog.save()
+        else dialogHost.close()
+    }
+    function save() {
         const name = presetNameField.text.trim()
         if (name.length === 0) { saveNote.text = qsTr("预设需要一个名字"); return }
         let mask = 0
@@ -78,6 +81,7 @@ DialogLayer {
         DialogTextField {
             id: presetNameField
             objectName: "preset-name"
+            onAccepted: saveDialog.save()
             Layout.fillWidth: true
             placeholder: qsTr("例如：夜间游戏")
         }

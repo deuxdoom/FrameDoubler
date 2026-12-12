@@ -175,7 +175,7 @@ struct EnhanceGraphDesc {
     engine::OpticalFlowBackend opticalFlowBackend=engine::OpticalFlowBackend::Nvidia;
     // FG motion refinement with the optical-flow source (UI "边缘神盾"): FlowRefine/
     // FlowFill plus NVOF forward-backward. Off: validated flow.
-    bool fgMotionRefine=true;
+    bool fgMotionRefine=false;
     // DLSS-G performance mode (ngx/DlssgLite.h): DLSS frame generation only.
     bool dlssgLite=false;
     engine::ContentRate contentRate=engine::ContentRate::Transport;

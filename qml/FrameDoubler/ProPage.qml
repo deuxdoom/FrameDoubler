@@ -100,7 +100,7 @@ VPage {
     // fav tab shows only starred cards and rows. Saved selections take precedence.
     Binding {
         target: FdFavorites; property: "text"
-        value: framedoubler.preferences.proFavorites === undefined ? "fg.backend,fg.multiplier,fg.dedup,fg.vfg-quality,quality.nr,quality.sr"
+        value: framedoubler.preferences.proFavorites === undefined ? "fg.backend,fg.multiplier,fg.dedup,fg.vfg-quality,fg.vfg-engine,fg.nvidia-low-latency,quality.nr,quality.sr"
              : String(framedoubler.preferences.proFavorites)
     }
     Binding { target: FdFavorites; property: "filtering"; value: root.tab === "fav" }

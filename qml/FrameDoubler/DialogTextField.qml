@@ -12,6 +12,7 @@ Rectangle {
         field.forceActiveFocus()
         field.selectAll()
     }
+    signal accepted()
     signal edited(string text)
     // Every keystroke. editingFinished alone needs Enter or a focus change: typing a
     // value and clicking 连接 (which takes no focus) or closing the dialog lost it.
@@ -31,6 +32,7 @@ Rectangle {
         font.family: Theme.fontUi
         font.pixelSize: Theme.fsBody
         selectByMouse: true
+        onAccepted: parent.accepted()
         onEditingFinished: parent.edited(text)
         onTextEdited: parent.typed(text)
     }

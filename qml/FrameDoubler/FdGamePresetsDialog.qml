@@ -328,6 +328,7 @@ DialogLayer {
                 DialogTextField {
                     id: ownName
                     objectName: "fd-game-preset-name"
+                    onAccepted: games.saveMine(ownName.text)
                     implicitWidth: 180
                     placeholder: qsTr("名称")
                 }

@@ -526,7 +526,7 @@ struct EnhancementSettings {
     // UI "边缘神盾": refined optical-flow motion for frame generation (edge refinement and
     // the uncovered-background fill): DLSS and ANR (VFG estimates its own motion). A global
     // control kept in shell preferences.
-    bool fgMotionRefine=true;
+    bool fgMotionRefine=false;
     // UI "DLSS 性能模式": NVIDIA's DLSS-G performance mode (ngx/DlssgLite.h),
     // DLSS frame generation only. A global control kept in shell preferences.
     bool dlssgLite=false;
