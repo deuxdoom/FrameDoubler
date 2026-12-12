@@ -15,6 +15,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QThread>
 #include <algorithm>
 #include <optional>
 #include <utility>
@@ -223,6 +224,7 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
             if (ready()) {
                 status_.clear();
                 log::info("gamesub-assets", "installed all GTA 6 subtitle components");
+                startArchiveCleanup();
             }
         }
         emit operationChanged();
@@ -237,7 +239,13 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
     localScan_.start();
 }
 
-GameSubAssets::~GameSubAssets() { closeCatalog(); }
+GameSubAssets::~GameSubAssets() {
+    closeCatalog();
+    if (archiveCleanup_) {
+        archiveCleanup_->requestInterruption();
+        archiveCleanup_->wait();
+    }
+}
 
 void GameSubAssets::refresh() {
     for (size_t i = 0; i < catalog_.size(); ++i) {
@@ -357,7 +365,11 @@ bool GameSubAssets::startInstall(bool localOnly) {
 }
 
 bool GameSubAssets::scanLocal() {
-    if (busy() || ready() || localAttempted_) return false;
+    if (busy() || localAttempted_) return false;
+    if (ready()) {
+        startArchiveCleanup();
+        return false;
+    }
     const QDir drop(importDirectory_);
     const auto watched = watcher_.files();
     for (const auto& file : drop.entryInfoList({QStringLiteral("gamesub-*.zip"), QStringLiteral("gamesub-*.zip.*")},
@@ -366,6 +378,24 @@ bool GameSubAssets::scanLocal() {
         if (!watched.contains(path)) watcher_.addPath(path);
     }
     return startInstall(true);
+}
+
+void GameSubAssets::startArchiveCleanup() {
+    if (busy() || !ready() || QDir(importDirectory_).entryList({QStringLiteral("gamesub-*.zip"),
+            QStringLiteral("gamesub-*.zip.*")}, QDir::Files | QDir::NoSymLinks).isEmpty()) return;
+    std::vector<ModelAsset> assets;
+    for (const auto& package : catalog_)
+        assets.insert(assets.end(), package->assets.begin(), package->assets.end());
+    archiveCleanup_.reset(QThread::create([this, assets = std::move(assets)] {
+        ModelAssets::cleanInstalledArchives(root_, importDirectory_, assets);
+    }));
+    connect(archiveCleanup_.get(), &QThread::finished, this, [this] {
+        archiveCleanup_->wait();
+        archiveCleanup_.reset();
+        emit operationChanged();
+    });
+    archiveCleanup_->start(QThread::LowPriority);
+    emit operationChanged();
 }
 
 void GameSubAssets::importLocal() {

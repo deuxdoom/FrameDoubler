@@ -32,7 +32,7 @@ public:
     bool ready() const;
     bool hasFiles() const;
     bool checking() const { return reply_ != nullptr; }
-    bool busy() const { return checking() || installing_; }
+    bool busy() const { return checking() || installing_ || bool(archiveCleanup_); }
     double progress() const;
     QString status() const { return status_; }
     QUrl mirrorUrl() const;
@@ -58,6 +58,7 @@ private:
     void closeCatalog();
     bool scanLocal();
     bool startInstall(bool localOnly);
+    void startArchiveCleanup();
 
     const QString root_;
     const QString stateDirectory_;
@@ -70,6 +71,7 @@ private:
     QNetworkReply* reply_ = nullptr;
     QByteArray response_;
     ModelAssets installer_;
+    std::unique_ptr<QThread> archiveCleanup_;
     QFileSystemWatcher watcher_;
     QTimer localScan_;
     bool installing_ = false;

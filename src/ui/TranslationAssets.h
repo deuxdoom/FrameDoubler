@@ -69,6 +69,8 @@ public:
     static QString path(const QString& root, const ModelAsset& asset);
     static bool verify(const QString& root, const ModelAsset& asset, bool contents);
     static bool localArchiveAvailable(const QString& root, const ModelAsset& asset);
+    static void cleanInstalledArchives(const QString& root, const QString& importDirectory,
+                                       std::span<const ModelAsset> assets);
     static bool migrateEntries(const QString& source, const QString& target, std::span<const char* const> entries);
 signals:
     void changed();

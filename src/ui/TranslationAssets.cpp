@@ -19,6 +19,7 @@
 #include <string_view>
 #include <format>
 #include <utility>
+#include <vector>
 
 namespace framedoubler::ui {
 namespace {
@@ -108,6 +109,33 @@ QString localArchivePath(const QString& root, const QUrl& url) {
     const auto name = url.fileName();
     if (name.isEmpty() || name == u"." || name == u".." || name.contains(u'\\') || name.contains(u'/')) return {};
     return QDir(root).filePath(name);
+}
+
+bool removeVerifiedArchive(const QString& path, qint64 bytes, const char* sha256) {
+    // Hash and remove the same file while holding it against writes and renames.
+    const auto native = QDir::toNativeSeparators(path).toStdWString();
+    const HANDLE handle = CreateFileW(native.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ, nullptr,
+                                     OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return false;
+    const std::unique_ptr<void, decltype(&CloseHandle)> file(handle, CloseHandle);
+    FILE_ATTRIBUTE_TAG_INFO attributes{};
+    LARGE_INTEGER size{};
+    if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &attributes, sizeof(attributes)) ||
+        attributes.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) ||
+        !GetFileSizeEx(handle, &size) || size.QuadPart != bytes) return false;
+
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QByteArray buffer(1024 * 1024, Qt::Uninitialized);
+    for (;;) {
+        if (QThread::currentThread()->isInterruptionRequested()) return false;
+        DWORD read = 0;
+        if (!ReadFile(handle, buffer.data(), DWORD(buffer.size()), &read, nullptr)) return false;
+        if (read == 0) break;
+        hash.addData(QByteArrayView(buffer.constData(), read));
+    }
+    if (hash.result().toHex() != sha256 || QThread::currentThread()->isInterruptionRequested()) return false;
+    FILE_DISPOSITION_INFO remove{TRUE};
+    return SetFileInformationByHandle(handle, FileDispositionInfo, &remove, sizeof(remove)) != 0;
 }
 
 bool verifyMembers(const QString& directory, const ModelAsset& asset, bool contents) {
@@ -236,6 +264,30 @@ bool ModelAssets::localArchiveAvailable(const QString& root, const ModelAsset& a
         return exists(part.url, part.bytes, part.sha256);
     });
 }
+void ModelAssets::cleanInstalledArchives(const QString& root, const QString& importDirectory,
+                                        std::span<const ModelAsset> assets) {
+    if (assets.empty() || !regularPath(importDirectory, true) ||
+        !regularPath(QFileInfo(importDirectory).absolutePath(), true)) return;
+    struct Archive { QString path; qint64 bytes; const char* hash; };
+    std::vector<Archive> archives;
+    const auto consider = [&](const char* url, qint64 bytes, const char* hash) {
+        const auto path = localArchivePath(importDirectory, QUrl::fromEncoded(url));
+        if (verifyFile(path, bytes, hash, false)) archives.push_back({path, bytes, hash});
+    };
+    for (const auto& asset : assets) {
+        if (asset.volumes.empty()) consider(asset.url, asset.bytes, asset.sha256);
+        else for (const auto& part : asset.volumes) consider(part.url, part.bytes, part.sha256);
+    }
+    if (archives.empty()) return;
+    const auto lock = tryModelLock(root);
+    if (!lock || !std::ranges::all_of(assets, [&](const auto& asset) { return verify(root, asset, true); })) return;
+    size_t removed = 0;
+    for (const auto& archive : archives)
+        removed += removeVerifiedArchive(archive.path, archive.bytes, archive.hash);
+    if (removed)
+        log::info("gamesub-assets", std::format("removed {} verified installation archive files", removed));
+}
+
 bool ModelAssets::migrateEntries(const QString& source, const QString& target, std::span<const char* const> entries) {
     if (!regularPath(source, true) || !QDir().mkpath(target) || !regularPath(target, true)) return false;
     const QDir from(source), to(target);

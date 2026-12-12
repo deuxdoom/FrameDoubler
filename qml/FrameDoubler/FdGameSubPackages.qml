@@ -45,14 +45,14 @@ VGroup {
 
     VRow {
         label: qsTr("GTA 6 자막 자료")
-        hint: group.assets.status || (group.busy ? qsTr("다운로드 목록 확인")
-            : group.assets.ready ? qsTr("已安装") : qsTr("공통 런타임과 자막 4종을 한 번에 설치합니다."))
+        hint: group.assets.status || (group.assets.ready ? qsTr("已安装")
+            : group.busy ? qsTr("다운로드 목록 확인") : qsTr("공통 런타임과 자막 4종을 한 번에 설치합니다."))
         hintBelow: true
         Row {
             spacing: 6
             VButton {
                 objectName: group.busy ? "gamesub-cancel" : group.useDrive ? "gamesub-local-check" : "gamesub-install"
-                visible: group.busy || !group.assets.ready
+                visible: !group.assets.ready
                 enabled: !group.inUse
                 primary: !group.busy && !group.useDrive
                 text: group.busy ? qsTr("取消") : group.useDrive ? qsTr("로컬 ZIP 다시 확인") : qsTr("다운로드 및 설치")
@@ -76,7 +76,7 @@ VGroup {
         Layout.fillWidth: true
         Layout.topMargin: 4
         Layout.bottomMargin: 6
-        visible: group.busy
+        visible: group.busy && !group.assets.ready
         indeterminate: group.assets.checking
         value: group.assets.progress
         palette.highlight: Theme.accent
