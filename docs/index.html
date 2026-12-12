@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="site.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FrameDoubler">
-<meta property="og:title" content="FrameDoubler 3.2.1 · Smoother console play">
+<meta property="og:title" content="FrameDoubler 3.2.2 · Smoother console play">
 <meta property="og:description" content="Real-time NVIDIA VFG and DLSS frame generation for capture-card console games, with CFR recording and file conversion.">
 <meta property="og:url" content="https://deuxdoom.github.io/FrameDoubler/">
 <meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
@@ -65,11 +65,11 @@
   <section class="hero">
     <div class="wrap hero-layout">
       <div class="hero-copy">
-        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.1" data-release-link>FrameDoubler <span data-version>3.2.1</span></a></p>
+        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.2" data-release-link>FrameDoubler <span data-version>3.2.2</span></a></p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
         <p class="lead" data-copy="heroLead">캡처 카드로 연결한 콘솔 게임에 NVIDIA 프레임 생성을 적용하고, 그 화면을 바로 녹화하세요.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.1/FrameDoubler_v321.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+          <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.2/FrameDoubler_v322.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
         <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
@@ -178,7 +178,7 @@
         <button class="tile" type="button" data-tile="fav">
           <span class="tile-media"><img src="img/ko-tile-fav.webp" alt="" loading="lazy"></span>
           <span class="tile-place" data-copy="placeProFav">프로 모드 · 즐겨찾기</span>
-          <span class="tile-copy"><strong data-copy="tileFavTitle">즐겨찾기와 처리 순서</strong><span data-copy="tileFavBody">별을 누른 설정만 모아 바로 조작하고, 입력부터 프레임 생성까지 처리 순서를 확인합니다.</span></span>
+          <span class="tile-copy"><strong data-copy="tileFavTitle">즐겨찾기와 처리 순서</strong><span data-copy="tileFavBody">VFG 처리 방식과 NVIDIA 저지연이 기본 즐겨찾기에 추가됐습니다. 별을 눌러 목록을 바꿀 수 있습니다.</span></span>
         </button>
         <button class="tile" type="button" data-tile="min">
           <span class="tile-media"><img src="img/ko-tile-min.webp" alt="" loading="lazy"></span>
@@ -216,7 +216,7 @@
           <span class="tile-copy"><strong data-copy="tileCompTitle">NVIDIA 런타임 관리</strong><span data-copy="tileCompBody">런타임 버전을 확인하고 Veyra GitHub이나 백업 경로에서 업데이트합니다.</span></span>
         </button>
       </div>
-      <p class="tour-hint" data-copy="tourHint">카드를 누르면 전체 화면에서 해당 위치를 보여 줍니다.</p>
+      <p class="tour-hint" data-copy="tourHint">카드를 누르면 앱에서 해당 설정의 위치를 볼 수 있습니다. 프로 모드와 간단 모드의 미리보기에는 GTA 6 예시 화면을 넣었습니다.</p>
     </div>
   </section>
 
@@ -246,7 +246,7 @@
         <article class="feature feature-main">
           <p class="section-label">NVIDIA VFG · DLSS FG</p>
           <h3 data-copy="fgTitle">실시간 프레임 생성</h3>
-          <p data-copy="fgBody">NVIDIA VFG와 DLSS 프레임 생성에서 1X~4X를 직접 고르거나, 자동 중복 제거와 자동 배율 선택을 켜 실제 게임 FPS에 맞춰 설정합니다. VFG 보통·높음 품질에선 CUDA(기본)와 DirectML + HLSL을 고를 수 있습니다.</p>
+          <p data-copy="fgBody">NVIDIA VFG와 DLSS 프레임 생성에서 1X~4X를 고르거나 자동 중복 제거와 자동 배율 선택으로 게임 FPS에 맞출 수 있습니다. VFG 보통·높음에서는 CUDA(기본)와 DirectML + HLSL을 지원합니다. DLSS용 윤곽 보호는 기본으로 꺼져 있습니다.</p>
           <div class="frame-example" aria-hidden="true"><span>30</span><i></i><span>60</span><i></i><span>120</span><small>fps</small></div>
           <p class="feature-note" data-copy="fgNote">30fps 게임의 자동 배율 예 · 60fps 목표는 2X, 120fps 목표는 4X</p>
         </article>
@@ -263,43 +263,39 @@
         <p class="section-label" data-copy="captionsLabel">게임 자막 강화</p>
         <div class="caption-head">
           <h3 id="gta-title" data-copy="gtaTitle">GTA 6 한국어 자막</h3>
-          <div class="caption-view" role="group" aria-label="자막 예시 보기 방식" data-label="captionView" hidden>
-            <button type="button" data-copy="captionZoom" aria-pressed="true">자막 확대</button>
-            <button type="button" data-copy="captionScene" aria-pressed="false">게임 화면</button>
-          </div>
         </div>
         <p data-copy="gtaBody">설정 → 자막 강화 → GTA 6에서 자막 자료를 설치하세요. 캡처 중에 프리뷰의 CC 버튼이나 Shift+F7로 켜면 게임 소리와 일치하는 대사와 가사가 표시됩니다.</p>
-        <p data-copy="gtaSettings">설정 → 자막 강화에서 맑은 고딕, 나눔스퀘어 네오, 프리텐다드를 미리 보고 선택하세요. 게임 자체 자막과 겹치면 ‘게임 자막용 하단 여백’을 조절하세요. 기본값은 20%이며, 최대 25%까지 늘리거나 0%로 설정해 기존 배치로 되돌릴 수 있습니다.</p>
+        <p data-copy="gtaUpdate">이미 설치했다면 GitHub를 선택하고 ‘번역 버전’ 옆의 ‘업데이트 확인’을 누르세요. 새 버전과 용량을 확인한 다음 ‘번역 업데이트’를 누르면 공통 런타임과 음성 인식 자료는 그대로 두고 아래 네 채널의 번역만 교체합니다.</p>
+        <p data-copy="gtaSettings">기본 글꼴은 나눔스퀘어 네오입니다. 프리텐다드와 맑은 고딕도 미리 보고 선택할 수 있습니다. 게임 자체 자막과 겹치면 ‘게임 자막용 하단 여백’을 조절하세요. 기본값은 화면 높이의 15%이며 0~25%로 조절할 수 있습니다.</p>
         <a class="report-link" href="#report" data-copy="reportMenu">GTA 6 번역 제보</a>
         <div class="caption-examples">
           <article>
-            <a href="img/gta6/police-4k.webp">
-              <img src="img/gta6/police.webp" width="1120" height="560" loading="lazy" alt="">
-              <h4><span data-copy="policeTitle">경찰 무전과 상황 카드</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+            <a href="img/gta6/police.webp">
+              <img src="img/gta6/police.webp" width="920" height="460" loading="lazy" alt="">
+              <h4><span data-copy="policeTitle">경찰 무전과 상황 카드</span><span data-copy="captionOpen">원본 크기로 보기 ↗</span></h4>
             </a>
-            <p data-copy="policeBody">위쪽 카드에는 무전에서 확인한 인상착의, 위치, 이동 수단이 나타납니다. 아래쪽에는 상황실의 경계 지시와 현장 경찰의 응답이 한 줄씩 표시됩니다. 자막 위치를 바꾸면 카드도 따라갑니다.</p>
+            <p data-copy="policeBody">경찰이 용의자를 놓친 뒤에도 위쪽 상황 카드에서 차량과 마지막으로 확인한 위치를 볼 수 있습니다. 카드 아래 한 줄은 현장 경찰이 방금 보낸 무전입니다. 위치를 바꾸면 카드와 무전이 함께 이동합니다.</p>
           </article>
           <article>
-            <a href="img/gta6/npc-4k.webp">
-              <img src="img/gta6/npc.webp" width="1808" height="904" loading="lazy" alt="">
-              <h4><span data-copy="npcTitle">주변 인물 대사(NPC)</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+            <a href="img/gta6/lyrics.webp">
+              <img src="img/gta6/lyrics.webp" width="980" height="490" loading="lazy" alt="">
+              <h4><span data-copy="lyricsTitle">곡 정보와 노래 가사</span><span data-copy="captionOpen">원본 크기로 보기 ↗</span></h4>
             </a>
-            <p data-copy="npcBody">길을 지날 때 들리는 행인의 말은 ‘주변 인물’로 표시됩니다. 대화가 이어질 때 빠지는 줄이 많다면 Shift+F8로 ‘주변 인물 대사 보완’을 켜 보세요. 앞뒤 대화를 참고해 다음 대사를 찾습니다.</p>
+            <p data-copy="lyricsBody">FLASH FM에서 Kenya Grace의 〈Mr. Cool〉이 나오는 장면입니다. 곡명은 녹색, 아티스트는 하늘색으로 표시하고 지금 부르는 줄은 앞뒤 가사보다 밝게 강조합니다. ‘라디오와 팟캐스트’를 꺼도 가사는 볼 수 있습니다.</p>
           </article>
-          <article>
-            <a href="img/gta6/podcast-4k.webp">
-              <img src="img/gta6/podcast.webp" width="1344" height="672" loading="lazy" alt="">
-              <h4><span data-copy="podcastTitle">라디오와 팟캐스트</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+          <article class="caption-wide">
+            <a href="img/gta6/npc.webp">
+              <img src="img/gta6/npc.webp" width="1180" height="266" loading="lazy" alt="">
+              <h4><span data-copy="npcTitle">주변 인물 대사(NPC)</span><span data-copy="captionOpen">원본 크기로 보기 ↗</span></h4>
             </a>
-            <p data-copy="podcastBody">라디오 진행자의 멘트와 팟캐스트 대사는 같은 위치에 나옵니다. 화자 정보가 있으면 이름도 표시됩니다. 확대 예시에서는 ‘파이널 액트’의 방송 표지 아래에 실제 대사를 두 줄로 옮겼습니다.</p>
+            <p data-copy="npcBody">로비에서 오가는 대화가 노란색 ‘주변 인물’ 표시와 함께 왼쪽 중앙에 나옵니다. 대화 중 빠지는 줄이 많으면 Shift+F8로 ‘주변 인물 대사 보완’을 켜 보세요. 앞서 인식한 대화를 참고해 다음 대사를 찾습니다.</p>
           </article>
-          <article>
-            <a href="img/gta6/lyrics-4k.webp">
-              <img src="img/gta6/lyrics.webp" width="840" height="420" loading="lazy" alt="">
-              <h4><span data-copy="lyricsTitle">곡 정보와 노래 가사</span><span data-copy="captionOpen">4K로 보기 ↗</span></h4>
+          <article class="caption-wide">
+            <a href="img/gta6/podcast.webp">
+              <img src="img/gta6/podcast.webp" width="1700" height="230" loading="lazy" alt="">
+              <h4><span data-copy="podcastTitle">라디오와 팟캐스트</span><span data-copy="captionOpen">원본 크기로 보기 ↗</span></h4>
             </a>
-            <p data-copy="lyricsBody">VICE CITY FM에서 재생 중인 〈Valerie〉입니다. 곡명은 녹색, 아티스트는 하늘색으로 표시됩니다. 이전 줄과 다음 줄 사이에서 지금 부르는 가사를 밝게 강조합니다. ‘라디오와 팟캐스트’를 꺼도 가사는 표시됩니다.</p>
-            <a class="ride-link" href="img/gta6/ride-4k.webp" data-copy="rideLink">주행 중 가사 보기 ↗</a>
+            <p data-copy="podcastBody">라디오 진행자의 멘트와 팟캐스트 대사는 기본으로 화면 하단 중앙에 표시됩니다. 화자 정보가 있으면 이름도 나옵니다. 이 장면에서는 팟캐스트 진행자가 에디 로우에 대해 묻고 있습니다.</p>
           </article>
         </div>
         <div class="caption-options">
@@ -339,7 +335,7 @@
         </aside>
       </div>
       <div class="quick">
-        <div><h3 data-copy="quickTitle">키보드와 트레이에서 바로 제어</h3><p data-copy="quickBody">F1·F2로 저장한 프리셋을 바꾸고 F3으로 1X~4X 배율을 순환합니다. 트레이 메뉴에서는 프레임 생성, 중복 제거, NR을 전환합니다. 최소화할 때 트레이로 보내는 옵션은 설정 → 시작 및 창에 있습니다.</p></div>
+        <div><h3 data-copy="quickTitle">키보드와 트레이에서 바로 제어</h3><p data-copy="quickBody">프리셋과 게임 프리셋은 이름을 입력한 뒤 Enter로 저장합니다. F1·F2로 저장한 프리셋을 바꾸고 F3으로 1X~4X 배율을 순환합니다. 트레이 메뉴에서는 프레임 생성, 중복 제거, NR을 전환합니다.</p></div>
         <dl><div><dt><kbd>F4</kbd></dt><dd data-copy="toggleFg">프레임 생성</dd></div><div><dt><kbd>F5</kbd></dt><dd data-copy="dedup">중복 프레임 제거</dd></div><div><dt><kbd>F6</kbd></dt><dd data-copy="toggleNr">NR 화질 개선</dd></div><div><dt><kbd>F8</kbd></dt><dd data-copy="toggleRec">녹화</dd></div></dl>
       </div>
     </div>
@@ -352,7 +348,8 @@
         <details><summary data-copy="q1">60fps 게임에도 쓸 수 있나요?</summary><p data-copy="a1">네. 60fps 콘텐츠에 2배 프레임 생성을 적용하면 120fps가 됩니다. 모니터에 맞게 적응형 배수를 켜거나 출력 프레임률을 제한할 수 있습니다.</p></details>
         <details><summary data-copy="q2">영상 처리 지연은 어디서 확인하나요?</summary><p data-copy="a2">프로 모드 프리뷰 아래 그래프에서 최근 12초의 PC 내부 지연을 확인할 수 있습니다. 그래프에 마우스를 올리면 최근값과 최고값이 보입니다. 지연은 GPU, 입력 해상도, 프레임 생성 품질과 적용한 효과에 따라 달라집니다.</p></details>
         <details><summary data-copy="q3">NVIDIA 런타임은 어떻게 설치하나요?</summary><p data-copy="a3">첫 실행 안내에서 설치를 진행하세요. 수동으로 설치하려면 다운로드한 ZIP을 FrameDoubler.exe가 있는 폴더에 푸세요.</p><a href="https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip" data-copy="runtime">NVIDIA 런타임</a></details>
-        <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 생성된 프레임을 포함해 고정 프레임률로 녹화합니다. 게임 자막도 저장하려면 설정 → 자막 강화에서 녹화와 스크린샷에 자막을 포함하는 옵션을 켜세요.</p></details>
+        <details><summary data-copy="q4">녹화 파일에도 생성한 프레임이 들어가나요?</summary><p data-copy="a4">네. 생성된 프레임을 포함해 고정 프레임률로 녹화합니다. 화면에 표시되는 자막도 녹화와 스크린샷에 기본으로 포함합니다. 영상만 저장하려면 설정 → 자막 강화에서 자막 포함 옵션을 끄세요. 이전에 끈 경우에는 꺼진 상태가 유지됩니다.</p></details>
+        <details><summary data-copy="qTranslation">Google Drive로 설치했거나 ‘버전 정보 없음’으로 표시돼도 업데이트할 수 있나요?</summary><p data-copy="aTranslation">네. 설정 → 자막 강화 → GTA 6에서 GitHub를 선택하고 ‘번역 버전’ 옆의 ‘업데이트 확인’을 누르세요. 새 번역을 적용하는 동안 인식이 잠시 멈췄다가 자동으로 다시 시작됩니다. 파일 교체에 실패하면 기존 번역을 복원합니다.</p></details>
         <details><summary data-copy="qGameSub">GTA 6 자막은 어떻게 켜나요?</summary><p data-copy="aGameSub">설정 → 자막 강화 → GTA 6에서 자료를 설치한 뒤 프리뷰의 CC 버튼이나 Shift+F7을 누르세요. 라디오·팟캐스트, 가사, 주변 인물 대사와 경찰 무전을 한국어로 볼 수 있습니다. 다른 게임에서는 ‘모든 게임’에서 음성 모델을 따로 설치하고 음성 자막을 켜세요.</p></details>
         <details><summary data-copy="q5">FrameDoubler 2.x는 어디에서 받을 수 있나요?</summary><p><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v2.0.3" data-copy="a5">이전 버전 v2.0.3 릴리스 보기</a></p></details>
       </div>
@@ -364,7 +361,7 @@
       <div class="report-intro">
         <p class="section-label" data-copy="gtaTitle">GTA 6 한국어 자막</p>
         <h2 id="report-heading" data-copy="reportTitle">번역 개선에 참여해 주세요</h2>
-        <p data-copy="reportNotice">GTA 6 자막은 Opus 5.5, Sol 6.2, Astra 6.2 세 AI 모델로 세 차례 다듬었습니다. 아직 사람이 직접 옮긴 번역에 비해 어색한 표현이 많고, 뜻이 잘못 전달되거나 원문이 그대로 나오는 대사도 있습니다.</p>
+        <p data-copy="reportNotice">GTA 6 한국어 자막은 AI 번역을 바탕으로 장면과 말투에 맞춰 다듬고 있습니다. 아직 어색한 표현이나 오역이 남아 있고, 다른 언어로 표시되는 대사도 있습니다.</p>
         <p data-copy="reportInvite">게임 중 발견한 문구 한 줄이나 스크린샷 한 장이면 충분합니다. 보내 주신 제보는 확인하는 대로 수정해 반영하겠습니다. 함께 더 자연스러운 자막을 만들어 주세요.</p>
         <a href="https://github.com/deuxdoom/FrameDoubler/issues?q=is%3Aissue%20in%3Atitle%20%22GTA%206%22" data-copy="reportBrowse">기존 GTA 6 제보 보기 ↗</a>
       </div>
@@ -407,9 +404,9 @@
 
   <section class="download-section" id="download">
     <div class="wrap download-panel">
-      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.1" data-release-link>FrameDoubler <span data-version>3.2.1</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.2" data-release-link>FrameDoubler <span data-version>3.2.2</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
       <div class="download-actions">
-        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.1/FrameDoubler_v321.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
+        <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.2/FrameDoubler_v322.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>
       </div>
     </div>

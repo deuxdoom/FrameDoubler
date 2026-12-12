@@ -1,9 +1,12 @@
 const english = {
-  "gtaSettings": "Choose Malgun Gothic, NanumSquare Neo or Pretendard and preview your choice under Settings → Enhanced Sub. If captions overlap the game’s subtitles, reserve up to 25% of the frame at the bottom. The default is 20%. Set it to 0% to restore the previous layout.",
+  "gtaUpdate": "Already installed the pack? Select GitHub and click Check for updates next to Translation version. Review the version and download size, then select Update translation. Only the four channels below are updated. The runtime and recognition files stay in place.",
+  "qTranslation": "Can I update a Google Drive installation or a pack with no version information?",
+  "aTranslation": "Yes. Go to Settings → Enhanced Sub → GTA 6, select GitHub and click Check for updates next to Translation version. Recognition pauses briefly during installation and resumes automatically. If the update fails, FrameDoubler restores the previous translation.",
+  "gtaSettings": "NanumSquare Neo is the default font. You can also preview and select Pretendard or Malgun Gothic. If captions overlap the game’s subtitles, adjust the space reserved at the bottom from 0% to 25% of the frame height. The default is 15%.",
   "reportTitle": "Help improve the translation",
   "reportMenu": "Report a GTA 6 translation",
   "reportShort": "Share a line or screenshot",
-  "reportNotice": "We revised the Korean subtitles in three passes with the help of three AI models, Opus 5.5, Sol 6.2 and Astra 6.2. Some lines still sound unnatural, miss the meaning of the original or appear in another language.",
+  "reportNotice": "We’re revising the AI-assisted Korean translation to match each scene and speaker. Some lines may still sound unnatural, convey the wrong meaning or appear in another language.",
   "reportInvite": "One line or screenshot from the game is enough. We’ll check each report and apply corrections as soon as we can. Thanks for helping make the Korean dialogue sound more natural.",
   "reportBrowse": "Browse GTA 6 reports ↗",
   "reportChannel": "Where did you hear it?",
@@ -85,7 +88,7 @@ const english = {
   "featureTitle": "Tune the way you play.",
   "featureLead": "Match the output to your display, protect the HUD, and adjust the sharpness and brightness of your game.",
   "fgTitle": "Real-time frame generation",
-  "fgBody": "Pick 1× to 4× in NVIDIA VFG or DLSS Frame Generation, or enable automatic deduplication and multiplier selection to use the game's actual frame rate. On Medium and High VFG quality, choose CUDA (default) or DirectML + HLSL.",
+  "fgBody": "Choose 1× to 4× for NVIDIA VFG or DLSS Frame Generation, or use automatic deduplication and multiplier selection to follow the game’s frame rate. VFG supports CUDA (default) and DirectML + HLSL at Medium and High quality. Edge protection for DLSS is off by default.",
   "fgNote": "Auto multiplier for a 30 fps game · 2× for a 60 fps target, 4× for 120 fps",
   "hudTitle": "HUD and crosshair protection",
   "hudBody": "Use a game preset or automatic HUD detection, or draw up to four rectangles or ellipses. Save the regions in a preset to protect them during frame generation and keep captions clear of them.",
@@ -110,7 +113,7 @@ const english = {
   "storageValue": "App about 170 MB · Runtime about 600 MB",
   "compat": "VFG supports RTX 40 and 50 Series cards and is experimental on RTX 30 Series. Choose DLSS Frame Generation where supported, including Performance Mode (Beta) at 2× on RTX 40 Series.",
   "quickTitle": "Keyboard and system tray controls",
-  "quickBody": "Press F1 or F2 to switch saved presets and F3 to cycle from 1× to 4×. Toggle frame generation, deduplication, and NR from the system tray. Find the minimize-to-tray option in Settings → Startup and window.",
+  "quickBody": "Type a preset or game preset name and press Enter to save. Use F1 and F2 to switch presets and F3 to cycle from 1× to 4×. Toggle frame generation, deduplication and NR from the system tray.",
   "toggleFg": "Frame generation",
   "toggleNr": "NR enhancement",
   "toggleRec": "Recording",
@@ -121,18 +124,15 @@ const english = {
   "shotConv": "File conversion",
   "gtaTitle": "Korean subtitles for GTA 6",
   "gtaBody": "Install the GTA 6 pack in Settings → Enhanced Sub → GTA 6. During capture, click CC in the preview or press Shift+F7 to show Korean lines and lyrics that match the game audio.",
-  "captionZoom": "Close-ups",
-  "captionScene": "Gameplay",
-  "captionOpen": "View in 4K ↗",
+  "captionOpen": "Full size ↗",
   "policeTitle": "Police radio and status cards",
-  "policeBody": "The card lists details heard over the radio, such as a suspect’s appearance, location or vehicle. Below it, dispatch calls for a search and an officer responds on a separate line. The card moves with the captions.",
+  "policeBody": "The upper card keeps the vehicle and last known location in view after police lose sight of the suspect. The line below shows the latest call from an officer. The card and radio captions move together.",
   "npcTitle": "Nearby NPC dialogue",
-  "npcBody": "The yellow label marks a passerby’s dialogue. If lines go missing during a conversation, press Shift+F8 to help the app find the next line using the preceding exchange.",
+  "npcBody": "A yellow label marks a conversation in the lobby. Nearby dialogue appears at center left by default. If you miss lines, press Shift+F8 to use the preceding conversation to help identify the next line.",
   "podcastTitle": "Radio shows and podcasts",
-  "podcastBody": "Radio hosts and podcasts share a caption position. Speaker names appear when available. The close-up pairs the Final Act cover with the same Korean line typeset across two lines for clarity.",
+  "podcastBody": "Radio and podcast dialogue appears at the bottom center by default, with speaker names when available. Here, the podcast host is asking listeners about Eddie Low.",
   "lyricsTitle": "Track details and lyrics",
-  "lyricsBody": "Vice City FM is playing “Valerie” by Steve Winwood. The song title appears in green and the artist in blue. The current lyric stands out between the previous and next lines. Lyrics stay on even with radio and podcast dialogue turned off.",
-  "rideLink": "View lyrics while riding ↗",
+  "lyricsBody": "FLASH FM is playing “Mr. Cool” by Kenya Grace. The title appears in green and the artist in blue. The current line stands out between the previous and next lines. Lyrics remain visible even if you turn off radio and podcast dialogue.",
   "gtaLayout": "Choose where captions appear",
   "gtaZones": "Under By channel → Subtitle position, select a channel and click one of seven zones. Put police calls at the top left and lyrics on the right, or choose Group together to read everything in one place.",
   "speechTitle": "Live speech captions for other games",
@@ -147,7 +147,7 @@ const english = {
   "a3": "Follow the prompts on first launch. To install the runtime manually, extract the downloaded ZIP next to FrameDoubler.exe.",
   "runtime": "NVIDIA runtime",
   "q4": "Do recordings include generated frames?",
-  "a4": "Yes. Recordings include generated frames at a constant frame rate. To save captions too, enable captions for recordings and screenshots under Settings → Enhanced Sub.",
+  "a4": "Yes. Recordings include generated frames at a constant frame rate. Visible captions are included in recordings and screenshots by default. You can turn this off under Settings → Enhanced Sub. If you already turned it off, it stays off.",
   "q5": "Where can I find FrameDoubler 2.x?",
   "a5": "View the v2.0.3 release",
   "downloadTitle": "Ready for your next session.",
@@ -162,7 +162,7 @@ const english = {
   "tileFgBody": "Set the multiplier and deduplication, and choose CUDA or DirectML + HLSL on Medium and High VFG quality.",
   "placeProFav": "Pro mode · Favorites",
   "tileFavTitle": "Favorites and processing order",
-  "tileFavBody": "Keep starred settings in one tab and see every stage from input to frame generation.",
+  "tileFavBody": "The default favorites now include the VFG processing engine and NVIDIA Low Latency. Select a star to customize your list.",
   "placeMin": "Simple mode",
   "tileMinTitle": "Simple mode, just the game",
   "tileMinBody": "Show only the game without window chrome; open tools from the dock at the bottom.",
@@ -181,12 +181,11 @@ const english = {
   "placeSetComp": "Settings · Components",
   "tileCompTitle": "NVIDIA runtime management",
   "tileCompBody": "Check the runtime version and update it from Veyra GitHub or the backup source.",
-  "tourHint": "Select a card to see where it sits on the full screen."
+  "tourHint": "Select a card to locate the setting in the app. The Pro and Simple mode previews use sample GTA 6 images."
 };
 
 const labels = {
   nav: "Product menu",
-  captionView: "GTA 6 screenshot view",
   lang: "Language",
   preview: "City driving frame rate comparison",
   compare: "Divider between 30 fps and 60 fps",
@@ -274,22 +273,6 @@ viewer.addEventListener("keydown", event => {
   else if (event.key === "ArrowRight") showTile(viewerIndex + 1);
 });
 viewer.addEventListener("close", () => tiles[viewerIndex].focus({preventScroll: true}));
-
-const captionView = document.querySelector(".caption-view");
-const captionImages = document.querySelectorAll(".caption-examples img");
-for (const image of captionImages) image.dataset.closeup = image.src;
-captionView.hidden = false;
-captionView.addEventListener("click", event => {
-  const button = event.target.closest("button");
-  if (!button || button.getAttribute("aria-pressed") === "true") return;
-  const gameplay = button.dataset.copy === "captionScene";
-  for (const option of captionView.querySelectorAll("button")) {
-    option.setAttribute("aria-pressed", String(option === button));
-  }
-  for (const image of captionImages) {
-    image.src = gameplay ? image.closest("a").href : image.dataset.closeup;
-  }
-});
 
 const report = document.querySelector(".report-form");
 report.addEventListener("submit", event => {
@@ -478,6 +461,7 @@ scheduleNavigationUpdate();
 
 // The latest app release sets the download buttons' ZIP and the version labels; the HTML keeps the last known one.
 const releaseRoot = "https://github.com/deuxdoom/FrameDoubler/releases/";
+const releaseCacheKey = "fd-release-" + document.querySelector("[data-version]").textContent;
 function applyRelease(release) {
   const version = String(release.tag || "").replace(/^v/, "");
   const zip = release.assets.find(asset => /^FrameDoubler_v\d+\.zip$/i.test(asset.name) && asset.url.startsWith(releaseRoot + "download/"));
@@ -490,7 +474,7 @@ function applyRelease(release) {
 }
 (async () => {
   try {
-    const cached = JSON.parse(sessionStorage.getItem("fd-release") || "null");
+    const cached = JSON.parse(sessionStorage.getItem(releaseCacheKey) || "null");
     if (cached && Date.now() - cached.at < 3600000) { applyRelease(cached.release); return; }
   } catch {}
   try {
@@ -503,6 +487,6 @@ function applyRelease(release) {
       assets: (data.assets || []).map(asset => ({name: String(asset.name), url: String(asset.browser_download_url)}))
     };
     applyRelease(release);
-    try { sessionStorage.setItem("fd-release", JSON.stringify({at: Date.now(), release})); } catch {}
+    try { sessionStorage.setItem(releaseCacheKey, JSON.stringify({at: Date.now(), release})); } catch {}
   } catch {}
 })();
