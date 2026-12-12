@@ -86,7 +86,7 @@ flowchart LR
 
 ## 📊 4K60 캡처 성능 비교
 
-NR 화질 개선을 끄면 FrameDoubler의 평균 지연은 25.5ms, 켜면 30.9ms였습니다. NR을 켠 상태에서 FrameDoubler는 Veyra보다 1.9ms 짧았습니다. 같은 조건의 PushFPS 평균은 32.1ms였습니다. 세 앱의 평균 제출 프레임률은 59.6~59.9fps였습니다. PushFPS는 NR을 끈 다섯 회차 모두에서 GPU 코어 클럭 중앙값이 1,275~1,320MHz였습니다. Veyra와의 NR 켬 차이는 반복 측정의 변동 폭과 비슷했습니다.
+NR 화질 개선을 끄면 FrameDoubler의 평균 지연은 25.5ms, 켜면 30.9ms였습니다. NR을 켠 상태에서 FrameDoubler는 Veyra보다 1.9ms 짧았습니다. 같은 조건의 PushFPS 평균은 32.1ms였습니다. 세 앱의 평균 제출 프레임률은 59.6–59.9fps였습니다. PushFPS는 NR을 끈 다섯 회차 모두에서 GPU 코어 클럭 중앙값이 1,275–1,320MHz였습니다. Veyra와의 NR 켬 차이는 반복 측정의 변동 폭과 비슷했습니다.
 
 | 지표 | FrameDoubler 3.2.0 | Veyra 2.2.5 | PushFPS 4.8.0 |
 | --- | ---: | ---: | ---: |
