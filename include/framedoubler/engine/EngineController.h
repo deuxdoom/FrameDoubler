@@ -307,7 +307,7 @@ private:
     std::unique_ptr<FdQualityProbe> quality_=std::make_unique<FdQualityProbe>();
     PresentCaptureFanout captures_{capturesWithHud_,*quality_};
     OverlayStack subtitleOverlays_;
-    std::atomic<bool> captureSubtitles_{false};
+    std::atomic<bool> captureSubtitles_{true};
     // Declared before worker_: it outlives the engine thread's presenters.
     DisplayStateService displayStates_;
     std::thread worker_;

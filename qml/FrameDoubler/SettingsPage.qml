@@ -1571,8 +1571,8 @@ VPage {
                             label: qsTr("녹화와 스크린샷에 자막 포함")
                             helpTopic: "sub-save"
                             VSwitch {
-                                checked: framedoubler.preferences.captureSubtitles === true
-                                onToggled: framedoubler.setPreference("captureSubtitles", checked)
+                                checked: framedoubler.preferences.captureSubtitles !== false
+                                onToggled: value => framedoubler.setPreference("captureSubtitles", value)
                             }
                         }
                     }

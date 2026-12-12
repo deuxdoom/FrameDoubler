@@ -215,7 +215,7 @@ Window {
 
     // The preview and saved frame share one overlay. Rasterize for the larger target.
     readonly property size subtitleCanvas: {
-        const saved = framedoubler.preferences.captureSubtitles ? framedoubler.subtitleOutputSize : null
+        const saved = framedoubler.preferences.captureSubtitles !== false ? framedoubler.subtitleOutputSize : null
         const w = Math.round(videoHost.width * Screen.devicePixelRatio)
         const h = Math.round(videoHost.height * Screen.devicePixelRatio)
         const target = saved && saved.width > 0 && saved.height > 0 && saved.width >= w

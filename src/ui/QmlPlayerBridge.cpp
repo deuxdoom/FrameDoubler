@@ -333,7 +333,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     QTimer::singleShot(0, this, [this] { gameSubAssets(); });
     impl_->lastAppliedPresetName=wideOf(impl_->prefString("lastAppliedPresetName"));
     impl_->engine.setCaptureAudioMonitoring(impl_->prefBool("captureAudioMonitor",true));
-    impl_->engine.setCaptureSubtitles(impl_->prefBool("captureSubtitles",false));
+    impl_->engine.setCaptureSubtitles(impl_->prefBool("captureSubtitles",true));
     // Keep main's established key; also read the PR's key for users of its build.
     // Missing/invalid settings stay at unity, never an automatic boost.
     bool volumeOk=false;

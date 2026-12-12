@@ -149,8 +149,8 @@ QtObject {
                      "Choose very small, small, medium or large. Small is the default. A smaller size leaves more room for lyrics, while a larger size is easier to read at a distance. The setting applies to both subtitle features.",
                      ["sub-font","sub-style","sub-lyrics"]),
             subtitle("sub-save", common, "녹화와 스크린샷에 자막 포함", "Include subtitles in recordings and screenshots",
-                     "자막을 켜면 프리뷰에서 읽을 수 있습니다. 녹화 영상이나 스크린샷에도 남기려면 저장하기 전에 ‘녹화와 스크린샷에 자막 포함’을 켜세요. 켜면 그때 화면에 표시되는 자막이 영상 픽셀에 합성됩니다.\n\n이 옵션을 끄면 프리뷰에서 자막을 계속 보면서 자막 없는 영상을 저장할 수 있습니다. 이미 저장한 파일에는 설정 변경이 적용되지 않습니다.",
-                     "Enabled subtitles appear in the preview. To include them in a saved recording or screenshot, turn this option on before saving. Visible captions are drawn into the picture.\n\nTurn it off to keep reading captions in the preview while saving clean footage. Changing the setting does not alter existing files.",
+                     "이 옵션은 기본으로 켜져 있습니다. 화면에 표시되는 자막이 녹화 영상과 스크린샷에 함께 저장됩니다.\n\n이 옵션을 끄면 프리뷰에서 자막을 계속 보면서 자막 없는 영상을 저장할 수 있습니다. 이미 저장한 파일에는 설정 변경이 적용되지 않습니다.",
+                     "This option is on by default. Visible subtitles are embedded in recordings and screenshots.\n\nTurn it off to keep reading captions in the preview while saving clean footage. Changing the setting does not alter existing files.",
                      ["record","screenshots","sub-style"])
         ] },
         { id: "play", title: local("보기와 조작", "Viewing and controls"), topics: [
