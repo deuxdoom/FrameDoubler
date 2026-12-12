@@ -245,7 +245,8 @@ const player = video.parentElement;
 const comparison = document.querySelector("#compare-position");
 const picture = document.querySelector("#compare-frame");
 const pictureContext = picture.getContext("2d");
-const motion = matchMedia("(prefers-reduced-motion: reduce)");
+const isWindows = (navigator.userAgentData?.platform || navigator.platform || "").startsWith("Win");
+const reducedMotion = isWindows ? null : matchMedia("(prefers-reduced-motion: reduce)");
 let language = "ko";
 let viewerIndex = 0;
 
@@ -458,7 +459,9 @@ if (pictureContext) {
 }
 
 function syncPlayback() {
-  if (wantsPlayback && demoVisible && !document.hidden && !player.hidden && !video.error) {
+  const shouldPlay = wantsPlayback && demoVisible && !document.hidden && !player.hidden && !video.error;
+  video.autoplay = shouldPlay;
+  if (shouldPlay) {
     if (video.paused) video.play().catch(updatePlaybackLabel);
   } else {
     video.pause();
@@ -488,10 +491,10 @@ motionToggle.addEventListener("click", () => {
   try { localStorage.setItem("fd-motion", motionOverride); } catch {}
   setMotion(motionOverride === "on");
 });
-motion.addEventListener("change", () => {
-  if (!motionOverride) setMotion(!motion.matches);
+reducedMotion?.addEventListener("change", event => {
+  if (!motionOverride) setMotion(!event.matches);
 });
-setMotion(motionOverride ? motionOverride === "on" : !motion.matches);
+setMotion(motionOverride ? motionOverride === "on" : !reducedMotion?.matches);
 
 if ("IntersectionObserver" in window) {
   new IntersectionObserver(([entry]) => {
