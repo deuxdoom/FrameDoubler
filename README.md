@@ -13,9 +13,26 @@
 
 <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=for-the-badge&label=Windows%20%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=2f353a&color=FF6B3D" alt="Windows용 최신 버전 다운로드"></a>
 <a href="https://deuxdoom.github.io/FrameDoubler/"><img src="https://img.shields.io/badge/%EA%B3%B5%EC%8B%9D%20%ED%99%88%ED%8E%98%EC%9D%B4%EC%A7%80-2f353a?style=for-the-badge&logo=github&logoColor=white" alt="공식 홈페이지"></a>
+<a href="https://discord.gg/dHRAQXVbh9"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="FrameDoubler 디스코드 참여"></a>
 
 <a href="assets/screenshots/pro-mode.webp?raw=true"><img src="assets/screenshots/pro-mode.webp" width="880" alt="FrameDoubler 프로 모드에서 왼쪽에 게임을 띄우고 오른쪽에서 NVIDIA VFG 배율과 중복 제거를 조정하는 화면"></a><br>
 <sub>프로 모드 · GTA 6 예시 이미지 · 하단 수치는 캡처 연결 전 상태</sub>
+
+<p align="center">
+  <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=flat&logo=github&logoColor=white&label=RELEASE&labelColor=2f353a&color=FF6B3D" alt="RELEASE"></a>
+  <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/latest/total?style=flat&logo=github&logoColor=white&label=DOWNLOADS@LATEST&labelColor=2f353a" alt="Downloads Latest"></a>
+  <a href="https://github.com/deuxdoom/FrameDoubler/releases"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/total?style=flat&logo=github&logoColor=white&label=DOWNLOADS&labelColor=2f353a" alt="Downloads Total"></a>
+  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%2010%20%7C%2011%20X64-0078d4?style=flat&logo=windows&logoColor=white&labelColor=2f353a" alt="Platform">
+  <a href="#license"><img src="https://img.shields.io/badge/LICENSE-GPL--3.0-2563eb?style=flat&labelColor=2f353a" alt="LICENSE"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/C%2B%2B-20-00599c?style=flat&logo=cplusplus&logoColor=white&labelColor=2f353a" alt="C++20">
+  <a href="https://www.qt.io/"><img src="https://img.shields.io/badge/QT%206-QML-41cd52?style=flat&logo=qt&logoColor=white&labelColor=2f353a" alt="Qt 6 QML"></a>
+  <img src="https://img.shields.io/badge/GPU-NVIDIA%20RTX-76b900?style=flat&logo=nvidia&logoColor=white&labelColor=2f353a" alt="NVIDIA RTX">
+  <a href="https://ffmpeg.org/"><img src="https://img.shields.io/badge/MADE%20WITH-FFmpeg-007808?style=flat&logo=ffmpeg&logoColor=white&labelColor=2f353a" alt="Made with FFmpeg"></a>
+  <a href="https://github.com/Likely7/Veyra-NRVideo"><img src="https://img.shields.io/badge/BASED%20ON-Veyra-f97316?style=flat&labelColor=2f353a" alt="Based on Veyra"></a>
+</p>
 
 <a href="#usage"><img src="https://img.shields.io/badge/%EB%B9%A0%EB%A5%B8%20%EC%8B%9C%EC%9E%91-b94622?style=flat" alt="빠른 시작"></a>
 <a href="#how-it-works"><img src="https://img.shields.io/badge/%ED%94%84%EB%A0%88%EC%9E%84%20%EC%83%9D%EC%84%B1-2f353a?style=flat" alt="프레임 생성"></a>
@@ -245,7 +262,7 @@ TV에서 1.5~2m 떨어져 플레이한다면 **자막 크기 → TV 모드**를 
 
 </details>
 
-[**번역 오류 제보하기**](https://deuxdoom.github.io/FrameDoubler/#report)　자막 종류와 문구 한 줄 또는 스크린샷을 보내 주시면 앞뒤 대사를 확인해 수정하겠습니다.
+[**번역 오류 제보하기**](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report)　자막 종류와 문구 한 줄 또는 스크린샷을 보내 주시면 앞뒤 대사를 확인해 수정하겠습니다.
 
 <a id="requirements"></a>
 
@@ -378,13 +395,9 @@ ZIP과 분할 파일을 모두 원래 이름 그대로 `runtime_local/gamesub`�
 
 ## 🤝 문의 및 지원
 
-[버그 제보와 기능 제안](https://github.com/deuxdoom/FrameDoubler/issues) · [GTA 6 번역 제보](https://deuxdoom.github.io/FrameDoubler/#report) · [변경 내역](CHANGELOG.md) · [공식 홈페이지](https://deuxdoom.github.io/FrameDoubler/)
+[디스코드 커뮤니티](https://discord.gg/dHRAQXVbh9) · [버그 제보와 기능 제안](https://github.com/deuxdoom/FrameDoubler/issues) · [GTA 6 번역 제보](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) · [변경 내역](CHANGELOG.md) · [공식 홈페이지](https://deuxdoom.github.io/FrameDoubler/)
 
 증상이 나타난 상황과 함께 앱 버전, GPU, 캡처 카드 모델과 입력 형식을 알려 주시면 원인을 찾는 데 도움이 됩니다.
-
-<a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/latest/total?style=flat&label=Latest&labelColor=2f353a&color=ff6b3d" alt="최신 버전 다운로드 수"></a>
-<a href="https://github.com/deuxdoom/FrameDoubler/releases"><img src="https://img.shields.io/github/downloads/deuxdoom/FrameDoubler/total?style=flat&label=Downloads&labelColor=2f353a&color=616872" alt="누적 다운로드 수"></a>
-<a href="#license"><img src="https://img.shields.io/badge/License-GPL--3.0-616872?style=flat&labelColor=2f353a" alt="GPL 3.0"></a>
 
 <a id="license"></a>
 

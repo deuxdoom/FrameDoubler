@@ -11,30 +11,6 @@ const english = {
   "qTranslation": "Can I update a Google Drive installation or a pack with no version information?",
   "aTranslation": "Yes. Go to Settings → Enhanced Sub → GTA 6, select GitHub and click Check for updates next to Translation version. Recognition pauses briefly during installation and resumes automatically. If the update fails, FrameDoubler restores the previous translation.",
   "gtaSettings": "NanumSquare Neo is the default font. You can also preview and select Pretendard or Malgun Gothic. If captions overlap the game’s subtitles, adjust the space reserved at the bottom from 0% to 25% of the frame height. The default is 15%.",
-  "reportTitle": "Help improve the translation",
-  "reportMenu": "Report a GTA 6 translation",
-  "reportShort": "Share a line or screenshot",
-  "reportNotice": "We’re revising the AI-assisted Korean translation to match each scene and speaker. Some lines may still sound unnatural, convey the wrong meaning or appear in another language.",
-  "reportInvite": "One line or screenshot from the game is enough. We’ll check each report and apply corrections as soon as we can. Thanks for helping make the Korean dialogue sound more natural.",
-  "reportBrowse": "Browse GTA 6 reports ↗",
-  "reportChannel": "Where did you hear it?",
-  "reportUnknown": "Not sure",
-  "reportNpc": "NPC dialogue",
-  "reportPodcast": "Podcast",
-  "reportRadio": "Radio",
-  "reportPolice": "Police dispatch",
-  "reportLyrics": "Song lyrics",
-  "reportKind": "What went wrong?",
-  "reportStiff": "Awkward or literal wording",
-  "reportWrong": "Mistranslation",
-  "reportMissing": "Untranslated line",
-  "reportTiming": "Wrong line or timing",
-  "reportOther": "Other or suggestion",
-  "reportLine": "Subtitle as shown",
-  "reportImage": "Only have a screenshot? Leave this blank and paste the image into the issue description on the next screen.",
-  "reportScene": "Context or suggested translation (optional)",
-  "reportSend": "Write a report on GitHub ↗",
-  "reportPublic": "Sign in to GitHub, review the draft and submit the issue. Reports are public. Please hide any personal information.",
   "skip": "Skip to content",
   "overview": "Overview",
   "features": "Features",
@@ -209,6 +185,7 @@ const labels = {
   close: "Close",
   prev: "Previous screen",
   next: "Next screen",
+  discord: "Discord community",
   github: "GitHub repository",
   top: "Back to top"
 };
@@ -234,6 +211,7 @@ const accessibleNames = [...document.querySelectorAll("[data-label]")].map(eleme
 const localizedLinks = [...document.querySelectorAll("[data-href-en]")].map(element => ({
   element, ko: element.getAttribute("href"), en: element.dataset.hrefEn
 }));
+const koreanOnly = document.querySelectorAll("[data-ko-only]");
 const languageButtons = [...document.querySelectorAll("[data-lang]")];
 const tiles = [...document.querySelectorAll(".tile")];
 const viewer = document.querySelector("#viewer");
@@ -348,19 +326,19 @@ viewer.addEventListener("close", () => viewerOpener?.focus({preventScroll: true}
 const report = document.querySelector(".report-form");
 report.addEventListener("submit", event => {
   event.preventDefault();
+  if (language !== "ko") return;
   const fields = new FormData(report);
   const channel = fields.get("channel");
   const kind = fields.get("kind");
   const line = fields.get("body").trim();
   const scene = fields.get("scene").trim();
-  const en = language === "en";
-  const screenshot = en ? "Screenshot" : "스크린샷";
+  const screenshot = "스크린샷";
   const excerpt = Array.from(line.replace(/\s+/g, " ")).slice(0, 36).join("");
   const title = "[GTA 6] " + channel + " · " + kind + " — " + (excerpt || screenshot);
   const body = [
     "### " + channel + " · " + kind,
-    line && "### " + (en ? "Subtitle" : "화면에 나온 자막") + "\n" + line,
-    scene && "### " + (en ? "Context or suggestion" : "상황이나 개선 의견") + "\n" + scene,
+    line && "### 화면에 나온 자막\n" + line,
+    scene && "### 상황이나 개선 의견\n" + scene,
     !line && "### " + screenshot + "\n\n"
   ].filter(Boolean).join("\n\n");
   const url = new URL(report.action);
@@ -380,6 +358,7 @@ function updatePlaybackLabel() {
 function setLanguage(value) {
   language = value;
   document.documentElement.lang = value;
+  for (const element of koreanOnly) element.hidden = value !== "ko";
   document.title = value === "ko"
     ? "FrameDoubler · 콘솔 게임을 위한 실시간 프레임 생성"
     : "FrameDoubler · Real-time frame generation for console play";
@@ -398,8 +377,10 @@ function setLanguage(value) {
   updateComparisonLabel();
 }
 
-let savedLanguage;
-try { savedLanguage = localStorage.getItem("fd-lang"); } catch {}
+let savedLanguage = new URLSearchParams(location.search).get("lang");
+if (savedLanguage !== "ko" && savedLanguage !== "en") {
+  try { savedLanguage = localStorage.getItem("fd-lang"); } catch {}
+}
 setLanguage(savedLanguage === "ko" || savedLanguage === "en"
   ? savedLanguage
   : navigator.language.toLowerCase().startsWith("ko") ? "ko" : "en");
@@ -407,6 +388,11 @@ setLanguage(savedLanguage === "ko" || savedLanguage === "en"
 for (const button of languageButtons) {
   button.addEventListener("click", () => {
     setLanguage(button.dataset.lang);
+    const url = new URL(location.href);
+    url.searchParams.delete("lang");
+    if (language === "en" && url.hash === "#report") url.hash = "";
+    if (url.href !== location.href) history.replaceState(history.state, "", url);
+    scheduleNavigationUpdate();
     try { localStorage.setItem("fd-lang", language); } catch {}
   });
 }
@@ -610,7 +596,7 @@ function updateNavigation() {
   const edge = masthead.offsetHeight + 42;
   let active = anchors[0];
   for (const anchor of anchors) {
-    if (anchor.section.getBoundingClientRect().top <= edge) active = anchor;
+    if (!anchor.section.hidden && anchor.section.getBoundingClientRect().top <= edge) active = anchor;
   }
   if (current === active) return;
   if (current) {
