@@ -13,7 +13,7 @@
 
 <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=for-the-badge&label=Windows%20%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=2f353a&color=FF6B3D" alt="Windows용 최신 버전 다운로드"></a>
 <a href="https://deuxdoom.github.io/FrameDoubler/"><img src="https://img.shields.io/badge/%EA%B3%B5%EC%8B%9D%20%ED%99%88%ED%8E%98%EC%9D%B4%EC%A7%80-2f353a?style=for-the-badge&logo=github&logoColor=white" alt="공식 홈페이지"></a>
-<a href="https://discord.gg/dHRAQXVbh9"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="FrameDoubler 디스코드 참여"></a>
+<a href="https://discord.gg/G6PteTNTqg"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="FrameDoubler 디스코드 참여"></a>
 
 <a href="assets/screenshots/pro-mode.webp?raw=true"><img src="assets/screenshots/pro-mode.webp" width="880" alt="FrameDoubler 프로 모드에서 왼쪽에 게임을 띄우고 오른쪽에서 NVIDIA VFG 배율과 중복 제거를 조정하는 화면"></a><br>
 <sub>프로 모드 · GTA 6 예시 이미지 · 하단 수치는 캡처 연결 전 상태</sub>
@@ -407,7 +407,7 @@ ZIP과 분할 파일을 모두 원래 이름 그대로 `runtime_local/gamesub`�
 
 ## 🤝 문의 및 지원
 
-[디스코드 커뮤니티](https://discord.gg/dHRAQXVbh9) · [버그 제보와 기능 제안](https://github.com/deuxdoom/FrameDoubler/issues) · [GTA 6 번역 제보](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) · [변경 내역](CHANGELOG.md) · [공식 홈페이지](https://deuxdoom.github.io/FrameDoubler/)
+[디스코드 커뮤니티](https://discord.gg/G6PteTNTqg) · [버그 제보와 기능 제안](https://github.com/deuxdoom/FrameDoubler/issues) · [GTA 6 번역 제보](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) · [변경 내역](CHANGELOG.md) · [공식 홈페이지](https://deuxdoom.github.io/FrameDoubler/)
 
 증상이 나타난 상황과 함께 앱 버전, GPU, 캡처 카드 모델과 입력 형식을 알려 주시면 원인을 찾는 데 도움이 됩니다.
 
