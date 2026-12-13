@@ -90,6 +90,11 @@ Item {
         police: policeRecentlyActive || policeInputs.length > 0, radio: radioCaption !== null,
         npc: npcCaption !== null, music: musicEnabled && hasSong
     }, protectedRegions, areas) : ({})
+    // Keep the last assigned edge while the radio plates retract.
+    property string policeZone: ""
+    onPositionsChanged: {
+        if (positions.police || !hasZoneLayout) policeZone = positions.police || ""
+    }
     function channelRect(channel) {
         return Zones.rect(positions[channel], videoRect, areas, channel)
     }
@@ -166,7 +171,8 @@ Item {
         pixelRatio: root.pixelRatio
         showStatus: root.policeEnabled && root.showPoliceStatus && (!root.hasZoneLayout || !!root.positions.police)
         showCaption: root.policeEnabled && root.showPoliceCaption && (!root.hasZoneLayout || !!root.positions.police)
-        zoneRect: root.channelRect("police")
+        zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas, "police")
+        zoneAlignment: Zones.alignment(root.policeZone)
         sizePreset: root.gameSubSize
         position: root.policePosition
         showSourceText: root.showSourceText

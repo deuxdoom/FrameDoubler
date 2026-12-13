@@ -332,8 +332,9 @@ Item {
         id: policePanel
         objectName: "caption-police"
         readonly property rect zone: root.fallbackRect("police")
+        rightAligned: Zones.alignment(root.fallbackZones?.police) === "right"
         width: root.fallbackZones ? zone.width : root.width * 0.30
-        x: root.fallbackZones ? zone.x : root.margin
+        x: root.fallbackZones ? zone.x + (rightAligned ? zone.width - width * scale : 0) : root.margin
         y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.margin, height)
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft

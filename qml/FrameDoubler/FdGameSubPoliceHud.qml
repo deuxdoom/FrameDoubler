@@ -257,6 +257,9 @@ Item {
     readonly property real designHeight: hudScale > 0 ? vH/hudScale : 1080
     readonly property bool hasVideoArea: hudScale > 0
     readonly property bool hasZone: zoneRect.width > 0 && zoneRect.height > 0 && hudScale > 0
+    property string zoneAlignment: "center"
+    readonly property real zoneAnchor: zoneAlignment === "left" ? 0 : zoneAlignment === "right" ? 1 : .5
+    readonly property bool rightAligned: hasZone ? zoneAlignment === "right" : bottomRight
     readonly property rect designZone: hasZone
         ? Qt.rect((zoneRect.x - videoRect.x) / hudScale, (zoneRect.y - videoRect.y) / hudScale,
                   zoneRect.width / hudScale, zoneRect.height / hudScale) : Qt.rect(0, 0, 0, 0)
@@ -1567,7 +1570,7 @@ Item {
             // -------------------------------------------------------------------
             Item {
                 id: policeStack
-                x: root.hasZone ? root.designZone.x + (root.designZone.width - width * scale) / 2
+                x: root.hasZone ? root.designZone.x + (root.designZone.width - width * scale) * root.zoneAnchor
                     : root.bottomRight ? videoStage.width-videoStage.marginX-width : videoStage.marginX
                 y: root.hasZone ? root.designZone.y
                     : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
@@ -1592,7 +1595,7 @@ Item {
                 // ===============================================================
                 Item {
                     id: statusSlot
-                    x: root.bottomRight ? policeStack.width-width : 0
+                    x: root.rightAligned ? policeStack.width-width : 0
                     y: root.bottomRight ? topCaptionHost.height+majorEventWrapper.height : 0
                     width: statusWrapper.width
                     height: statusSlotH.value
@@ -1661,7 +1664,7 @@ Item {
                             ? Math.min(root.statusHeightLimit, Math.ceil(statusContent.implicitHeight+18)) : 0
                         readonly property real shownWidth: cardW.value
                         readonly property bool widthAnimating: cardW.animating
-                        x: root.bottomRight ? statusWrapper.width-width : 0
+                        x: root.rightAligned ? statusWrapper.width-width : 0
                         y: (statusWrapper.height-height)/2
                         width: root.revealWidth(statusWrapper.width,statusPresence.progress)
                         height: root.revealHeight(statusWrapper.height,statusPresence.progress)
@@ -2554,7 +2557,7 @@ Item {
                 Item {
                     id: majorEventWrapper
                     objectName: "policeMajorEvent"
-                    x: root.bottomRight ? policeStack.width-width : 0
+                    x: root.rightAligned ? policeStack.width-width : 0
                     y: root.bottomRight ? topCaptionHost.height : statusSlot.height
                     width: statusWrapper.width
                     height: majorH.value
@@ -2585,7 +2588,7 @@ Item {
                             : 0
 
                         readonly property real nominalHeight: Math.ceil(majorRow.implicitHeight + 12)
-                        x: root.bottomRight ? majorEventWrapper.width-width : 0
+                        x: root.rightAligned ? majorEventWrapper.width-width : 0
                         y: (root.bottomRight ? 0 : 8)+(nominalHeight-height)/2
                         visible: majorPresence.shown
                         width: root.revealWidth(majorEventWrapper.width,majorEventCard.revealProgress)
@@ -2641,12 +2644,11 @@ Item {
 
                 // ===============================================================
                 // 3. POLICE RADIO CAPTION STRIP (Above status at bottom-right)
-                //    Left-aligned + width-stabilized for tentative fingerprint candidates.
                 // ===============================================================
                 Item {
                     id: topCaptionHost
                     objectName: "policeCaptionHost"
-                    x: root.bottomRight ? policeStack.width-width : 0
+                    x: root.rightAligned ? policeStack.width-width : 0
                     y: root.bottomRight ? 0 : statusSlot.height+majorEventWrapper.height
                     visible: !root.captionOutsideStack
                     DampedScalar { id: captionGap; target: statusPresence.shown || majorPresence.shown ? 8 : 0 }
@@ -2675,7 +2677,7 @@ Item {
     }
 
     // =======================================================================
-    // Reusable internal Police Radio Caption Plate (anti-jitter left-aligned)
+    // Reusable internal Police Radio Caption Plate
     // =======================================================================
     component PoliceCaptionStack: Item {
         id: group
@@ -2746,7 +2748,7 @@ Item {
     component StackPlate: PoliceCaptionPlate {
         id: row
         required property PoliceCaptionStack stack
-        x: root.bottomRight ? stack.width-width : 0
+        x: root.rightAligned ? stack.width-width : 0
         y: stack.rowY(row) + (root.bottomRight ? rowSpace-height : 0)
         active: inputCaption !== null
         minWidth: stack.minWidth
@@ -2971,7 +2973,7 @@ Item {
             readonly property bool passiveVideoCover: true
             readonly property real coverRadius: radius
 
-            x: 0
+            x: root.rightAligned ? plate.width-width : 0
             y: root.bottomRight ? plate.height-height : 0
             width: root.revealWidth(plate.width,platePresence.progress)
             height: plate.rowSpace
