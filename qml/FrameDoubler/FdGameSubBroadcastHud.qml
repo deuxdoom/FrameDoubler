@@ -15,6 +15,7 @@ Item {
     property string position: "belowOfficial"
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
+    property real zoneOffset: 0
     property real bottomInset: 0
     property var layoutData: null // authoritative C++ projection, when supplied
     property rect topObstacle: Qt.rect(0, 0, 0, 0)
@@ -101,8 +102,11 @@ Item {
             scale: height > 0 ? Math.min(1, Math.max(0, parent.height - 4) / height) : 1
             transformOrigin: Item.TopLeft
             x: Math.round((parent.width - width * scale) / 2)
-            y: Math.round(root.position === "top" ? 2
-               : root.position === "middle" ? (parent.height - fittedHeight) / 2 : parent.height - fittedHeight - 2)
+            readonly property real freeHeight: parent.height - fittedHeight
+            readonly property real bottomPadding: root.captionStyle === "background" ? 5 * scale : 2
+            y: Math.round(root.position === "top" ? 2 : root.position === "middle"
+               ? freeHeight / 2 + Math.min(root.zoneOffset, Math.max(0, freeHeight / 2 - bottomPadding))
+               : freeHeight - 2)
             Rectangle {
                 anchors.centerIn: parent
                 width: Math.min(parent.width, Math.max(primaryLine.contentWidth, secondaryLine.visible ? secondaryLine.contentWidth : 0) + 18)

@@ -11,6 +11,7 @@ Item {
     objectName: "radioLyricsOverlay"
     property rect videoRect: Qt.rect(0,0,width,height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
+    property real zoneOffset: 0
     property var music: null
     property string position: "right"
     property int displayMode: 0
@@ -29,6 +30,7 @@ Item {
     readonly property rect designZone: hasZone
         ? Qt.rect((zoneRect.x - canvasLeft) / hudScale, (zoneRect.y - canvasTop) / hudScale,
                   zoneRect.width / hudScale, zoneRect.height / hudScale) : Qt.rect(0, 0, 0, 0)
+    readonly property real designOffset: hasZone ? zoneOffset / hudScale : 0
     readonly property bool horizontal: !hasZone && position === "bottom"
     readonly property bool sideLyrics: hasZone || position === "right" || position === "left"
     readonly property real alignmentFactor: position === "left" ? 0 : position === "right" ? 1 : .5
@@ -77,7 +79,10 @@ Item {
     readonly property bool compactMetadata: hasZone && designZone.height < 180
     readonly property real metadataGap: compactMetadata ? 3 : 8
     readonly property real metadataY: {
-        if (hasZone && !hasLyrics) return designZone.y + (Math.min(designZone.height, designBottom - designZone.y) - metaColumn.height) / 2
+        if (hasZone && !hasLyrics) {
+            const room = Math.min(designZone.height, designBottom - designZone.y) - metaColumn.height
+            return designZone.y + Math.min(room / 2 + designOffset, room)
+        }
         const top = lyricsRect.y - metaColumn.height - metadataGap
         if (!sideLyrics || !hasLyrics) return top
         let first = lyricsRect.height
@@ -239,7 +244,7 @@ Item {
         let bottom=hasLyrics ? lyricsRect.y+lyricsRect.height : metadataY+metaColumn.height
         if (hasLyrics && sideCurrentRow) {
             const radius=sideCurrentRow.textHeight/2+4
-            const focus=lyricsRect.y+lyricsRect.height/2
+            const focus=lyricsRect.y+Math.min(sideCurrentRow.sideFocus,lyricsRect.height-sideCurrentRow.sideRadius)
             top=Math.max(top,focus-radius-20)
             bottom=Math.min(bottom,focus+radius+8+lyricMetrics.height*.76+14)
         }
@@ -366,7 +371,7 @@ Item {
             : Math.max(0,1-Math.abs(wheelCenter-fittedCenter)/Math.max(1,inkRadius*.5))
         readonly property real sideFitScale: Math.min(wheelScale,Math.max(0,viewport.height-2)/(textHeight+8))
         readonly property real sideRadius: (textHeight/2+4)*sideFitScale
-        readonly property real sideFocus: viewport.height/2
+        readonly property real sideFocus: viewport.height/2 + root.designOffset
         readonly property real incomingSideCenter: Math.min(viewport.height-sideRadius,
             sideFocus+56*Math.max(0,Math.min(1,wheelPhase)))
         readonly property real sideCenter: {

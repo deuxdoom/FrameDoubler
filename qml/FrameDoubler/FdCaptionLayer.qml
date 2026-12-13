@@ -37,7 +37,8 @@ Item {
         : Math.max(15, height * 0.048) * preset.speech
     readonly property int sideFont: Math.round(captionFont * 0.90)
     readonly property real margin: Math.max(8, height * 0.045)
-    readonly property real bottomMargin: Math.max(margin, height * bottomSpace)
+    readonly property real bottomMargin: bottomSpace < 0 && captionPosition === "bottom"
+        ? Math.max(height * Zones.bottomInset, margin + height * bottomSpace) : Math.max(margin, height * bottomSpace)
     readonly property var cue: controller ? controller.cue : ({})
     readonly property var music: gameSub && controller ? controller.music : ({})
     readonly property var police: gameSub && controller ? controller.police : ({})
@@ -100,6 +101,10 @@ Item {
 
     function fallbackRect(channel) {
         return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas, channel)
+    }
+    function fallbackY(channel, zone, scaledHeight) {
+        const room = Math.max(0, zone.height - scaledHeight)
+        return zone.y + Math.min(room, room / 2 + Zones.bottomOffset(fallbackZones[channel], areas) * height)
     }
     function translated(value) {
         const text = String(value ?? "")
@@ -307,7 +312,7 @@ Item {
         readonly property rect zone: root.fallbackRect("npc")
         width: root.fallbackZones ? zone.width : root.width * 0.62
         x: root.fallbackZones ? zone.x + (zone.width - width * scale) / 2 : (root.width - width) / 2
-        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.preferredY(height), height, [podcastPanel])
+        y: root.fallbackZones ? root.fallbackY("npc", zone, height * scale) : root.avoidRegions(x, width, root.preferredY(height), height, [podcastPanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
         centered: true
@@ -321,7 +326,7 @@ Item {
         readonly property rect zone: root.fallbackRect("radio")
         width: root.fallbackZones ? zone.width : root.width * 0.32
         x: root.fallbackZones ? zone.x : root.margin
-        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.height * 0.39, height, [policePanel, podcastPanel, dialoguePanel])
+        y: root.fallbackZones ? root.fallbackY("radio", zone, height * scale) : root.avoidRegions(x, width, root.height * 0.39, height, [policePanel, podcastPanel, dialoguePanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
         bodySize: root.sideFont
@@ -335,7 +340,7 @@ Item {
         rightAligned: Zones.alignment(root.fallbackZones?.police) === "right"
         width: root.fallbackZones ? zone.width : root.width * 0.30
         x: root.fallbackZones ? zone.x + (rightAligned ? zone.width - width * scale : 0) : root.margin
-        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.margin, height)
+        y: root.fallbackZones ? root.fallbackY("police", zone, height * scale) : root.avoidRegions(x, width, root.margin, height)
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
         bodySize: root.sideFont
@@ -361,7 +366,7 @@ Item {
         readonly property string alignment: root.fallbackZones ? Zones.alignment(root.fallbackZones.music) : "right"
         x: root.fallbackZones ? zone.x + (zone.width - width * scale) * (centered ? .5 : rightAligned ? 1 : 0)
             : root.width * (1 - Zones.lyricMargin) - width
-        y: root.fallbackZones ? zone.y + (zone.height - height * scale) / 2 : root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
+        y: root.fallbackZones ? root.fallbackY("music", zone, height * scale) : root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
         centered: alignment === "center"

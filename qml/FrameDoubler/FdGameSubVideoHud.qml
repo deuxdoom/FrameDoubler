@@ -98,6 +98,9 @@ Item {
     function channelRect(channel) {
         return Zones.rect(positions[channel], videoRect, areas, channel)
     }
+    function channelOffset(channel) {
+        return Zones.bottomOffset(positions[channel], areas) * videoRect.height
+    }
     readonly property string dialoguePosition: entertainmentCaption && entertainmentCaption.source === "npc"
         ? gameSubPosition : "belowOfficial"
     readonly property bool radioSharesLyricsPosition: !hasZoneLayout && radio.captionVisible
@@ -120,6 +123,7 @@ Item {
         sizePreset: root.gameSubSize
         position: root.hasZoneLayout ? "middle" : root.dialoguePosition
         zoneRect: root.channelRect("radio")
+        zoneOffset: root.channelOffset("radio")
         channelVisible: !root.hasZoneLayout || !!root.positions.radio
         bottomInset: root.bottomInset
         layoutData: root.layoutData
@@ -138,6 +142,7 @@ Item {
         sizePreset: root.gameSubSize
         position: "middle"
         zoneRect: root.channelRect("npc")
+        zoneOffset: root.channelOffset("npc")
         channelVisible: !!root.positions.npc
     }
     FdGameSubLyricsHud {
@@ -150,6 +155,7 @@ Item {
         visible: !root.radioSharesLyricsPosition
         music: root.musicEnabled && (!root.hasZoneLayout || root.positions.music) ? root.gameSubMusic : null
         zoneRect: root.channelRect("music")
+        zoneOffset: root.channelOffset("music")
         position: root.hasZoneLayout ? Zones.alignment(root.positions.music) : root.musicPosition
         displayMode: root.gameSubDisplayMode
         sizePreset: root.gameSubSize
@@ -173,6 +179,7 @@ Item {
         showCaption: root.policeEnabled && root.showPoliceCaption && (!root.hasZoneLayout || !!root.positions.police)
         zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas, "police")
         zoneAlignment: Zones.alignment(root.policeZone)
+        zoneOffset: Zones.bottomOffset(root.policeZone, root.areas) * root.videoRect.height
         sizePreset: root.gameSubSize
         position: root.policePosition
         showSourceText: root.showSourceText

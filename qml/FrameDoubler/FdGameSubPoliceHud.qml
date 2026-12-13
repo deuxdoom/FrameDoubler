@@ -32,6 +32,7 @@ Item {
     // (excluding letterbox/pillarbox bars). Defaults to filling parent.
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
+    property real zoneOffset: 0
     property string captionStyle: "outline"
     property int sizePreset: 0
     readonly property real sizeScale: Sizes.scale(sizePreset)
@@ -1572,7 +1573,8 @@ Item {
                 id: policeStack
                 x: root.hasZone ? root.designZone.x + (root.designZone.width - width * scale) * root.zoneAnchor
                     : root.bottomRight ? videoStage.width-videoStage.marginX-width : videoStage.marginX
-                y: root.hasZone ? root.designZone.y
+                y: root.hasZone ? root.designZone.y + Math.min(root.zoneOffset / root.hudScale,
+                        Math.max(0, root.designZone.height - height * scale))
                     : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
                 readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
                 readonly property real speechHeight: !root.captionOutsideStack && captionBoxTop.shown

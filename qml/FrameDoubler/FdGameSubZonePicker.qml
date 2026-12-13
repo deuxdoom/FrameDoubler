@@ -8,6 +8,8 @@ ColumnLayout {
     objectName: "settings-gamesub-zones"
     property string channel: "police"
     readonly property real bottomSpace: Zones.bottomSpace(framedoubler.preferences)
+    readonly property var areas: Zones.layout(bottomSpace)
+    readonly property var bottomZone: Zones.find("bottomCenter", areas)
     readonly property var currentZones: Zones.preferred(framedoubler.preferences)
     readonly property var channelNames: ({
         police: qsTr("경찰 무전"), radio: qsTr("라디오와 팟캐스트"),
@@ -80,10 +82,12 @@ ColumnLayout {
             color: Theme.stroke2
         }
         Rectangle {
-            anchors.bottom: parent.bottom
+            objectName: "gamesub-native-subtitles"
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width * .56
-            height: parent.height * root.bottomSpace
+            readonly property real lowerTop: root.bottomZone.y + root.bottomZone.offset
+            y: parent.height * (root.bottomSpace < 0 ? .75 : 1 - root.bottomSpace)
+            height: parent.height * (root.bottomSpace < 0 ? lowerTop - .76 : root.bottomSpace)
             visible: height > 0
             color: Theme.accentSoft
             Text {
@@ -96,14 +100,15 @@ ColumnLayout {
             }
         }
         Repeater {
-            model: Zones.layout(root.bottomSpace)
+            model: root.areas
             delegate: AbstractButton {
                 id: zone
                 required property var modelData
                 readonly property bool selected: root.currentZones[root.channel] === modelData.id
                 objectName: "gamesub-zone-" + modelData.id
-                x: preview.width * modelData.x; y: preview.height * modelData.y
-                width: preview.width * modelData.w; height: preview.height * modelData.h
+                readonly property real offset: modelData.offset ?? 0
+                x: preview.width * modelData.x; y: preview.height * (modelData.y + offset)
+                width: preview.width * modelData.w; height: preview.height * (modelData.h - offset)
                 text: root.zoneNames[modelData.id]
                 focusPolicy: Qt.StrongFocus
                 hoverEnabled: true

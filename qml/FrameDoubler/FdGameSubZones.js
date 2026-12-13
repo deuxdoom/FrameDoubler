@@ -11,18 +11,27 @@ var zones = [
     { id: "bottomCenter", x: .250, y: .814, w: .500, h: .152 }
 ]
 
+var minBottomSpace = -8
 var defaultBottomSpace = 15
+var maxBottomSpace = 25
+var bottomInset = .005
+
+function bottomPercent(prefs) {
+    return Math.max(minBottomSpace, Math.min(maxBottomSpace, prefs.captionBottomSpace ?? defaultBottomSpace))
+}
 
 function bottomSpace(prefs) {
-    return Math.max(0, Math.min(25, prefs.captionBottomSpace ?? defaultBottomSpace)) / 100
+    return bottomPercent(prefs) / 100
 }
 
 // Keep the lower band clear without placing the middle row over its neighbours.
 function layout(space) {
     const bottom = find("bottomCenter")
-    const top = Math.min(bottom.y, 1 - space - bottom.h)
+    // Move the whole band first, then lower shorter captions inside it.
+    const target = space < 0 ? bottom.y - space : Math.min(bottom.y, 1 - space - bottom.h)
+    const top = Math.min(target, 1 - bottomInset - bottom.h)
     return zones.map(zone => {
-        if (zone === bottom) return Object.assign({}, zone, { y: top })
+        if (zone === bottom) return Object.assign({}, zone, { y: top, offset: target - top })
         if (!zone.id.startsWith("middle") || zone.y + zone.h <= top - .016) return zone
         const upper = find(zone.id.replace("middle", "upper"))
         const y = Math.max(upper.y + upper.h + .016, top - .016 - zone.h)
@@ -71,6 +80,10 @@ function rect(id, video, areas = zones, channel) {
     const zone = channelZone(find(id, areas), channel, areas)
     return zone ? Qt.rect(video.x + zone.x * video.width, video.y + zone.y * video.height,
         zone.w * video.width, zone.h * video.height) : Qt.rect(0, 0, 0, 0)
+}
+
+function bottomOffset(id, areas) {
+    return id === "bottomCenter" ? find(id, areas).offset : 0
 }
 
 function distance(a, b) {

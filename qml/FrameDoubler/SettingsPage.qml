@@ -1574,14 +1574,14 @@ VPage {
                         VRow {
                             label: qsTr("게임 자막용 하단 여백")
                             helpTopic: "sub-bottom-space"
-                            hint: qsTr("게임 자체 자막과 겹치면 여백을 늘리세요.")
-                            value: (framedoubler.preferences.captionBottomSpace ?? Zones.defaultBottomSpace) + "%"
+                            hint: qsTr("게임 자체 자막 아래로 내리려면 음수로, 위로 올리려면 양수로 설정하세요.")
+                            value: Zones.bottomPercent(framedoubler.preferences) + "%"
                             VSlider {
                                 objectName: "caption-bottom-space"
-                                from: 0; to: 25; stepSize: 1
+                                from: Zones.minBottomSpace; to: Zones.maxBottomSpace; stepSize: 1
                                 resettable: true
                                 defaultValue: Zones.defaultBottomSpace
-                                value: framedoubler.preferences.captionBottomSpace ?? Zones.defaultBottomSpace
+                                value: Zones.bottomPercent(framedoubler.preferences)
                                 Accessible.name: qsTr("게임 자막용 하단 여백")
                                 onMoved: value => framedoubler.setPreference("captionBottomSpace", Math.round(value))
                             }
