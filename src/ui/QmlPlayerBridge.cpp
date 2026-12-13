@@ -25,10 +25,16 @@ QString QmlPlayerBridge::version() const { return QStringLiteral(FRAMEDOUBLER_DI
 QVariantMap QmlPlayerBridge::captionFonts() const {
     static const QVariantMap fonts = [] {
         QVariantMap result{{QStringLiteral("pretendard"), QGuiApplication::font().family()}};
-        const auto neo = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NanumSquareNeo-Variable.ttf"));
-        const auto families = QFontDatabase::applicationFontFamilies(neo);
-        if (!families.isEmpty()) result.insert(QStringLiteral("nanum"), families.front());
-        else log::warn("caption-font", "bundled NanumSquare Neo could not be loaded");
+        const struct { const char* id; const char* file; } bundled[] = {
+            {"nanum", ":/fonts/NanumSquareNeo-Variable.ttf"},
+            {"suite", ":/fonts/SUITE-Variable.ttf"},
+        };
+        for (const auto& font : bundled) {
+            const auto families = QFontDatabase::applicationFontFamilies(
+                QFontDatabase::addApplicationFont(QString::fromLatin1(font.file)));
+            if (!families.isEmpty()) result.insert(QString::fromLatin1(font.id), families.front());
+            else log::warn("caption-font", std::format("bundled font {} could not be loaded", font.file));
+        }
         for (const auto& family : {QStringLiteral("Malgun Gothic"), QStringLiteral("맑은 고딕")}) {
             if (QFontDatabase::hasFamily(family)) {
                 result.insert(QStringLiteral("malgun"), family);

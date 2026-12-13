@@ -8,7 +8,8 @@ VSeg {
     options: [
         { id: "malgun", label: qsTr("맑은 고딕"), disabled: !families.malgun },
         { id: "nanum", label: qsTr("나눔스퀘어 네오"), disabled: !families.nanum },
-        { id: "pretendard", label: qsTr("프리텐다드") }
+        { id: "pretendard", label: qsTr("프리텐다드") },
+        { id: "suite", label: "SUITE", disabled: !families.suite }
     ]
     current: families[selected] ? selected : "pretendard"
     onPicked: id => framedoubler.setPreference("captionFont", id)
