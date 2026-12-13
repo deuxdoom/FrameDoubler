@@ -52,6 +52,7 @@ constexpr size_t kBacklogSkipBytes=size_t(64)<<20;   // the disk is behind: skip
 constexpr size_t kBacklogFailBytes=size_t(512)<<20;  // far behind: stop with an error
 constexpr uint64_t kRecordingDiskReserve=uint64_t(512)<<20;
 constexpr int kAudioRate=48000;
+constexpr int kAacBitsPerSecond=192000;
 constexpr int64_t kAudioHardGap=kAudioRate*60/1000;  // beyond 60 ms: insert silence or drop
 constexpr double kAudioSoftGap=kAudioRate*5/1000.0;  // beyond 5 ms: resample it away
 constexpr int kCompensationWindow=kAudioRate*4;      // one soft correction per 4 s
@@ -319,7 +320,7 @@ struct AudioTrack {
         codec->sample_fmt=AV_SAMPLE_FMT_FLTP;codec->sample_rate=kAudioRate;
         const AVChannelLayout stereo=AV_CHANNEL_LAYOUT_STEREO;
         av_channel_layout_copy(&codec->ch_layout,&stereo);
-        codec->bit_rate=192000;codec->time_base=AVRational{1,kAudioRate};
+        codec->bit_rate=kAacBitsPerSecond;codec->time_base=AVRational{1,kAudioRate};
         // MP4 (recordings and saved replays) keeps the decoder configuration
         // in the sample description.
         codec->flags|=AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -557,7 +558,6 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     mutable std::mutex textMutex;
     std::wstring error,encoderName,note,currentPath,savedPath;
     double currentFileSeconds=0;
-    uint64_t writtenPayloadBytes=0;
     std::optional<uint64_t> usableDiskBytes;
     uint64_t diskBytesPerSecond=0;
     std::atomic<bool> lowDiskSpace{false};
@@ -1125,7 +1125,6 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         if(rc<0){framedoubler::log::error("live-recorder",std::format("video write failed rc={}",rc));return false;}
         ++file.frames;
         file.payloadBytes+=packet.data.size();
-        writtenPayloadBytes+=packet.data.size();
         ++videoWritten;writtenUs=packet.ptsUs;
         {
             std::lock_guard lock(textMutex);
@@ -1150,7 +1149,6 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         const auto bytes=size_t(packet->size);
         if(av_interleaved_write_frame(out.mux,packet)<0)return false;
         out.payloadBytes+=bytes;
-        writtenPayloadBytes+=bytes;
         return true;
     }
     bool processAudio(bool final,int64_t endTimeUs){
@@ -1191,7 +1189,8 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         const auto storageStart=Clock::now();
         auto storagePolledAt=storageStart-std::chrono::seconds(2);
         const auto directory=replay?std::wstring{}:std::filesystem::path(path).parent_path().wstring();
-        uint64_t lastPayload=0, bytesPerSecond=bitrateMbps*125000ull+trackCount*24000ull;
+        // Short VBR bursts cannot predict the cost of the remaining hours.
+        const uint64_t bytesPerSecond=(bitrateMbps*1'000'000ull+trackCount*kAacBitsPerSecond)/8;
         wchar_t lowSpaceText[16]{};
         const int lowSpaceTestMs=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_RECORD_DISK_LOW_AFTER_MS",lowSpaceText,16)
             ?_wtoi(lowSpaceText):0;
@@ -1224,15 +1223,8 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
             if(ended)break;
             if(!replay&&!lowDiskSpace.load()){
                 const auto now=Clock::now();
-                const auto interval=now-storagePolledAt;
-                if(interval>=std::chrono::seconds(2)){
-                    const auto newPayload=writtenPayloadBytes-lastPayload;
-                    if(newPayload&&lastPayload){
-                        const auto observed=uint64_t(newPayload/std::chrono::duration<double>(interval).count());
-                        bytesPerSecond=(bytesPerSecond*3+observed)/4;
-                    }
+                if(now-storagePolledAt>=std::chrono::seconds(2)){
                     storagePolledAt=now;
-                    lastPayload=writtenPayloadBytes;
                     ULARGE_INTEGER available{};
                     const bool simulated=lowSpaceTestMs>0&&now-storageStart>=std::chrono::milliseconds(lowSpaceTestMs);
                     const bool known=simulated||GetDiskFreeSpaceExW(directory.c_str(),&available,nullptr,nullptr);

@@ -278,7 +278,9 @@ RecordingStatus EngineController::recordingSnapshot()const{
     const auto vertical=verticalRecording_->status();
     if(!status.active&&vertical.active)verticalRecording_->stop();
     if(status.active&&vertical.active&&status.verticalCopy){
-        status.diskBytesPerSecond+=vertical.diskBytesPerSecond;
+        // Wait for both writers before estimating their combined storage cost.
+        status.diskBytesPerSecond=status.diskBytesPerSecond&&vertical.diskBytesPerSecond
+            ?status.diskBytesPerSecond+vertical.diskBytesPerSecond:0;
         if(status.usableDiskBytes&&vertical.usableDiskBytes)
             status.usableDiskBytes=std::min(*status.usableDiskBytes,*vertical.usableDiskBytes);
     }

@@ -7,6 +7,7 @@
 #include "LiveGameCaptions.h"
 #include "framedoubler/sink/AudioGain.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
+#include "framedoubler/engine/RecordingTimeLeft.h"
 #include "framedoubler/ui/NvidiaVrrProfileController.h"
 #include <QTextBlock>
 #include <QTextCursor>
@@ -662,7 +663,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         else framedoubler::log::warn("ui-prefs","volume not saved");
     });
     impl_->timer = new QTimer(this);
-    connect(impl_->timer, &QTimer::timeout, this, [this] {
+    connect(impl_->timer, &QTimer::timeout, this, [this, timeLeft=engine::RecordingTimeLeft{}]() mutable {
         const bool had = impl_->haveSnapshot;
         const uint64_t before = impl_->publishedRevision;
         const bool wasRunning = impl_->snapshot.running;
@@ -706,8 +707,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             state["finishing"]=live.finishing;
             state["writing"]=live.fileSeconds>0;
             state["stoppedForDiskSpace"]=live.stoppedForDiskSpace;
-            state["remainingSeconds"]=live.active&&live.usableDiskBytes&&live.diskBytesPerSecond
-                ?double(*live.usableDiskBytes/live.diskBytesPerSecond):-1.0;
+            state["remainingSeconds"]=live.active
+                ?double(timeLeft.update(live.started,live.seconds,live.usableDiskBytes,live.diskBytesPerSecond)):-1.0;
             state["path"]=QString::fromStdWString(live.path);
             state["savedPath"]=QString::fromStdWString(live.savedPath);
             state["saved"]=qulonglong(live.saved);
