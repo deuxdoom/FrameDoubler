@@ -1,0 +1,65 @@
+name: Discord 릴리스 공지
+
+on:
+  release:
+    types: [released]
+
+permissions: {}
+
+jobs:
+  announce:
+    if: >-
+      github.repository == 'deuxdoom/FrameDoubler' &&
+      !github.event.release.draft && !github.event.release.prerelease &&
+      startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 정식 버전의 변경 사항 게시
+        shell: python
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+        run: |
+          import json
+          import os
+          import re
+          import urllib.request
+          from pathlib import Path
+
+          release = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["release"]
+          tag = release["tag_name"]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+              raise SystemExit(0)
+
+          url = release["html_url"]
+          notes = (release["body"] or "").replace("\r\n", "\n").strip()
+          notes = re.sub(r"^## 🚀 What's New[^\n]*", "", notes)
+          notes = re.split(r"(?m)^### (?:📦 설치 방법|🔐 파일 검증)", notes, 1)[0]
+          notes = re.sub(r"(?ms)^### 💬 .*?(?=^### |\Z)", "", notes)
+          notes = re.sub(r"(?m)^### (.+)$", r"**\1**", notes).strip().removesuffix("---").strip()
+
+          link = f"[다운로드 및 전체 릴리스 노트]({url})"
+          limit = 4096 * 2 - len(f"\n\n{link}".encode("utf-16-le"))
+          encoded = notes.encode("utf-16-le")
+          if len(encoded) > limit:
+              prefix = encoded[:limit - 2].decode("utf-16-le", errors="ignore")
+              last_line = prefix.rfind("\n", len(prefix) // 2)
+              notes = (prefix[:last_line] if last_line >= 0 else prefix).rstrip() + "…"
+
+          payload = {
+              "allowed_mentions": {"parse": []},
+              "embeds": [{
+                  "title": f"FrameDoubler {tag} 업데이트",
+                  "url": url,
+                  "color": 0xFF7548,
+                  "description": f"{notes}\n\n{link}".strip(),
+              }],
+          }
+          request = urllib.request.Request(
+              os.environ["DISCORD_WEBHOOK"] + "?wait=true",
+              data=json.dumps(payload).encode(),
+              headers={"Content-Type": "application/json", "User-Agent": "FrameDoubler"},
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              if not json.load(response).get("id"):
+                  raise SystemExit("Discord 게시 결과를 확인하지 못했습니다.")
