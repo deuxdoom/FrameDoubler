@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 .pragma library
 
+var defaultFont = "suite"
+
 // Presets -1 through 3. Keep the 1080p small preset as the HUD reference.
 var presets = [
     { px: 20, minimum: 9,  speech: 0.70, preview: 16 },

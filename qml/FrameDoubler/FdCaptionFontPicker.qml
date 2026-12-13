@@ -1,9 +1,10 @@
 import QtQuick
+import "FdCaptionSizes.js" as Sizes
 
 VSeg {
     objectName: "caption-font-picker"
     readonly property var families: framedoubler.captionFonts
-    readonly property string selected: framedoubler.preferences.captionFont || "nanum"
+    readonly property string selected: framedoubler.preferences.captionFont || Sizes.defaultFont
     readonly property string family: families[current] || Theme.fontUi
     options: [
         { id: "malgun", label: qsTr("맑은 고딕"), disabled: !families.malgun },
