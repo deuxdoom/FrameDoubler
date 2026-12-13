@@ -275,7 +275,7 @@ TV에서 1.5~2m 떨어져 플레이한다면 **자막 크기 → TV 모드**를 
 | --- | --- |
 | 운영체제 | Windows 10·11 64비트 |
 | 그래픽 카드 | NVIDIA GeForce RTX 전용. VFG는 RTX 40·50에서 지원하며 RTX 30은 실험 단계입니다. DLSS 프레임 생성은 GPU와 드라이버가 지원할 때 사용할 수 있습니다. |
-| 캡처 장치 | Windows에서 인식하는 HDMI 캡처 카드(UVC·DirectShow), AVerMedia, Magewell, Blackmagic DeckLink |
+| 캡처 장치 | AVerMedia(에버미디어)·Elgato(엘가토) 등 Windows에서 인식하는 HDMI 캡처 카드(UVC·DirectShow) |
 | 다운로드 용량 | 첫 실행 시 앱 ZIP과 별도로 NVIDIA 런타임을 받습니다. Veyra GitHub는 약 800MB, FrameDoubler 백업은 약 600MB입니다. |
 
 AMD·Intel GPU는 지원하지 않습니다. 사용할 수 있는 효과와 배율은 GPU, 드라이버, 입력 해상도에 맞춰 앱에 표시됩니다.
