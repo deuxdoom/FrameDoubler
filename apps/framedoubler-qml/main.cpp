@@ -789,8 +789,15 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         wchar_t self[32768]{};
         const DWORD length = GetModuleFileNameW(nullptr, self, DWORD(std::size(self)));
         const QDir program = QFileInfo(QString::fromWCharArray(self, int(length))).absoluteDir();
-        if (length && program.exists(QStringLiteral("qt/plugins")))
+        if (length && program.exists(QStringLiteral("qt/plugins"))) {
             QCoreApplication::addLibraryPath(program.filePath(QStringLiteral("qt/plugins")));
+            // Ignore system-wide Quick style overrides missing from this package.
+            for (const char* key : {"QT_QUICK_CONTROLS_STYLE", "QT_QUICK_CONTROLS_FALLBACK_STYLE"}) {
+                const auto style = qEnvironmentVariable(key);
+                if (!style.isEmpty() && !program.exists(QStringLiteral("qt/qml/QtQuick/Controls/%1/qmldir").arg(style)))
+                    qunsetenv(key);
+            }
+        }
     }
     // FreeType can disable hinting when the software scene graph rasterizes text.
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))

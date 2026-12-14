@@ -1057,13 +1057,13 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   add_executable(framedoubler_ui_i18n_tests tests/unit/UiLanguageTests.cpp)
   target_compile_options(framedoubler_ui_i18n_tests PRIVATE /utf-8)
   target_link_libraries(framedoubler_ui_i18n_tests PRIVATE framedoubler_ui_i18n)
-  qt_add_resources(framedoubler_ui_i18n_tests "framedoubler_i18n_tests" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n" FILES i18n/catalog.json)
+  set(fd_rcc_compression --compress-algo zlib --compress 9 --threshold 1)
+  qt_add_resources(framedoubler_ui_i18n_tests "framedoubler_i18n_tests" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n"
+    FILES i18n/catalog.json OPTIONS ${fd_rcc_compression})
   target_compile_features(framedoubler_qml_bridge PRIVATE cxx_std_20)
   target_include_directories(framedoubler_qml_bridge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/src ${FFMPEG_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/apps/framedoubler/ui)
-  # Widgets is needed only for QFileDialog: the native file picker is the one
-  # piece of the old shell worth keeping, and its own dialog is what users
-  # expect from a desktop app. No QWidget UI is created.
+  # Widgets provides file dialogs, message boxes and the tray menu.
   target_link_libraries(framedoubler_qml_bridge PUBLIC framedoubler_engine Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Network PRIVATE shell32 ole32 oleaut32 uuid uiautomationcore iphlpapi ws2_32 ${FFMPEG_LIBRARIES})
   target_link_libraries(framedoubler_qml_bridge PRIVATE Qt6::GuiPrivate)
   find_package(Qt6 COMPONENTS Test)
@@ -1109,9 +1109,11 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   add_dependencies(framedoubler_qml_ui framedoubler_qml_files framedoubler_camera)
   # Interface translations (设置 → 界面语言): one catalog, compiled in so a package
   # cannot ship without it. scripts/i18n/ builds it from the source strings.
-  qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n" FILES i18n/catalog.json)
+  qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n"
+    FILES i18n/catalog.json OPTIONS ${fd_rcc_compression})
   qt_add_resources(framedoubler_qml_ui "framedoubler_fonts" PREFIX "/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
-    FILES assets/fonts/PretendardVariable.ttf assets/fonts/NanumSquareNeo-Variable.ttf assets/fonts/SUITE-Variable.ttf)
+    FILES assets/fonts/PretendardVariable.ttf assets/fonts/NanumSquareNeo-Variable.ttf assets/fonts/SUITE-Variable.ttf
+    OPTIONS ${fd_rcc_compression})
   qt_add_resources(framedoubler_qml_ui "framedoubler_tray" PREFIX "/tray" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tray"
     FILES assets/icons/tray/window.svg assets/icons/tray/flash.svg assets/icons/tray/copy.svg
           assets/icons/tray/sparkle.svg assets/icons/tray/globe.svg assets/icons/tray/power.svg)
