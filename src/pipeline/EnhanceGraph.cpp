@@ -1033,6 +1033,7 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     const size_t dSize = dPitch_ * workH_;
     nv12Buf_.resize(lumaSize_ + chromaSize_);
 
+    startEarlyNgxCore();
     if(!gpuTimer_.initialize(context_.device(),ring_->queue()))framedoubler::log::warn("gpu-timestamp","GPU timing unavailable");
     if (!initHudProtect()) return false;
     if (!createResources()) return false;
@@ -1782,6 +1783,69 @@ bool EnhanceGraph::initVfg()
     return true;
 }
 
+// The local NGX identity (same loader contract as the probes).
+static bool readNgxIdentity(const std::wstring& runtime, std::string& projectId, std::string& engineVersion)
+{
+    std::ifstream ids(runtime + L"\\..\\config\\ngx-local.json", std::ios::binary);
+    const std::string idText((std::istreambuf_iterator<char>(ids)), std::istreambuf_iterator<char>());
+    const auto scan = [&idText](const char* key) {
+        const std::string needle = std::string("\"") + key + "\"";
+        size_t p = idText.find(needle);
+        if (p == std::string::npos) return std::string();
+        p = idText.find('"', idText.find(':', p + needle.size()));
+        if (p == std::string::npos) return std::string();
+        return idText.substr(p + 1, idText.find('"', p + 1) - p - 1);
+    };
+    projectId = scan("ngxProjectId");
+    engineVersion = scan("engineVersion");
+    return !projectId.empty();
+}
+
+void EnhanceGraph::startEarlyNgxCore()
+{
+    discardEarlyNgxCore();
+    // Only a device's first core, and never DLSS-G or ANR: those prepare the core differently.
+    const bool nativeVideoSr = !nativeVideoSrDirectory_.empty();
+    const bool needed = nrEnabled_ || desc_.convertVideoHdr() ||
+        (srEnabled_ && (desc_.finalSrQuality() == 0 || desc_.firstSrRuns(0) || ngxVideoSrPass(desc_, nativeVideoSr)));
+    const bool ngxFg = fgEnabled_ && desc_.frameGenerationBackend != engine::FrameGenerationBackend::Vfg;
+    if (!needed || ngxFg || !coreCache_ || !coreCache_->empty() || desc_.noNgx || desc_.noFeatures ||
+        !context_.adapter().isNvidia || !ngx::FgCompatibilitySession::processHealthy() ||
+        GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_NGX_EARLY_OFF", nullptr, 0))
+        return;
+    std::string projectId, engineVersion;
+    if (!readNgxIdentity(desc_.runtimeAbsPath, projectId, engineVersion)) return;
+    framedoubler::log::info("ngx", "core-host: early initialization started");
+    earlyCore_ = std::async(std::launch::async, [this, device = context_.device(), runtime = desc_.runtimeAbsPath,
+                                                  projectId = std::move(projectId), engineVersion = std::move(engineVersion),
+                                                  videoSr = nativeVideoSrDirectory_]() {
+        auto host = std::make_shared<ngx::NgxCoreHost>();
+        Status st = Status::Ok;
+        (void)host->initialize(device, runtime, projectId.c_str(), engineVersion.c_str(), st, std::wstring(), videoSr);
+        earlyCoreStatus_ = st;
+        return host;
+    });
+}
+
+std::shared_ptr<ngx::NgxCoreHost> EnhanceGraph::joinEarlyNgxCore(Status& status)
+{
+    const auto started = std::chrono::steady_clock::now();
+    std::shared_ptr<ngx::NgxCoreHost> host;
+    try { host = earlyCore_.get(); } catch (...) {}
+    if (!host) { host = std::make_shared<ngx::NgxCoreHost>(); status = Status::DeviceFailure; }
+    else if (!host->initialized()) status = earlyCoreStatus_;
+    framedoubler::log::info("ngx", std::format("core-host: early initialization joined ok={} waitMs={:.1f}", host->initialized(),
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()));
+    return host;
+}
+
+void EnhanceGraph::discardEarlyNgxCore()
+{
+    if (!earlyCore_.valid()) return;
+    try { earlyCore_.get(); } catch (...) {}
+    framedoubler::log::info("ngx", "core-host: unused early core closed");
+}
+
 bool EnhanceGraph::initNgxFeatures()
 {
     const auto& adapter = context_.adapter();
@@ -1842,29 +1906,14 @@ bool EnhanceGraph::initNgxFeatures()
         framedoubler::log::info("graph", "NGX core skipped: no NGX stage requested");
     }
     if(needNgxCore){
-    // Read the local NGX identity (same loader contract as the probes).
-    std::ifstream ids(std::wstring(desc_.runtimeAbsPath) + L"\\..\\config\\ngx-local.json",
-        std::ios::binary);
-    std::string idText((std::istreambuf_iterator<char>(ids)), std::istreambuf_iterator<char>());
     std::string projectId, engineVersion;
-    {
-        auto scan = [&idText](const char* key) {
-            const std::string needle = std::string("\"") + key + "\"";
-            size_t p = idText.find(needle);
-            if (p == std::string::npos) return std::string();
-            p = idText.find('"', idText.find(':', p + needle.size()));
-            if (p == std::string::npos) return std::string();
-            return idText.substr(p + 1, idText.find('"', p + 1) - p - 1);
-        };
-        projectId = scan("ngxProjectId");
-        engineVersion = scan("engineVersion");
-    }
-    if (projectId.empty()) {
+    if (!readNgxIdentity(desc_.runtimeAbsPath, projectId, engineVersion)) {
         framedoubler::log::error("graph", "ngx-local.json missing");
         return false;
     }
 
     coreHost_ = coreCache_ ? coreCache_->borrow() : nullptr;
+    if (coreHost_ && earlyCore_.valid()) discardEarlyNgxCore();
     if(!ngx::FgCompatibilitySession::processHealthy()){
         failedBackend_=engine::FailedBackend::NgxCore;
         log::error("graph","compatibility rollback was not verified; restart required before NGX initialization");
@@ -1873,8 +1922,12 @@ bool EnhanceGraph::initNgxFeatures()
     const bool freshCore = !coreHost_;
     ngx::FgCompatibilitySession* compatibility = nullptr;
     st = Status::Ok;
+    bool earlyCore = false;
     const auto openCore=[&]()->bool{
-    if (freshCore) coreHost_ = std::make_shared<ngx::NgxCoreHost>();
+    if (freshCore) {
+        earlyCore = earlyCore_.valid();
+        coreHost_ = earlyCore ? joinEarlyNgxCore(st) : std::make_shared<ngx::NgxCoreHost>();
+    }
     compatibility = coreHost_->fgCompatibility();
     if (compatibilityGraph) {
         failedBackend_=engine::FailedBackend::Fg;
@@ -1898,7 +1951,7 @@ bool EnhanceGraph::initNgxFeatures()
     failedBackend_=engine::FailedBackend::NgxCore;
     if (freshCore) {
         if (compatibility && !compatibility->beginInitialization()) return false;
-        const bool initialized = coreHost_->initialize(context_.device(), desc_.runtimeAbsPath,
+        const bool initialized = earlyCore ? coreHost_->initialized() : coreHost_->initialize(context_.device(), desc_.runtimeAbsPath,
             projectId.c_str(), engineVersion.c_str(), st, dlssgDirectory_,nativeVideoSrDirectory_);
         const bool restored = !compatibility || compatibility->endInitialization(initialized);
         if (!initialized || !restored) return false;
@@ -4820,6 +4873,7 @@ void EnhanceGraph::shutdown()
 {
     pausedNrCacheValid_=pausedNrResidualOnly_=false;pausedNrFrame_=nullptr;
     lastAppliedSettings_.reset();pausedNrSettings_.reset();
+    discardEarlyNgxCore();
     if (!initialized_ && !coreHost_ && !nrAdapter_ && !nvof_ && !srcRgba_) return;
     for(unsigned i=0;i<2;++i)if(presentationFences_[i]&&ring_&&ring_->initialized()){
         const HRESULT hr=ring_->queue()->Wait(presentationFences_[i].Get(),presentationValues_[i]);

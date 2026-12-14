@@ -610,11 +610,16 @@ struct VfgDmlBackend::Impl {
             OrtSessionOptions* opts = nullptr;
             if (!checkOrt(rt.ort->CreateSessionOptions(&opts), "CreateSessionOptions")) return false;
             auto cleanup = [&]() { if (opts) rt.ort->ReleaseSessionOptions(opts); };
+            // Every node runs on DirectML. A default CPU pool per session (one thread per core,
+            // spinning) only saturated the CPU while the sessions compiled.
             if (!checkOrt(rt.ort->DisableMemPattern(opts), "DisableMemPattern") ||
                 !checkOrt(rt.ort->SetSessionExecutionMode(opts, ORT_SEQUENTIAL), "SetSessionExecutionMode") ||
-                !checkOrt(rt.ort->SetSessionGraphOptimizationLevel(opts, ORT_ENABLE_ALL), "SetSessionGraphOptimizationLevel")) {
+                !checkOrt(rt.ort->SetSessionGraphOptimizationLevel(opts, ORT_ENABLE_ALL), "SetSessionGraphOptimizationLevel") ||
+                !checkOrt(rt.ort->SetIntraOpNumThreads(opts, 1), "SetIntraOpNumThreads")) {
                 cleanup(); return false;
             }
+            if (OrtStatus* st = rt.ort->AddSessionConfigEntry(opts, "session.intra_op.allow_spinning", "0"))
+                rt.ort->ReleaseStatus(st);
             if (enableGraphCapture) {
                 if (OrtStatus* st = rt.ort->AddSessionConfigEntry(opts, "ep.dml.enable_graph_capture", "1"))
                     rt.ort->ReleaseStatus(st);

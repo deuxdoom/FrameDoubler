@@ -34,9 +34,11 @@
 // and NGX/NVOF objects are created BEFORE any descriptor view; the FG
 // warm-up evaluate runs before views exist; static views are created last.
 #include <cstdint>
+#include "framedoubler/Result.h"
 #include "framedoubler/pipeline/ResetCoordinator.h"
 #include "framedoubler/diagnostics/DiagnosticEvent.h"
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -905,6 +907,10 @@ private:
     bool initNvof();
     Extent firstSrMotionExtent() const;
     bool initNgxFeatures();
+    // A fresh NGX core initializes on a worker while the other stages are built.
+    void startEarlyNgxCore();
+    std::shared_ptr<ngx::NgxCoreHost> joinEarlyNgxCore(Status& status);
+    void discardEarlyNgxCore();
     bool initSpatialSr();
     bool initVfg();
     std::unique_ptr<VfgBackend> vfgBackend_;
@@ -1188,6 +1194,8 @@ private:
     ComPtr<ID3D12Fence> nvofOutFence_;
     HANDLE nvofOutEvent_ = nullptr;
     std::shared_ptr<ngx::NgxCoreHost> coreHost_;
+    std::future<std::shared_ptr<ngx::NgxCoreHost>> earlyCore_;
+    Status earlyCoreStatus_ = Status::Ok;
     std::unique_ptr<ngx::DlssNrRuntimeAdapter> nrAdapter_;
     std::unique_ptr<ngx::DlssSrBackend> srBackend_;
     std::unique_ptr<guidance::GpuDisOpticalFlow> gpuDis_;
