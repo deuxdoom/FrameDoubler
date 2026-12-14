@@ -43,7 +43,7 @@ Item {
     readonly property real textInset: 3
     readonly property real sidePanelX: hasZone
         ? designZone.x + (designZone.width - sidePanelWidth) * alignmentFactor
-        : 1920 * Zones.lyricMargin + (1920 * (1 - 2 * Zones.lyricMargin) - sidePanelWidth) * alignmentFactor
+        : 1920 * Zones.sideMargin + (1920 * (1 - 2 * Zones.sideMargin) - sidePanelWidth) * alignmentFactor
     readonly property bool hasTrack: !!music && music.visible !== false && String(music.audioId || "").length > 0
     readonly property int currentCueIndex: hasTrack ? Number(music.currentIndex === undefined ? -1 : music.currentIndex) : -1
     readonly property var lyricCues: hasTrack && music.cues ? music.cues : []

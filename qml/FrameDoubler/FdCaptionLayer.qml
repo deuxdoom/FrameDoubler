@@ -251,8 +251,10 @@ Item {
         id: panel
         required property var lines
         required property int bodySize
-        property bool centered: false
-        property bool rightAligned: false
+        property string alignment: "left"
+        readonly property bool centered: alignment === "center"
+        readonly property bool rightAligned: alignment === "right"
+        readonly property real scaledOffset: width * (1 - scale) * (centered ? .5 : rightAligned ? 1 : 0)
         height: content.implicitHeight + 12
         visible: lines.length > 0
         opacity: 0
@@ -311,11 +313,11 @@ Item {
         objectName: "caption-dialogue"
         readonly property rect zone: root.fallbackRect("npc")
         width: root.fallbackZones ? zone.width : root.width * 0.62
-        x: root.fallbackZones ? zone.x + (zone.width - width * scale) / 2 : (root.width - width) / 2
+        x: root.fallbackZones ? zone.x + scaledOffset : (root.width - width) / 2
         y: root.fallbackZones ? root.fallbackY("npc", zone, height * scale) : root.avoidRegions(x, width, root.preferredY(height), height, [podcastPanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
-        centered: true
+        alignment: Zones.alignment(root.fallbackZones?.npc)
         bodySize: Math.round(root.captionFont)
         lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.dialoguePanelLines)
     }
@@ -325,7 +327,8 @@ Item {
         objectName: "caption-broadcast"
         readonly property rect zone: root.fallbackRect("radio")
         width: root.fallbackZones ? zone.width : root.width * 0.32
-        x: root.fallbackZones ? zone.x : root.margin
+        alignment: root.fallbackZones ? Zones.alignment(root.fallbackZones.radio) : "left"
+        x: root.fallbackZones ? zone.x + scaledOffset : root.margin
         y: root.fallbackZones ? root.fallbackY("radio", zone, height * scale) : root.avoidRegions(x, width, root.height * 0.39, height, [policePanel, podcastPanel, dialoguePanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
@@ -337,9 +340,9 @@ Item {
         id: policePanel
         objectName: "caption-police"
         readonly property rect zone: root.fallbackRect("police")
-        rightAligned: Zones.alignment(root.fallbackZones?.police) === "right"
+        alignment: Zones.alignment(root.fallbackZones?.police) === "right" ? "right" : "left"
         width: root.fallbackZones ? zone.width : root.width * 0.30
-        x: root.fallbackZones ? zone.x + (rightAligned ? zone.width - width * scale : 0) : root.margin
+        x: root.fallbackZones ? zone.x + scaledOffset : root.margin
         y: root.fallbackZones ? root.fallbackY("police", zone, height * scale) : root.avoidRegions(x, width, root.margin, height)
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
@@ -353,7 +356,7 @@ Item {
         width: root.width * 0.70
         x: (root.width - width) / 2
         y: root.avoidRegions(x, width, root.height - height - root.bottomMargin, height, [policePanel])
-        centered: true
+        alignment: "center"
         bodySize: Math.round(root.captionFont)
         lines: root.grouped || root.fallbackZones ? [] : root.podcastPanelLines
     }
@@ -363,14 +366,11 @@ Item {
         objectName: "caption-lyrics"
         readonly property rect zone: root.fallbackRect("music")
         width: root.fallbackZones ? zone.width : root.width * 0.32
-        readonly property string alignment: root.fallbackZones ? Zones.alignment(root.fallbackZones.music) : "right"
-        x: root.fallbackZones ? zone.x + (zone.width - width * scale) * (centered ? .5 : rightAligned ? 1 : 0)
-            : root.width * (1 - Zones.lyricMargin) - width
+        alignment: root.fallbackZones ? Zones.alignment(root.fallbackZones.music) : "right"
+        x: root.fallbackZones ? zone.x + scaledOffset : root.width * (1 - Zones.sideMargin) - width
         y: root.fallbackZones ? root.fallbackY("music", zone, height * scale) : root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
-        centered: alignment === "center"
-        rightAligned: alignment === "right"
         bodySize: Math.round(Math.max(root.preset.minimum, root.height * 29 * Sizes.scale(root.captionSize) / 1080))
         lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.lyricPanelLines)
     }
@@ -383,7 +383,7 @@ Item {
         transformOrigin: Item.TopLeft
         x: (root.width - width * scale) / 2
         y: root.avoidRegions(x, width * scale, root.preferredY(height * scale), height * scale)
-        centered: true
+        alignment: "center"
         bodySize: Math.round(root.captionFont)
         lines: root.grouped ? root.broadcastPanelLines.concat(root.lyricPanelLines, root.policePanelLines,
             root.podcastPanelLines, root.dialoguePanelLines, root.supplementalLines) : []

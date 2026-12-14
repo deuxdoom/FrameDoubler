@@ -123,6 +123,7 @@ Item {
         sizePreset: root.gameSubSize
         position: root.hasZoneLayout ? "middle" : root.dialoguePosition
         zoneRect: root.channelRect("radio")
+        zoneAlignment: Zones.alignment(root.positions.radio)
         zoneOffset: root.channelOffset("radio")
         channelVisible: !root.hasZoneLayout || !!root.positions.radio
         bottomInset: root.bottomInset
@@ -142,6 +143,7 @@ Item {
         sizePreset: root.gameSubSize
         position: "middle"
         zoneRect: root.channelRect("npc")
+        zoneAlignment: Zones.alignment(root.positions.npc)
         zoneOffset: root.channelOffset("npc")
         channelVisible: !!root.positions.npc
     }

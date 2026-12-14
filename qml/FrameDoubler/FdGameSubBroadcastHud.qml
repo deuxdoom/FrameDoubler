@@ -16,6 +16,12 @@ Item {
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real zoneOffset: 0
+    property string zoneAlignment: "center"
+    readonly property real alignmentFactor: zoneAlignment === "left" ? 0 : zoneAlignment === "right" ? 1 : .5
+    readonly property int textAlignment: zoneAlignment === "left" ? Text.AlignLeft
+        : zoneAlignment === "right" ? Text.AlignRight : Text.AlignHCenter
+    readonly property real textInset: zoneAlignment === "center" ? 0
+        : captionStyle === "background" ? 9 : Math.max(2, Math.round(videoRect.width / 640))
     property real bottomInset: 0
     property var layoutData: null // authoritative C++ projection, when supplied
     property rect topObstacle: Qt.rect(0, 0, 0, 0)
@@ -101,14 +107,15 @@ Item {
             readonly property real fittedHeight: height * scale
             scale: height > 0 ? Math.min(1, Math.max(0, parent.height - 4) / height) : 1
             transformOrigin: Item.TopLeft
-            x: Math.round((parent.width - width * scale) / 2)
+            x: Math.round((parent.width - width * scale) * root.alignmentFactor)
             readonly property real freeHeight: parent.height - fittedHeight
             readonly property real bottomPadding: root.captionStyle === "background" ? 5 * scale : 2
             y: Math.round(root.position === "top" ? 2 : root.position === "middle"
                ? freeHeight / 2 + Math.min(root.zoneOffset, Math.max(0, freeHeight / 2 - bottomPadding))
                : freeHeight - 2)
             Rectangle {
-                anchors.centerIn: parent
+                anchors.verticalCenter: parent.verticalCenter
+                x: (parent.width - width) * root.alignmentFactor
                 width: Math.min(parent.width, Math.max(primaryLine.contentWidth, secondaryLine.visible ? secondaryLine.contentWidth : 0) + 18)
                 height: parent.height + 10
                 radius: 6
@@ -119,7 +126,8 @@ Item {
             Text {
                 id: primaryLine
                 objectName: "gameSubPrimaryLine"
-                width: parent.width
+                x: root.textInset
+                width: Math.max(0, parent.width - 2 * x)
                 textFormat: Text.StyledText
                 text: (root.prefix ? '<font color="'+(root.caption.source === "npc" ? '#F7E6A5' : '#F38DBD')+'">'+root.escaped(root.prefix)+'</font>' : '') + root.escaped(root.primary)
                 color: "#FAFAFA"
@@ -129,13 +137,14 @@ Item {
                 renderTypeQuality: Text.VeryHighRenderTypeQuality
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
                 styleColor: "#141418"
-                horizontalAlignment: Text.AlignHCenter
+                horizontalAlignment: root.textAlignment
                 wrapMode: Text.Wrap
             }
             Text {
                 id: secondaryLine
                 objectName: "gameSubOriginalLine"
-                width: parent.width
+                x: primaryLine.x
+                width: primaryLine.width
                 y: primaryLine.implicitHeight + 3
                 visible: root.showSecondary
                 text: root.secondary
@@ -147,7 +156,7 @@ Item {
                 renderTypeQuality: Text.VeryHighRenderTypeQuality
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
                 styleColor: "#141418"
-                horizontalAlignment: Text.AlignHCenter
+                horizontalAlignment: root.textAlignment
                 wrapMode: Text.Wrap
             }
         }

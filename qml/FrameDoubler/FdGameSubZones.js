@@ -59,21 +59,23 @@ function preferred(prefs) {
     return result
 }
 
-var lyricMargin = .015
+var sideMargin = .015
 
 function alignment(id) {
     return id?.endsWith("Left") ? "left" : id?.endsWith("Right") ? "right" : "center"
 }
 
 function channelZone(zone, channel, areas = zones) {
-    if (!zone || channel !== "music") return zone
+    if (!zone || (channel !== "music" && channel !== "npc" && channel !== "radio")) return zone
     const side = alignment(zone.id)
     if (side === "center") return zone
+    const x = side === "left" ? sideMargin : 1 - sideMargin - zone.w
+    if (channel !== "music") return Object.assign({}, zone, { x: x })
     // Use the shared vertical space on both sides, clear of the taller police card.
     const opposite = find(zone.id.replace(/(Left|Right)$/, side === "left" ? "Right" : "Left"), areas)
     const y = Math.max(zone.y, opposite.y)
     const h = Math.min(zone.y + zone.h, opposite.y + opposite.h) - y
-    return Object.assign({}, zone, { x: side === "left" ? lyricMargin : 1 - lyricMargin - zone.w, y: y, h: h })
+    return Object.assign({}, zone, { x: x, y: y, h: h })
 }
 
 function rect(id, video, areas = zones, channel) {
