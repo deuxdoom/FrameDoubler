@@ -70,6 +70,7 @@ public:
 
     Q_INVOKABLE void useSongGrylls();
     Q_INVOKABLE void checkSongGrylls();
+    Q_INVOKABLE void openSongGryllsFolder();
     Q_INVOKABLE void restoreTranslations();
     Q_INVOKABLE void checkTranslations();
     Q_INVOKABLE void updateTranslations();

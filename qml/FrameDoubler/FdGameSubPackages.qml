@@ -119,6 +119,13 @@ VGroup {
         Row {
             spacing: 6
             VButton {
+                objectName: "gamesub-migration-manual"
+                visible: !group.migrating
+                enabled: group.assets.ready
+                text: qsTr("수동 업데이트")
+                onClicked: group.assets.openSongGryllsFolder()
+            }
+            VButton {
                 objectName: "gamesub-migration-update"
                 visible: group.assets.ready && group.assets.songGryllsInstalled && !group.migrating
                 enabled: !group.busy

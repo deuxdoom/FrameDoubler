@@ -206,7 +206,9 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
     : QObject(parent), root_(QDir(libraryDirectory).filePath(QStringLiteral("gamesub"))),
       stateDirectory_(dataDirectory.isEmpty() ? root_ : QDir(dataDirectory).filePath(QStringLiteral("gamesub"))),
       importDirectory_(QDir(importRoot).filePath(QStringLiteral("gamesub"))), catalogUrl_(catalogUrl),
-      installer_(root_, {}, importDirectory_, importRoot), song_(root_, stateDirectory_) {
+      installer_(root_, {}, importDirectory_, importRoot),
+      song_(root_, stateDirectory_, QDir(importRoot).filePath(QStringLiteral("songgrylls")),
+            [this] { return !checking() && !installing_ && !archiveCleanup_; }) {
     const QDir old(QDir(importRoot).filePath(QStringLiteral("user-data-2.0.0/gamesub")));
     const QDir installed(root_);
     const auto adoptWorker = [&](const QDir& from) {
@@ -629,6 +631,10 @@ void GameSubAssets::useSongGrylls() {
     if (busy() || !ready()) return;
     if (song_.installed()) song_.select(true);
     else song_.checkAndApply();
+}
+
+void GameSubAssets::openSongGryllsFolder() {
+    song_.openFolder();
 }
 
 void GameSubAssets::restoreTranslations() {

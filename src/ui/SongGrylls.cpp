@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "SongGrylls.h"
 #include "framedoubler/Brand.h"
+#include "framedoubler/Log.h"
 
+#include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -40,6 +43,21 @@ bool regular(const QFileInfo& info, bool directory = false) {
     return !info.isSymLink() && !info.isJunction() && (directory ? info.isDir() : info.isFile());
 }
 
+QString stamp(const QFileInfo& file) {
+    return file.absoluteFilePath() + u'|' + QString::number(file.size()) + u'|'
+        + QString::number(file.lastModified().toMSecsSinceEpoch());
+}
+
+// A copy in progress keeps the file open for writing.
+bool writing(const QString& path) {
+    const auto native = QDir::toNativeSeparators(path).toStdWString();
+    const HANDLE handle = CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
+    CloseHandle(handle);
+    return false;
+}
+
 QJsonObject object(const QString& path) {
     QFile file(path);
     if (!regular(QFileInfo(file)) || !file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024) return {};
@@ -72,13 +90,18 @@ bool discard(const QString& root, const QString& tag) {
 }
 } // namespace
 
-SongGrylls::SongGrylls(QString root, QString state)
+SongGrylls::SongGrylls(QString root, QString state, QString dropDirectory, std::function<bool()> canStart)
     : root_(std::move(root)), choice_(QDir(state).filePath(QStringLiteral("translation-source"))),
-      downloader_(root_, {}) {
+      drop_(std::move(dropDirectory)), canStart_(std::move(canStart)), downloader_(root_, {}) {
     connect(&downloader_, &ModelAssets::changed, this, [this] {
-        if (downloader_.downloading()) emit changed();
-        else if (downloader_.succeeded()) validate();
-        else finish(downloader_.status());
+        if (downloader_.downloading()) {
+            emit changed();
+        } else if (downloader_.succeeded()) {
+            status_ = tr("번역 파일을 확인하고 있습니다…");
+            run(Step::Validate, {QStringLiteral("install"), root_, stage_->path(), nextTag_});
+        } else {
+            finish(downloader_.status());
+        }
     });
     validator_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
         args->flags |= CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
@@ -87,9 +110,21 @@ SongGrylls::SongGrylls(QString root, QString state)
         if (error == QProcess::FailedToStart) finish(tr("게임 자막 자료를 열지 못했습니다. 설치를 복구하세요."));
     });
     connect(&validator_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exit) {
-        if (!cancelled_ && exit == QProcess::NormalExit && code == 0) commit();
-        else finish(tr("송그릴 번역 파일을 확인할 수 없습니다. 기존 번역을 유지합니다."));
+        const auto step = std::exchange(step_, Step::None);
+        if (!cancelled_ && exit == QProcess::NormalExit && code == 0) {
+            if (step == Step::Probe) probed(validator_.readAllStandardOutput());
+            else commit();
+            return;
+        }
+        if (!cancelled_)
+            log::warn("gamesub-assets", "SongGrylls package rejected: "
+                + validator_.readAllStandardError().right(400).trimmed().toStdString());
+        finish(tr("송그릴 번역 파일을 확인할 수 없습니다. 기존 번역을 유지합니다."));
     });
+    scan_.setSingleShot(true);
+    connect(&scan_, &QTimer::timeout, this, &SongGrylls::scan);
+    connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this] { scan_.start(1500); });
+    if (QDir().mkpath(drop_) && regular(QFileInfo(drop_), true)) watcher_.addPath(drop_);
 }
 
 SongGrylls::~SongGrylls() {
@@ -153,6 +188,8 @@ void SongGrylls::refresh(bool ready) {
     QFile choice(choice_);
     active_ = installed() && regular(QFileInfo(choice)) && choice.open(QIODevice::ReadOnly)
         && choice.read(64) == (prefix + tag_).toLatin1();
+    ready_ = ready;
+    if (ready) scan_.start(1500);
 }
 
 bool SongGrylls::writeChoice(const QString& tag) {
@@ -271,19 +308,100 @@ void SongGrylls::download(const QJsonObject& release) {
     downloader_.download(true);
 }
 
-void SongGrylls::validate() {
+void SongGrylls::run(Step step, const QStringList& arguments) {
     const auto python = QDir(root_).filePath(QStringLiteral("runtime/python.exe"));
     QFile script(QStringLiteral(":/gamesub/validate_songgrylls.py"));
     if (!regular(QFileInfo(python)) || !script.open(QIODevice::ReadOnly)) {
         finish(tr("게임 자막 자료를 열지 못했습니다. 설치를 복구하세요."));
         return;
     }
-    status_ = tr("번역 파일을 확인하고 있습니다…");
+    step_ = step;
     validator_.setWorkingDirectory(root_);
-    validator_.start(python, {"-I", "-B", "-X", "utf8", "-", root_, stage_->path(), nextTag_});
+    validator_.start(python, QStringList{"-I", "-B", "-X", "utf8", "-"} + arguments);
     validator_.write(script.readAll());
     validator_.closeWriteChannel();
     emit changed();
+}
+
+void SongGrylls::openFolder() {
+    if (!QDir().mkpath(drop_) || !regular(QFileInfo(drop_), true)) return;
+    if (!watcher_.directories().contains(drop_)) watcher_.addPath(drop_);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(drop_));
+    rescan();
+}
+
+void SongGrylls::rescan() {
+    if (busy_ || !ready_) return;
+    attempted_.clear();
+    status_ = tr("%1 폴더에 송그릴 ZIP을 넣으면 자동으로 확인하고 적용합니다.")
+        .arg(QStringLiteral("runtime_local\\songgrylls"));
+    emit changed();
+    scan();
+}
+
+void SongGrylls::scan() {
+    if (busy_ || !ready_ || !regular(QFileInfo(drop_), true)) return;
+    bool waiting = false;
+    const auto files = QDir(drop_).entryInfoList({QStringLiteral("*.zip")}, QDir::Files | QDir::NoSymLinks, QDir::Time);
+    for (const auto& file : files) {
+        if (!regular(file) || attempted_.contains(stamp(file))) continue;
+        if (canStart_() && !writing(file.absoluteFilePath())) {
+            probe(file);
+            return;
+        }
+        waiting = true;
+    }
+    if (waiting) scan_.start(3000);
+}
+
+void SongGrylls::probe(const QFileInfo& file) {
+    busy_ = true;
+    cancelled_ = false;
+    local_ = file.absoluteFilePath();
+    localStamp_ = stamp(file);
+    attempted_.insert(localStamp_);
+    status_ = tr("송그릴 ZIP을 확인하고 있습니다…");
+    run(Step::Probe, {QStringLiteral("probe"), local_});
+}
+
+bool SongGrylls::localUnchanged() const {
+    return !local_.isEmpty() && stamp(QFileInfo(local_)) == localStamp_;
+}
+
+void SongGrylls::probed(const QByteArray& output) {
+    const auto result = QJsonDocument::fromJson(output.trimmed()).object();
+    const auto tag = result.value("tag").toString();
+    const auto next = number(tag);
+    if (next.isNull()) {
+        finish(tr("ZIP에서 송그릴 버전을 찾지 못했습니다. 배포된 ZIP을 압축을 풀지 않고 넣으세요."));
+        return;
+    }
+    if (installed() && next.normalized() <= number(tag_).normalized()) {
+        const auto receipt = object(QDir(QDir(root_).filePath(prefix + tag_)).filePath(QStringLiteral("installation.json")));
+        const auto installedCrc = receipt.value("crc32").toObject();
+        // The same package as the installed one: tidy it away like installed GameSub ZIPs.
+        if (next.normalized() == number(tag_).normalized() && !installedCrc.isEmpty() &&
+            installedCrc == result.value("crc32").toObject() && localUnchanged() && QFile::remove(local_)) {
+            log::info("gamesub-assets", "removed a SongGrylls ZIP identical to the installed version");
+            if (!active_ && validPack(tag_) && writeChoice(tag_)) {
+                active_ = true;
+                emit applied();
+            }
+            finish({});
+        } else {
+            finish(tr("송그릴 %1 ZIP은 설치된 버전(%2)보다 새 버전이 아니어서 적용하지 않았습니다.")
+                       .arg(next.toString(), version()));
+        }
+        return;
+    }
+    stage_ = std::make_unique<QTemporaryDir>(QDir(root_).filePath(QStringLiteral(".song-XXXXXX")));
+    if (!stage_->isValid()) {
+        finish(tr("자막 번역 선택을 저장하지 못했습니다."));
+        return;
+    }
+    nextTag_ = tag;
+    status_ = tr("송그릴 %1 ZIP 확인 및 적용 중…").arg(next.toString());
+    run(Step::Validate, {QStringLiteral("install"), root_, stage_->path(), nextTag_, local_});
 }
 
 void SongGrylls::commit() {
@@ -301,6 +419,8 @@ void SongGrylls::commit() {
     }
     tag_ = nextTag_;
     active_ = true;
+    if (localUnchanged()) QFile::remove(local_);
+    log::info("gamesub-assets", "applied SongGrylls " + tag_.toStdString() + (local_.isEmpty() ? " from GitHub" : " from a local ZIP"));
     emit applied();
     finish({});
     // The previous worker may still have its SQLite handles open.
@@ -317,9 +437,13 @@ void SongGrylls::removeRetired() {
 void SongGrylls::finish(QString message) {
     downloader_.setAssets({});
     stage_.reset();
+    step_ = Step::None;
+    local_.clear();
     status_ = cancelled_ ? QString{} : std::move(message);
     busy_ = cancelled_ = false;
     emit changed();
+    // Other copied ZIPs wait for the current operation.
+    if (ready_) scan_.start(1500);
 }
 
 void SongGrylls::cancel() {

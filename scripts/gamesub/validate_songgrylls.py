@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Validate the three SongGrylls databases in a private staging directory."""
+"""Find and validate the three SongGrylls databases in a release or manually copied ZIP."""
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import sys
@@ -12,6 +13,7 @@ CHANNELS = {
     "police_unified": "police/unified.subtitles.zh-Hans.sqlite",
     "radio": "radio/subtitles.zh-Hans.sqlite",
 }
+VERSION = re.compile(r"(?<![0-9A-Za-z.])[vV] ?([0-9]{1,6}(?:\.[0-9]{1,6}){1,3})(?![0-9])")
 
 
 def validate(candidate, original):
@@ -50,25 +52,66 @@ def validate(candidate, original):
         db.close()
 
 
-def install(root, staging, tag):
+def databases(archive):
+    if len(archive.filelist) > 4096:
+        raise ValueError("too many entries")
+    members = {}
+    for name in CHANNELS.values():
+        # Never use archive paths as output paths, even for renamed packages.
+        suffix = "/gamesub/" + name.lower()
+        items = [f for f in archive.infolist() if ("/" + f.filename.replace("\\", "/").lower()).endswith(suffix)]
+        if len(items) != 1 or not 0 < items[0].file_size <= 1024**3:
+            raise ValueError("missing or ambiguous database")
+        members[name] = items[0]
+    return members
+
+
+def version(archive, members, path):
+    """The newest version named by the package folder or its readme; the file name only as a fallback."""
+    def parse(text):
+        found = VERSION.findall(text)
+        return found[-1] if found else ""
+
+    def key(tag):
+        return tuple(int(part) for part in tag.split(".")) if tag else ()
+
+    folder = "/" + members[CHANNELS["radio"]].filename.replace("\\", "/")
+    found = [parse(folder[:folder.lower().rfind("/gamesub/")])]
+    for item in archive.infolist():
+        name = item.filename.replace("\\", "/").lower()
+        if name.endswith(".txt") and "/gamesub/" not in "/" + name and item.file_size <= 65536:
+            text = archive.read(item)
+            for encoding in ("utf-8-sig", "cp949"):
+                try:
+                    found.append(parse(text.decode(encoding)[:400]))
+                    break
+                except UnicodeDecodeError:
+                    pass
+    return max(found, key=key) or parse(path.name)
+
+
+def checksums(members):
+    return {name: f"{item.CRC:08x}" for name, item in members.items()}
+
+
+def probe(path):
+    with zipfile.ZipFile(path) as archive:
+        members = databases(archive)
+        print(json.dumps({"tag": version(archive, members, path), "crc32": checksums(members)}))
+
+
+def install(root, staging, tag, path=None):
     resources = json.loads((root / "resources.json").read_bytes())["resources"]
     revisions = {row["id"]: row["revision"] for row in resources if row["id"] in CHANNELS}
     if revisions.keys() != CHANNELS.keys():
         raise ValueError("catalog")
     output = staging / "pack"
     output.mkdir()
-    sizes, members = {}, {}
-    with zipfile.ZipFile(staging / "patch.zip") as archive:
-        if len(archive.filelist) > 4096:
-            raise ValueError("too many entries")
-        for name in CHANNELS.values():
-            # Never use archive paths as output paths, even for renamed packages.
-            suffix = "/gamesub/" + name.lower()
-            items = [f for f in archive.infolist() if ("/" + f.filename.replace("\\", "/").lower()).endswith(suffix)]
-            if len(items) != 1 or not 0 < items[0].file_size <= 1024**3:
-                raise ValueError("missing or ambiguous database")
-            members[name] = items[0]
-            sizes[name] = items[0].file_size
+    with zipfile.ZipFile(path or staging / "patch.zip") as archive:
+        members = databases(archive)
+        if path and version(archive, members, path) != tag:
+            raise ValueError("version changed")
+        sizes = {name: item.file_size for name, item in members.items()}
         if shutil.disk_usage(staging).free < sum(sizes.values()):
             raise OSError("space")
         for name in CHANNELS.values():
@@ -79,9 +122,12 @@ def install(root, staging, tag):
             if db.stat().st_size != sizes[name]:
                 raise ValueError("truncated file")
             validate(db, root / db.parent.name / "subtitles.ko.sqlite")
-    receipt = {"tag": tag, "sizes": sizes, "revisions": revisions}
+    receipt = {"tag": tag, "sizes": sizes, "revisions": revisions, "crc32": checksums(members)}
     (output / "installation.json").write_text(json.dumps(receipt), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    install(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    if sys.argv[1] == "probe":
+        probe(Path(sys.argv[2]))
+    else:
+        install(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], Path(sys.argv[5]) if len(sys.argv) > 5 else None)
