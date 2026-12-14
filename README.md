@@ -16,7 +16,7 @@
 <a href="https://discord.gg/G6PteTNTqg"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="FrameDoubler 디스코드 참여"></a>
 
 <a href="assets/screenshots/pro-mode.webp?raw=true"><img src="assets/screenshots/pro-mode.webp" width="880" alt="FrameDoubler 프로 모드에서 왼쪽에 게임을 띄우고 오른쪽에서 NVIDIA VFG 배율과 중복 제거를 조정하는 화면"></a><br>
-<sub>프로 모드 · GTA 6 예시 이미지 · 하단 수치는 캡처 연결 전 상태</sub>
+<sub>프로 모드 · GTA 6 예시 이미지 · 하단 수치는 촬영 당시 캡처 상태</sub>
 
 <p align="center">
   <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=flat&logo=github&logoColor=white&label=RELEASE&labelColor=2f353a&color=FF6B3D" alt="RELEASE"></a>
@@ -50,6 +50,7 @@
 | --- | --- |
 | 콘솔 연결 | [자동 연결](#usage) → [생성 배율 선택](#how-it-works) |
 | 게임만 보기 | `Tab`으로 [간단 모드](#features) 전환 |
+| OBS에 화면 보내기 | [가상 카메라 켜기](#virtual-camera) → 비디오 캡처 장치 추가 |
 | 장면 저장 | [`F8` 녹화 · `F9` 리플레이](#recording) |
 | GTA 6 자막 | [자막 자료 설치](#gta6) → **CC** |
 | 녹화본 변환 | [파일 변환](#conversion) → 60fps |
@@ -60,7 +61,7 @@
 
 **준비물**　Windows 10·11 64비트 PC · GeForce RTX · HDMI 캡처 카드　[지원 장치 확인](#requirements)
 
-1. [최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 받은 `FrameDoubler_v324.zip`을 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. 첫 실행 때 안내에 따라 NVIDIA 런타임을 설치합니다.
+1. [최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 받은 `FrameDoubler_v325.zip`을 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. 첫 실행 때 안내에 따라 NVIDIA 런타임을 설치합니다.
 2. 콘솔의 HDMI 출력을 캡처 카드에 연결하고, 카드가 연결된 PC에서 **홈 → 자동 연결**을 누르세요. 영상이나 소리가 나오지 않으면 **캡처 카드 설정**에서 장치와 오디오 입력을 직접 고르세요.
 3. **프로 모드 → ⭐ 즐겨찾기**에서 프레임 생성을 켜세요. 30fps 게임은 **NVIDIA VFG · 2X**로 시작하고 **중복 프레임 제거 → 자동 제거**를 켜세요. 새 프로필에서는 두 기능 모두 꺼져 있습니다.
 4. `V`를 누르고 있으면 원본이 보입니다. 카메라를 천천히 돌리며 차이를 확인하고, `F12`로 전체 화면을 여세요.
@@ -76,7 +77,7 @@
 </tr>
 </table>
 
-3.1.0~3.2.3에서는 앱의 업데이트 알림으로 설치하면 기존 설정과 NVIDIA 런타임이 유지됩니다. 2.x 사용자는 새 폴더에 설치하세요.
+3.1.0~3.2.4에서는 앱의 업데이트 알림으로 설치하면 기존 설정과 NVIDIA 런타임이 유지됩니다. 2.x 사용자는 새 폴더에 설치하세요.
 
 <a id="how-it-works"></a>
 
@@ -128,6 +129,7 @@
 <summary><b>프로 모드</b>　즐겨찾기와 게임별 프리셋 만들기</summary>
 
 - **즐겨찾기**에 프레임 생성 방식·배율, 중복 제거, VFG 품질·처리 방식, NVIDIA 저지연, NR, 초해상도가 모여 있습니다. 항목 옆의 별을 눌러 자신에게 맞게 구성하세요.
+- 즐겨찾기 상단의 **처리 순서**에 켜진 효과가 한 줄로 표시됩니다. 줄을 누르면 꺼진 단계도 볼 수 있습니다. 설정을 바꾸려는 단계를 선택하세요.
 - **프리셋**이나 **게임 프리셋**에 이름을 입력하고 `Enter`를 누르면 저장됩니다. `F1`·`F2`로 저장한 설정을 바꿀 수 있습니다.
 - **프레임 생성**에서 NVIDIA VFG와 DLSS 프레임 생성을 선택합니다. 1X는 끄기이며 2X·3X·4X는 지원되는 배율만 선택할 수 있습니다. VFG의 기본 처리 방식은 CUDA입니다. 보통·높음 품질에서는 DirectML + HLSL도 고를 수 있습니다.
 - **DLSS 프레임 생성**의 윤곽 보호는 기본으로 꺼져 있습니다. RTX 40에서는 2X 성능 모드(베타)도 사용할 수 있습니다.
@@ -151,7 +153,7 @@
 
 프리뷰 하단의 그래프는 최근 12초간 PC에서 영상을 처리한 시간을 보여 줍니다. 마우스를 올리면 최근값과 최고값이 표시됩니다. 캡처 상태 배지에서는 입력 형식을 확인할 수 있습니다.
 
-하단 카드에서 화면 제출 프레임률과 1% low, 처리 단계별 GPU 시간을 확인하세요. **빠른 설정**과 **캡처 진단**이 현재 상태에 맞는 설정을 제안합니다. 전체 화면에서도 `F10`과 `F11`로 프레임률과 지연을 볼 수 있습니다.
+하단 카드에서 화면 제출 프레임률과 1% low, 처리 단계별 GPU 시간을 확인하세요. **캡처 진단** 왼쪽의 번개 아이콘을 누르면 **빠른 설정**이 열립니다. 전체 화면에서도 `F10`과 `F11`로 프레임률과 지연을 볼 수 있습니다.
 
 </details>
 
@@ -167,19 +169,31 @@
 
 </details>
 
+<a id="virtual-camera"></a>
+
+### OBS에 게임 화면 보내기
+
+FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선택하면 프레임 생성과 화질 효과가 적용된 화면을 받을 수 있습니다.
+
+1. **프로 모드 → 가상 카메라**를 켜세요. 처음 켤 때 현재 Windows 계정에 장치가 등록됩니다.
+2. 같은 계정에서 **64비트 OBS**를 일반 권한으로 실행하세요. **소스 목록 → + → 비디오 캡처 장치**를 추가하고 장치에서 **FrameDoubler Virtual Camera**를 선택합니다.
+3. 게임 소리는 OBS에 별도 오디오 소스로 추가하세요. 가상 카메라는 영상만 보내며 HDR 화면은 SDR로 변환합니다.
+
+**설정 → 녹화 → 가상 카메라**에서 출력 프레임률을 수신 앱에 맞추거나 상한을 30·60·120fps로 정할 수 있습니다. 자막 포함 여부는 녹화·스크린샷 설정을 따릅니다.
+
 <a id="recording"></a>
 
 ### 녹화와 즉시 리플레이
 
-`F7`로 지금 보이는 장면을 찍고, `F8`로 녹화를 시작하거나 끝냅니다. 방금 지나간 장면을 남기려면 미리 **즉시 리플레이**를 켜 두고 `F9`를 누르세요.
+`F7`로 지금 보이는 장면을 찍고, `F8`로 녹화를 시작하거나 끝냅니다. 방금 지나간 장면을 남기려면 **설정 → 녹화 → 즉시 리플레이**를 미리 켜고 `F9`를 누르세요. 프로 모드 상단에 있던 켜기와 저장 버튼은 녹화 설정으로 옮겼습니다.
 
 <details>
 <summary><b>저장 형식과 소리 설정하기</b></summary>
 
-![녹화 폴더와 화질, 소리를 고르는 설정의 녹화 탭](assets/screenshots/recording.webp)
+![가상 카메라, 저장 폴더와 화질을 고르는 설정의 녹화 탭](assets/screenshots/recording.webp)
 
 - **스크린샷**은 PNG·JPG·WebP로 저장합니다. HDR 화면은 SDR로 톤 매핑합니다.
-- **설정 → 녹화**에서 저장 폴더와 코덱(H.264·HEVC), 프레임률, 비트레이트(50·60Mbps 등), 2패스 인코딩을 고릅니다. 기본은 고정 프레임률(CFR)입니다. 클립 마커, 녹화 보관함과 전후 비교도 지원합니다.
+- **설정 → 녹화**에서 저장 폴더와 코덱(H.264·HEVC), 프레임률, 비트레이트(50·60Mbps 등), 2패스 인코딩을 고릅니다. 기본은 고정 프레임률(CFR)입니다. 남은 시간은 목표 비트레이트와 녹화 경과 시간을 기준으로 표시하며, 저장 공간이 크게 변하면 다시 계산합니다. 클립 마커, 녹화 보관함과 전후 비교도 지원합니다.
 - **설정 → 오디오 → 마이크**에서 목소리를 별도 트랙에 녹음할 수 있습니다. 화면에서만 자막을 보려면 **설정 → 자막 강화 → 녹화와 스크린샷에 자막 포함**을 끄세요.
 
 </details>
@@ -261,6 +275,8 @@ TV에서 1.5~2m 떨어져 플레이한다면 **자막 크기 → TV 모드**를 
 2. **송그릴 자막 마이그레이션 → 다운로드 및 적용**을 누르면 제작자의 GitHub에서 최신 정식판을 받아 검증하고 적용합니다.
 3. 다음부터는 **업데이트 확인 및 적용**을 누르세요. 새 정식판만 받으며, 취소하거나 검증에 실패하면 기존 번역을 유지합니다.
 
+GitHub에 공개되기 전에 받은 새 ZIP이 있다면 **수동 업데이트**를 눌러 열린 `runtime_local\songgrylls` 폴더에 압축을 풀지 않고 넣으세요. ZIP 안의 버전이 설치본보다 새로울 때만 검증해 적용합니다. 적용한 ZIP과 같은 내용의 중복 파일은 자동으로 정리됩니다.
+
 **기본 번역으로 복원**과 **송그릴 번역 사용**으로 다시 내려받지 않고 전환할 수 있습니다. 기본 번역과 송그릴 번역은 각각 업데이트하세요. 하단의 **출처 → GitHub**를 누르면 설치 여부와 관계없이 원본 저장소가 열립니다.
 
 </details>
@@ -323,7 +339,9 @@ NR을 켰을 때 FrameDoubler와 Veyra의 평균 지연 차이 1.9ms는 반복 �
 | `Shift+F7` | GTA 6 자막 켜기·끄기 |
 | `Shift+F8` | 주변 인물 대사 보완 켜기·끄기 |
 
-**설정 → 단축키**에서 **마이크 음소거**에 원하는 키를 지정하세요. 녹화·리플레이용 마이크가 켜져 있을 때 이 키로 음소거를 켜고 끌 수 있습니다.
+**설정 → 단축키**에서 **즉시 리플레이 켜기 / 끄기**와 **마이크 음소거**에 각각 원하는 키를 지정하세요. 리플레이 전환 키는 처음에는 비어 있으며 `F9` 저장과 따로 동작합니다.
+
+**마이크 음소거**는 녹음할 목소리만 끄고 켭니다. 녹화와 리플레이는 계속됩니다.
 
 기존 단축키를 바꾸려면 해당 키를 클릭하고 새 키를 누르세요. 옆의 **×**를 누르면 그 단축키만 해제됩니다. 전체 화면 보조 키 `F12`와 `Alt+Enter`는 고정입니다. 기능을 찾기 어려우면 **도움말**에서 `Ctrl+F`로 검색한 뒤 해당 설정으로 이동하세요.
 
@@ -332,13 +350,20 @@ NR을 켰을 때 FrameDoubler와 Veyra의 평균 지연 차이 1.9ms는 반복 �
 
 **설정 → 시작 및 창 → 최소화할 때 트레이로 보내기**를 켜세요. Windows 로그인 세션당 창 하나만 열립니다. 트레이 아이콘을 더블클릭하거나 앱을 다시 실행하면 기존 창이 나타납니다. 오른쪽 클릭으로 프레임 생성·중복 제거·NR을 전환하거나 홈페이지를 열고 앱을 종료할 수 있습니다.
 
-**설정 → 모양**에서 선셋·황혼·에일리언 등 아홉 가지 테마와 강조색을 고를 수 있습니다. 인터페이스는 한국어를 포함해 15개 언어를 지원합니다.
+**설정 → 모양**에서 기본 테마 9가지와 강조색을 고를 수 있습니다. 기간 한정 테마도 제공됩니다. 시작음을 끄려면 홈 오른쪽 아래의 음표를 누르거나 **설정 → 시작 및 창 → 시작시 소리 끄기**를 켜세요. 인터페이스는 한국어를 포함해 15개 언어를 지원합니다.
 
 </details>
 
 <a id="faq"></a>
 
 ## ❓ 자주 묻는 질문
+
+<details>
+<summary><b>OBS에서 가상 카메라가 보이지 않거나 영상이 나오지 않아요.</b></summary>
+
+FrameDoubler를 다시 시작하면 가상 카메라는 꺼집니다. 캡처 화면을 확인하고 **프로 모드 → 가상 카메라**를 다시 켜세요. 같은 Windows 계정에서 64비트 OBS를 일반 권한으로 실행한 뒤 [비디오 캡처 장치](#virtual-camera)를 다시 선택하세요. 장치 등록을 지우려면 가상 카메라를 끄고 **설정 → 녹화 → 등록 해제**를 누르세요.
+
+</details>
 
 <details>
 <summary><b>게임 화면은 나오는데 소리가 안 들려요.</b></summary>
@@ -409,7 +434,7 @@ ZIP과 분할 파일을 모두 원래 이름 그대로 `runtime_local/gamesub`�
 
 [디스코드 커뮤니티](https://discord.gg/G6PteTNTqg) · [버그 제보와 기능 제안](https://github.com/deuxdoom/FrameDoubler/issues) · [GTA 6 번역 제보](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) · [변경 내역](CHANGELOG.md) · [공식 홈페이지](https://deuxdoom.github.io/FrameDoubler/)
 
-증상이 나타난 상황과 함께 앱 버전, GPU, 캡처 카드 모델과 입력 형식을 알려 주시면 원인을 찾는 데 도움이 됩니다.
+앱에서도 **설정 → 정보 → Discord**를 눌러 커뮤니티에 참여할 수 있습니다. 증상이 나타난 상황과 함께 앱 버전, GPU, 캡처 카드 모델과 입력 형식을 알려 주시면 원인을 찾는 데 도움이 됩니다.
 
 <a id="license"></a>
 
@@ -430,7 +455,7 @@ FrameDoubler 3.0은 아래 GPL-3.0 프로젝트를 수정한 저작물입니다.
 
 | 프로젝트 | 저작권 | 가져온 부분 |
 | --- | --- | --- |
-| [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 and the Veyra contributors | 영상 엔진, CFR 녹화 경로 |
+| [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 and the Veyra contributors | 영상 엔진, CFR 녹화 경로, 가상 카메라 출력 |
 | [PushFPS](https://github.com/DosukaSOL/PushFPS) | DosukaSOL and the PushFPS contributors | 캡처 진단, HUD 보호, 녹화 편의 기능 |
 
 ### 제3자 구성 요소
@@ -441,6 +466,7 @@ FrameDoubler 3.0은 아래 GPL-3.0 프로젝트를 수정한 저작물입니다.
 | --- | --- |
 | 앱과 영상 처리 | C++20 · [Qt 6](https://www.qt.io/) QML · [FFmpeg](https://ffmpeg.org/) |
 | 캡처 | [libdshowcapture](https://github.com/obsproject/libdshowcapture) (LGPL-2.1) · Elgato NitLink (MIT) · Magewell Capture SDK |
+| 가상 카메라 | [OBS Studio](https://github.com/obsproject/obs-studio) · [libdshowcapture](https://github.com/obsproject/libdshowcapture) · [출처와 라이선스](third_party/obs_virtualcam) |
 | 아이콘 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT) |
 | 글꼴 | [SUITE Variable](licenses/SUITE-OFL.txt) · [Pretendard Variable](licenses/PRETENDARD-OFL.txt) · [나눔스퀘어 네오](licenses/NANUMSQUARENEO-OFL.txt) (SIL OFL 1.1) |
 | 기타 | NVIDIA NVAPI · Anime4K · Win32CaptureSample (MIT) |
