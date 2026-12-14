@@ -5909,5 +5909,22 @@
     "tr": "Sanal kamera bileşenleri eksik. FrameDoubler paketinin tümünü çıkarın.",
     "ar": "مكونات الكاميرا الافتراضية مفقودة. فك ضغط حزمة FrameDoubler بالكامل.",
     "pl": "Brak składników kamery wirtualnej. Rozpakuj cały pakiet FrameDoubler."
+  },
+  "즉시 리플레이 켜기 / 끄기": {
+    "ko": "즉시 리플레이 켜기 / 끄기",
+    "en": "Toggle instant replay",
+    "zh-CN": "开启 / 关闭即时回放",
+    "zh-TW": "開啟 / 關閉即時重播",
+    "ja": "インスタントリプレイのオン / オフ",
+    "nl": "Directe herhaling aan/uit",
+    "de": "Sofortwiederholung ein-/ausschalten",
+    "es": "Activar o desactivar la repetición instantánea",
+    "fr": "Activer ou désactiver le replay instantané",
+    "it": "Attiva o disattiva replay istantaneo",
+    "pt-BR": "Ativar ou desativar o replay instantâneo",
+    "tr": "Anında tekrarı aç / kapat",
+    "ar": "تشغيل الإعادة الفورية أو إيقافها",
+    "pl": "Włącz / wyłącz powtórkę natychmiastową",
+    "ru": "Включить / выключить мгновенный повтор"
   }
 }

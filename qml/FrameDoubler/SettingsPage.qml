@@ -1022,6 +1022,7 @@ VPage {
                         objectName: "set-replay-group"
                         VRow {
                             label: qsTr("即时回放")
+                            helpTopic: "replay"
                             hint: qsTr("在内存中保留最近一段画面和声音，按 %1 保存到录制保存位置；会多占用一路硬件编码").arg(framedoubler.shortcuts.replay || qsTr("快捷键"))
                             VSwitch {
                                 objectName: "set-replay"
@@ -1044,6 +1045,21 @@ VPage {
                                           { id: "120", label: qsTr("2 分钟") }, { id: "300", label: qsTr("5 分钟") }, { id: "600", label: qsTr("10 分钟") }]
                                 current: String(framedoubler.replaySeconds)
                                 onPicked: id => framedoubler.setPreference("replaySeconds", Number(id))
+                            }
+                        }
+                        VRow {
+                            visible: framedoubler.replayEnabled
+                            id: saveReplayRow
+                            readonly property var replay: framedoubler.replayState || ({})
+                            label: qsTr("保存即时回放")
+                            hint: replay.hint || ""
+                            VButton {
+                                objectName: "set-replay-save"
+                                iconName: "clock"
+                                text: saveReplayRow.replay.label || qsTr("리플레이 준비 중")
+                                enabled: !saveReplayRow.replay.saving && saveReplayRow.replay.ready === true
+                                maxTextWidth: 180
+                                onClicked: framedoubler.saveReplay("settings")
                             }
                         }
                     }
@@ -1425,6 +1441,7 @@ VPage {
                                 { id: "screenshot", a: qsTr("截图") },
                                 { id: "record", a: qsTr("开始 / 停止录制") },
                                 { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 播放」开启即时回放") },
+                                { id: "replayToggle", a: qsTr("즉시 리플레이 켜기 / 끄기") },
                                 { id: "clipMarker", a: qsTr("클립 마커 추가") },
                                 { id: "micMute", a: qsTr("마이크 음소거"), note: qsTr("녹화는 계속하고 마이크 소리만 뺍니다.") },
                                 { id: "fullscreenStats", a: qsTr("显示 / 隐藏全屏帧率") },

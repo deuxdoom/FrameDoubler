@@ -480,17 +480,6 @@ VPage {
             height: actionViewport.height
             spacing: 8
 
-            // FrameDoubler (from PushFPS, todo P3-6): the quick setup, as a dialog over the capture picture.
-            VButton {
-                id: quickSetupButton
-                objectName: "pro-quick-setup"
-                iconName: "zap"
-                text: head.compactActions ? "" : qsTr("快速设置")
-                icon: head.compactActions
-                tip: qsTr("快速设置")
-                Accessible.name: quickSetupButton.tip
-                onClicked: framedoubler.navigate("quick")
-            }
             VButton {
                 id: screenshotButton
                 objectName: "pro-screenshot"
@@ -501,20 +490,70 @@ VPage {
                 Accessible.name: screenshotButton.tip
                 onClicked: framedoubler.takeScreenshot()
             }
-            VButton {
+            Basic.Button {
+                id: cameraToggle
                 objectName: "pro-virtual-camera-toggle"
                 readonly property var camera: framedoubler.virtualCameraState || ({})
-                iconName: "video"
-                primary: camera.active === true
-                icon: head.compactActions
-                text: icon ? "" : qsTr("虚拟摄像机")
-                maxTextWidth: 116
-                tip: qsTr("虚拟摄像机") + " · " + (!primary ? qsTr("꺼짐")
-                     : camera.consumerFps ? qsTr("已连接") + " · " + Math.min(camera.consumerFps, framedoubler.preferences.virtualCameraFps || camera.consumerFps) + " fps" : qsTr("待机"))
-                Accessible.name: qsTr("虚拟摄像机")
+                readonly property bool sending: camera.active === true
+                readonly property string statusText: !sending ? qsTr("꺼짐")
+                    : camera.consumerFps ? qsTr("已连接") + " · " + Math.min(camera.consumerFps, framedoubler.preferences.virtualCameraFps || camera.consumerFps) + " fps" : qsTr("待机")
+                text: qsTr("虚拟摄像机")
+                implicitWidth: head.compactActions ? Theme.ctlHeight : Math.min(cameraLabel.implicitWidth, 116) + 47
+                implicitHeight: Theme.ctlHeight
+                padding: 0
+                hoverEnabled: true
+                Accessible.name: text
+                Accessible.description: statusText
                 Accessible.checkable: true
-                Accessible.checked: primary
-                onClicked: framedoubler.setVirtualCameraEnabled(!primary)
+                Accessible.checked: sending
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: text + " · " + statusText
+                onClicked: framedoubler.setVirtualCameraEnabled(!sending)
+                background: Rectangle {
+                    radius: Theme.rCtl
+                    color: cameraToggle.sending ? Theme.okGlow : cameraToggle.hovered ? Theme.card3 : Theme.card2
+                    border.color: Theme.stroke2
+                }
+                contentItem: Item {
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 7
+                        VIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "video"
+                            color: cameraToggle.sending ? Theme.ok : defaultColor
+                            Rectangle {
+                                visible: cameraToggle.sending
+                                width: 7; height: 7; radius: 4
+                                x: parent.width - 5; y: -1
+                                color: Theme.ok
+                                border.color: Theme.card2
+                            }
+                        }
+                        Text {
+                            id: cameraLabel
+                            visible: !head.compactActions
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 116)
+                            text: cameraToggle.text
+                            elide: Text.ElideRight
+                            font.family: Theme.fontUi
+                            font.weight: Font.Medium
+                            font.pixelSize: Theme.fsBody
+                            color: cameraToggle.sending ? Theme.ok : Theme.t1
+                        }
+                    }
+                    Rectangle {
+                        visible: cameraToggle.visualFocus
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 3
+                        width: parent.width - 16; height: 1
+                        color: Theme.t2
+                    }
+                }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             // Recording: the red dot pulses while the file is open, and a
             // three second countdown runs before the engine is asked to open
@@ -524,6 +563,9 @@ VPage {
             Rectangle {
                 id: recordControl
                 objectName: "pro-record-control"
+                Accessible.role: Accessible.Button
+                Accessible.name: recordLabel.text
+                Accessible.onPressAction: if (recordMouse.enabled) recordMouse.toggleRecording()
                 Layout.alignment: Qt.AlignVCenter
                 Layout.preferredWidth: recordRow.implicitWidth + 24
                 Layout.preferredHeight: Theme.ctlHeight
@@ -584,7 +626,9 @@ VPage {
                     enabled: framedoubler.hasSource && !recordControl.saving
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
+                    onClicked: toggleRecording()
+                    function toggleRecording() {
+                        recordControl.forceActiveFocus(Qt.MouseFocusReason)
                         if (framedoubler.recording) { framedoubler.stopRecording("pro-button"); recordControl.countdown = 0; recordTick.stop(); return }
                         if (recordControl.countdown > 0) { recordControl.countdown = 0; recordTick.stop(); return }
                         if (framedoubler.preferences.recordAsk !== false) { framedoubler.navigate("record"); return }
@@ -618,41 +662,6 @@ VPage {
                     }
                 }
             }
-            RowLayout {
-                objectName: "pro-replay-control"
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 6
-                VIcon { visible: head.compactActions; name: "clock"; size: 14 }
-                Text {
-                    visible: !head.compactActions
-                    text: qsTr("即时回放")
-                    color: Theme.t2
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fsBody
-                }
-                VSwitch {
-                    objectName: "pro-replay-toggle"
-                    checked: framedoubler.replayEnabled
-                    onToggled: checked => framedoubler.setPreference("replayEnabled", checked)
-                }
-                HoverHandler { id: replayHover }
-                ToolTip.visible: head.compactActions && replayHover.hovered
-                ToolTip.text: qsTr("即时回放")
-            }
-            // Instant replay (#103): while the buffer is on, the time it holds;
-            // a click saves it, as the replay shortcut does.
-            VButton {
-                id: replayBtn
-                objectName: "pro-replay-save"
-                visible: framedoubler.replayEnabled
-                readonly property var replay: framedoubler.replayState || ({})
-                iconName: "clock"
-                text: replay.label || qsTr("리플레이 준비 중")
-                tip: (replay.hint || text) + (framedoubler.shortcuts.replay ? " · " + framedoubler.shortcuts.replay : "")
-                maxTextWidth: head.compactActions ? 84 : 0
-                enabled: !replay.saving && replay.ready === true
-                onClicked: framedoubler.saveReplay("pro-button")
-            }
             VButton {
                 id: presetBtn
                 iconName: "layers"
@@ -661,6 +670,15 @@ VPage {
                 tip: text
                 maxTextWidth: head.compactActions ? 110 : 180
                 onClicked: presetMenu.openAt(this, "down")
+            }
+            VButton {
+                objectName: "pro-quick-setup"
+                icon: true
+                ghost: true
+                iconName: "zap"
+                tip: qsTr("快速设置")
+                Accessible.name: tip
+                onClicked: framedoubler.navigate("quick")
             }
             VButton {
                 objectName: "pro-capture-tools"
@@ -1617,108 +1635,85 @@ VPage {
                 }
             }
 
-            // .chainbar: the processing order, chips joined by arrows. Fixed order:
-            // 补帧 is always last and RTX Video HDR sits immediately before it.
-            Rectangle {
+            // Show the active path. The menu keeps every stage, including disabled layers.
+            Basic.AbstractButton {
+                id: orderBar
+                objectName: "pro-processing-order"
                 Layout.fillWidth: true
                 Layout.leftMargin: 10
                 Layout.rightMargin: 10
-                implicitHeight: chainCol.implicitHeight + 20
-                objectName: "pro-processing-order"
-                // At the top of the favourites tab.
-                // Leave the controls a usable scroll area in short windows.
+                Layout.preferredHeight: 34
+                Layout.minimumWidth: 0
                 visible: root.tab === "fav" && insp.height >= 240
-                radius: 12
-                color: Qt.rgba(1, 1, 1, 0.03)
-                border.width: 1
-                border.color: Theme.stroke
-                ColumnLayout {
-                    id: chainCol
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 7
-                    RowLayout {
-                        Layout.fillWidth: true
-                        VEyebrow { text: qsTr("处理顺序"); Layout.fillWidth: true; Layout.minimumWidth: 0; wrapMode: Text.Wrap }
-                        Text { text: qsTr("点击定位"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11 }
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        // .c.io: the chain starts at the input, which is not a node.
-                        Rectangle {
-                            width: inChip.implicitWidth + 18
-                            height: 24
-                            radius: 99
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Theme.stroke
-                            Text {
-                                id: inChip
-                                anchors.centerIn: parent
-                                text: qsTr("输入")
-                                color: Theme.t3
-                                font.family: Theme.fontUi
-                                font.pixelSize: 12
-                            }
-                        }
-                        // Dedup drops repeated capture frames before the effect graph.
-                        Row {
-                            objectName: "pro-processing-order-dedup"
-                            readonly property bool dedupOn: Number(framedoubler.contentRate || 0) !== 0
-                            spacing: 2
-                            VIcon { name: "arrowright"; size: 12; color: Theme.t3; anchors.verticalCenter: parent.verticalCenter }
-                            Rectangle {
-                                width: dedupChip.implicitWidth + 18
-                                height: 24
-                                radius: 99
-                                color: Theme.card3
-                                border.width: 1
-                                border.color: Theme.stroke
-                                opacity: parent.dedupOn ? 1.0 : 0.4
-                                Text {
-                                    id: dedupChip
-                                    anchors.centerIn: parent
-                                    text: qsTr("去除重复帧")
-                                    color: Theme.t1
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 12
-                                    font.strikeout: !parent.parent.dedupOn
-                                }
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: root.locateNode({ index: -1, type: "dedup" }) }
-                            }
-                        }
-                        Repeater {
-                            model: framedoubler.chain
-                            delegate: Row {
-                                required property var modelData
-                                spacing: 2
-                                VIcon { name: "arrowright"; size: 12; color: Theme.t3; anchors.verticalCenter: parent.verticalCenter }
-                                Rectangle {
-                                    width: chipLabel.implicitWidth + 18
-                                    height: 24
-                                    radius: 99
-                                    color: Theme.card3
-                                    border.width: 1
-                                    border.color: Theme.stroke
-                                    opacity: modelData.enabled ? 1.0 : 0.4
-                                    Text {
-                                        id: chipLabel
-                                        anchors.centerIn: parent
-                                        text: modelData.label
-                                        color: Theme.t1
-                                        font.family: Theme.fontUi
-                                        font.pixelSize: 12
-                                        font.strikeout: !modelData.enabled
-                                    }
-                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: root.locateNode(modelData) }
-                                }
-                            }
-                        }
+                hoverEnabled: true
+                horizontalPadding: 10
+                readonly property var stages: [{
+                    type: "dedup", index: -1, label: qsTr("去除重复帧"),
+                    enabled: Number(framedoubler.contentRate || 0) !== 0
+                }].concat(Array.from(framedoubler.chain || []))
+                readonly property var activeStages: stages.filter(stage => stage.enabled)
+                function shortLabel(stage) {
+                    switch (stage.type) {
+                    case "frame-generation":
+                        return (framedoubler.fgBackendName === "vfg" ? "VFG" : "DLSS") + " " + framedoubler.fgMultiplier + "×"
+                    case "nr": return "NR"
+                    case "sr": return "SR"
+                    case "video-hdr": return "HDR"
+                    case "aa": return "AA"
+                    default: return stage.label
                     }
                 }
+                readonly property string pathText: {
+                    const labels = activeStages.map(stage => shortLabel(stage))
+                    if (!labels.length) labels.push(qsTr("输出"))
+                    return [qsTr("输入")].concat(labels).join("  →  ")
+                }
+                Accessible.name: qsTr("处理顺序")
+                Accessible.description: pathText
+                ToolTip.visible: hovered && !orderMenu.visible
+                ToolTip.delay: 500
+                ToolTip.text: (orderPath.truncated ? pathText + "\n" : "") + qsTr("点击定位")
+                onClicked: {
+                    orderMenu.items = stages.map((stage, i) => ({
+                        label: String(i + 1).padStart(2, "0") + "    " + stage.label,
+                        tag: stage.enabled ? qsTr("开") : qsTr("关"),
+                        tagKind: stage.enabled ? "ok" : "",
+                        stage: stage
+                    }))
+                    orderMenu.openAt(orderBar, "down")
+                }
+                background: Rectangle {
+                    radius: Theme.rCtl
+                    color: orderBar.hovered || orderMenu.visible ? Theme.card3 : Theme.card2
+                    border.color: orderBar.visualFocus ? Theme.accent : Theme.stroke
+                }
+                contentItem: RowLayout {
+                    spacing: 9
+                    Text {
+                        Layout.maximumWidth: orderBar.width * 0.3
+                        text: qsTr("处理顺序")
+                        elide: Text.ElideRight
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsSmall
+                        font.weight: Font.Medium
+                        color: Theme.t2
+                    }
+                    Rectangle { implicitWidth: 1; implicitHeight: 13; color: Theme.stroke2 }
+                    Text {
+                        id: orderPath
+                        objectName: "pro-processing-summary"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: orderBar.pathText
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                        color: orderBar.activeStages.length ? Theme.t1 : Theme.t3
+                    }
+                    VIcon { name: "down"; size: 13; color: Theme.t2; rotation: orderMenu.visible ? 180 : 0 }
+                }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
 
             // Body. Each tab shows the controls the engine actually has; where the
@@ -2626,6 +2621,12 @@ VPage {
         onSettingsRequested: root.requestDialog("audio")
     }
     // pages-pro.js data-srcbtn: the open source first (checked), then the ways in.
+    VMenu {
+        id: orderMenu
+        objectName: "pro-processing-menu"
+        title: qsTr("处理顺序") + "   ·   " + qsTr("点击定位")
+        onPicked: (index, option) => root.locateNode(option.stage)
+    }
     VMenu {
         id: sourceMenu
         title: qsTr("片源")

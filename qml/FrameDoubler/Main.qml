@@ -904,7 +904,22 @@ Window {
     }
     Shortcut { sequence: framedoubler.shortcuts.screenshot; autoRepeat: false; onActivated: framedoubler.takeScreenshot() }
     Shortcut { sequence: framedoubler.shortcuts.record; autoRepeat: false; onActivated: framedoubler.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
-    Shortcut { sequence: framedoubler.shortcuts.replay; autoRepeat: false; onActivated: framedoubler.saveReplay("shortcut") }
+    Shortcut {
+        sequence: framedoubler.shortcuts.replayToggle || ""
+        enabled: !root.rebindingShortcut && dialogs.dialog === ""
+        autoRepeat: false
+        onActivated: {
+            const enabled = !framedoubler.replayEnabled
+            if (framedoubler.setPreference("replayEnabled", enabled))
+                root.shortcutToast(qsTr("即时回放"), enabled)
+        }
+    }
+    Shortcut {
+        sequence: framedoubler.shortcuts.replay
+        enabled: !root.rebindingShortcut
+        autoRepeat: false
+        onActivated: framedoubler.saveReplay("shortcut")
+    }
     Shortcut {
         sequence: "Shift+F7"
         enabled: framedoubler.isCapture && framedoubler.gameSub.available && dialogs.dialog === "" &&
