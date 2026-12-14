@@ -1438,6 +1438,9 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         });
     });
     const int rc = app.exec();
+    // End output before tearing down its native window and QML controls.
+    controller.virtualCamera().stop();
+    controller.stop();
     profileInstance.stopListening();
     if (rc == 42) {
         restartProgram = QCoreApplication::applicationFilePath();

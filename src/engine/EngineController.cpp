@@ -1229,7 +1229,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             uint64_t vfgMixedPairs=0;
             int64_t nextVfgMixedLog=0;
             uint64_t generatedDropDeadline=0,generatedDropCapacity=0,generatedDropCap=0;
-            LivePairLatency pairLatency;
+            LivePairLatency pairLatency(GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_SLOW_PHASE_RECOVERY",nullptr,0)==0);
             // Capture-card FG pairs: automatic deadline margin (0-1 ms) on top of the phase.
             LiveDeadlineMargin deadlineMargin;
             // Capture-card FG pairs rejected for a second: real frames without the FG phase.

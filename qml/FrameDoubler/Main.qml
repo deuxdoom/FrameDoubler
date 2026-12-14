@@ -23,9 +23,9 @@ Window {
 
     // Page ids match the prototype's PAGES keys so a design screenshot and an
     // app screenshot can be compared under the same name.
-    property string page: "pro"
+    property string page: ""
     readonly property bool onboardingActive: onboarding.visible
-    readonly property bool rebindingShortcut: settingsPage.capturingKey !== ""
+    readonly property bool rebindingShortcut: settingsPage !== null && settingsPage.capturingKey !== ""
     function goPage(p) { page = p }
     // Test switches from the command line (main.cpp, G0.3); empty in normal use.
     readonly property var test: typeof vyTest !== "undefined" ? vyTest : ({})
@@ -64,7 +64,7 @@ Window {
     property real filmAspect: 16 / 9
     readonly property real reportedAspect: framedoubler.previewAspect
     onReportedAspectChanged: if (reportedAspect < 0.2) fitToFilm(16 / 9)
-    property string lastPage: "pro"
+    property string lastPage: ""
     property real heightBeforeCinema: 0
     // The screen under the window's top centre (Screen.desktopAvailable* is the whole
     // virtual desktop, wrong on multi-monitor setups).
@@ -118,6 +118,7 @@ Window {
         videoHost.syncRect()
     }
     onPageChanged: {
+        ensurePage(page)
         framedoubler.logUi("ui-page", "page=" + page)
         if (onboarding.visible) onboarding.close()
         // Tell the bridge where the user is, so a command like "open a file" can
@@ -156,14 +157,34 @@ Window {
         else showPage(false)
     }
     // The page on screen (entering or settled) and the one sinking out.
-    property string shownPage: "pro"
-    readonly property var pageItems: [homePage, minPage, proPage, exportPage, settingsPage]
+    property string shownPage: ""
+    // Create heavy pages on first use. Keep their controls and previews across navigation.
+    property Item proPage: null
+    property Item exportPage: null
+    property Item settingsPage: null
+    function ensurePage(id) {
+        switch (id) {
+        case "home": return homePage
+        case "min": return minPage
+        case "pro":
+            if (!proPage) proPage = proComponent.createObject(pages)
+            return proPage
+        case "exp":
+            if (!exportPage) exportPage = exportComponent.createObject(pages)
+            return exportPage
+        case "set":
+            if (!settingsPage) settingsPage = settingsComponent.createObject(pages)
+            return settingsPage
+        }
+        return null
+    }
     property string leavingPage: ""
     function showPage(animated) {
         shownPage = page
-        if (animated)
-            // By list, not pages.children: hidden pages are out of the scene (VPage.home).
-            for (const p of root.pageItems) if (p.pageId === page) p.enter()
+        if (animated) {
+            const target = ensurePage(page)
+            if (target) target.enter()
+        }
         // The video rect follows the page, and it must be settled before the
         // engine opens anything: it samples the window's client size once. It moves
         // here, once, not at the click: the native window cannot fade with the pages.
@@ -290,7 +311,7 @@ Window {
         case "pro":
             // Share the page's responsive header, transport and status dimensions.
             // A second fixed-height formula let the HWND cover the playback bar.
-            return inset(proPage.videoViewport)
+            return proPage ? inset(proPage.videoViewport) : { x: 0, y: 0, width: 0, height: 0 }
         default:
             return { x: 0, y: 0, width: 0, height: 0 }
         }
@@ -370,26 +391,33 @@ Window {
             onRequestAspect: aspect => { if (root.testAspect <= 0) root.fitToFilm(aspect) }
             onRequestFullscreen: root.toggleFullscreen()
         }
-        ProPage {
-            id: proPage
-            pageId: "pro"
-            // Also follows wrapping status text and the compact header/transport.
-            onVideoViewportChanged: if (root.page === "pro" && !root.fullscreen) videoHost.syncRect()
-            home: pages
-            onboardingActive: root.onboardingActive
-            overlay: root.quickPanelShown && root.page === "pro"
-            onRequestFullscreen: root.toggleFullscreen()
-            onRequestPage: p => root.goPage(p)
-            onRequestDialog: key => dialogs.open(key)
+        Component {
+            id: proComponent
+            ProPage {
+                pageId: "pro"
+                // Also follows wrapping status text and the compact header/transport.
+                onVideoViewportChanged: if (root.proPage && root.page === "pro" && !root.fullscreen) videoHost.syncRect()
+                home: pages
+                onboardingActive: root.onboardingActive
+                overlay: root.quickPanelShown && root.page === "pro"
+                onRequestFullscreen: root.toggleFullscreen()
+                onRequestPage: p => root.goPage(p)
+                onRequestDialog: key => dialogs.open(key)
+            }
         }
-        ExportPage { id: exportPage; pageId: "exp"; home: pages; onRequestPage: p => root.goPage(p) }
-        SettingsPage {
-            id: settingsPage
-            pageId: "set"
-            home: pages
-            onWindowSizePicked: root.applyWindowSize(false)
-            fullscreenDisplays: root.fullscreenDisplays
-            onRequestPage: p => root.goPage(p)
+        Component {
+            id: exportComponent
+            ExportPage { pageId: "exp"; home: pages; onRequestPage: p => root.goPage(p) }
+        }
+        Component {
+            id: settingsComponent
+            SettingsPage {
+                pageId: "set"
+                home: pages
+                onWindowSizePicked: root.applyWindowSize(false)
+                fullscreenDisplays: root.fullscreenDisplays
+                onRequestPage: p => root.goPage(p)
+            }
         }
     }
 
@@ -399,8 +427,8 @@ Window {
         anchors.fill: parent
         onboardingActive: root.onboardingActive
         onHelpFeatureRequested: destination => {
-            if (destination.tab) proPage.tab = destination.tab
-            if (destination.section) settingsPage.section = destination.section
+            if (destination.tab) root.ensurePage("pro").tab = destination.tab
+            if (destination.section) root.ensurePage("set").section = destination.section
             if (destination.page) root.goPage(destination.page)
             if (destination.page === "pro" && destination.target) proPage.revealControl(destination.target)
             if (destination.page === "set" && destination.target) settingsPage.reveal(destination.section, destination.target, destination.fallback)
@@ -433,7 +461,7 @@ Window {
             return proPage.onboardingTarget(key)
         }
         onAboutToShow: {
-            savedProView = proPage.saveOnboardingView()
+            savedProView = root.ensurePage("pro").saveOnboardingView()
             savedCaptureScroll = dialogs.captureSettings.bodyViewport.contentY
         }
         onStepRequested: step => {
@@ -1214,7 +1242,7 @@ Window {
             }
             if (p === "runtime-update") { runtimeDialog.beginUpdate(); return }
             if (p === "runtime-install") { runtimeDialog.hiddenByUser = false; runtimeDialog.begin(); return }
-            if (p === "micsettings") { dialogs.close(); settingsPage.reveal("audio", "set-mic-heading"); root.goPage("set"); return }
+            if (p === "micsettings") { dialogs.close(); root.ensurePage("set").reveal("audio", "set-mic-heading"); root.goPage("set"); return }
             // A dialog key opens the dialog; anything else is a page.
             if (["capture", "audio", "save", "manage", "games", "hud", "capturetools", "optimize", "diagnose",
                  "qualitytest", "latencyguide", "record", "archive", "quick", "update"].indexOf(p) >= 0) {
@@ -1296,7 +1324,7 @@ Window {
             const name = root.test.motionProbe
             if (name === "page") { root.page = "pro"; probe.t0 = Date.now() + 150; probe.running = true; return }
             else if (name === "switch") probeSwitch.item.checked = true
-            else if (name === "menu") proPage.openTestMenu("source")
+            else if (name === "menu") root.ensurePage("pro").openTestMenu("source")
             else if (name === "dialog") dialogs.open("capture")
             else if (name === "seg") { probe.x0 = probeSeg.item.indicatorX; probeSeg.item.current = "c"; probe.x1 = probeSeg.item.targetX }
             probe.t0 = Date.now()
@@ -1381,11 +1409,10 @@ Window {
         applyWindowSize(true)
         // Open on the configured page: the user's saved preference, or the
         // override a test passes on the command line.
-        if (framedoubler.initialPage.length > 0)
-            root.page = ["home", "min", "pro", "exp", "set"].indexOf(framedoubler.initialPage) >= 0 ? framedoubler.initialPage : "home"
+        root.page = ["home", "min", "pro", "exp", "set"].indexOf(framedoubler.initialPage) >= 0 ? framedoubler.initialPage : "home"
         // After start-up, as a click would be: the pro page has already opened on its own tab.
-        if (root.test.tab !== undefined) Qt.callLater(() => proPage.tab = root.test.tab)
-        if (root.test.section !== undefined) settingsPage.section = root.test.section
+        if (root.test.tab !== undefined) Qt.callLater(() => root.ensurePage("pro").tab = root.test.tab)
+        if (root.test.section !== undefined) root.ensurePage("set").section = root.test.section
         // Test switch --fg <backend>[:<multiplier>][:q<vfgQuality>][:dedup[N]][:auto].
         if (root.test.fg !== undefined) {
             const fg = String(root.test.fg).split(":")
@@ -1480,6 +1507,6 @@ Window {
     Timer {
         id: testMenuTimer
         interval: 600
-        onTriggered: proPage.openTestMenu(root.test.menu)
+        onTriggered: root.ensurePage("pro").openTestMenu(root.test.menu)
     }
 }

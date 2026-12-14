@@ -2,8 +2,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <deque>
-#include <vector>
 
 namespace framedoubler::engine {
 // Observed readiness of earlier pairs bounds the phase of the next pair.
@@ -11,17 +9,21 @@ namespace framedoubler::engine {
 class LivePairLatency {
     struct Sample { int64_t time, delay; };
     static constexpr size_t kMaxSamples=64;
-    std::deque<Sample> samples_;
+    std::array<Sample,kMaxSamples> samples_;
+    size_t next_=0,used_=0;
     int64_t selected_=0;
+    bool catchUp_=true;
 public:
     // Beyond the 95th percentile of readiness; LiveArrivalSmoother::kLead100ns
     // takes part of it back on callback-anchored capture.
     static constexpr int64_t kMargin100ns=5000;
-    void reset(){samples_.clear();selected_=0;}
+    explicit LivePairLatency(bool catchUp=true):catchUp_(catchUp){}
+    void reset(){next_=used_=0;selected_=0;}
     void observe(int64_t now,int64_t requiredDelay){
         if(requiredDelay<=0||requiredDelay>20000000)return;
-        while(!samples_.empty()&&(samples_.size()>=kMaxSamples||samples_.front().time<now-10000000))samples_.pop_front();
-        samples_.push_back({now,requiredDelay});
+        samples_[next_]={now,requiredDelay};
+        next_=(next_+1)%kMaxSamples;
+        used_=std::min(used_+1,kMaxSamples);
     }
     // Apply the floor from the actual pair's deadline geometry before
     // deciding if the same pair fits. Keep the original allowance cap.
@@ -34,7 +36,8 @@ public:
         // Runs for every pair: no heap allocation.
         std::array<int64_t,kMaxSamples> current;
         size_t count=0;
-        for(const auto& sample:samples_)if(sample.time>=now-10000000)current[count++]=sample.delay;
+        for(size_t i=0;i<used_;++i)
+            if(samples_[i].time>=now-10000000)current[count++]=samples_[i].delay;
         const auto limit=legacyDelay+samplingAllowance;
         // A gap in readiness observations is expected when pairs are skipped.
         // Retain the last phase until enough new samples arrive.
@@ -50,7 +53,11 @@ public:
         // content clock, and FG whose own interpolation does not fit in the
         // legacy delay (FgRecoveryBudget::phaseAllowance).
         const auto target=std::min(limit,current[index]+kMargin100ns);
-        const auto step=std::min<int64_t>(5000,interval/multiplier/8);
+        // Only accelerate large corrections in multi-frame generation. Keep the learned floor.
+        const auto spacing=interval/multiplier;
+        auto step=std::min<int64_t>(5000,spacing/8);
+        if(catchUp_&&multiplier>=3&&selected_-target>50000)
+            step=std::max(step,std::min<int64_t>(10000,spacing/12));
         selected_=std::clamp(selected_?selected_-step:legacyDelay,target,limit);
         return selected_;
     }
@@ -69,13 +76,16 @@ public:
 // it saw unfinished after it, never ones it simply looked at late.
 class LiveDeadlineMargin {
     struct Sample { int64_t time, slack; };
-    std::deque<Sample> samples_;
     int64_t extra_=kStart100ns,nextUpdate_=0,start_=0;
 public:
     static constexpr int64_t kStart100ns=2500,kMax100ns=10000,kGuard100ns=500,kRise100ns=1000,kFall100ns=400;
     static constexpr int64_t kUpdate100ns=2500000,kFloor100ns=-20000,kAge100ns=40000000,kWarmup100ns=20000000;
     static constexpr size_t kSamples=240,kMinSamples=100,kMinFullWindowSamples=48;
-    void reset(){samples_.clear();extra_=kStart100ns;nextUpdate_=0;start_=0;}
+private:
+    std::array<Sample,kSamples> samples_;
+    size_t first_=0,used_=0;
+public:
+    void reset(){first_=used_=0;extra_=kStart100ns;nextUpdate_=0;start_=0;}
     int64_t extra()const{return extra_;}
     // deadline already includes `extra`, the margin this pair was given.
     void observe(int64_t now,int64_t deadline,int64_t ready,int64_t extra){
@@ -84,15 +94,19 @@ public:
         if(now<start_+kWarmup100ns)return;
         // One stall cannot outweigh the rest: no frame counts as more than 2 ms late.
         const auto slack=std::max(kFloor100ns,deadline-extra-ready);
-        while(!samples_.empty()&&(samples_.size()>=kSamples||samples_.front().time<now-kAge100ns))samples_.pop_front();
-        samples_.push_back({now,slack});
-        const auto minimum=now-samples_.front().time>=kAge100ns-kUpdate100ns?kMinFullWindowSamples:kMinSamples;
-        if(samples_.size()<minimum||now<nextUpdate_)return;
+        while(used_&&(used_==kSamples||samples_[first_].time<now-kAge100ns)){
+            first_=(first_+1)%kSamples;
+            --used_;
+        }
+        samples_[(first_+used_)%kSamples]={now,slack};
+        ++used_;
+        const auto minimum=now-samples_[first_].time>=kAge100ns-kUpdate100ns?kMinFullWindowSamples:kMinSamples;
+        if(used_<minimum||now<nextUpdate_)return;
         nextUpdate_=now+kUpdate100ns;
-        std::vector<int64_t> values;values.reserve(samples_.size());
-        for(const auto& sample:samples_)values.push_back(sample.slack);
-        const auto index=values.size()/100;
-        std::nth_element(values.begin(),values.begin()+std::ptrdiff_t(index),values.end());
+        std::array<int64_t,kSamples> values;
+        for(size_t i=0;i<used_;++i)values[i]=samples_[(first_+i)%kSamples].slack;
+        const auto index=used_/100;
+        std::nth_element(values.begin(),values.begin()+index,values.begin()+used_);
         const auto target=std::clamp(kGuard100ns-values[index],int64_t(0),kMax100ns);
         extra_=target>extra_?std::min(target,extra_+kRise100ns):std::max(target,extra_-kFall100ns);
     }
