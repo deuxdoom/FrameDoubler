@@ -1830,6 +1830,12 @@ VPage {
                             }
                         }
                         VRow {
+                            objectName: "about-discord"
+                            label: "Discord"
+                            hint: qsTr("질문, 오류·자막 제보와 의견을 한곳에서 나누는 FrameDoubler 커뮤니티")
+                            VButton { objectName: "about-open-discord"; text: qsTr("참여하기"); iconName: "discord"; onClicked: framedoubler.openLink("discord") }
+                        }
+                        VRow {
                             label: qsTr("反馈问题")
                             hint: qsTr("打开 GitHub Issues，诊断信息已自动复制")
                             VButton { text: qsTr("打开"); onClicked: framedoubler.openFeedbackPage() }

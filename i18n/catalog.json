@@ -73861,6 +73861,44 @@
    "ar": "تعذّر العثور على إصدار SongGrylls داخل ملف ZIP. انسخ ملف ZIP المنشور دون فك ضغطه.",
    "pl": "Nie znaleziono wersji SongGrylls w pliku ZIP. Skopiuj opublikowany plik ZIP bez rozpakowywania.",
    "ru": "Не удалось найти версию SongGrylls в ZIP-архиве. Скопируйте опубликованный архив, не распаковывая его."
+  },
+  {
+   "zh": "질문, 오류·자막 제보와 의견을 한곳에서 나누는 FrameDoubler 커뮤니티",
+   "src": "FrameDoubler",
+   "zh-CN": "在同一处提问、报告错误和字幕问题并交流意见的 FrameDoubler 社区",
+   "zh-TW": "在同一處提問、回報錯誤與字幕問題並交流意見的 FrameDoubler 社群",
+   "en": "The FrameDoubler community for questions, bug and subtitle reports, and feedback",
+   "ja": "質問、不具合・字幕の報告、ご意見をまとめて共有できる FrameDoubler コミュニティ",
+   "ko": "질문, 오류·자막 제보와 의견을 한곳에서 나누는 FrameDoubler 커뮤니티",
+   "nl": "De FrameDoubler-community voor vragen, meldingen van fouten en ondertitels, en feedback",
+   "de": "Die FrameDoubler-Community für Fragen, Fehler- und Untertitelmeldungen sowie Feedback",
+   "es": "La comunidad de FrameDoubler para preguntas, reportes de errores y subtítulos, y comentarios",
+   "fr": "La communauté FrameDoubler pour les questions, les signalements de bugs et de sous-titres, et vos avis",
+   "it": "La community di FrameDoubler per domande, segnalazioni di errori e sottotitoli e feedback",
+   "pt-BR": "A comunidade do FrameDoubler para dúvidas, relatos de erros e legendas e sugestões",
+   "tr": "Sorular, hata ve altyazı bildirimleri ile görüşler için FrameDoubler topluluğu",
+   "ar": "مجتمع FrameDoubler للأسئلة والإبلاغ عن الأخطاء والترجمات ومشاركة الآراء",
+   "pl": "Społeczność FrameDoubler: pytania, zgłoszenia błędów i napisów oraz opinie",
+   "ru": "Сообщество FrameDoubler для вопросов, сообщений об ошибках и субтитрах, а также отзывов"
+  },
+  {
+   "zh": "참여하기",
+   "src": "FrameDoubler",
+   "zh-CN": "加入",
+   "zh-TW": "加入",
+   "en": "Join",
+   "ja": "参加する",
+   "ko": "참여하기",
+   "nl": "Deelnemen",
+   "de": "Beitreten",
+   "es": "Unirse",
+   "fr": "Rejoindre",
+   "it": "Unisciti",
+   "pt-BR": "Entrar",
+   "tr": "Katıl",
+   "ar": "انضمام",
+   "pl": "Dołącz",
+   "ru": "Присоединиться"
   }
  ]
 }

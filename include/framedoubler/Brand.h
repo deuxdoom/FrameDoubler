@@ -14,6 +14,7 @@ inline constexpr const char* kRepositoryUrl = "https://github.com/deuxdoom/Frame
 inline constexpr const char* kHomepageUrl = "https://deuxdoom.github.io/FrameDoubler/";
 inline constexpr const char* kReadmeUrl = "https://github.com/deuxdoom/FrameDoubler#readme";
 inline constexpr const char* kIssuesUrl = "https://github.com/deuxdoom/FrameDoubler/issues";
+inline constexpr const char* kDiscordInviteUrl = "https://discord.gg/G6PteTNTqg";
 inline constexpr const char* kReleasesUrl = "https://github.com/deuxdoom/FrameDoubler/releases";
 inline constexpr const char* kLatestReleaseApi = "https://api.github.com/repos/deuxdoom/FrameDoubler/releases/latest";
 inline constexpr const char* kLatestReleaseApiPath = "/repos/deuxdoom/FrameDoubler/releases/latest";
