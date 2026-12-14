@@ -1131,7 +1131,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # Reserve only: pages are committed as they are touched.
   target_link_options(framedoubler_qml_ui PRIVATE /STACK:8388608)
   # Qt6::CorePrivate only for QUnifiedTimer's slow mode behind --slow-animations.
-  target_link_libraries(framedoubler_qml_ui PRIVATE framedoubler_qml_bridge framedoubler_engine Qt6::CorePrivate dbghelp ole32 rstrtmgr)
+  target_link_libraries(framedoubler_qml_ui PRIVATE framedoubler_qml_bridge framedoubler_engine Qt6::CorePrivate dbghelp ole32 rstrtmgr winmm)
 
   add_executable(framedoubler_qml_data_tests tests/unit/QmlDataDirectoryTests.cpp src/ui/QmlDataDirectory.cpp)
   add_executable(framedoubler_capture_capability_tests tests/unit/CaptureCapabilityTests.cpp)
@@ -1464,10 +1464,11 @@ endif()
 configure_file(apps/framedoubler/resource.h ${CMAKE_CURRENT_BINARY_DIR}/framedoubler-resource.h COPYONLY)
 configure_file(assets/icons/app-icon.ico ${CMAKE_CURRENT_BINARY_DIR}/framedoubler.ico COPYONLY)  # FrameDoubler icon, FrameDoubler resource name
 if(TARGET framedoubler_qml_ui)
+  configure_file(assets/audio/xmas.wav ${CMAKE_CURRENT_BINARY_DIR}/xmas.wav COPYONLY)
   # Depend on the copies the resource compiler actually reads: the source icon kept an older time than
   # the compiled resource, so the FrameDoubler icon stayed in the program after the icon changed.
   set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/framedoubler-qml-version.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/framedoubler.ico;${CMAKE_CURRENT_BINARY_DIR}/framedoubler-resource.h")
+    OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/framedoubler.ico;${CMAKE_CURRENT_BINARY_DIR}/framedoubler-resource.h;${CMAKE_CURRENT_BINARY_DIR}/xmas.wav")
 endif()
 if(TARGET framedoubler_qml_ui)
   # Copied next to the link step and named relatively: a short link line keeps

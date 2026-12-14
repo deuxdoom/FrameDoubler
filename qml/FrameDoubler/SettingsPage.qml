@@ -248,10 +248,8 @@ VPage {
                         VRow {
                             objectName: "set-theme-row"
                             label: qsTr("主题") + "  ·  " + themePicker.currentName
-                            hint: Theme.paletteShown === "redSheep"
+                            hint: Theme.fixedAccent
                                 ? qsTr("이 테마는 고유 강조색을 사용합니다. 다른 테마로 바꾸면 기존 강조색이 복원됩니다.")
-                                : Theme.seasonalPalette === "xmas"
-                                ? qsTr("X-Mas는 한국 시간 12월 25일까지 적용됩니다. 언제든 다른 테마를 선택할 수 있습니다.")
                                 : qsTr("화면 바탕색입니다. 기본은 선셋이며, 강조색은 테마와 따로 고를 수 있습니다.")
                             hintBelow: true
                             Row {
@@ -517,6 +515,15 @@ VPage {
                                 current: framedoubler.preferences.autoResume ? "pro"
                                          : ["min", "pro", "exp", "last"].indexOf(framedoubler.defaultPage) >= 0 ? framedoubler.defaultPage : "home"
                                 onPicked: id => framedoubler.defaultPage = id
+                            }
+                        }
+                        VRow {
+                            label: qsTr("시작시 소리 끄기")
+                            hint: qsTr("앱을 열 때 나는 소리를 끕니다. 캡처와 녹화 소리는 그대로 유지됩니다.")
+                            VSwitch {
+                                objectName: "set-mute-startup-sound"
+                                checked: framedoubler.preferences.introMusic === false
+                                onToggled: checked => framedoubler.setPreference("introMusic", !checked)
                             }
                         }
                         VRow {
