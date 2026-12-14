@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="wool" x2="0.3" y2="1"><stop stop-color="#ffb4aa"/><stop offset="1" stop-color="#db485a"/></linearGradient>
+    <linearGradient id="horn" x2="0.2" y2="1"><stop stop-color="#fff9f5"/><stop offset=".53" stop-color="#ffdbbb"/><stop offset="1" stop-color="#ea917f"/></linearGradient>
+  </defs>
+  <path fill="url(#wool)" d="M12 28Q4 12 20 11C22 0 42 0 44 11Q60 12 52 28C64 34 60 50 49 50Q46 62 32 58Q18 62 15 50C4 50 0 34 12 28Z"/>
+  <path stroke="url(#horn)" stroke-linecap="round" stroke-width="6" fill="none" d="M22 19C3 10-4 42 14 40C23 39 18 25 12 32M42 19C61 10 68 42 50 40C41 39 46 25 52 32"/>
+  <path fill="#fff9f4" d="M19 29Q14 53 32 55Q50 53 45 29L38 23 27 24Z"/>
+  <path fill="#ff817b" d="M17 29C11 22 20 11 27 18C32 9 42 14 42 18C53 19 48 34 41 31Q38 36 32 31Q27 36 23 30Q20 32 17 29Z"/>
+  <path fill="#fff2d3" d="M32 9L34 15 39 17 34 19 32 25 30 19 25 17 30 15Z"/>
+  <g fill="#4a1824"><circle cx="25" cy="38" r="2.5"/><circle cx="39" cy="38" r="2.5"/><path d="M28.5 43Q32 41 35.5 43Q32 49 28.5 43Z"/></g>
+  <path d="M28 47Q32 51 36 47" fill="none" stroke="#ad5250" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

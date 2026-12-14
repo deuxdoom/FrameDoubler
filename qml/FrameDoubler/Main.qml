@@ -48,6 +48,8 @@ Window {
     }
     Binding { target: Theme; property: "reduced"; value: framedoubler.reducedMotion || root.test.reducedMotion === true }
     Binding { target: Theme; property: "accentName"; value: framedoubler.preferences.accent || "orange" }
+    Binding { target: Theme; property: "seasonalPalette"; value: framedoubler.seasonalPalette || "" }
+    Binding { target: Theme; property: "useChristmas"; value: framedoubler.preferences.xmas2026 !== false }
     Binding { target: Theme; property: "paletteName"; value: framedoubler.preferences.palette || "sunset" }
     Binding { target: Theme; property: "backdropLevel"; value: framedoubler.preferences.backdrop !== undefined ? framedoubler.preferences.backdrop : 1 }
     // Settings → Start and window → Always on top.
@@ -196,6 +198,20 @@ Window {
         anchors.fill: parent
         visible: !root.cinema
         strokeColor: root.cinema ? "transparent" : Theme.stroke
+    }
+
+    Rectangle {
+        anchors.fill: pages
+        visible: Theme.paletteShown === "redSheep" && root.chromeShown
+        gradient: Gradient {
+            GradientStop { position: 0; color: Theme.bgInner }
+            GradientStop { position: 1; color: Theme.bgOuter }
+        }
+    }
+    Loader {
+        anchors.fill: pages
+        active: Theme.christmas && root.chromeShown && root.visible && root.visibility !== Window.Minimized
+        sourceComponent: FdChristmas { home: root.page === "home" }
     }
 
     // The one host item for the native video window; main.cpp finds it by name.

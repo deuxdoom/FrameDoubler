@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="pine" x2="0" y2="1"><stop stop-color="#9ff0bc"/><stop offset="1" stop-color="#199567"/></linearGradient>
+    <linearGradient id="gold" x2="0.65" y2="1"><stop stop-color="#fff8c1"/><stop offset="1" stop-color="#ffb13f"/></linearGradient>
+  </defs>
+  <rect x="28" y="49" width="8" height="12" rx="2" fill="#c68356"/>
+  <path fill="url(#pine)" d="M32 8L14 30Q12 34 22 33L9 45Q6 49 16 48L6 55Q4 59 32 57Q60 59 58 55L48 48Q58 49 55 45L42 33Q52 34 50 30Z"/>
+  <path d="M18 30Q36 37 45 28M15 46Q30 50 51 42" fill="none" stroke="#fff4c0" stroke-width="2.7" stroke-linecap="round"/>
+  <path fill="url(#gold)" d="M32 0L35.6 7 44 8.2 38 14 39.4 22 32 18 24.6 22 26 14 20 8.2 28.4 7Z"/>
+  <circle cx="23" cy="33" r="4.8" fill="#e63145"/><circle cx="22" cy="31" r="1.6" fill="#ffbd9b"/>
+  <circle cx="40" cy="46" r="5" fill="#df2844"/><circle cx="39" cy="44" r="1.7" fill="#ffbd9b"/>
+  <circle cx="38" cy="29" r="3.3" fill="url(#gold)"/><circle cx="21" cy="49" r="3.4" fill="url(#gold)"/>
+</svg>

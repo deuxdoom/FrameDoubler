@@ -60,6 +60,16 @@ VPage {
             spacing: root.compact ? 8 : 12
             Image {
                 objectName: "fd-home-logo"
+                Image {
+                    visible: Theme.christmas
+                    source: visible ? "fd-xmas.svg" : ""
+                    anchors.left: parent.right
+                    anchors.leftMargin: -14
+                    anchors.bottom: parent.bottom
+                    width: root.compact ? 30 : 42
+                    height: width
+                    sourceSize: Qt.size(126, 126)
+                }
                 Layout.alignment: Qt.AlignHCenter
                 source: Theme.logoImage
                 Layout.preferredWidth: root.compact ? 56 : 88
@@ -92,6 +102,25 @@ VPage {
         // 2026-11-27). A button on the card takes its own press (VButton's TapHandler grabs within bounds).
         Rectangle {
             id: capturePanel
+            component Decoration: Image {
+                anchors.bottom: parent.top
+                anchors.bottomMargin: -1
+                width: Math.max(0, Math.min(root.compact ? 104 : 148, (capturePanel.width - brand.width) / 2 - 28))
+                height: width * 0.49
+                fillMode: Image.PreserveAspectFit
+                sourceSize.height: 172
+                mipmap: true
+            }
+            Decoration {
+                anchors.left: parent.left
+                anchors.leftMargin: 16
+                source: Theme.christmas ? "fd-santa.svg" : Theme.paletteShown === "redSheep" ? "fd-lamb.svg" : ""
+            }
+            Decoration {
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                source: Theme.christmas ? "fd-presents.svg" : ""
+            }
             objectName: "fd-home-capture"
             Layout.fillWidth: true
             implicitHeight: captureRow.implicitHeight + 28
@@ -241,7 +270,7 @@ VPage {
                     required property int index
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    implicitHeight: root.compact ? 104 : 124
+                    implicitHeight: 124
                     VRise { page: root; target: slot; d: 3 + slot.index }
                     Rectangle {
                         id: modeCard
@@ -298,7 +327,7 @@ VPage {
         id: guideRow
         anchors.left: parent.left
         anchors.bottom: parent.bottom
-        anchors.margins: 16
+        anchors.margins: Theme.christmas ? 26 : 16
         spacing: 6
         Text {
             anchors.verticalCenter: parent.verticalCenter

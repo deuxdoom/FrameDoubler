@@ -43,6 +43,7 @@ Rectangle {
     }
 
     Row {
+        id: caption
         anchors.left: parent.left
         anchors.leftMargin: 14
         anchors.verticalCenter: parent.verticalCenter
@@ -82,6 +83,24 @@ Rectangle {
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
+        Image {
+            visible: Theme.paletteShown === "redSheep"
+            anchors.verticalCenter: parent.verticalCenter
+            width: 26; height: 26
+            source: visible ? Theme.surface.ornament : ""
+            sourceSize: Qt.size(78, 78)
+        }
+    }
+
+    Image {
+        visible: Theme.christmas
+        readonly property real room: versionBadge.x - caption.x - caption.width
+        width: Math.max(0, Math.min(840, room - 32))
+        height: Math.min(40, width / 17)
+        x: Math.round(caption.x + caption.width + (room - width) / 2)
+        source: visible ? "fd-festoon.svg" : ""
+        sourceSize: Qt.size(1680, 80)
+        mipmap: true
     }
 
     // Drawn like VButton: the native style would paint a square highlight under the yellow text.

@@ -327,6 +327,32 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     // The compute GPU decides which effects exist, so it is settled before
     // anything below samples the capabilities or restores the saved chain.
     impl_->loadPrefs();
+    auto* seasonTimer = new QTimer(this);
+    seasonTimer->setSingleShot(true);
+    seasonTimer->setTimerType(Qt::PreciseTimer);
+    qint64 clockOffset = 0;
+    if (qEnvironmentVariableIsSet("FRAMEDOUBLER_TEST_INSTANCE_ROOT")) {
+        const auto start = QDateTime::fromString(qEnvironmentVariable("FRAMEDOUBLER_TEST_THEME_UTC"), Qt::ISODate);
+        if (start.isValid()) clockOffset = QDateTime::currentDateTimeUtc().msecsTo(start);
+    }
+    const auto refreshSeason = [this, seasonTimer, clockOffset] {
+        const auto kst = QDateTime::currentDateTimeUtc().addMSecs(clockOffset).addSecs(9 * 3600);
+        const auto date = kst.date();
+        const auto next = date >= QDate(2027, 1, 1) ? QStringLiteral("redSheep")
+                        : date >= QDate(2026, 12, 1) && date <= QDate(2026, 12, 25) ? QStringLiteral("xmas")
+                        : QString{};
+        if (next != seasonalPalette_) {
+            seasonalPalette_ = next;
+            emit seasonalPaletteChanged();
+        }
+        // Recheck the wall clock after sleep and at the exact KST midnight.
+        if (date < QDate(2027, 1, 1))
+            seasonTimer->start(std::min(60000, 86400000 - kst.time().msecsSinceStartOfDay()));
+    };
+    connect(seasonTimer, &QTimer::timeout, this, refreshSeason);
+    if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        connect(app, &QGuiApplication::applicationStateChanged, this, refreshSeason);
+    refreshSeason();
     QTimer::singleShot(0, this, [this] { gameSubAssets(); });
     impl_->lastAppliedPresetName=wideOf(impl_->prefString("lastAppliedPresetName"));
     impl_->engine.setCaptureAudioMonitoring(impl_->prefBool("captureAudioMonitor",true));

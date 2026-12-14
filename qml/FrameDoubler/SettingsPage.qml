@@ -245,75 +245,85 @@ VPage {
                     }
                     VH3 { text: qsTr("颜色"); Layout.topMargin: 6 }
                     VGroup {
-                        // FrameDoubler colour sets (2026-11-29): Sunset stays the default.
                         VRow {
                             objectName: "set-theme-row"
-                            label: qsTr("主题")
-                            hint: qsTr("화면 바탕색입니다. 기본은 선셋이며, 강조색은 테마와 따로 고를 수 있습니다.")
+                            label: qsTr("主题") + "  ·  " + themePicker.currentName
+                            hint: Theme.paletteShown === "redSheep"
+                                ? qsTr("이 테마는 고유 강조색을 사용합니다. 다른 테마로 바꾸면 기존 강조색이 복원됩니다.")
+                                : Theme.seasonalPalette === "xmas"
+                                ? qsTr("X-Mas는 한국 시간 12월 25일까지 적용됩니다. 언제든 다른 테마를 선택할 수 있습니다.")
+                                : qsTr("화면 바탕색입니다. 기본은 선셋이며, 강조색은 테마와 따로 고를 수 있습니다.")
                             hintBelow: true
-                            RowLayout {
+                            Row {
                                 id: themePicker
-                                spacing: 12
-                                readonly property var themes: [
+                                objectName: "set-palette"
+                                spacing: themes.length > 9 ? 6 : 8
+                                readonly property string currentName: (themes.find(t => t.id === Theme.paletteShown) || themes[0]).tip
+                                readonly property var seasonal: Theme.seasonalPalette === "xmas"
+                                    ? [{ id: "xmas", tip: "X-Mas" }]
+                                    : Theme.seasonalPalette === "redSheep"
+                                        ? [{ id: "redSheep", tip: qsTr("붉은 양의 해") }] : []
+                                readonly property var themes: seasonal.concat([
                                     { id: "sunset", tip: qsTr("日落") }, { id: "dusk", tip: qsTr("황혼") },
                                     { id: "alien", tip: qsTr("에일리언") }, { id: "classic", tip: qsTr("经典") },
                                     { id: "blossom", tip: qsTr("블라썸") }, { id: "ruby", tip: qsTr("루비") },
                                     { id: "mocha", tip: qsTr("모카") }, { id: "nebula", tip: qsTr("네뷸라") },
-                                    { id: "midnight", tip: qsTr("미드나이트") }]
-                                Text {
-                                    objectName: "set-theme-name"
-                                    text: (themePicker.themes.find(t => t.id === Theme.paletteShown) || themePicker.themes[0]).tip
-                                    color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12
-                                }
-                                Row {
-                                    objectName: "set-palette"
-                                    spacing: 8
-                                    Repeater {
-                                        model: themePicker.themes
-                                        delegate: Rectangle {
-                                            id: themeTile
-                                            required property var modelData
-                                            readonly property var look: Theme.surfaceOf(modelData.id)
-                                            readonly property bool on: Theme.paletteShown === modelData.id
-                                            objectName: "set-palette-" + modelData.id
-                                            width: 50; height: 36; radius: 8
-                                            antialiasing: true
-                                            color: look.bgInner
-                                            border.width: on ? 2 : 1
-                                            border.color: on ? Theme.accent : tileHover.hovered ? Theme.t3 : Theme.stroke2
-                                            // A card of that theme: two lines of text and a switch in the accent.
-                                            Rectangle {
-                                                x: 6; y: 6; width: parent.width - 12; height: parent.height - 12; radius: 5
-                                                color: themeTile.look.card3
-                                                antialiasing: true
-                                                Rectangle { x: 6; y: 7; width: 18; height: 3; radius: 1.5; color: Theme.t1; opacity: 0.85 }
-                                                Rectangle { x: 6; y: 14; width: 11; height: 3; radius: 1.5; color: Theme.t1; opacity: 0.4 }
-                                                Rectangle {
-                                                    anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter
-                                                    width: 12; height: 8; radius: 4
-                                                    color: Theme.accentShown === "orange" ? themeTile.look.accent : Theme.accent
-                                                }
-                                            }
-                                            HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
-                                            TapHandler { onTapped: framedoubler.setPreference("palette", themeTile.modelData.id) }
-                                            ToolTip.visible: tileHover.hovered
-                                            ToolTip.text: modelData.tip
-                                            Accessible.role: Accessible.RadioButton
-                                            Accessible.name: modelData.tip
-                                            Accessible.checked: on
+                                    { id: "midnight", tip: qsTr("미드나이트") }])
+                                Repeater {
+                                    model: themePicker.themes
+                                    delegate: Rectangle {
+                                        id: themeTile
+                                        required property var modelData
+                                        readonly property var look: Theme.surfaceOf(modelData.id)
+                                        readonly property bool on: Theme.paletteShown === modelData.id
+                                        objectName: "set-palette-" + modelData.id
+                                        width: themePicker.themes.length > 9 ? 46 : 50
+                                        height: 36; radius: 8
+                                        antialiasing: true
+                                        color: look.bgInner
+                                        border.width: on ? 2 : 1
+                                        border.color: on ? Theme.accent : tileHover.hovered ? Theme.t3 : Theme.stroke2
+                                        Image {
+                                            anchors.centerIn: parent
+                                            width: 28; height: 28
+                                            source: themeTile.look.ornament || ""
+                                            sourceSize: Qt.size(84, 84)
                                         }
+                                        Rectangle {
+                                            visible: !themeTile.look.ornament
+                                            x: 6; y: 6; width: parent.width - 12; height: parent.height - 12; radius: 5
+                                            color: themeTile.look.card3
+                                            antialiasing: true
+                                            Rectangle { x: 6; y: 7; width: 18; height: 3; radius: 1.5; color: Theme.t1; opacity: 0.85 }
+                                            Rectangle { x: 6; y: 14; width: 11; height: 3; radius: 1.5; color: Theme.t1; opacity: 0.4 }
+                                            Rectangle {
+                                                anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter
+                                                width: 12; height: 8; radius: 4
+                                                color: Theme.accentShown === "orange" ? themeTile.look.accent : Theme.accent
+                                            }
+                                        }
+                                        HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: framedoubler.setPreference("palette", themeTile.modelData.id) }
+                                        ToolTip.visible: tileHover.hovered
+                                        ToolTip.text: modelData.tip
+                                        Accessible.role: Accessible.RadioButton
+                                        Accessible.name: modelData.tip
+                                        Accessible.checked: on
                                     }
                                 }
                             }
                         }
                         VRow {
+                            visible: !Theme.fixedAccent
                             label: qsTr("强调色")
                             hint: qsTr("开关、进度、选中状态")
                             RowLayout {
                                 id: accentPicker
                                 spacing: 12
                                 readonly property var accentList: [
-                                    { id: "orange", tip: Theme.accentGradient || Theme.surface.gradient ? qsTr("日落渐变") : Theme.paletteShown === "alien" ? qsTr("에일리언 그린") : qsTr("橙色") }, { id: "white", tip: qsTr("白色光晕") },
+                                    { id: "orange", tip: Theme.surface.gradient ? qsTr("日落渐变")
+                                        : Theme.paletteShown === "alien" ? qsTr("에일리언 그린") : qsTr("橙色") },
+                                    { id: "white", tip: qsTr("白色光晕") },
                                     { id: "pink", tip: qsTr("핑크") }, { id: "red", tip: qsTr("레드") },
                                     { id: "brown", tip: qsTr("브라운") }, { id: "purple", tip: qsTr("퍼플") },
                                     { id: "blue", tip: qsTr("블루") }]

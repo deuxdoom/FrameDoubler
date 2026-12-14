@@ -180,6 +180,7 @@ class QmlPlayerBridge : public QObject {
     // audio output. Stored in <data>/qml-preferences.v1.json and
     // validated key by key in setPreference(); anything unknown is refused.
     Q_PROPERTY(QVariantMap preferences READ preferences NOTIFY preferencesChanged)
+    Q_PROPERTY(QString seasonalPalette READ seasonalPalette NOTIFY seasonalPaletteChanged)
     Q_PROPERTY(QString gpuPriorityStatus READ gpuPriorityStatus NOTIFY preferencesChanged)
     Q_PROPERTY(bool enhancementPrewarmAvailable READ enhancementPrewarmAvailable CONSTANT)
     // The interface language in use after "auto" is resolved;
@@ -807,6 +808,7 @@ public:
     // FrameDoubler: find the installed capture card and connect it (remembered card and format first).
     Q_INVOKABLE void autoConnectCapture();
     QVariantMap preferences() const;
+    QString seasonalPalette() const { return seasonalPalette_; }
     QString gpuPriorityStatus() const;
     bool enhancementPrewarmAvailable() const;
     QString uiLanguage() const;
@@ -1510,6 +1512,7 @@ signals:
 
     void audioDevicesChanged();
     void preferencesChanged();
+    void seasonalPaletteChanged();
     void recordingChanged();
     void captureClipsChanged();
     void replayChanged();
@@ -1633,6 +1636,7 @@ private:
     std::unique_ptr<Impl> impl_;
     QObject* nvidiaVrrProfile_ = nullptr;
     QObject* gameCover_ = nullptr;
+    QString seasonalPalette_;
     QString downloadRoot_;
     QString librariesRoot_;
     QObject* gameSubAssets_ = nullptr;

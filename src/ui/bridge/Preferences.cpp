@@ -456,6 +456,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "gameSubEnabled", "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc",
                                    "captureSubtitles"};
     QVariant stored;
+    const bool christmasChoice = key == u"palette" && seasonalPalette_ == u"xmas";
     if (ranges.contains(key)) {
         bool ok = false; const int n = value.toInt(&ok);
         const auto [low, high] = ranges.value(key);
@@ -539,7 +540,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     } else if (key == QLatin1String("palette")) {
         const QString v = value.toString();
         static const QStringList palettes{"sunset", "dusk", "alien", "classic", "blossom", "ruby", "mocha", "nebula", "midnight"};
-        if (!palettes.contains(v)) return false;
+        if (!palettes.contains(v) && (v.isEmpty() || v != seasonalPalette_)) return false;
         stored = v;
     } else if (key == QLatin1String("accent")) {
         const QString v = value.toString();
@@ -676,14 +677,16 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     } else {
         return false;
     }
-    if (impl_->prefs.value(key) == stored) return true;
+    if (impl_->prefs.value(key) == stored && !christmasChoice) return true;
     if (key == u"fdSignalAdviceUndo") {
         impl_->prefs[key] = stored;
         emit preferencesChanged();
         return true;
     }
     const auto previous = impl_->prefs;
-    impl_->prefs[key] = stored;
+    // X-Mas temporarily covers the last regular palette without replacing it.
+    if (christmasChoice) impl_->prefs[QStringLiteral("xmas2026")] = stored.toString() == u"xmas";
+    if (!christmasChoice || stored.toString() != u"xmas") impl_->prefs[key] = stored;
     if (!impl_->savePrefs()) {
         impl_->prefs = previous;
         emit notice(tr("偏好保存失败，已保留原设置"), true);

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="288" height="36" viewBox="0 0 288 36">
+  <defs>
+    <linearGradient id="leaf" x2="0.4" y2="1"><stop stop-color="#58b682"/><stop offset="1" stop-color="#166244"/></linearGradient>
+    <radialGradient id="berry" cx=".32" cy=".26" r=".78"><stop stop-color="#ff9681"/><stop offset=".4" stop-color="#ee3546"/><stop offset="1" stop-color="#8e1427"/></radialGradient>
+    <radialGradient id="gold" cx=".32" cy=".24" r=".8"><stop stop-color="#fff8cb"/><stop offset=".5" stop-color="#ffcc5c"/><stop offset="1" stop-color="#c4711e"/></radialGradient>
+    <radialGradient id="light"><stop stop-color="#ffce5a" stop-opacity=".6"/><stop offset="1" stop-color="#ffaf32" stop-opacity="0"/></radialGradient>
+    <g id="sprig">
+      <path fill="#104730" d="M0 0Q11-11 27-5L20-2 35 1 19 5 22 10Q6 9 0 0"/>
+      <path fill="url(#leaf)" d="M1 0Q7-6 16-10L11-3 27-8 18-1 33-2 21 3 26 6 13 4 18 11Q8 8 1 0"/>
+      <path fill="none" stroke="#99dc97" stroke-opacity=".65" stroke-width="1.1" stroke-linecap="round" d="M3 0L23 1M6 0L13-6M11 1L21-5M7 1L14 7M12 1L21 4"/>
+    </g>
+    <g id="lamp">
+      <circle r="10" fill="url(#light)"/><circle r="2.1" fill="#fff2b5"/>
+    </g>
+    <g id="holly">
+      <circle cx="-4" cy="1" r="4.8" fill="url(#berry)"/><circle cx="4" cy="-2" r="4" fill="url(#berry)"/><circle cx="3" cy="5" r="4.7" fill="url(#berry)"/>
+    </g>
+    <g id="star">
+      <path d="M0-12V-5" stroke="#ffc958"/>
+      <path fill="url(#gold)" d="M0-7L2-2 7-2 3 1 4 6 0 3 -4 6 -3 1 -7-2 -2-2Z"/>
+    </g>
+  </defs>
+  <path d="M0 7Q72 26 144 7T288 7" fill="none" stroke="#155039" stroke-width="9"/>
+  <use xlink:href="#sprig" transform="translate(-18 5) rotate(9)"/>
+  <use xlink:href="#sprig" transform="translate(6 8) rotate(12)"/>
+  <use xlink:href="#sprig" transform="translate(29 13) rotate(8)"/>
+  <use xlink:href="#sprig" transform="translate(52 16) rotate(3)"/>
+  <use xlink:href="#sprig" transform="translate(76 16) rotate(-4)"/>
+  <use xlink:href="#sprig" transform="translate(100 14) rotate(-10)"/>
+  <use xlink:href="#sprig" transform="translate(124 9) rotate(-12)"/>
+  <use xlink:href="#sprig" transform="translate(147 5) rotate(-4)"/>
+  <use xlink:href="#sprig" transform="translate(170 4) rotate(6)"/>
+  <use xlink:href="#sprig" transform="translate(195 5) rotate(-6)"/>
+  <use xlink:href="#sprig" transform="translate(218 3) rotate(4)"/>
+  <use xlink:href="#sprig" transform="translate(244 3) rotate(5)"/>
+  <use xlink:href="#sprig" transform="translate(270 5) rotate(9)"/>
+  <path d="M0 8Q72 32 144 9Q216-4 288 8" fill="none" stroke="#e5b352" stroke-opacity=".62" stroke-width="1.2"/>
+  <use xlink:href="#lamp" x="8" y="10"/><use xlink:href="#lamp" x="49" y="19"/>
+  <use xlink:href="#lamp" x="99" y="18"/><use xlink:href="#lamp" x="149" y="10"/>
+  <use xlink:href="#lamp" x="191" y="5"/><use xlink:href="#lamp" x="243" y="6"/>
+  <use xlink:href="#holly" x="28" y="12"/><use xlink:href="#holly" x="124" y="13"/>
+  <use xlink:href="#holly" x="220" y="6"/>
+  <use xlink:href="#star" x="73" y="28"/><use xlink:href="#star" x="261" y="19"/>
+  <path d="M171 8V21" stroke="#ffcf7e"/><rect x="168.5" y="15" width="5" height="4" rx="1" fill="#e4ac43"/>
+  <circle cx="171" cy="24" r="7.6" fill="url(#berry)"/>
+  <path d="M164 23Q171 28 178 23" fill="none" stroke="#f9d575" stroke-width="1.6"/>
+</svg>
