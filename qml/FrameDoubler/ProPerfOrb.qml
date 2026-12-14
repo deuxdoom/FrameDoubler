@@ -16,9 +16,14 @@ Item {
     // Compact (the node page's 40px bar): no label under the ring; the
     // tooltip names the orb instead.
     property bool showLabel: true
+    // A fixed ring colour (a share, not a load) and a label box that may wrap.
+    property color accent: "transparent"
+    property real labelWidth: 0
+    property int labelLines: 1
     readonly property color tone: !known ? Qt.rgba(1, 1, 1, 0.25)
+                                : accent.a > 0 ? accent
                                 : fraction < 0.7 ? Theme.ok : fraction < 1.0 ? "#F2B941" : Theme.err
-    implicitWidth: Math.max(size, labelText.implicitWidth)
+    implicitWidth: Math.max(size, labelWidth > 0 ? labelWidth : labelText.implicitWidth)
     implicitHeight: showLabel ? size + 4 + labelText.implicitHeight : size
     // The ring is only a few dozen pixels across. Sub-percent changes do
     // not add visible information; the numeric label retains full precision.
@@ -76,6 +81,12 @@ Item {
         visible: orb.showLabel
         anchors.top: ringBox.bottom; anchors.topMargin: 4
         anchors.horizontalCenter: parent.horizontalCenter
+        width: orb.labelWidth > 0 ? orb.labelWidth : implicitWidth
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: orb.labelLines > 1 ? Text.WordWrap : Text.NoWrap
+        maximumLineCount: orb.labelLines
+        elide: orb.labelWidth > 0 ? Text.ElideRight : Text.ElideNone
+        lineHeight: 0.95
         text: orb.label
         color: Theme.t3
         font.family: Theme.fontUi

@@ -1459,7 +1459,11 @@ Window {
             framedoubler.logUi("qml-test", "fx " + root.test.fx + " nr=" + framedoubler.nrAnyEnabled + " sr=" + framedoubler.srEnabled + " hdr=" + framedoubler.videoHdr)
         }
         if (root.testAspect > 0) root.fitToFilm(root.testAspect)
-        if (root.test.dialog !== undefined) dialogs.open(root.test.dialog)
+        if (root.test.dialog !== undefined) {
+            const key = String(root.test.dialog)
+            if (key.startsWith("help:")) dialogs.openHelp(key.slice(5))
+            else dialogs.open(key)
+        }
         videoHost.syncRect()
         autoConnectWhenShown()
         if (root.test.menu !== undefined) testMenuTimer.start()

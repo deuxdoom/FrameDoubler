@@ -25,7 +25,8 @@ constexpr GpuStage colorNodeStage(unsigned parameter){return GpuStage(unsigned(G
 constexpr GpuStage aaNodeStage(unsigned parameter){return GpuStage(unsigned(GpuStage::AaNode0)+parameter);}
 constexpr GpuStage beautyNodeStage(unsigned parameter){return GpuStage(unsigned(GpuStage::BeautyNode0)+parameter);}
 enum class SampleState { NotExecuted, Pending, Measured, Unavailable };
-enum class CpuStage { Decode, Submit, SlotWait, ReadyWait, DeadlineWait, Present, DecodedQueue, EnhancementDelayEstimate, Count };
+// PacingHold: deadline waits a real frame sat through in its batch before its own Present.
+enum class CpuStage { Decode, Submit, SlotWait, ReadyWait, DeadlineWait, Present, DecodedQueue, EnhancementDelayEstimate, PacingHold, Count };
 enum class PairTiming { ArrivalInterval, GeneratedFromA, GeneratedFromB, Count };
 enum class ResetStage { Drain, Destroy, Create, Warmup, FirstValid, Count };
 enum class ResetOutcome { InProgress, Completed, Failed, RolledBack, Cancelled };

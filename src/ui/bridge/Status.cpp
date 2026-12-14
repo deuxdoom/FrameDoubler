@@ -68,73 +68,124 @@ QString QmlPlayerBridge::flowBackend() const {
     return tr("GPU 光流");
 }
 
-QVariantList QmlPlayerBridge::stageTimings() const {
-    // Consume the existing GPU timestamp aggregates. Repeated NR layers share
-    // a timestamp slot: this is stage sampling, NOT per-node attribution.
-    // XeSS-internal FG is not measured by the graph's DLSS FG batch query.
-    const auto& s = impl_->snapshot;
-    QVariantList out;
+namespace {
+// One GPU row of the last second. A row may add spans that never nest in each
+// other; spans nested in another row (FG's HUD compose and anti-flicker, colour
+// nodes, FG sub-calls) are left out so no time counts twice.
+struct GpuRow { const char* label; double ms; double p95; uint64_t samples; const char* color; };
+
+std::vector<GpuRow> measuredGpuRows(const diagnostics::FrameFlowMetrics& flow, bool withBlit) {
     using Stage = diagnostics::GpuStage;
-    struct Row { const char* label; Stage stage; const char* color; };
-    const Row rows[] = {
-        {"输入", Stage::Color, "#A8A8B8"},
-        {"视频降噪", Stage::VideoDenoise, "#62CDB7"},
-        {"抗锯齿", Stage::AaNode0, "#7FD4FF"},
-        {"抗锯齿 2", Stage::AaNode1, "#A9E2FF"},
-        {"人脸识别", Stage::BeautyDetect, "#FFB3D1"},
-        {"美颜", Stage::BeautyNode0, "#FF8FBF"},
-        {"美颜 2", Stage::BeautyNode1, "#FF9DC7"},
-        {"美颜 3", Stage::BeautyNode2, "#FFABCF"},
-        {"美颜 4", Stage::BeautyNode3, "#FFB9D7"},
-        {"美颜 5", Stage::BeautyNode4, "#FFC7DF"},
-        {"美颜 6", Stage::BeautyNode5, "#FFD5E7"},
-        {"超分", Stage::Sr, "#6EA8FF"},
-        {"光流", Stage::Flow, "#9A85FF"},
-        {"NR采样", Stage::Nr, "#FF8A3D"},
-        {"残差", Stage::Residual, "#E7B868"},
-        {"FG", Stage::FgBatch, "#3DDC84"},
-        {"HDR", Stage::VideoHdr, "#E58BD9"},
-        {"呈现", Stage::Blit, "#58CAD4"},
+    struct Def { const char* label; std::vector<Stage> stages; const char* color; };
+    const auto measured = [&](Stage stage) {
+        const auto& t = flow.gpuTiming[size_t(stage)];
+        return t.samples > 0 && t.mean && std::isfinite(*t.mean) && *t.mean >= 0.0;
     };
-    const double budget = stageBudgetMs();
     // Several NR layers: every layer marks the shared NR slot, so it only ever held the last
-    // layer's time (field report 2026-10-01). Each layer also has its own slot; with two or
-    // more layers measured, show those instead of the shared row.
-    std::vector<Row> shown;
-    unsigned measuredLayers = 0;
+    // layer's time. Each layer also has its own slot; with two or more measured, use those.
+    std::vector<Stage> layers;
     for (unsigned i = 0; i < diagnostics::kTimedNrLayers; ++i)
-        if (s.metrics.flow.gpuTiming[size_t(diagnostics::nrLayerStage(i))].samples > 0) ++measuredLayers;
+        if (measured(diagnostics::nrLayerStage(i))) layers.push_back(diagnostics::nrLayerStage(i));
     static const char* const layerLabels[] = {"NR 第1层", "NR 第2层", "NR 第3层", "NR 第4层"};
     static const char* const layerColors[] = {"#FF8A3D", "#FFA866", "#FFC28F", "#FFD9B8"};
-    for (const auto& r : rows) {
-        // Anti-aliasing and beauty rows appear only while those nodes run.
-        const bool optional = r.stage == Stage::AaNode0 || r.stage == Stage::AaNode1 ||
-            (r.stage >= Stage::BeautyNode0 && r.stage <= Stage::BeautyDetect);
-        if (optional && s.metrics.flow.gpuTiming[size_t(r.stage)].samples == 0) continue;
-        if (r.stage == Stage::Nr && measuredLayers >= 2) {
-            for (unsigned i = 0; i < diagnostics::kTimedNrLayers; ++i)
-                if (s.metrics.flow.gpuTiming[size_t(diagnostics::nrLayerStage(i))].samples > 0)
-                    shown.push_back({layerLabels[i], diagnostics::nrLayerStage(i), layerColors[i]});
-        } else shown.push_back(r);
+    std::vector<Def> defs = {
+        {"输入转换", {Stage::Color}, "#A8A8B8"},
+        {"视频降噪", {Stage::VideoDenoise}, "#62CDB7"},
+        {"抗锯齿", {Stage::AaNode0, Stage::AaNode1}, "#7FD4FF"},
+        {"美颜", {Stage::BeautyDetect, Stage::BeautyNode0, Stage::BeautyNode1, Stage::BeautyNode2,
+                  Stage::BeautyNode3, Stage::BeautyNode4, Stage::BeautyNode5}, "#FF8FBF"},
+        {"超分", {Stage::Sr}, "#6EA8FF"},
+        {"光流", {Stage::Flow}, "#9A85FF"},
+    };
+    // The residual composite and the NR output stabiliser finish NR's output.
+    if (layers.size() >= 2) {
+        for (size_t i = 0; i < layers.size(); ++i) {
+            const unsigned layer = unsigned(layers[i]) - unsigned(Stage::NrLayer0);
+            auto stages = std::vector<Stage>{layers[i]};
+            if (i + 1 == layers.size()) stages.push_back(Stage::Residual);
+            defs.push_back({layerLabels[layer], stages, layerColors[layer]});
+        }
+    } else defs.push_back({"NR采样", {Stage::Nr, Stage::Residual}, "#FF8A3D"});
+    defs.push_back({"HUD 保护", {Stage::HudMask, Stage::HudRepair, Stage::HudMotion}, "#FF6F6F"});
+    defs.push_back({"FG", {Stage::FgBatch}, "#3DDC84"});
+    defs.push_back({"HDR", {Stage::VideoHdr}, "#E58BD9"});
+    if (withBlit) defs.push_back({"呈现", {Stage::Blit}, "#58CAD4"});
+    std::vector<GpuRow> rows;
+    for (const auto& d : defs) {
+        GpuRow row{d.label, 0.0, 0.0, 0, d.color};
+        for (const auto stage : d.stages) {
+            if (!measured(stage)) continue;
+            const auto& t = flow.gpuTiming[size_t(stage)];
+            row.ms += *t.mean;
+            row.p95 += t.p95.value_or(*t.mean);
+            row.samples = std::max(row.samples, t.samples);
+        }
+        if (row.samples > 0) rows.push_back(row);
     }
-    for (const auto& r : shown) {
-        const auto& sample = s.metrics.flow.gpuTiming[size_t(r.stage)];
-        // The mean of the last second, as 1.4.4's dashboard showed; P95 rides along for the
-        // tooltip. Showing P95 alone read as "slower than 1.4.4" for the same work.
-        const bool measured = queuedFramesKnown() && sample.samples > 0 &&
-            sample.mean && std::isfinite(*sample.mean) && *sample.mean >= 0.0;
-        const double ms = measured ? *sample.mean : 0.0;
-        QVariantMap item;
-        item["label"] = uiText(std::string_view(r.label));
-        item["ms"] = ms;
-        item["p95"] = measured && sample.p95 ? *sample.p95 : 0.0;
-        item["measured"] = measured;
-        item["samples"] = measured ? QVariant::fromValue<qulonglong>(sample.samples) : QVariant::fromValue<qulonglong>(0);
-        item["domain"] = QStringLiteral("GPU timestamp P95");
-        item["color"] = QString::fromUtf8(r.color);
-        item["fraction"] = (measured && budget > 0.01) ? ms / budget : 0.0;
-        out << item;
+    return rows;
+}
+
+QVariantMap timingItem(const QString& label, double ms, double p95, uint64_t samples, const char* color, double scale) {
+    QVariantMap item;
+    item["label"] = label;
+    item["ms"] = ms;
+    item["p95"] = p95;
+    item["measured"] = true;
+    item["samples"] = QVariant::fromValue<qulonglong>(samples);
+    item["color"] = QString::fromUtf8(color);
+    item["fraction"] = scale > 0.01 ? ms / scale : 0.0;
+    return item;
+}
+}
+
+QVariantList QmlPlayerBridge::stageTimings() const {
+    // GPU timestamp means of the last second (P95 for the tooltip). Stages that did
+    // not run are left out instead of listed as unmeasured.
+    QVariantList out;
+    if (!queuedFramesKnown()) return out;
+    const double budget = stageBudgetMs();
+    for (const auto& r : measuredGpuRows(impl_->snapshot.metrics.flow, true))
+        out << timingItem(uiText(std::string_view(r.label)), r.ms, r.p95, r.samples, r.color, budget);
+    return out;
+}
+
+QVariantMap QmlPlayerBridge::latencyBreakdown() const {
+    // The total is the preview graph's PC latency: real frame arrival to Present return.
+    // GPU rows are the work on that path; the pacing hold is what FG spacing kept the
+    // real frame back; the rest is queueing, readiness polling and the Present call.
+    const auto& flow = impl_->snapshot.metrics.flow;
+    QVariantMap out;
+    const bool known = queuedFramesKnown() && flow.softwareLatencyMs && std::isfinite(*flow.softwareLatencyMs) &&
+        *flow.softwareLatencyMs > 0.0;
+    out["known"] = known;
+    if (!known) { out["rows"] = QVariantList{}; return out; }
+    const double total = *flow.softwareLatencyMs;
+    out["totalMs"] = total;
+    out["p95Ms"] = flow.softwareLatencyP95Ms.value_or(total);
+    QVariantList rows;
+    double accounted = 0.0;
+    for (const auto& r : measuredGpuRows(flow, false)) {
+        accounted += r.ms;
+        auto item = timingItem(uiText(std::string_view(r.label)), r.ms, r.p95, r.samples, r.color, total);
+        item["kind"] = QStringLiteral("gpu");
+        rows << item;
     }
+    const auto& hold = flow.cpuTiming[size_t(diagnostics::CpuStage::PacingHold)];
+    if (hold.samples > 0 && hold.mean && std::isfinite(*hold.mean) && *hold.mean >= 0.05) {
+        accounted += *hold.mean;
+        auto item = timingItem(tr("표시 간격 맞춤"), *hold.mean, hold.p95.value_or(*hold.mean), hold.samples, "#4CC9F0", total);
+        item["kind"] = QStringLiteral("pacing");
+        item["note"] = tr("프레임을 고른 간격으로 보여 주려고 실제 프레임이 화면 출력 시점까지 기다린 시간입니다. 프레임 생성을 켜면 생성한 프레임을 먼저 보여 주므로 길어집니다.");
+        rows << item;
+    }
+    const double rest = total - accounted;
+    if (rest >= 0.05) {
+        auto item = timingItem(tr("대기열·전달"), rest, 0.0, flow.latencySamples, "#F5D04C", total);
+        item["kind"] = QStringLiteral("rest");
+        item["note"] = tr("캡처 프레임이 GPU 작업 순서를 기다리고, 완료를 확인하고, 화면에 제출하는 데 걸린 나머지 시간입니다.");
+        rows << item;
+    }
+    out["rows"] = rows;
     return out;
 }
 

@@ -707,7 +707,7 @@ VPage {
     // One geometry contract for this layout and Main's native video HWND.
     // These are available before the first layout pass when a source is opened.
     readonly property real videoColumnWidth: Math.max(1, root.width - root.inspectorWidth - 14 * 2 - 10)
-    readonly property real metersHeight: Math.max(172, meter3Content.implicitHeight + 28, stageGrid.implicitHeight + 66)
+    readonly property real metersHeight: Math.max(172, meter3Content.implicitHeight + 28, orbArea.neededHeight + latencyHeader.implicitHeight + 34)
     readonly property real pictureSpace: root.height - 14 * 2 - head.height - 10 - transport.height
     readonly property bool showMeters: root.onboardingActive || pictureSpace >= metersHeight + 10 + 80
     readonly property real videoCardHeight: {
@@ -1241,14 +1241,15 @@ VPage {
             }
         }
 
-        // Card 2: per-stage GPU cost. Only stages the engine actually timed are
-        // listed; a stage with no measurement is drawn as unmeasured.
+        // Card 2: what the PC latency of the last second is made of. Only measured parts are
+        // shown, one ring each: the GPU stages that ran, the FG pacing hold and the rest.
+        // A ring is that part's share of the total.
         Rectangle {
             id: meter2
             objectName: "pro-meter-stages"
-            // Too narrow for label, bar and value side by side in two columns: the
-            // bars and the budget note go, the values stay.
-            readonly property bool narrow: width < 380
+            readonly property var breakdown: framedoubler.latencyBreakdown || ({})
+            readonly property var rows: breakdown.rows || []
+            readonly property bool known: breakdown.known === true
             clip: true
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -1263,107 +1264,126 @@ VPage {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 14
-                spacing: 5
-                RowLayout {
+                spacing: 6
+                // The full title when it fits beside the total, else the short one; the
+                // total drops below the title when even that does not fit.
+                GridLayout {
+                    id: latencyHeader
                     Layout.fillWidth: true
-                    VEyebrow { text: qsTr("GPU 阶段耗时 · 最近一秒平均"); Layout.fillWidth: true; horizontalAlignment: meter2.narrow ? Text.AlignHCenter : Text.AlignLeft }
+                    readonly property string fullTitle: qsTr("PC 내부 지연 구성 · 최근 1초 평균")
+                    readonly property string shortTitle: qsTr("PC 내부 지연 구성")
+                    TextMetrics { id: fullTitleMetrics; font: latencyTitle.font; text: latencyHeader.fullTitle }
+                    TextMetrics { id: shortTitleMetrics; font: latencyTitle.font; text: latencyHeader.shortTitle }
+                    // The help mark sits right after the title.
+                    readonly property real room: meter2.width - 28 - latencyTotal.implicitWidth - columnSpacing - 20
+                    columns: shortTitleMetrics.advanceWidth <= room ? 2 : 1
+                    columnSpacing: 8
+                    rowSpacing: 2
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        VEyebrow {
+                            id: latencyTitle
+                            text: fullTitleMetrics.advanceWidth <= latencyHeader.room ? latencyHeader.fullTitle : latencyHeader.shortTitle
+                            Layout.maximumWidth: Math.max(0, parent.width - 20)
+                            elide: Text.ElideRight
+                        }
+                        VHelp { topicId: "latency-parts"; Layout.alignment: Qt.AlignVCenter }
+                        Item { Layout.fillWidth: true }
+                    }
                     Text {
-                        visible: !meter2.narrow
-                        text: qsTr("预算 ") + framedoubler.stageBudgetMs.toFixed(1) + qsTr(" ms / 源帧")
-                        color: Theme.t3
+                        id: latencyTotal
+                        objectName: "pro-latency-total"
+                        text: meter2.known ? qsTr("합계 %1 ms").arg(Number(meter2.breakdown.totalMs).toFixed(1)) : qsTr("합계 —")
+                        color: meter2.known ? Theme.t1 : Theme.t3
                         font.family: Theme.fontUi
                         font.pixelSize: 11
+                        HoverHandler { id: totalHover }
+                        ToolTip.visible: totalHover.hovered && meter2.known
+                        ToolTip.text: qsTr("실제 프레임이 FrameDoubler에 도착한 뒤 화면 제출을 마칠 때까지의 시간입니다. 프리뷰 아래 지연 그래프와 같은 값입니다.") + "\n"
+                            + qsTr("平均 ") + Number(meter2.breakdown.totalMs || 0).toFixed(2) + " ms · P95 "
+                            + Number(meter2.breakdown.p95Ms || 0).toFixed(2) + qsTr(" ms（最近一秒）")
                     }
                 }
-                // Switch to one column when two complete translated readings do not fit.
-                GridLayout {
-                    id: stageGrid
+                // Columns and ring size are chosen for the largest rings that fit; a label
+                // wraps onto a second line before the rings shrink.
+                Item {
+                    id: orbArea
                     objectName: "pro-stage-grid"
-                    // The label column fits the longest stage name in the interface
-                    // language (52px held two Chinese characters; translations run longer).
-                    FontMetrics { id: stageLabelMetrics; font.family: Theme.fontUi; font.pixelSize: Theme.fsSmall }
-                    readonly property real stageLabelWidth: {
-                        let w = 52
-                        for (const r of framedoubler.stageTimings) w = Math.max(w, Math.ceil(stageLabelMetrics.advanceWidth(r.label || "")) + 6)
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: meter2.rows.length > 0
+                    readonly property int count: meter2.rows.length
+                    readonly property real gapX: 8
+                    readonly property real gapY: 8
+                    readonly property real lineHeight: 13
+                    FontMetrics { id: orbLabelMetrics; font.family: Theme.fontUi; font.pixelSize: 10 }
+                    readonly property real widestLabel: {
+                        let w = 0
+                        for (const r of meter2.rows) w = Math.max(w, Math.ceil(orbLabelMetrics.advanceWidth(r.label || "")) + 4)
                         return w
                     }
-                    FontMetrics { id: stageValueMetrics; font.family: Theme.fontUi; font.pixelSize: 11 }
-                    readonly property real stageValueWidth: Math.min(120, Math.ceil(Math.max(stageValueMetrics.advanceWidth("000.0 ms"), stageValueMetrics.advanceWidth(qsTr("未测量")))) + 2)
-                    // Without bars (narrow card) the label/value column sits in the middle of the card.
-                    Layout.fillWidth: !meter2.narrow
-                    Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
-                    columns: meter2.width - 28 >= 2 * (stageLabelWidth + stageValueWidth + 16) + 16 ? 2 : 1
-                    columnSpacing: 16
-                    rowSpacing: 6
-                    flow: GridLayout.TopToBottom
-                    rows: Math.max(1, Math.ceil(framedoubler.stageTimings.length / columns))
-                // The model is the row count, not the list: the list is a new array on
-                // every snapshot, and a list model rebuilt the rows each time, so every
-                // bar restarted from 0 (the 0 / 5.8 / 0 / 5.8 flicker in the field).
-                Repeater {
-                    model: framedoubler.stageTimings.length
-                    delegate: RowLayout {
-                        id: stageRow
-                        required property int index
-                        readonly property var modelData: framedoubler.stageTimings[index] || ({ label: "", ms: 0, fraction: 0, measured: false, color: "transparent" })
-                        Layout.fillWidth: true
-                        // Narrow: the row is as wide as its label and value, so the column can be centred.
-                        Layout.preferredWidth: meter2.narrow ? stageGrid.stageLabelWidth + 8 + stageGrid.stageValueWidth : 1
-                        spacing: 8
-                        Text {
-                            Layout.preferredWidth: stageGrid.stageLabelWidth
-                            Layout.minimumWidth: Math.min(stageGrid.stageLabelWidth, Math.max(0, stageRow.width - stageGrid.stageValueWidth - 16))
-                            text: modelData.label
-                            color: Theme.t2
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fsSmall
-                            elide: Text.ElideRight
+                    // Room for 44px rings, so the preview leaves the meters enough height.
+                    readonly property real neededHeight: {
+                        if (!count) return 0
+                        const c = Math.max(1, Math.min(count, Math.floor((width + gapX) / (44 + gapX))))
+                        const lines = widestLabel <= (width - (c - 1) * gapX) / c ? 1 : 2
+                        const r = Math.ceil(count / c)
+                        return r * (44 + lines * lineHeight + 4) + (r - 1) * gapY
+                    }
+                    readonly property var plan: {
+                        let best = { cols: 1, size: 0, cell: width, lines: 1 }
+                        for (let c = 1; c <= Math.max(1, count); ++c) {
+                            const r = Math.ceil(count / c)
+                            const cell = (width - (c - 1) * gapX) / c
+                            const lines = widestLabel <= cell ? 1 : 2
+                            const byHeight = (height - (r - 1) * gapY) / r - lines * lineHeight - 4
+                            const size = Math.min(cell, byHeight, 64)
+                            if (size > best.size + 0.5) best = { cols: c, size: size, cell: cell, lines: lines }
                         }
-                        Item {
-                            Layout.fillWidth: true
-                            visible: !meter2.narrow
-                            implicitHeight: 5
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width
-                                height: 5
-                                radius: 9
-                                color: Qt.rgba(1, 1, 1, 0.08)
-                                Rectangle {
-                                    objectName: "stage-bar-fill"
-                                    width: root.barsArmed ? Math.round(parent.width * (root.barsSettled ? liveFraction.value : Math.max(0, Math.min(1, modelData.fraction)))) : 0
-                                    height: parent.height
-                                    radius: 9
-                                    color: modelData.color
-                                    VTelemetryValue {
-                                        id: liveFraction
-                                        targetValue: Math.max(0, Math.min(1, modelData.fraction))
-                                        animate: root.barsSettled && stageRow.visible && !Theme.reduced
-                                        duration: 800
-                                    }
-                                    Behavior on width { enabled: stageRow.visible && !root.barsSettled; SequentialAnimation {
-                                        PauseAnimation { duration: root.barsSettled ? 0 : Theme.d(120 + stageRow.index * 60) }
-                                        NumberAnimation { duration: Theme.d(800); easing.bezierCurve: Theme.springSoft } } }
-                                }
+                        return best
+                    }
+                    GridLayout {
+                        anchors.centerIn: parent
+                        columns: orbArea.plan.cols
+                        columnSpacing: orbArea.gapX
+                        rowSpacing: orbArea.gapY
+                        // The model is the row count, not the list: the list is a new array on
+                        // every snapshot, and a list model rebuilt the rings each time.
+                        Repeater {
+                            model: orbArea.count
+                            delegate: ProPerfOrb {
+                                required property int index
+                                readonly property var part: meter2.rows[index] || ({ label: "", ms: 0, p95: 0, fraction: 0, color: "transparent" })
+                                objectName: "latency-orb"
+                                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                                size: Math.max(30, Math.floor(orbArea.plan.size))
+                                labelWidth: Math.floor(orbArea.plan.cell)
+                                labelLines: orbArea.plan.lines
+                                known: true
+                                accent: part.color
+                                fraction: part.fraction
+                                value: Number(part.ms || 0).toFixed(1) + "ms"
+                                label: part.label
+                                tip: part.label + "\n" + (part.note ? part.note + "\n" : "") + qsTr("平均 ") + Number(part.ms || 0).toFixed(2) + " ms"
+                                    + (part.p95 > 0 ? " · P95 " + Number(part.p95).toFixed(2) : "") + qsTr(" ms（最近一秒）")
                             }
-                        }
-                        Text {
-                            Layout.preferredWidth: stageGrid.stageValueWidth
-                            Layout.minimumWidth: Math.min(stageGrid.stageValueWidth, stageRow.width * 0.54)
-                            elide: Text.ElideRight
-                            text: modelData.measured ? modelData.ms.toFixed(1) + " ms" : qsTr("未测量")
-                            HoverHandler { id: stageValueHover }
-                            ToolTip.visible: stageValueHover.hovered && modelData.measured
-                            ToolTip.text: qsTr("平均 ") + modelData.ms.toFixed(2) + " ms · P95 " + (modelData.p95 || 0).toFixed(2) + qsTr(" ms（最近一秒）")
-                            color: modelData.measured ? Theme.t1 : Theme.t3
-                            font.family: Theme.fontUi
-                            font.pixelSize: 11
-                            horizontalAlignment: Text.AlignRight
                         }
                     }
                 }
+                Text {
+                    objectName: "pro-latency-empty"
+                    visible: meter2.rows.length === 0
+                    Layout.fillWidth: true
+                    Layout.topMargin: 10
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: framedoubler.hasSource ? qsTr("측정 중") : qsTr("캡처를 시작하면 표시합니다.")
+                    color: Theme.t3
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fsSmall
                 }
-                Item { Layout.fillHeight: true }
+                Item { Layout.fillHeight: true; visible: meter2.rows.length === 0 }
             }
         }
 

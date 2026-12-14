@@ -64,6 +64,8 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString flowBackend READ flowBackend NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantList stageTimings READ stageTimings NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantList cpuTimings READ cpuTimings NOTIFY snapshotChanged)
+    // PC latency of the last second split into the parts a real frame waits through.
+    Q_PROPERTY(QVariantMap latencyBreakdown READ latencyBreakdown NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantMap nodeTimings READ nodeTimings NOTIFY snapshotChanged)
     Q_PROPERTY(double stageBudgetMs READ stageBudgetMs NOTIFY snapshotChanged)
     // Existing measured enhancement-interval P95, NOT full-chain latency.
@@ -676,6 +678,7 @@ public:
     QString flowBackend() const;
     QVariantList stageTimings() const;
     QVariantList cpuTimings() const;
+    QVariantMap latencyBreakdown() const;
     QVariantMap nodeTimings() const;
     Q_INVOKABLE QVariantMap colourStateAt(int index) const;
     double stageBudgetMs() const;
