@@ -40,7 +40,6 @@
 #include <QJsonObject>
 
 #include <windows.h>
-#include <mmsystem.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <dbghelp.h>
@@ -73,6 +72,7 @@
 #include "AsrWorker.h"
 #include "ProfileInstance.h"
 #include "TrayMenu.h"
+#include "StartupSound.h"
 
 using namespace framedoubler;
 
@@ -112,31 +112,6 @@ void syncVideoCursor(bool hidden) {
     const bool known = GetCursorInfo(&cursor) != 0;
     framedoubler::log::info("ui-cursor", std::format("hidden={} overVideo={} applied={} cursorKnown={} cursorShowing={}",
         hidden, overVideo, overVideo, known, known && (cursor.flags & CURSOR_SHOWING) != 0));
-}
-
-void playStartupJingle(ui::QmlPlayerBridge& bridge) {
-    const auto enabled = [&bridge] {
-        const auto prefs = bridge.preferences();
-        return bridge.seasonalPalette() == u"xmas" && prefs.value("xmas2026", true).toBool()
-            && prefs.value("introMusic", true).toBool();
-    };
-    if (!enabled()) return;
-
-    // The embedded cue includes the gain and fades. Leave device and capture levels alone.
-    const BOOL started = PlaySoundW(MAKEINTRESOURCEW(IDW_XMAS), GetModuleHandleW(nullptr),
-                                    SND_RESOURCE | SND_ASYNC | SND_NODEFAULT);
-    framedoubler::log::info("startup-jingle", std::format("started={}", started != FALSE));
-    if (!started) return;
-    auto* playback = new QObject(&bridge);
-    const auto stopIfDisabled = [enabled, playback] {
-        if (enabled()) return;
-        PlaySoundW(nullptr, nullptr, 0);
-        framedoubler::log::info("startup-jingle", "stopped");
-        playback->deleteLater();
-    };
-    QObject::connect(&bridge, &ui::QmlPlayerBridge::preferencesChanged, playback, stopIfDisabled);
-    QObject::connect(&bridge, &ui::QmlPlayerBridge::seasonalPaletteChanged, playback, stopIfDisabled);
-    QTimer::singleShot(4000, Qt::PreciseTimer, playback, &QObject::deleteLater);
 }
 
 enum class VideoProbeMode { Normal, Hidden, NoRegion, CoversOnly };
@@ -1177,7 +1152,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         return 1;
     }
     if (testSize.isValid()) window->resize(testSize);
-    QObject::connect(window, &QQuickWindow::frameSwapped, &bridge, [&bridge] { playStartupJingle(bridge); },
+    QObject::connect(window, &QQuickWindow::frameSwapped, &bridge, [&bridge] { ui::playStartupSound(bridge); },
                      Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
 
     // Fullscreen must own the whole monitor. Without telling the shell, the taskbar

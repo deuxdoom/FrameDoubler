@@ -344,6 +344,22 @@ VPage {
         }
     }
 
+    VButton {
+        objectName: "fd-home-startup-sound"
+        anchors.right: parent.right
+        anchors.rightMargin: guideRow.anchors.margins
+        anchors.verticalCenter: guideRow.verticalCenter
+        readonly property bool muted: framedoubler.preferences.introMusic === false
+        readonly property real room: root.width - anchors.rightMargin - guideRow.x - guideRow.width - 12
+        icon: room < 144
+        iconName: muted ? "music-off" : "music"
+        text: icon ? "" : muted ? qsTr("시작음 켜기") : qsTr("시작음 끄기")
+        maxTextWidth: Math.max(1, room - 50)
+        tip: muted ? qsTr("다음 실행부터 시작음을 재생합니다.")
+                   : qsTr("앱을 열 때 나는 소리를 끕니다. 캡처와 녹화 소리는 그대로 유지됩니다.")
+        onClicked: framedoubler.setPreference("introMusic", muted)
+    }
+
     VRise { target: brand; d: 0 }
     VRise { target: capturePanel; d: 1 }
 }
