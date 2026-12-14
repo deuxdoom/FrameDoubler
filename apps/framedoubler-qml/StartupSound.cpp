@@ -114,6 +114,12 @@ void playStartupSound(QmlPlayerBridge& bridge) {
         playback = new QObject(&bridge);
         QTimer::singleShot(4000, Qt::PreciseTimer, playback, &QObject::deleteLater);
     } else {
+        // The song runs for minutes and its mute button is on Home: elsewhere it is hard to stop.
+        const QString page = bridge.currentPage();
+        if (page != u"home") {
+            log::info("startup-music", std::format("skipped: start page {}", page.toStdString()));
+            return;
+        }
         music = new ThemeMusic(&bridge);
         playback = music;
         QObject::connect(music, &QThread::finished, music, &QObject::deleteLater);
