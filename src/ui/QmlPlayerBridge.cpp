@@ -688,6 +688,10 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         if(impl_->savePrefs())framedoubler::log::info("ui-prefs",std::format("volume={:.3f} saved",impl_->prefs.value(QStringLiteral("volume")).toDouble()));
         else framedoubler::log::warn("ui-prefs","volume not saved");
     });
+    impl_->cameraTimer = new QTimer(this);
+    impl_->cameraTimer->setInterval(500);
+    connect(impl_->cameraTimer, &QTimer::timeout, this, &QmlPlayerBridge::pollVirtualCamera);
+    pollVirtualCamera();
     impl_->timer = new QTimer(this);
     connect(impl_->timer, &QTimer::timeout, this, [this, timeLeft=engine::RecordingTimeLeft{}]() mutable {
         const bool had = impl_->haveSnapshot;

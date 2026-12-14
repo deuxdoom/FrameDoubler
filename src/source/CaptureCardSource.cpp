@@ -1,3 +1,4 @@
+#include "../virtualcam/virtualcam-guid.h"
 #include "framedoubler/source/CaptureCardSource.h"
 #include "framedoubler/source/CaptureStartFallback.h"
 #include "framedoubler/sink/AudioGain.h"
@@ -438,7 +439,21 @@ HRESULT findAudioOutputPin(IBaseFilter* filter,ComPtr<IPin>& result,bool chooseW
     if(capture){result=capture;return S_OK;}
     if(fallback){result=fallback;return S_OK;}return VFW_E_NOT_FOUND;
 }
-std::vector<ComPtr<IMoniker>> monikers(bool audio){std::vector<ComPtr<IMoniker>> out;ComPtr<ICreateDevEnum> de;ComPtr<IEnumMoniker> en;if(FAILED(CoCreateInstance(CLSID_SystemDeviceEnum,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&de)))||de->CreateClassEnumerator(audio?CLSID_AudioInputDeviceCategory:CLSID_VideoInputDeviceCategory,&en,0)!=S_OK)return out;for(;;){ComPtr<IMoniker> m;if(en->Next(1,&m,nullptr)!=S_OK)break;out.push_back(m);}return out;}
+std::vector<ComPtr<IMoniker>> monikers(bool audio){
+    std::vector<ComPtr<IMoniker>> out;
+    ComPtr<ICreateDevEnum> devices;
+    ComPtr<IEnumMoniker> list;
+    if(FAILED(CoCreateInstance(CLSID_SystemDeviceEnum,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&devices)))||
+       devices->CreateClassEnumerator(audio?CLSID_AudioInputDeviceCategory:CLSID_VideoInputDeviceCategory,&list,0)!=S_OK)return out;
+    for(;;){
+        ComPtr<IMoniker> m;
+        if(list->Next(1,&m,nullptr)!=S_OK)break;
+        if(!audio&&(propertyString(m.Get(),L"FriendlyName")==brand::kVirtualCameraName||
+                   _wcsicmp(propertyString(m.Get(),L"CLSID").c_str(),FrameDoublerCameraClsid)==0))continue;
+        out.push_back(std::move(m));
+    }
+    return out;
+}
 HRESULT bindCaptureFilter(IMoniker* moniker, ComPtr<IBaseFilter>& filter) {
     const auto hr = dshow::guardDriverOutput(filter.ReleaseAndGetAddressOf(), [&](auto out) {
         return moniker->BindToObject(nullptr, nullptr, IID_PPV_ARGS(out));

@@ -840,6 +840,46 @@ VPage {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                     }
+                    VH3 { text: qsTr("虚拟摄像机"); Layout.topMargin: 6 }
+                    VGroup {
+                        id: cameraGroup
+                        objectName: "set-virtual-camera"
+                        readonly property var stateInfo: framedoubler.virtualCameraState || ({})
+                        VRow {
+                            label: framedoubler.virtualCameraName || qsTr("虚拟摄像机")
+                            helpTopic: "virtual-camera"
+                            hint: qsTr("처리된 화면을 보내려면 OBS에서 비디오 캡처 장치로 %1를 선택하세요. 소리는 따로 추가하세요.").arg(framedoubler.virtualCameraName)
+                            VSwitch {
+                                objectName: "set-virtual-camera-toggle"
+                                checked: cameraGroup.stateInfo.active === true
+                                onToggled: value => framedoubler.setVirtualCameraEnabled(value)
+                            }
+                        }
+                        VRow {
+                            label: qsTr("帧率")
+                            hint: qsTr("자동은 수신 앱의 프레임률에 맞춥니다. 숫자는 최대 fps입니다.")
+                            VSeg {
+                                objectName: "set-virtual-camera-fps"
+                                options: [{id:"0",label:qsTr("自动")},{id:"30",label:"30"},{id:"60",label:"60"},{id:"120",label:"120"}]
+                                current: String(framedoubler.preferences.virtualCameraFps || 0)
+                                onPicked: id => framedoubler.setPreference("virtualCameraFps", Number(id))
+                            }
+                        }
+                        VRow {
+                            visible: cameraGroup.stateInfo.installed === true
+                            readonly property var info: cameraGroup.stateInfo
+                            label: !info.active ? qsTr("已停止") : info.consumerFps ? qsTr("已连接") : qsTr("待机")
+                            hint: info.active && info.width ? info.width + " × " + info.height + " · NV12 · SDR"
+                                + (info.consumerFps ? " · " + Math.min(info.consumerFps, framedoubler.preferences.virtualCameraFps || info.consumerFps) + " fps" : "")
+                                : qsTr("현재 계정에만 등록됩니다. OBS를 일반 권한으로 실행하세요.")
+                            VButton {
+                                objectName: "set-virtual-camera-remove"
+                                enabled: !cameraGroup.stateInfo.active
+                                text: qsTr("등록 해제")
+                                onClicked: framedoubler.uninstallVirtualCamera()
+                            }
+                        }
+                    }
                     VH3 { text: qsTr("파일"); Layout.topMargin: 6 }
                     VGroup {
                         objectName: "set-recording"

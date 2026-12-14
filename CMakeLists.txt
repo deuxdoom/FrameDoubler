@@ -230,6 +230,7 @@ framedoubler_add_compute_shader(framedoubler_shader_scale_blit ScaleBlit)
 framedoubler_add_nis_shaders(framedoubler_shader_nis)
 enable_testing()
 
+add_subdirectory(src/virtualcam)
 add_subdirectory(tests/hdmi-bitstream)
 add_subdirectory(tests/screenshot-alpha)
 framedoubler_add_compute_shader(framedoubler_shader_effect_exclusion EffectExclusion)
@@ -287,6 +288,7 @@ framedoubler_add_compute_shader(framedoubler_shader_flow_fill FlowFill)
 # VfgShotChange: per-pair shot-change test for VFG (replaces the SDK's automatic one).
 framedoubler_add_compute_shader(framedoubler_shader_vfg_shot_change VfgShotChange)
 framedoubler_add_compute_shader(framedoubler_shader_rgb_nv12 RgbToNv12)
+framedoubler_add_compute_shader(framedoubler_shader_camera_nv12 VirtualCameraNv12)
 framedoubler_add_compute_shader_variant(framedoubler_shader_rgb_nv12_oriented RgbToNv12 RgbToNv12Oriented FRAMEDOUBLER_OUTPUT_ORIENTATION)
 
 # ---------------------------------------------------------------------------
@@ -1104,7 +1106,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   add_custom_target(framedoubler_qml_files ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/qml ${CMAKE_CURRENT_BINARY_DIR}/qml
     COMMENT "Copying QML")
-  add_dependencies(framedoubler_qml_ui framedoubler_qml_files)
+  add_dependencies(framedoubler_qml_ui framedoubler_qml_files framedoubler_camera)
   # Interface translations (设置 → 界面语言): one catalog, compiled in so a package
   # cannot ship without it. scripts/i18n/ builds it from the source strings.
   qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n" FILES i18n/catalog.json)
@@ -1294,7 +1296,23 @@ add_executable(framedoubler_sr_reconstruction_tests tests/integration/SrReconstr
   framedoubler_add_compute_shader(framedoubler_shader_gpu_dis_validate GpuDisValidate)
   add_dependencies(framedoubler_pipeline framedoubler_shader_gpu_dis framedoubler_shader_gpu_dis_luma framedoubler_shader_gpu_dis_validate)
   target_compile_features(framedoubler_engine PUBLIC cxx_std_20)
-  target_link_libraries(framedoubler_engine PUBLIC advapi32 PRIVATE windowsapp)
+  target_sources(framedoubler_engine PRIVATE src/engine/VirtualCamera.cpp)
+  target_link_libraries(framedoubler_engine PUBLIC advapi32 PRIVATE windowsapp framedoubler_camera_transport)
+  add_dependencies(framedoubler_engine framedoubler_shader_camera_nv12)
+
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/VirtualCameraGpuTests.cpp")
+    add_executable(framedoubler_camera_gpu_tests tests/integration/VirtualCameraGpuTests.cpp)
+    target_link_libraries(framedoubler_camera_gpu_tests PRIVATE framedoubler_engine framedoubler_camera_transport)
+    add_dependencies(framedoubler_camera_gpu_tests framedoubler_camera)
+    add_executable(framedoubler_camera_transport_tests tests/unit/VirtualCameraTransportTests.cpp)
+    target_link_libraries(framedoubler_camera_transport_tests PRIVATE framedoubler_camera_transport)
+    foreach(t framedoubler_camera_gpu_tests framedoubler_camera_transport_tests)
+      target_include_directories(${t} PRIVATE src/virtualcam include)
+      target_compile_features(${t} PRIVATE cxx_std_20)
+      target_compile_options(${t} PRIVATE /utf-8)
+      target_compile_definitions(${t} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+    endforeach()
+  endif()
   target_compile_options(framedoubler_engine PRIVATE /utf-8)
   target_compile_definitions(framedoubler_engine PUBLIC FRAMEDOUBLER_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}" FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
   target_link_libraries(framedoubler_engine PUBLIC framedoubler_pipeline framedoubler_sources framedoubler_sinks framedoubler_ngx framedoubler_nvof)

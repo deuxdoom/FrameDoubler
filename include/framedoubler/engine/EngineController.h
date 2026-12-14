@@ -23,6 +23,7 @@
 #include "framedoubler/engine/ExportOptions.h"
 #include "framedoubler/engine/LiveRecorder.h"
 #include "framedoubler/engine/PresentCapture.h"
+#include "framedoubler/engine/VirtualCamera.h"
 #include "framedoubler/engine/GpuOverlay.h"
 #include "framedoubler/engine/FdHudSampler.h"  // FrameDoubler (todo P3-2, from PushFPS)
 #include "framedoubler/engine/FdQualityProbe.h"
@@ -274,6 +275,7 @@ public:
     void cancelQualityTest(){quality_->cancel();}
     FdQualityProbe::Status qualityTest(){return quality_->status();}
     RecordingStatus replaySnapshot()const;
+    VirtualCamera& virtualCamera() { return camera_; }
     // Refresh/VRR state of monitors, shared by every session's presenter and
     // the UI; queried in the background on events only. Any thread.
     DisplayStateService& displayStates(){return displayStates_;}
@@ -305,7 +307,9 @@ private:
     std::unique_ptr<FdHudSampler> hud_=std::make_unique<FdHudSampler>();
     PresentCaptureFanout capturesWithHud_{allRecordings_,*hud_};
     std::unique_ptr<FdQualityProbe> quality_=std::make_unique<FdQualityProbe>();
-    PresentCaptureFanout captures_{capturesWithHud_,*quality_};
+    PresentCaptureFanout capturesWithQuality_{capturesWithHud_,*quality_};
+    VirtualCamera camera_;
+    PresentCaptureFanout captures_{capturesWithQuality_,camera_};
     OverlayStack subtitleOverlays_;
     std::atomic<bool> captureSubtitles_{true};
     // Declared before worker_: it outlives the engine thread's presenters.

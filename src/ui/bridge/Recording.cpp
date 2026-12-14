@@ -8,6 +8,48 @@
 #include <thread>
 
 namespace framedoubler::ui {
+QString QmlPlayerBridge::virtualCameraName() const {
+    return QString::fromWCharArray(brand::kVirtualCameraName);
+}
+
+QVariantMap QmlPlayerBridge::virtualCameraState() const { return impl_->virtualCameraState; }
+
+void QmlPlayerBridge::pollVirtualCamera() {
+    const auto state = impl_->engine.virtualCamera().status();
+    if (state.active != impl_->cameraTimer->isActive()) {
+        if (state.active) impl_->cameraTimer->start();
+        else impl_->cameraTimer->stop();
+    }
+    const QVariantMap next{{"active",state.active}, {"installed",state.installed}, {"width",state.width},
+                           {"height",state.height}, {"consumerFps",state.consumerFps}, {"dropped",state.dropped}};
+    if (impl_->virtualCameraState == next) return;
+    const bool stopped = impl_->virtualCameraState.value("active").toBool() && !state.active;
+    impl_->virtualCameraState = next;
+    emit virtualCameraChanged();
+    if (stopped && !state.error.empty()) emit notice(uiText(state.error),true);
+}
+
+void QmlPlayerBridge::setVirtualCameraEnabled(bool enabled) {
+    if (impl_->exiting) return;
+    auto& camera = impl_->engine.virtualCamera();
+    std::wstring error;
+    if (!enabled) camera.stop();
+    else if (!camera.start(impl_->prefInt("virtualCameraFps",0),error,impl_->dataDir)) emit notice(uiText(error),true);
+    else if (!impl_->virtualCameraState.value("active").toBool())
+        emit notice(tr("가상 카메라를 켰습니다. OBS에서 %1를 선택하세요.").arg(virtualCameraName()),false);
+    pollVirtualCamera();
+}
+
+void QmlPlayerBridge::uninstallVirtualCamera() {
+    std::wstring error;
+    if (impl_->engine.virtualCamera().uninstall(error,impl_->dataDir)) {
+        log::info("virtual-camera","current-user device removed");
+        emit notice(tr("虚拟摄像机设备已卸载"),false);
+    }
+    else emit notice(uiText(error),true);
+    pollVirtualCamera();
+}
+
 // --- live recording of the processed picture --------------------------------
 // The engine owns the encoder and the file; this side only starts, stops and
 // shows the state. The 3 second countdown is an interface animation and runs

@@ -73,12 +73,6 @@ inline FdDeviceKind fdDeviceKind(std::wstring_view name) {
     return camera ? FdDeviceKind::Camera : FdDeviceKind::Unknown;
 }
 
-// PushFPS's own virtual camera carries PushFPS's output: as a capture source it would feed the picture back into
-// itself, so the capture dialog does not list it. The name is the one the camera registers
-// (src/virtualcam/virtualcam-guid.h, FrameDoublerCameraName: the protected-features check holds the two together).
-inline constexpr std::wstring_view kPushOwnCameraName = L"PushFPS Virtual Camera";
-inline bool fdIsOwnCamera(std::wstring_view name) { return name == kPushOwnCameraName; }
-
 inline int fdPickCaptureDevice(const std::vector<std::wstring>& names) {
     int best = -1;
     for (size_t i = 0; i < names.size(); ++i) {

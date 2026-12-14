@@ -430,6 +430,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         // cap (0 keeps the presented rate).
         {"recordBitrateMbps", {0, 400}},
         {"recordFps", {0, 240}},
+        {"virtualCameraFps", {0, 120}},
         {"fdGameFps", {30, 60}},
         {"recordSplitSeconds", {0, 86400}},
         {"recordSplitMiB", {0, 1048576}},
@@ -461,6 +462,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         bool ok = false; const int n = value.toInt(&ok);
         const auto [low, high] = ranges.value(key);
         if (!ok || n < low || n > high) return false;
+        if (key == u"virtualCameraFps" && n != 0 && n != 30 && n != 60 && n != 120) return false;
         if (key == QLatin1String("liveSubtitleSize") && n != 0 && n < 16) return false;
         stored = n;
     } else if (flags.contains(key)) {
@@ -695,6 +697,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     framedoubler::log::info("ui-prefs", std::format("{}={}", key.toStdString(), stored.toString().toStdString()));
     applyPreference(key);
     if (key == u"captureSubtitles") impl_->engine.setCaptureSubtitles(stored.toBool());
+    if (key == u"virtualCameraFps" && impl_->virtualCameraState.value("active").toBool()) setVirtualCameraEnabled(true);
     emit preferencesChanged();
     return true;
 }

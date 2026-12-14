@@ -153,8 +153,8 @@ QtObject {
                      "Small is the default. Try TV mode, the largest of five sizes, when sitting 1.5–2 m from your TV. Adjust the size to suit your screen and viewing distance.\n\nThis setting applies to the GTA 6 police status card and dispatches, radio, podcasts, nearby dialogue and lyrics, as well as speech captions in other games. Text may shrink to fit the selected area.",
                      ["sub-font","sub-style","sub-lyrics"]),
             subtitle("sub-save", common, "녹화와 스크린샷에 자막 포함", "Include subtitles in recordings and screenshots",
-                     "이 옵션은 기본으로 켜져 있습니다. 화면에 표시되는 자막이 녹화 영상과 스크린샷에 함께 저장됩니다.\n\n이 옵션을 끄면 프리뷰에서 자막을 계속 보면서 자막 없는 영상을 저장할 수 있습니다. 이미 저장한 파일에는 설정 변경이 적용되지 않습니다.",
-                     "This option is on by default. Visible subtitles are embedded in recordings and screenshots.\n\nTurn it off to keep reading captions in the preview while saving clean footage. Changing the setting does not alter existing files.",
+                     "이 옵션은 기본으로 켜져 있습니다. 녹화 영상과 스크린샷, 가상 카메라에 화면 자막을 함께 표시합니다.\n\n이 옵션을 끄면 프리뷰에서 자막을 계속 보면서 자막 없는 영상을 저장할 수 있습니다. 이미 저장한 파일에는 설정 변경이 적용되지 않습니다.",
+                     "This option is on by default. Visible subtitles are included in recordings, screenshots and virtual camera output.\n\nTurn it off to keep reading captions in the preview while saving clean footage. Changing the setting does not alter existing files.",
                      ["record","screenshots","sub-style"])
         ] },
         { id: "play", title: local("보기와 조작", "Viewing and controls"), topics: [
@@ -279,6 +279,11 @@ QtObject {
                   local("F7 또는 스크린샷 버튼으로 현재 화면을 저장합니다. PNG가 기본이며 JPG와 WebP도 고를 수 있습니다. 저장 폴더와 형식은 설정에서 확인할 수 있습니다.\n\nHDR 장면은 SDR로 톤매핑해 일반 이미지 뷰어에서도 볼 수 있습니다.",
                         "Press F7 or select Screenshot to save the current picture. PNG is the default, with JPG and WebP also available. Find the folder and format in Settings.\n\nHDR scenes are tone-mapped to SDR so they can be viewed in ordinary image viewers."),
                   "F7 PNG JPG JPEG WebP 캡처 이미지", ["hdr", "archive"], { page: "set", section: "play" }),
+            entry("virtual-camera", "OBS로 처리된 화면 보내기", "Send processed video to OBS",
+                  local("설정 → 녹화 → 가상 카메라", "Settings → Recording → Virtual camera"),
+                  local("프로 모드의 녹화 버튼 옆에서 가상 카메라를 켭니다. OBS에서 소스 추가 → 비디오 캡처 장치를 열고 FrameDoubler Virtual Camera를 선택하세요. 캡처 카드 원본 대신 프레임 생성과 화질 효과가 적용된 화면이 전달됩니다. 전체 화면으로 전환할 필요가 없습니다.\n\n64비트 OBS를 일반 권한으로 실행하세요. 장치가 보이지 않으면 가상 카메라를 켠 뒤 OBS를 다시 여세요. 소리는 별도 소스로 추가합니다. HDR은 SDR로 변환되며 자막은 자막 강화의 녹화와 스크린샷에 자막 포함 설정을 따릅니다.\n\n자동은 수신 앱의 요청을 따릅니다. 30·60·120은 상한입니다. 가상 카메라를 끄면 검은 화면이 나오며 앱을 다시 시작해도 꺼져 있습니다. 포터블을 지우기 전에는 가상 카메라를 끄고 등록 해제를 누르세요.",
+                        "Turn on Virtual camera next to Record in Pro mode. In OBS add a Video Capture Device and select FrameDoubler Virtual Camera. It receives the processed picture including generated frames and quality effects, even in windowed mode.\n\nRun 64-bit OBS without administrator privileges. If the device is missing, reopen OBS after enabling the camera. Add audio separately. HDR is converted to SDR. The recording and screenshot caption switch also applies to the camera.\n\nAuto follows the receiving app. The other choices cap output at 30, 60 or 120 fps. Switching off sends black frames. The camera starts off each session. Switch it off and unregister before deleting the portable folder."),
+                  "OBS DirectShow 가상 카메라 virtual camera", ["record","sub-save","capture-audio"], { page:"set", section:"rec", target:"set-virtual-camera" }),
             entry("record", "녹화와 고정 프레임률", "Recording and constant frame rate",
                   local("프로 모드 → 녹화 · 설정 → 녹화", "Pro mode → Record · Settings → Recording"),
                   local("F8로 녹화를 시작하고 다시 누르면 종료합니다. 실제 기록이 시작되면 알림이 표시됩니다. 기본 CFR은 플레이 중 제출률이 잠시 변해도 파일의 프레임 간격을 일정하게 맞춥니다.\n\n녹화 탭에서 저장 폴더, 해상도, FPS, 코덱, 품질과 소리 설정을 고릅니다. 상태 막대의 시간은 기록이 시작된 시점부터 흐르며 저장 공간을 기준으로 남은 시간을 표시할 수 있습니다.",

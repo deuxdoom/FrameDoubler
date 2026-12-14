@@ -5,6 +5,7 @@
 namespace framedoubler::brand {
 inline constexpr const char* kProductName = "FrameDoubler";
 inline constexpr const wchar_t* kProductNameW = L"FrameDoubler";
+inline constexpr wchar_t kVirtualCameraName[] = L"FrameDoubler Virtual Camera";
 // File and folder names the user sees (recordings, replays, screenshots).
 inline constexpr const wchar_t* kFilePrefixW = L"FrameDoubler";
 

@@ -351,6 +351,8 @@ struct QmlPlayerBridge::Impl {
     QString hudPreviewPath;
     uint64_t hudPreviewRevision = 0;
     // Live recording state published by the engine (see LiveRecorder.h).
+    QVariantMap virtualCameraState;
+    QTimer* cameraTimer=nullptr;
     QVariantMap recordingState;
     engine::clipmarks::Book recordingMarkers;
     std::map<QString, std::jthread> captureClipJobs;

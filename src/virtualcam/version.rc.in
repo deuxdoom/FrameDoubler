@@ -1,0 +1,28 @@
+#include <windows.h>
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "CompanyName", "FrameDoubler"
+   VALUE "FileDescription", "FrameDoubler Virtual Camera (64-bit)"
+   VALUE "FileVersion", "@FRAMEDOUBLER_DISPLAY_VERSION@"
+   VALUE "InternalName", "framedoubler-virtualcam64"
+   VALUE "ProductName", "FrameDoubler"
+   VALUE "ProductVersion", "@FRAMEDOUBLER_DISPLAY_VERSION@"
+   VALUE "OriginalFilename", "framedoubler-virtualcam64.dll"
+   VALUE "LegalCopyright", "Veyra and FrameDoubler contributors. GPL-3.0."
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0409, 1200
+ END
+END

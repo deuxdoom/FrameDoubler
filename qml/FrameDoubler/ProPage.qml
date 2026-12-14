@@ -501,6 +501,21 @@ VPage {
                 Accessible.name: screenshotButton.tip
                 onClicked: framedoubler.takeScreenshot()
             }
+            VButton {
+                objectName: "pro-virtual-camera-toggle"
+                readonly property var camera: framedoubler.virtualCameraState || ({})
+                iconName: "video"
+                primary: camera.active === true
+                icon: head.compactActions
+                text: icon ? "" : qsTr("虚拟摄像机")
+                maxTextWidth: 116
+                tip: qsTr("虚拟摄像机") + " · " + (!primary ? qsTr("꺼짐")
+                     : camera.consumerFps ? qsTr("已连接") + " · " + Math.min(camera.consumerFps, framedoubler.preferences.virtualCameraFps || camera.consumerFps) + " fps" : qsTr("待机"))
+                Accessible.name: qsTr("虚拟摄像机")
+                Accessible.checkable: true
+                Accessible.checked: primary
+                onClicked: framedoubler.setVirtualCameraEnabled(!primary)
+            }
             // Recording: the red dot pulses while the file is open, and a
             // three second countdown runs before the engine is asked to open
             // it. The countdown is an interface animation; the file itself is

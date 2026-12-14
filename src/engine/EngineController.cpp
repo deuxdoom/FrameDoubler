@@ -414,6 +414,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
     if(recorder_->active())recorder_->sessionEnded(L"已切换播放内容，录制已保存");
     if(verticalRecording_->active())verticalRecording_->sessionEnded(L"已切换播放内容，录制已保存");
     replay_->sessionEnded({});
+    camera_.sessionEnded();
     auto extension=std::filesystem::path(path).extension().wstring();for(auto& c:extension)c=towlower(c);
     const bool ordinaryFile=
         !path.starts_with(L"capture:")&&!path.starts_with(L"capture2:")&&
@@ -1341,7 +1342,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 // The recording ends with the session; its file is finished in the background.
                 recorder_->sessionEnded(stop_?L"播放已停止，录制已保存":L"播放已结束，录制已保存");
                 verticalRecording_->sessionEnded({});
-                replay_->sessionEnded({});}};
+                replay_->sessionEnded({});
+                camera_.sessionEnded();}};
             auto collectTimings=[&]{
                 auto record=[&](const diagnostics::GpuFrameTiming& sample){
                     const auto& fgCost=sample.gpu[size_t(diagnostics::GpuStage::FgBatch)];
@@ -1824,6 +1826,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 return physicalCapture?captureSource.tryRead(packet,frame):activeSource->read(packet,frame);
             };
             auto scheduleCaptureRetry=[&]{
+                camera_.sessionEnded();
                 const auto now=Clock::now();
                 const bool testRemoval=testCaptureNoVideo&&captureRetries.attempts()==0;
                 const auto code=testRemoval?HRESULT_FROM_WIN32(ERROR_NO_SUCH_DEVICE):captureSource.lastFailureCode();

@@ -190,6 +190,8 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString lastScreenshot READ lastScreenshot NOTIFY preferencesChanged)
     // Live recording of the processed picture: the engine owns the encoder and
     // the file, the interface shows the state and starts or stops it.
+    Q_PROPERTY(QVariantMap virtualCameraState READ virtualCameraState NOTIFY virtualCameraChanged)
+    Q_PROPERTY(QString virtualCameraName READ virtualCameraName CONSTANT)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(QVariantMap recordingState READ recordingState NOTIFY recordingChanged)
     Q_PROPERTY(int captureClipsSaving READ captureClipsSaving NOTIFY captureClipsChanged)
@@ -1374,6 +1376,10 @@ public:
     // Recording: the 3 second countdown lives in the interface, the engine
     // only opens the file when the request reaches it.
     // source names the trigger in the log ("shortcut", "pro-button", "game-hotkey").
+    QVariantMap virtualCameraState() const;
+    QString virtualCameraName() const;
+    Q_INVOKABLE void setVirtualCameraEnabled(bool enabled);
+    Q_INVOKABLE void uninstallVirtualCamera();
     Q_INVOKABLE void startRecording(const QString& source = QString());
     Q_INVOKABLE void startCompareRecording(int layout);
     Q_INVOKABLE bool addRecordingMarker();
@@ -1513,6 +1519,7 @@ signals:
     void audioDevicesChanged();
     void preferencesChanged();
     void seasonalPaletteChanged();
+    void virtualCameraChanged();
     void recordingChanged();
     void captureClipsChanged();
     void replayChanged();
@@ -1576,6 +1583,7 @@ private:
     engine::RecordingSettings recordingOptions() const;
     void beginRecording(const QString& source, std::optional<engine::CompareLayout> layout);
     void syncReplay();
+    void pollVirtualCamera();
     void pollReplay();
     void syncMicrophoneCheck();
     // DLAA anti-aliasing needs the DLSS SR runtime and adapter; false (with a notice) otherwise.
