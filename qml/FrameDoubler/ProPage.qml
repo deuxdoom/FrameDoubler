@@ -1673,7 +1673,16 @@ VPage {
                 ToolTip.visible: hovered && !orderMenu.visible
                 ToolTip.delay: 500
                 ToolTip.text: (orderPath.truncated ? pathText + "\n" : "") + qsTr("点击定位")
+                // A press outside closes the menu before the bar sees it; that click only closes.
+                property bool menuWasOpen: false
+                function clearMenuWasOpen() { menuWasOpen = false }
+                onPressed: menuWasOpen = orderMenu.opened || orderMenu.justClosed
+                onReleased: Qt.callLater(clearMenuWasOpen)
                 onClicked: {
+                    if (menuWasOpen) {
+                        orderMenu.close()
+                        return
+                    }
                     orderMenu.items = stages.map((stage, i) => ({
                         label: String(i + 1).padStart(2, "0") + "    " + stage.label,
                         tag: stage.enabled ? qsTr("开") : qsTr("关"),

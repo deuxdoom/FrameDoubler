@@ -114,7 +114,15 @@ Popup {
     property bool holdLanding: (typeof vySoftwareUi !== "undefined" && vySoftwareUi)
         || contentItem.GraphicsInfo.api === GraphicsInfo.Software
     onAboutToShow: { motion.opening = true; motion.landed = false }
-    onAboutToHide: { motion.opening = false; motion.landed = false }
+    onAboutToHide: {
+        motion.opening = false; motion.landed = false
+        justClosed = true
+        Qt.callLater(clearJustClosed)
+    }
+    // True while the press that closed the menu is still being delivered, so
+    // the anchor can tell that press apart from one that should open it.
+    property bool justClosed: false
+    function clearJustClosed() { justClosed = false }
     onOpened: focusOption(items.findIndex(o => o.checked === true) - 1, 1)
 
     function focusOption(from, direction) {
