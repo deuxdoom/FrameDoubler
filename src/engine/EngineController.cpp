@@ -443,8 +443,12 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
         else snapshot_.status = L"保存失败（目标文件可能已存在），播放已保留";
     };
     auto presenter=std::make_unique<VideoPresenter>();
-    presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
-    presenter->setSubtitleOverlays(&subtitleOverlays_,&captureSubtitles_);
+    const auto bindPresenter=[&]{
+        presenter->setCapture(liveScreenshot.needsFrame() ? &capturesWithScreenshot : &captures_);
+        presenter->setDisplayStates(&displayStates_);
+        presenter->setSubtitleOverlays(&subtitleOverlays_,&captureSubtitles_);
+    };
+    bindPresenter();
     auto& coreCache=gpu->core;auto& recentGraphCache=gpu->recent;auto& graph=gpu->graph;
     CaptureGraphPreparation capturePreparation;
     auto& graphBytes=gpu->graphBytes;auto cacheBudgetPolledAt=Clock::now();
@@ -2680,8 +2684,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                         graph=std::move(prepared.graph);
                         if(prepared.presenter){
                             std::swap(presenter,prepared.presenter);
-                            presenter->setCapture(liveScreenshot.needsFrame() ? &capturesWithScreenshot : &captures_);
-                            presenter->setDisplayStates(&displayStates_);
+                            bindPresenter();
                             presenterGeneration=0;
                             provisionalCaptureSurface=nullptr;
                         }else if(!openPreparedPresenter(startupRequest->selected,false,std::move(prepared.opening))){

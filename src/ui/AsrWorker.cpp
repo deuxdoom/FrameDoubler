@@ -286,10 +286,9 @@ public:
     }
 
     bool accept(std::span<const float> samples, int64_t playoutUs) {
-        if (!haveOrigin_) {
-            haveOrigin_ = true;
-            vadOriginUs_ = playoutUs;
-        }
+        // Keep live segments on the corrected capture clock, including a partial VAD window.
+        vadOriginUs_ = playoutUs - sampleUs(vadInputSamples_ + int64_t(fill_));
+        haveOrigin_ = true;
         for (float pcm : samples) {
             buffer_[fill_++] = std::isfinite(pcm) ? std::clamp(pcm, -1.0f, 1.0f) : 0.0f;
             if (fill_ == buffer_.size()) {

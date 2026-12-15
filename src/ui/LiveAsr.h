@@ -48,6 +48,7 @@ private:
     void attachTap();
     void resetStream();
     bool sendStreamMarker();
+    void recoverWorker(const QString& reason);
     void fail(const QString& reason);
     void setStatus(QString value);
     void summarize(qint64 now);
@@ -67,7 +68,7 @@ private:
     QByteArray lines_;
     bool enabled_ = false, active_ = false, ready_ = false, failed_ = false, stopping_ = false;
     qint64 startedAt_ = 0, lastAudioAt_ = 0, lastSummaryAt_ = 0, nextAssetCheckAt_ = 0;
-    qint64 lastAudioEndUs_ = 0;
+    qint64 lastAudioEndUs_ = 0, lastCreditUs_ = 0, retryAllowedUs_ = 0;
     uint64_t epoch_ = 1, sentEpoch_ = 0;
     uint32_t inFlightBytes_ = 0, peakInFlightBytes_ = 0;
     bool gapPending_ = false;

@@ -57,6 +57,7 @@ signals:
 private:
     void start();
     void stop();
+    void recoverWorker(const QString& reason);
     void fail(const QString& reason);
     void tick();
     void readOutput();
@@ -90,6 +91,7 @@ private:
     uint64_t captureSession_ = 0, epoch_ = 0;
     int offsetMs_ = 0, inFlight_ = 0;
     int64_t startedUs_ = 0, stopUs_ = 0, lastCreditUs_ = 0, lastPcmUs_ = 0;
+    int64_t retryAllowedUs_ = 0;
     QString status_;
     QString traceCaption_;
     qint64 nextCaptionExpiryUs_ = 0;

@@ -28,7 +28,6 @@ constexpr int sampleRate = 48000;
 constexpr size_t chunkFrames = 480;
 constexpr int audioPollMs = 1000 * chunkFrames / sampleRate;
 constexpr auto startupUs = 90000000;
-constexpr auto creditTimeoutUs = 5000000;
 constexpr auto idleUs = 750000;
 constexpr auto quitUs = 1000000;
 constexpr auto maxReplyBytes = 512 * 1024;
@@ -113,7 +112,7 @@ GameSubController::GameSubController(GameSubAssets& assets, QObject* parent)
         manifest_.reset();
         legacyMusicIndex_.reset();
         const bool expected = std::exchange(stopping_, false);
-        if (!expected && enabled_) fail(tr("게임 자막 프로세스가 종료되었습니다."));
+        if (!expected && enabled_) recoverWorker(tr("게임 자막 프로세스가 종료되었습니다."));
     });
     connect(&assets_, &GameSubAssets::translationUpdateStarted, this, [this] {
         if (enabled_) stop();
@@ -145,6 +144,7 @@ bool GameSubController::available() const {
 void GameSubController::setEnabled(bool value) {
     if (enabled_ == value || (value && !available())) return;
     enabled_ = value;
+    retryAllowedUs_ = 0;
     status_.clear();
     if (!value) stop();
     else if (capturing_) timer_.start();
@@ -258,6 +258,20 @@ void GameSubController::stop() {
         worker_.write(subtitleWorker::frame(FrameType::Quit, epoch_, 0));
         worker_.closeWriteChannel();
     }
+}
+
+void GameSubController::recoverWorker(const QString& reason) {
+    const auto now = sink::recordingClockUs();
+    if (!ready_ || !capturing_ || now < retryAllowedUs_) {
+        fail(reason);
+        return;
+    }
+    retryAllowedUs_ = now + subtitleWorker::workerRetryIntervalUs;
+    log::warn("gamesub", "restarting recognition worker: " + reason.toStdString());
+    stop();
+    status_ = tr("게임 자막 자료를 불러오는 중…");
+    timer_.start();
+    emit stateChanged();
 }
 
 void GameSubController::fail(const QString& reason) {
@@ -413,7 +427,7 @@ void GameSubController::resetAudio(bool keepConfirmed) {
 bool GameSubController::send(FrameType type, int64_t playoutUs, QByteArrayView data) {
     const auto message = subtitleWorker::frame(type, epoch_, playoutUs, data, subtitleWorker::nativePcmMaxPayload);
     if (!message.isEmpty() && worker_.write(message) == message.size()) return true;
-    fail(tr("게임 자막 프로세스에 오디오를 보내지 못했습니다."));
+    recoverWorker(tr("게임 자막 프로세스에 오디오를 보내지 못했습니다."));
     return false;
 }
 
@@ -450,8 +464,8 @@ void GameSubController::tick() {
         if (now - startedUs_ >= startupUs) fail(tr("게임 자막 자료를 불러오는 시간이 너무 오래 걸립니다."));
         return;
     }
-    if (inFlight_ && now - lastCreditUs_ >= creditTimeoutUs) {
-        fail(tr("게임 자막 프로세스가 오디오에 응답하지 않습니다."));
+    if (inFlight_ && now - lastCreditUs_ >= subtitleWorker::creditTimeoutUs) {
+        recoverWorker(tr("게임 자막 프로세스가 오디오에 응답하지 않습니다."));
         return;
     }
 
@@ -460,9 +474,11 @@ void GameSubController::tick() {
         if (!stopping_ && !inFlight_ && !pendingReset_) timer_.stop();
         return;
     }
-    if (traceRecognition() && now >= nextAudioTraceUs_) {
-        log::info("gamesub-test", std::format("audio resets={} lateBlocks={} inFlight={}",
-            std::exchange(audioResets_, 0), std::exchange(lateBlocks_, 0), inFlight_));
+    if (now >= nextAudioTraceUs_) {
+        if (traceRecognition() || audioResets_ >= 5 || lateBlocks_ > 0)
+            log::info(traceRecognition() ? "gamesub-test" : "gamesub",
+                      std::format("audio resets={} lateBlocks={} inFlight={}", audioResets_, lateBlocks_, inFlight_));
+        audioResets_ = lateBlocks_ = 0;
         nextAudioTraceUs_ = now + 5000000;
     }
     if (!tap_) tap_ = std::make_unique<sink::CaptureAudioTap>();
@@ -479,13 +495,13 @@ void GameSubController::tick() {
         }
         const auto channels = format_.channels;
         const auto at = block_.firstSampleUs + int64_t(cursor_ / channels) * 1000000 / sampleRate;
+        const auto count = std::min(chunkFrames * channels, block_.samples.size() - cursor_);
         if (now - at > subtitleWorker::maxAudioAgeUs) {
-            cursor_ = block_.samples.size();
+            cursor_ += count;
             ++lateBlocks_;
-            resetAudio(true);
+            if (!pendingReset_) resetAudio(true);
             continue;
         }
-        const auto count = std::min(chunkFrames * channels, block_.samples.size() - cursor_);
         const auto size = int(count * sizeof(float));
         const int credit = sampleRate * int(channels) * int(sizeof(float)) * 128 / 1000;
         if (inFlight_ + size > credit || !sendConfig()) break;
@@ -527,6 +543,9 @@ void GameSubController::processEvent(const QJsonObject& event) {
         log::info("gamesub", "capture recognition worker ready");
         status_ = tr("게임 자막 인식 준비 완료");
         emit stateChanged();
+    } else if (type == QStringLiteral("resource_error")) {
+        log::warn("gamesub", "recognition channel failed: " + event.value("channel").toString().left(64).toStdString()
+                  + " " + event.value("message").toString().left(256).toStdString());
     } else if (type == QStringLiteral("error")) {
         log::warn("gamesub", event.value("message").toString().left(256).toStdString());
         fail(tr("게임 자막 자료를 열지 못했습니다. 설치를 복구하세요."));

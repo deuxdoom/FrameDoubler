@@ -16,6 +16,9 @@ namespace {
 constexpr int outputRate = 48000;
 constexpr int64_t maxBufferUs = 500000;
 constexpr size_t maxPackets = 128;
+constexpr int64_t maxPacketAgeUs = 350000;
+constexpr int64_t clockToleranceUs = 40000;
+constexpr int64_t repeatWindowUs = 2000000;
 
 struct Packet {
     std::vector<uint8_t> bytes;
@@ -26,6 +29,11 @@ struct Packet {
     int64_t durationUs = 0;
     bool discontinuity = false;
 };
+
+// Leave time for delivery even when the driver batches half a second of PCM.
+int64_t captureStartUs(const Packet& packet) {
+    return packet.firstSampleUs + std::max<int64_t>(0, packet.durationUs - maxPacketAgeUs);
+}
 
 std::mutex tapMutex;
 std::vector<CaptureAudioTap*> taps;
@@ -52,6 +60,7 @@ struct CaptureAudioTap::State {
     uint64_t session = 0;
     double expectedPtsMs = 0;
     int64_t firstSampleUs = 0, outputFrames = 0, lastEndUs = 0;
+    int64_t lastBreakHintUs = 0;
     bool resetPending = true;
     std::vector<int32_t> unpacked;
 
@@ -73,7 +82,7 @@ struct CaptureAudioTap::State {
         }
         format = packet.format;
         session = packet.session;
-        firstSampleUs = packet.firstSampleUs;
+        firstSampleUs = captureStartUs(packet);
         outputFrames = 0;
         return true;
     }
@@ -145,14 +154,27 @@ bool CaptureAudioTap::next(Block& block) {
             s.queuedUs -= packet->durationUs;
         }
 
-        const bool reset = !s.resampler || lost || packet->discontinuity || packet->session != s.session ||
-            !sameFormat(packet->format, s.format) || std::abs(packet->ptsMs - s.expectedPtsMs) > 45 ||
-            std::abs(packet->firstSampleUs - s.lastEndUs) > 140000;
-        if (reset) {
+        const bool newStream = !s.resampler || lost || packet->session != s.session ||
+            !sameFormat(packet->format, s.format);
+        const auto arrivalGap = std::abs(packet->firstSampleUs - s.lastEndUs);
+        const auto arrival = packet->firstSampleUs + packet->durationUs;
+        const bool hint = packet->discontinuity || (!newStream && std::abs(packet->ptsMs - s.expectedPtsMs) > 45);
+        // Some drivers flag every packet despite uninterrupted delivery.
+        const bool repeated = s.lastBreakHintUs && arrival - s.lastBreakHintUs < repeatWindowUs;
+        if (newStream || arrivalGap > 140000 || (hint && (!repeated || arrivalGap > 45000))) {
             s.resetPending = true;
             if (!s.reset(*packet)) continue;
+            s.lastBreakHintUs = 0;
+        } else {
+            // Correct accumulated device drift without restarting the recognition window.
+            const auto expected = s.firstSampleUs + s.outputFrames * 1000000 / outputRate;
+            const auto skew = captureStartUs(*packet) - expected;
+            const auto excess = skew - std::clamp(skew, -clockToleranceUs, clockToleranceUs);
+            const auto step = std::min<int64_t>(10000, packet->durationUs / 2);
+            s.firstSampleUs += std::clamp(excess, -step, step);
         }
-        s.lastEndUs = packet->firstSampleUs + packet->durationUs;
+        if (hint) s.lastBreakHintUs = arrival;
+        s.lastEndUs = arrival;
         s.expectedPtsMs = packet->ptsMs + packet->durationUs / 1000.0;
 
         const auto& wave = packet->format.wave;

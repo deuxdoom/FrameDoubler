@@ -61,10 +61,8 @@ LiveAsr::LiveAsr(const QString& directory)
     });
     connect(&process_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
         if (job_) CloseHandle(std::exchange(job_, nullptr));
-        ready_ = false;
         if (std::exchange(stopping_, false) || !enabled_ || failed_) return;
-        fail(QStringLiteral("process-exit-%1").arg(code));
-        stopping_ = false;
+        recoverWorker(QStringLiteral("process-exit-%1").arg(code));
     });
     connect(&timer_, &QTimer::timeout, this, &LiveAsr::tick);
 }
@@ -92,6 +90,7 @@ void LiveAsr::configure(int model, const QString& language, int threads, int req
 void LiveAsr::setEnabled(bool enabled) {
     if (enabled_ == enabled) return;
     enabled_ = enabled;
+    retryAllowedUs_ = 0;
     failed_ = false;
     if (enabled_) {
         assets_.refreshInstalled();
@@ -199,12 +198,24 @@ bool LiveAsr::sendStreamMarker() {
     if (sentEpoch_ == epoch_ && !gapPending_) return true;
     const auto type = sentEpoch_ != epoch_ ? asr::FrameType::Reset : asr::FrameType::Gap;
     if (process_.write(asr::frame(type, epoch_, 0)) <= 0) {
-        fail(QStringLiteral("stream-marker"));
+        recoverWorker(QStringLiteral("stream-marker"));
         return false;
     }
     sentEpoch_ = epoch_;
     gapPending_ = false;
     return true;
+}
+
+void LiveAsr::recoverWorker(const QString& reason) {
+    const auto now = sink::recordingClockUs();
+    if (!ready_ || !active_ || now < retryAllowedUs_) {
+        fail(reason);
+        return;
+    }
+    retryAllowedUs_ = now + asr::workerRetryIntervalUs;
+    log::warn("live-asr", "restarting recognition worker: " + reason.toStdString());
+    stop();
+    emit audioDiscontinuity();
 }
 
 void LiveAsr::fail(const QString& reason) {
@@ -234,6 +245,10 @@ void LiveAsr::tick() {
     }
     if (!ready_) {
         if (now - startedAt_ > 45000) fail(QStringLiteral("startup-timeout"));
+        return;
+    }
+    if (inFlightBytes_ && sink::recordingClockUs() - lastCreditUs_ >= asr::creditTimeoutUs) {
+        recoverWorker(QStringLiteral("audio-timeout"));
         return;
     }
     if (!active_) {
@@ -270,10 +285,11 @@ void LiveAsr::tick() {
         if (samples_.empty()) continue;
         const QByteArrayView pcm(reinterpret_cast<const char*>(samples_.data()), qsizetype(samples_.size() * sizeof(float)));
         if (pcm.size() > maxPcmBlockBytes) { fail(QStringLiteral("audio-window")); return; }
+        if (!inFlightBytes_) lastCreditUs_ = clockUs;
         inFlightBytes_ += uint32_t(pcm.size());
         peakInFlightBytes_ = std::max(peakInFlightBytes_, inFlightBytes_);
         if (process_.write(asr::frame(asr::FrameType::Audio, epoch_, block.playoutUs, pcm)) <= 0) {
-            fail(QStringLiteral("audio-pipe"));
+            recoverWorker(QStringLiteral("audio-pipe"));
             return;
         }
     }
@@ -306,6 +322,7 @@ void LiveAsr::readOutput() {
             const auto bytes = event.value("bytes").toInteger();
             if (bytes <= 0 || bytes > inFlightBytes_) { fail(QStringLiteral("audio-credit")); return; }
             inFlightBytes_ -= uint32_t(bytes);
+            lastCreditUs_ = sink::recordingClockUs();
             if (event.value("stalePcm").toBool()) ++stalePcm_;
             skippedSegments_ += unsigned(event.value("skippedSegments").toInt());
             continue;
