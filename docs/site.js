@@ -65,6 +65,11 @@ const english = {
   "factRec": "H.264 · HEVC · Instant Replay",
   "howTitle": "New motion between frames.",
   "howLead": "A console sending a 30 fps game over a 60 Hz signal repeats each frame. Automatic deduplication filters those repeats so frame generation can fill the gaps with new motion.",
+  "fpsTitle": "Same speed, different FPS",
+  "fpsPlay": "Play",
+  "fpsPause": "Pause",
+  "fpsNote": "Each dot marks the car’s position in a previous frame. Higher frame rates put the dots closer together, making motion look smoother.",
+  "fpsSpeedNote": "On a 60 Hz display, try half speed. To see all 120 frames per second at full speed, use a display running at 120 Hz or higher.",
   "input": "Capture card input",
   "inputNote": "Original and repeated frames arrive together.",
   "dedup": "Duplicate frame removal",
@@ -182,6 +187,7 @@ const labels = {
   views: "Choose a preview",
   enlarge: "Enlarge preview",
   multiplier: "Example frame generation multiplier",
+  fpsSpeed: "Frame rate demo playback speed",
   motion: "Page animations and video autoplay",
   lang: "Language",
   preview: "City driving frame rate comparison",
@@ -469,10 +475,49 @@ video.addEventListener("pause", updatePlaybackLabel);
 video.addEventListener("error", () => { playback.hidden = true; });
 document.addEventListener("visibilitychange", syncPlayback);
 
+const fpsDemo = document.querySelector("#fps");
+const fpsPlayback = document.querySelector("#fps-playback");
+const fpsSpeeds = fpsDemo.querySelectorAll(".demo-switch button");
+let fpsVisible = !("IntersectionObserver" in window);
+
+// One lap represents one second. All three lanes share the document timeline.
+const runners = [...fpsDemo.querySelectorAll(".fps-lane")].map(lane => {
+  const fps = lane.style.getPropertyValue("--fps");
+  const animation = lane.querySelector(".fps-runner").animate(
+    [{transform: "translateX(0)"}, {transform: "translateX(100%)"}],
+    {duration: 1000, easing: `steps(${fps})`, iterations: Infinity}
+  );
+  animation.pause();
+  animation.currentTime = 600;
+  animation.playbackRate = 0.5;
+  return animation;
+});
+
+function syncRunners() {
+  const playing = fpsVisible && !document.hidden && fpsPlayback.classList.contains("is-playing");
+  for (const runner of runners) playing ? runner.play() : runner.pause();
+}
+
+fpsDemo.querySelector(".demo-tools").hidden = false;
+fpsDemo.querySelector('[data-copy="fpsSpeedNote"]').hidden = false;
+fpsPlayback.addEventListener("click", () => {
+  fpsPlayback.classList.toggle("is-playing");
+  syncRunners();
+});
+for (const speed of fpsSpeeds) {
+  speed.addEventListener("click", () => {
+    for (const button of fpsSpeeds) button.setAttribute("aria-pressed", String(button === speed));
+    for (const runner of runners) runner.updatePlaybackRate(Number(speed.value));
+  });
+}
+document.addEventListener("visibilitychange", syncRunners);
+
 function setMotion(enabled) {
   document.documentElement.dataset.motion = enabled ? "on" : "off";
   motionToggle.setAttribute("aria-pressed", String(enabled));
   wordmark.src = enabled ? "media/framedoubler-motion.webp" : "media/framedoubler.webp";
+  fpsPlayback.classList.toggle("is-playing", enabled);
+  syncRunners();
   wantsPlayback = enabled;
   syncPlayback();
 }
@@ -492,6 +537,10 @@ if ("IntersectionObserver" in window) {
     demoVisible = entry.isIntersecting;
     syncPlayback();
   }).observe(demo);
+  new IntersectionObserver(([entry]) => {
+    fpsVisible = entry.isIntersecting;
+    syncRunners();
+  }).observe(fpsDemo.querySelector(".fps-lanes"));
   const reveal = new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;

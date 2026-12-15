@@ -126,6 +126,37 @@
         <div><p class="section-label" data-copy="pipeline">작동 방식</p><h2 data-copy="howTitle">반복된 화면 사이에 움직임을.</h2></div>
         <p data-copy="howLead">콘솔이 30fps 게임을 60Hz로 보내면 같은 화면이 두 번씩 들어옵니다. 자동 중복 제거가 반복된 화면을 걸러 내면, 프레임 생성이 실제 프레임 사이의 움직임을 채웁니다.</p>
       </div>
+      <figure class="fps-demo" id="fps" aria-labelledby="fps-title">
+        <div class="fps-heading">
+          <h3 id="fps-title" data-copy="fpsTitle">같은 속도, 다른 프레임률</h3>
+          <div class="demo-tools" hidden>
+            <div class="demo-switch" role="group" aria-label="비교 애니메이션 재생 속도" data-label="fpsSpeed">
+              <button type="button" value="0.25" aria-pressed="false">0.25×</button>
+              <button type="button" value="0.5" aria-pressed="true">0.5×</button>
+              <button type="button" value="1" aria-pressed="false">1×</button>
+            </div>
+            <button type="button" id="fps-playback"><span data-copy="fpsPlay">재생</span><span data-copy="fpsPause">일시정지</span></button>
+          </div>
+        </div>
+        <div class="fps-lanes">
+          <div class="fps-lane" style="--fps:30">
+            <div><b>30</b> fps<small>33.3 ms</small></div>
+            <div class="fps-track" aria-hidden="true"><div class="fps-runner"><i></i><i></i></div></div>
+          </div>
+          <div class="fps-lane" style="--fps:60">
+            <div><b>60</b> fps<small>16.7 ms</small></div>
+            <div class="fps-track" aria-hidden="true"><div class="fps-runner"><i></i><i></i></div></div>
+          </div>
+          <div class="fps-lane" style="--fps:120">
+            <div><b>120</b> fps<small>8.3 ms</small></div>
+            <div class="fps-track" aria-hidden="true"><div class="fps-runner"><i></i><i></i></div></div>
+          </div>
+        </div>
+        <figcaption>
+          <p data-copy="fpsNote">차 뒤에 프레임마다 점을 하나씩 찍었습니다. 점 사이가 좁을수록 움직임이 부드럽게 보입니다.</p>
+          <p data-copy="fpsSpeedNote" hidden>60Hz 화면에서는 0.5배속으로 비교해 보세요. 1배속에서 120fps를 모두 보려면 120Hz 이상이 필요합니다.</p>
+        </figcaption>
+      </figure>
       <div class="flow">
         <div class="flow-panel">
           <h3 data-copy="input">캡처 카드 입력</h3><p class="rate"><strong>60</strong> Hz</p>
