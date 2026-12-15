@@ -170,7 +170,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
                     {1,0}, {-1,0}, {0,1}, {0,-1},
                     {.707,.707}, {.707,-.707}, {-.707,.707}, {-.707,-.707}
                 };
-                const double radius=std::clamp(font.pixelSize()*.048,1.2,5.2);
+                const double radius=std::clamp(font.pixelSize()*.048,1.2,5.2)+1.0/panelScale;
                 painter.setPen(Qt::black);
                 for(const auto& direction:directions)layout.draw(&painter,position+direction*radius);
             }else if(style==QLatin1String("shadow")){

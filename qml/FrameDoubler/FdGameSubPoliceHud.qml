@@ -736,6 +736,7 @@ Item {
         property string text: ""
         property string richText: ""
         property bool textShadow: false
+        property bool textOutline: false
         property string textObjectName: ""
         property string resetKey: ""
         property font font
@@ -811,8 +812,8 @@ Item {
             font: ticker.font
             color: ticker.color
             wrapMode: Text.NoWrap
-            renderType: ticker.textShadow ? Text.QtRendering : Text.CurveRendering
-            style: ticker.textShadow ? Text.Raised : Text.Normal
+            renderType: ticker.textShadow || ticker.textOutline ? Text.QtRendering : Text.CurveRendering
+            style: ticker.textShadow ? Text.Raised : ticker.textOutline ? Text.Outline : Text.Normal
             styleColor: "#101820"
         }
     }
@@ -3123,6 +3124,7 @@ Item {
                         id: primaryTicker
                         objectName: "policeCaptionPrimaryTicker"
                         textShadow: root.captionShadow
+                        textOutline: root.captionStyle === "outline"
                         layoutSettled: !widthMorph.running && !heightMorph.running
                         width: parent.width
                         text: plate.singleLine(plate.presented.text)
@@ -3143,6 +3145,7 @@ Item {
                         id: sourceTicker
                         objectName: "policeCaptionSourceTicker"
                         textShadow: root.captionShadow
+                        textOutline: root.captionStyle === "outline"
                         visible: plate.presented.showEnglish && text.length > 0
                         layoutSettled: !widthMorph.running && !heightMorph.running
                         width: parent.width

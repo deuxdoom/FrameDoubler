@@ -24,6 +24,7 @@ Item {
     // Existing display hosts pass this when loading the lyric overlay.
     property real pixelRatio: 1
     readonly property real hudScale: Math.max(0,Math.min(videoRect.width/1920,videoRect.height/1080))
+    readonly property real outlineStep: captionStyle === "outline" && hudScale > 0 ? 1 / hudScale : 0
     readonly property real canvasLeft: videoRect.x+(videoRect.width-1920*hudScale)/2
     readonly property real canvasTop: videoRect.y+(videoRect.height-1080*hudScale)/2
     readonly property bool hasZone: zoneRect.width > 0 && hudScale > 0
@@ -311,7 +312,8 @@ Item {
         property alias textColor: head.color
         property real progress: 0
         height: head.implicitHeight+6
-        Text {
+        FdCaptionText {
+            extraOutline: root.outlineStep
             id: head
             objectName:"lyricContinuationPreview"
             x:root.textInset; y:3; width:band.width-2*root.textInset
@@ -328,7 +330,8 @@ Item {
             y:3; width:band.width; height:band.height-6
             visible:band.progress>0
             clip:true
-            Text {
+            FdCaptionText {
+                extraOutline: root.outlineStep
                 objectName:"lyricContinuationText"
                 x:head.x; width:head.width
                 y:-Math.max(0,implicitHeight-head.implicitHeight)*band.progress
@@ -432,7 +435,8 @@ Item {
         }
         readonly property real textHeight: readingContinuation ? reading.height
             : primaryLine.implicitHeight+(showOriginal ? originalLine.implicitHeight+4 : 0)
-        Text {
+        FdCaptionText {
+            extraOutline: root.outlineStep
             id: primaryLine
             objectName: line.current ? (line.rowHorizontal ? "currentHorizontalLyric" : "currentVerticalLyric") : "neighborLyric"
             x: line.rowHorizontal ? (parent.width-width)/2 : root.textInset
@@ -451,7 +455,8 @@ Item {
             maximumLineCount:line.current ? 2147483647 : 1
             elide:line.current ? Text.ElideNone : Text.ElideRight
         }
-        Text {
+        FdCaptionText {
+            extraOutline: root.outlineStep
             id: originalLine
             objectName:"lyricOriginal"+line.cueNumber
             x:primaryLine.x; y:primaryLine.y+primaryLine.implicitHeight+4; width:primaryLine.width
@@ -614,7 +619,8 @@ Item {
                             }
                         }
                     }
-                    Text {
+                    FdCaptionText {
+                        extraOutline: root.outlineStep
                         id: songTitle
                         objectName:"songTitle"
                         x: (parent.width - width) * root.alignmentFactor
@@ -632,7 +638,8 @@ Item {
                         wrapMode: root.hasZone ? Text.NoWrap : Text.Wrap
                     }
                 }
-                Text {
+                FdCaptionText {
+                    extraOutline: root.outlineStep
                     id: songArtist
                     y: songHeader.height + metaColumn.spacing
                     objectName:"songArtist"; width:parent.width; text:root.hasTrack ? String(root.music.artist || "") : ""

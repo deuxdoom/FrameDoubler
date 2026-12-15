@@ -124,7 +124,7 @@ Item {
                 color: Qt.rgba(0, 0, 0, root.backgroundOpacity / 100)
                 visible: root.captionStyle === "background"
             }
-            Text {
+            FdCaptionText {
                 id: primaryLine
                 objectName: "gameSubPrimaryLine"
                 x: root.textInset
@@ -141,7 +141,7 @@ Item {
                 horizontalAlignment: root.textAlignment
                 wrapMode: Text.Wrap
             }
-            Text {
+            FdCaptionText {
                 id: secondaryLine
                 objectName: "gameSubOriginalLine"
                 x: primaryLine.x
