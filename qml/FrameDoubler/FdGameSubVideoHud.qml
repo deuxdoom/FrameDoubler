@@ -50,6 +50,13 @@ Item {
     }
     readonly property bool hasSong: !!gameSubMusic && gameSubMusic.visible !== false
         && String(gameSubMusic.audioId || "").length > 0
+        && (!!gameSubMusic.title || !!gameSubMusic.artist || (gameSubMusic.cues || []).some(c =>
+            (Number(gameSubMusic.currentIndex ?? -1) < 0 || Number(c.index) === Number(gameSubMusic.currentIndex))
+            && hasText(c)))
+    function hasText(c) {
+        return (gameSubDisplayMode !== 0 && !!String(c.original || "").trim())
+            || (gameSubDisplayMode !== 1 && !!String(c.translation || "").trim())
+    }
     function isLyricCaption(c) {
         return c.source === "music" || c.channel === "music"
     }
@@ -57,19 +64,22 @@ Item {
         && (isLyricCaption(c) ? musicEnabled : radioEnabled && (c.source === "radio" || c.source === "podcast"))
         && (String(c.original || "").trim().length > 0 || String(c.translation || "").trim().length > 0))
     readonly property var dialogueChannels: channelCaptions.filter(c => c.visible !== false && c.source !== "police"
-        && !isLyricCaption(c) && (String(c.original || "").trim() || String(c.translation || "").trim()))
+        && !isLyricCaption(c) && hasText(c))
     readonly property var radioCaption: mergedCaption(radioEnabled
         ? dialogueChannels.filter(c => c.source !== "npc") : [])
     readonly property var npcCaption: mergedCaption(npcEnabled ? dialogueChannels.filter(c => c.source === "npc") : [])
     readonly property var entertainmentCaption: hasZoneLayout ? radioCaption
         : mergedCaption(dialogueChannels.filter(c => c.source === "npc" ? npcEnabled && !hasRadioCaption && !hasSong : radioEnabled))
-    function mergedCaption(lines) {
-        if (!lines.length) return null
+    function mergedCaption(captions) {
+        if (!captions.length) return null
+        const lines = Zones.uniqueCaptions(captions)
         if (lines.length === 1) return lines[0]
         return {visible: true, source: lines.every(c => c.source === lines[0].source) ? lines[0].source : "",
             speaker: lines.every(c => c.speaker === lines[0].speaker) ? lines[0].speaker : "",
-            original: lines.map(c => String(c.original || "")).join("\n"),
-            translation: lines.map(c => String(c.translation || "")).filter(Boolean).join("\n")}
+            original: lines.filter(c => gameSubDisplayMode !== 2 || (String(c.translation || "").trim()
+                && c.original !== c.translation)).map(c => c.original).filter(Boolean).join("\n"),
+            translation: lines.map(c => gameSubDisplayMode === 2 && !String(c.translation || "").trim()
+                ? c.original : c.translation).filter(Boolean).join("\n")}
     }
     readonly property var policeChannels: !policeEnabled ? [] : channelCaptions.filter(c => c.visible !== false && c.source === "police")
     function policeInput(c) {
@@ -87,7 +97,8 @@ Item {
     readonly property bool policeRecentlyActive: policeEnabled && showPoliceStatus && !!policeStatus?.lastReport?.confirmed
         && currentTimeSec < Number(policeStatus.lastReport.updatedAt) + 30
     readonly property var positions: hasZoneLayout ? Zones.allocate(channelZones, {
-        police: policeRecentlyActive || policeInputs.length > 0, radio: radioCaption !== null,
+        police: police.captionVisible || (policeRecentlyActive && (police.hasAnyStatus || !!police.supportNotice)),
+        radio: radioCaption !== null,
         npc: npcCaption !== null, music: musicEnabled && hasSong
     }, protectedRegions, areas) : ({})
     // Keep the last assigned edge while the radio plates retract.
@@ -95,8 +106,11 @@ Item {
     onPositionsChanged: {
         if (positions.police || !hasZoneLayout) policeZone = positions.police || ""
     }
+    readonly property bool policeSlotFree: !hasZoneLayout || !!positions.police
+        || (policeZone !== "" && !Zones.channels.some(channel => positions[channel] === policeZone)
+            && Zones.unblocked(Zones.find(policeZone, areas), protectedRegions))
     function channelRect(channel) {
-        return Zones.rect(positions[channel], videoRect, areas, channel)
+        return Zones.rect(positions[channel], videoRect, areas)
     }
     function channelOffset(channel) {
         return Zones.bottomOffset(positions[channel], areas) * videoRect.height
@@ -106,7 +120,9 @@ Item {
     readonly property bool radioSharesLyricsPosition: !hasZoneLayout && radio.captionVisible
         && ((musicPosition === "bottom" && dialoguePosition === "belowOfficial")
             || (musicPosition === "top" && dialoguePosition === "top"))
-    readonly property bool hasContent: radio.captionVisible || npc.captionVisible || (!radioSharesLyricsPosition && music.hasContent) || police.hasContent || hudHost.children.length > 0
+    readonly property bool hasContent: radio.captionVisible || npc.captionVisible
+        || (!radioSharesLyricsPosition && music.hasContent) || (policeSlotFree && police.hasContent)
+        || hudHost.children.length > 0
     focus: false
     activeFocusOnTab: false
     enabled: false
@@ -177,9 +193,11 @@ Item {
         captions: root.policeInputs
         status: root.policeEnabled ? root.policeStatus : null
         pixelRatio: root.pixelRatio
-        showStatus: root.policeEnabled && root.showPoliceStatus && (!root.hasZoneLayout || !!root.positions.police)
-        showCaption: root.policeEnabled && root.showPoliceCaption && (!root.hasZoneLayout || !!root.positions.police)
-        zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas, "police")
+        visible: root.policeSlotFree
+        showStatus: root.policeEnabled && root.showPoliceStatus
+            && (!root.hasZoneLayout || root.policeRecentlyActive || root.policeInputs.length > 0)
+        showCaption: root.policeEnabled && root.showPoliceCaption
+        zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas)
         zoneAlignment: Zones.alignment(root.policeZone)
         zoneOffset: Zones.bottomOffset(root.policeZone, root.areas) * root.videoRect.height
         sizePreset: root.gameSubSize

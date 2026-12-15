@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 .pragma library
 
+var sideMargin = .015
+var sideWidth = .280
 var zones = [
-    { id: "upperLeft", x: .034, y: .128, w: .280, h: .282 },
+    { id: "upperLeft", x: sideMargin, y: .128, w: sideWidth, h: .272 },
     { id: "upperCenter", x: .330, y: .164, w: .340, h: .200 },
-    { id: "upperRight", x: .686, y: .128, w: .280, h: .224 },
-    { id: "middleLeft", x: .034, y: .460, w: .280, h: .272 },
+    { id: "upperRight", x: 1 - sideMargin - sideWidth, y: .128, w: sideWidth, h: .272 },
+    { id: "middleLeft", x: sideMargin, y: .460, w: sideWidth, h: .272 },
     { id: "middleCenter", x: .330, y: .548, w: .340, h: .196 },
-    { id: "middleRight", x: .686, y: .390, w: .280, h: .342 },
+    { id: "middleRight", x: 1 - sideMargin - sideWidth, y: .460, w: sideWidth, h: .272 },
     { id: "bottomCenter", x: .250, y: .814, w: .500, h: .152 }
 ]
 
@@ -59,27 +61,26 @@ function preferred(prefs) {
     return result
 }
 
-var sideMargin = .015
+// Radio and podcasts can describe the same utterance in a single snapshot.
+function uniqueCaptions(lines) {
+    if (lines.length < 2) return lines
+    const seen = new Set()
+    return lines.filter(line => {
+        const source = line.kind || line.source
+        const key = JSON.stringify([source === "podcast" ? "radio" : source, line.audioId, line.presentationId,
+            line.speaker, line.speakerRole, String(line.original || "").trim(), String(line.translation || "").trim()])
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+    })
+}
 
 function alignment(id) {
     return id?.endsWith("Left") ? "left" : id?.endsWith("Right") ? "right" : "center"
 }
 
-function channelZone(zone, channel, areas = zones) {
-    if (!zone || (channel !== "music" && channel !== "npc" && channel !== "radio")) return zone
-    const side = alignment(zone.id)
-    if (side === "center") return zone
-    const x = side === "left" ? sideMargin : 1 - sideMargin - zone.w
-    if (channel !== "music") return Object.assign({}, zone, { x: x })
-    // Use the shared vertical space on both sides, clear of the taller police card.
-    const opposite = find(zone.id.replace(/(Left|Right)$/, side === "left" ? "Right" : "Left"), areas)
-    const y = Math.max(zone.y, opposite.y)
-    const h = Math.min(zone.y + zone.h, opposite.y + opposite.h) - y
-    return Object.assign({}, zone, { x: x, y: y, h: h })
-}
-
-function rect(id, video, areas = zones, channel) {
-    const zone = channelZone(find(id, areas), channel, areas)
+function rect(id, video, areas = zones) {
+    const zone = find(id, areas)
     return zone ? Qt.rect(video.x + zone.x * video.width, video.y + zone.y * video.height,
         zone.w * video.width, zone.h * video.height) : Qt.rect(0, 0, 0, 0)
 }
@@ -89,30 +90,31 @@ function bottomOffset(id, areas) {
 }
 
 function distance(a, b) {
-    const x = a.x + a.w / 2 - b.x - b.w / 2
+    const x = (a.x + a.w / 2 - b.x - b.w / 2) * 16 / 9
     const y = a.y + a.h / 2 - b.y - b.h / 2
     return x * x + y * y
 }
 
+function unblocked(zone, protectedRegions) {
+    return !protectedRegions.some(region => zone.x < region.right && zone.x + zone.w > region.left
+        && zone.y < region.bottom && zone.y + zone.h > region.top)
+}
+
 function allocate(choices, active, protectedRegions, areas = zones) {
     const result = {}
-    const available = areas.slice()
-    function fits(area, channel) {
-        const zone = channelZone(area, channel, areas)
-        return !protectedRegions.some(region => zone.x < region.right && zone.x + zone.w > region.left
-            && zone.y < region.bottom && zone.y + zone.h > region.top)
-    }
+    const available = areas.filter(zone => unblocked(zone, protectedRegions))
     for (const channel of channels) {
         if (!active[channel]) continue
-        const index = available.findIndex(zone => zone.id === choices[channel] && fits(zone, channel))
+        const index = available.findIndex(zone => zone.id === choices[channel])
         if (index >= 0) result[channel] = available.splice(index, 1)[0].id
     }
     for (const channel of channels) {
-        if (!active[channel] || result[channel]) continue
+        if (!active[channel] || result[channel] || !available.length) continue
         const target = find(choices[channel], areas) ?? find(defaults[channel], areas)
-        available.sort((a, b) => distance(a, target) - distance(b, target))
-        const index = available.findIndex(zone => fits(zone, channel))
-        if (index >= 0) result[channel] = available.splice(index, 1)[0].id
+        let best = 0
+        for (let i = 1; i < available.length; ++i)
+            if (distance(available[i], target) < distance(available[best], target)) best = i
+        result[channel] = available.splice(best, 1)[0].id
     }
     return result
 }

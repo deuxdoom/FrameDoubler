@@ -272,6 +272,7 @@ Window {
             captionStyle: framedoubler.preferences.gameSubStyle ?? "outline"
             backgroundOpacity: framedoubler.preferences.captionBackgroundOpacity ?? 50
             captionSize: framedoubler.preferences.gameSubSize ?? 0
+            speechRegion: speechCaptionLayer.item?.dialogueRegion ?? null
             supplementalLines: grouped && !hasCentralSpeech && speechCaptionLayer.item
                 && speechCaptionLayer.item.controller.enabled ? speechCaptionLayer.item.dialoguePanelLines : []
         }

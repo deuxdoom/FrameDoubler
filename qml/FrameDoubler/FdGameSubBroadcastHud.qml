@@ -105,19 +105,20 @@ Item {
             width: parent.width
             height: primaryLine.implicitHeight + (root.showSecondary ? secondaryLine.implicitHeight + 3 : 0)
             readonly property real fittedHeight: height * scale
-            scale: height > 0 ? Math.min(1, Math.max(0, parent.height - 4) / height) : 1
+            readonly property real padding: root.captionStyle === "background" ? 5 : 0
+            scale: height > 0 ? Math.min(1, Math.max(0, parent.height - 4) / (height + padding * 2)) : 1
             transformOrigin: Item.TopLeft
             x: Math.round((parent.width - width * scale) * root.alignmentFactor)
             readonly property real freeHeight: parent.height - fittedHeight
-            readonly property real bottomPadding: root.captionStyle === "background" ? 5 * scale : 2
-            y: Math.round(root.position === "top" ? 2 : root.position === "middle"
-               ? freeHeight / 2 + Math.min(root.zoneOffset, Math.max(0, freeHeight / 2 - bottomPadding))
-               : freeHeight - 2)
+            readonly property real edgePadding: padding * scale + 2
+            y: Math.round(root.position === "top" ? edgePadding : root.position === "middle"
+               ? freeHeight / 2 + Math.min(root.zoneOffset, Math.max(0, freeHeight / 2 - edgePadding))
+               : freeHeight - edgePadding)
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 x: (parent.width - width) * root.alignmentFactor
                 width: Math.min(parent.width, Math.max(primaryLine.contentWidth, secondaryLine.visible ? secondaryLine.contentWidth : 0) + 18)
-                height: parent.height + 10
+                height: parent.height + parent.padding * 2
                 radius: 6
                 z: -1
                 color: Qt.rgba(0, 0, 0, root.backgroundOpacity / 100)

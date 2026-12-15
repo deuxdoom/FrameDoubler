@@ -39,7 +39,7 @@ Item {
     readonly property real pastLyricScale: .60
     readonly property real nextLyricScale: .66
     readonly property real sidePanelWidth: !hasZone ? 360
-        : position === "center" ? designZone.width : Math.min(440, designZone.width)
+        : position === "center" ? designZone.width : Math.min(440 * Math.max(1, sizeScale), designZone.width)
     readonly property real textInset: 3
     readonly property real sidePanelX: hasZone
         ? designZone.x + (designZone.width - sidePanelWidth) * alignmentFactor
@@ -76,7 +76,12 @@ Item {
     readonly property rect lyricsRect: geometry()
     readonly property bool hasLyrics: hasTrack && (currentText.trim().length > 0 || hasContext)
         && lyricsRect.width > 0 && lyricsRect.height >= 64
-    readonly property bool compactMetadata: hasZone && designZone.height < 180
+    readonly property bool hasMetadata: hasTrack && !!(music.title || music.artist)
+    readonly property real minBody: sideBilingual ? 112 : 84
+    readonly property real metadataRoom: designZone.height - (currentText.trim() || hasContext ? minBody : 0)
+    readonly property bool compactMetadata: hasZone && metadataRoom < 2 * mainFontPx + 24
+    readonly property real metadataFontPx: compactMetadata
+        ? Math.min(mainFontPx, Math.max(16, (metadataRoom - 10) / 1.8)) : mainFontPx
     readonly property real metadataGap: compactMetadata ? 3 : 8
     readonly property real metadataY: {
         if (hasZone && !hasLyrics) {
@@ -93,8 +98,8 @@ Item {
         }
         return top + (first < lyricsRect.height ? Math.min(first, 96) : 0)
     }
-    readonly property bool metadataVisible: hasTrack && sideLyrics
-        && (hasZone ? metadataY >= designZone.y : metadataY+metaColumn.height <= Math.min(1080*.748,designBottom))
+    readonly property bool metadataVisible: hasMetadata && sideLyrics
+        && (hasZone ? metadataY >= designZone.y - .01 : metadataY+metaColumn.height <= Math.min(1080*.748,designBottom))
     readonly property bool hasContent: hudScale > 0 && (hasLyrics || metadataVisible)
     readonly property rect lyricsBounds: Qt.rect(canvasLeft+lyricsRect.x*hudScale,canvasTop+lyricsRect.y*hudScale,
                                                lyricsRect.width*hudScale,lyricsRect.height*hudScale)
@@ -212,8 +217,7 @@ Item {
         if (hasZone) {
             const metaHeight = metaColumn.height + metadataGap
             const bottom = Math.min(designZone.y + designZone.height, designBottom)
-            const minBody = displayMode === 2 ? 112 : 84
-            const reserve = bottom - designZone.y >= metaHeight + minBody ? metaHeight : 0
+            const reserve = hasMetadata && bottom - designZone.y >= metaHeight + 64 ? metaHeight : 0
             const top = designZone.y + reserve
             return Qt.rect(sidePanelX, top, sidePanelWidth, Math.max(0, bottom - top))
         }
@@ -568,14 +572,16 @@ Item {
                     Repeater { model:cueModel; LyricLine { rowHorizontal:true } }
                 }
             }
-            Column {
+            // The viewport must see the new header height on the same frame as a zone change.
+            Item {
                 id: metaColumn
                 objectName:"songMetadata"
                 visible:root.metadataVisible
                 x: root.sidePanelX + root.textInset
                 y: root.metadataY
                 width: root.sidePanelWidth - 2 * root.textInset
-                spacing: root.compactMetadata ? 0 : 3
+                height: divider.y + divider.height
+                readonly property real spacing: root.compactMetadata ? 0 : 3
                 Item {
                     id: songHeader
                     width:parent.width; height:Math.max(equalizer.height,songTitle.implicitHeight)
@@ -583,7 +589,7 @@ Item {
                     Item {
                         id: equalizer
                         objectName:"songEqualizer"
-                        width:21; height:root.mainFontPx*.5
+                        width:21; height:root.metadataFontPx*.5
                         x: root.position === "left" ? songTitle.width + 12 : songTitle.x - songHeader.iconSpace
                         y:Math.max(0,songTitle.baselineOffset-height*.9)
                         readonly property bool animating: visible && root.hasTrack && !root.reducedMotion
@@ -616,22 +622,28 @@ Item {
                         font.family:root.usesUiFont(text)
                             ? root.uiFont
                             : root.englishFont
-                        font.pixelSize:root.mainFontPx*.75; font.weight:Font.Medium
+                        font.pixelSize:root.metadataFontPx*.75; font.weight:Font.Medium
                         renderTypeQuality: Text.VeryHighRenderTypeQuality
                         color: "#A8F0A6"; style: Text.Outline; styleColor: "#101820"
                         horizontalAlignment:root.textAlignment
-                        wrapMode:Text.Wrap
+                        elide: root.hasZone ? Text.ElideRight : Text.ElideNone
+                        wrapMode: root.hasZone ? Text.NoWrap : Text.Wrap
                     }
                 }
                 Text {
+                    id: songArtist
+                    y: songHeader.height + metaColumn.spacing
                     objectName:"songArtist"; width:parent.width; text:root.hasTrack ? String(root.music.artist || "") : ""
-                    textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.mainFontPx*.5625; font.weight:Font.Medium
+                    textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.metadataFontPx*.5625; font.weight:Font.Medium
                     renderTypeQuality: Text.VeryHighRenderTypeQuality
                     color: "#A6DEFF"; style: Text.Outline; styleColor: "#101820"
                     horizontalAlignment:root.textAlignment
-                    wrapMode:Text.Wrap
+                    elide: root.hasZone ? Text.ElideRight : Text.ElideNone
+                    wrapMode: root.hasZone ? Text.NoWrap : Text.Wrap
                 }
                 Item {
+                    id: divider
+                    y: songArtist.y + songArtist.implicitHeight + metaColumn.spacing
                     width:parent.width; height:root.compactMetadata ? 6 : 12
                     Rectangle {
                         objectName:"songMetadataDivider"

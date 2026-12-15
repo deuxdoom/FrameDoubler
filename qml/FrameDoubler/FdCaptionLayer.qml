@@ -23,11 +23,16 @@ Item {
     readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
     readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
     readonly property var channelZones: channelHud ? Zones.preferred(framedoubler.preferences) : null
+    property var speechRegion: null
+    readonly property var dialogueRegion: !gameSub && visible && dialoguePanel.lines.length && width > 0 && height > 0
+        ? {left: dialoguePanel.x / width, right: (dialoguePanel.x + dialoguePanel.width) / width,
+           top: (dialoguePanel.y - 6) / height, bottom: (dialoguePanel.y + dialoguePanel.height + 6) / height} : null
     readonly property var protectedRegions: {
         const nr = framedoubler.protectionEnabled ? framedoubler.protectionRegions : []
         const exclusion = framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : []
         const manual = framedoubler.hudProtect === 3 ? framedoubler.manualHudRegions : []
         const regions = nr.concat(exclusion, manual || [])
+        if (channelHud && speechRegion) regions.push(speechRegion)
         return regions.filter((region, index) => regions.findIndex(other =>
             other.left === region.left && other.top === region.top
             && other.right === region.right && other.bottom === region.bottom) === index)
@@ -44,7 +49,7 @@ Item {
     readonly property var police: gameSub && controller ? controller.police : ({})
     readonly property var captionLines: {
         const list = cue.channels && cue.channels.length ? cue.channels : [cue]
-        return list.filter(line => (line.source_kind || line.channel) !== "music" &&
+        const lines = list.filter(line => (!gameSub || line.visible !== false) && (line.source_kind || line.channel) !== "music" &&
             (line.source || line.translation || line.source_text || line.translated_text || line.text))
             .map(line => ({ kind: line.source_kind || line.channel || "",
                  speaker: gameSub ? PoliceText.label(line.speaker) : line.speaker || "",
@@ -60,6 +65,7 @@ Item {
                 return showNpc
             })
             .filter(line => format(line.original, line.translation) !== "")
+        return gameSub ? Zones.uniqueCaptions(lines) : lines
     }
     readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio").slice(-1)
     readonly property var podcastLines: captionLines.filter(line => line.kind === "podcast").slice(-1)
@@ -100,7 +106,7 @@ Item {
     }, protectedRegions, areas) : null
 
     function fallbackRect(channel) {
-        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas, channel)
+        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas)
     }
     function fallbackY(channel, zone, scaledHeight) {
         const room = Math.max(0, zone.height - scaledHeight)
@@ -340,7 +346,7 @@ Item {
         id: policePanel
         objectName: "caption-police"
         readonly property rect zone: root.fallbackRect("police")
-        alignment: Zones.alignment(root.fallbackZones?.police) === "right" ? "right" : "left"
+        alignment: root.fallbackZones ? Zones.alignment(root.fallbackZones.police) : "left"
         width: root.fallbackZones ? zone.width : root.width * 0.30
         x: root.fallbackZones ? zone.x + scaledOffset : root.margin
         y: root.fallbackZones ? root.fallbackY("police", zone, height * scale) : root.avoidRegions(x, width, root.margin, height)
