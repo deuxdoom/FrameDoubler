@@ -1,4 +1,9 @@
-<h1 align="center" id="top">
+<p align="center" id="top">
+  <a href="README.md"><img src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-b94622?style=for-the-badge" alt="한국어"></a>
+  <a href="README.en.md"><img src="https://img.shields.io/badge/ENGLISH-2f353a?style=for-the-badge" alt="ENGLISH"></a>
+</p>
+
+<h1 align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/readme-motion-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="assets/brand/readme-motion-light.png">
@@ -259,7 +264,7 @@ FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선
 
 [![호텔 로비에서 오가는 주변 인물의 대화](docs/img/gta6/npc.webp)](docs/img/gta6/npc.webp?raw=true)
 
-**온디맨드(팟캐스트)**는 라디오 진행 멘트와 팟캐스트 대사를 기본으로 화면 하단 중앙에 표시합니다. 화자 정보가 있으면 이름도 보여 줍니다. **노래 가사**를 따로 켜면 방송 대사를 끈 상태에서도 곡 정보와 가사를 볼 수 있습니다.
+<strong>온디맨드(팟캐스트)</strong>는 라디오 진행 멘트와 팟캐스트 대사를 기본으로 화면 하단 중앙에 표시합니다. 화자 정보가 있으면 이름도 보여 줍니다. **노래 가사**를 따로 켜면 방송 대사를 끈 상태에서도 곡 정보와 가사를 볼 수 있습니다.
 
 [![팟캐스트 진행자가 에디 로우를 소개하는 대목](docs/img/gta6/podcast.webp)](docs/img/gta6/podcast.webp?raw=true)
 
@@ -270,7 +275,7 @@ FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선
 
 **설정 → 자막 강화**에서 SUITE(기본)·나눔스퀘어 네오·프리텐다드·맑은 고딕을 미리 보고 선택할 수 있습니다. 업데이트 전에 직접 고른 글꼴은 유지됩니다.
 
-**하단 중앙 자막 위치**는 **−8%~15%** 범위이며 기본값은 **10%**입니다. 세로 막대를 올리면 자막이 위로 움직입니다. 숫자 칸에 직접 입력하거나 ↑·↓ 키로 1%씩 조절하세요. 미리보기의 게임 자체 자막은 고정돼 있어 겹치는지 확인할 수 있습니다.
+**하단 중앙 자막 위치**는 **−8%~15%** 범위이며 기본값은 <strong>10%</strong>입니다. 세로 막대를 올리면 자막이 위로 움직입니다. 숫자 칸에 직접 입력하거나 ↑·↓ 키로 1%씩 조절하세요. 미리보기의 게임 자체 자막은 고정돼 있어 겹치는지 확인할 수 있습니다.
 
 **자막 크기**는 작게·보통·크게·TV 모드 중에서 고릅니다. 기본값은 **보통**입니다. 채널별 크기를 **공통**으로 두면 공통 설정을 따릅니다. TV에서 멀리 앉아 있다면 팟캐스트만 TV 모드로 키워 보세요. 같은 단계에서는 노래 가사가 경찰 무전보다 크고 팟캐스트와 주변 인물 대사보다 작습니다.
 
@@ -359,7 +364,7 @@ NR을 켰을 때 FrameDoubler와 Veyra의 평균 지연 차이 1.9ms는 반복 �
 
 **마이크 음소거**는 녹음할 목소리만 끄고 켭니다. 녹화와 리플레이는 계속됩니다.
 
-기존 단축키를 바꾸려면 해당 키를 클릭하고 새 키를 누르세요. 옆의 **×**를 누르면 그 단축키만 해제됩니다. 전체 화면 보조 키 `F12`와 `Alt+Enter`는 고정입니다. 기능을 찾기 어려우면 **도움말**에서 `Ctrl+F`로 검색한 뒤 해당 설정으로 이동하세요.
+기존 단축키를 바꾸려면 해당 키를 클릭하고 새 키를 누르세요. 옆의 <strong>×</strong>를 누르면 그 단축키만 해제됩니다. 전체 화면 보조 키 `F12`와 `Alt+Enter`는 고정입니다. 기능을 찾기 어려우면 **도움말**에서 `Ctrl+F`로 검색한 뒤 해당 설정으로 이동하세요.
 
 <details>
 <summary><b>창과 트레이, 테마 설정하기</b></summary>
