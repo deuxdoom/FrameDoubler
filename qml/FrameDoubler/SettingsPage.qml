@@ -1589,7 +1589,7 @@ VPage {
                                 elide: Text.ElideRight
                                 color: "white"
                                 font.family: captionFont.item?.family || Theme.fontUi
-                                font.pixelSize: Sizes.preset(framedoubler.preferences.gameSubSize ?? 0).preview
+                                font.pixelSize: Sizes.preset(framedoubler.preferences.gameSubSize ?? Sizes.defaultSize).preview
                                 font.weight: Font.DemiBold
                                 font.hintingPreference: Font.PreferNoHinting
                                 renderTypeQuality: Text.VeryHighRenderTypeQuality
@@ -1637,10 +1637,10 @@ VPage {
                             hint: qsTr("TV에서 1.5~2m 떨어져 볼 때는 TV 모드를 사용해 보세요.")
                             VSeg {
                                 objectName: "caption-size"
-                                options: [{ id: "-1", label: qsTr("아주 작게") }, { id: "0", label: qsTr("작게") },
+                                options: [{ id: "0", label: qsTr("작게") },
                                     { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") },
                                     { id: "3", label: qsTr("TV 모드") }]
-                                current: String(framedoubler.preferences.gameSubSize ?? 0)
+                                current: String(framedoubler.preferences.gameSubSize ?? Sizes.defaultSize)
                                 onPicked: id => framedoubler.setPreference("gameSubSize", Number(id))
                             }
                         }

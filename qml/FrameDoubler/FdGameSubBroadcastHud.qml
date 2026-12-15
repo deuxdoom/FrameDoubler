@@ -11,7 +11,7 @@ Item {
     property var caption: null // {visible, original, translation, source}
     property bool channelVisible: true
     property int displayMode: 0 // translation first / original / bilingual
-    property int sizePreset: 0
+    property int sizePreset: Sizes.defaultSize
     property string position: "belowOfficial"
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)

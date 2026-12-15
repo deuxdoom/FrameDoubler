@@ -15,7 +15,7 @@ Item {
     property var music: null
     property string position: "right"
     property int displayMode: 0
-    property int sizePreset: 0
+    property int sizePreset: Sizes.defaultSize
     property real bottomInset: 0
     property rect topObstacle: Qt.rect(0,0,0,0)
     property bool reducedMotion: false
@@ -39,8 +39,7 @@ Item {
         : position === "right" ? Text.AlignRight : Text.AlignHCenter
     readonly property real pastLyricScale: .60
     readonly property real nextLyricScale: .66
-    readonly property real sidePanelWidth: !hasZone ? 360
-        : position === "center" ? designZone.width : Math.min(440 * Math.max(1, sizeScale), designZone.width)
+    readonly property real sidePanelWidth: hasZone ? designZone.width : 360
     readonly property real textInset: 3
     readonly property real sidePanelX: hasZone
         ? designZone.x + (designZone.width - sidePanelWidth) * alignmentFactor
@@ -61,17 +60,14 @@ Item {
     }
     readonly property real targetScrollIndex: currentCueIndex >= 0 ? currentCueIndex
         : !contextCues.length ? -1 : pastContextIndex >= 0 ? pastContextIndex+.5 : Number(contextCues[0].index)-.5
-    readonly property real sizeScale: Sizes.scale(sizePreset)
-    readonly property real mainFontPx: Math.round(29 * sizeScale)
-    readonly property real englishFontPx: Math.round(25 * sizeScale)
-    readonly property real englishSecondaryPx: Math.round(20 * sizeScale)
+    readonly property int mainFontPx: Sizes.lyricPx(sizePreset)
+    readonly property int englishSecondaryPx: Math.round(.8 * mainFontPx)
     property string uiFont: Qt.application.font.family
     readonly property string englishFont: uiFont
     function usesUiFont(text) {
         return /[\uac00-\ud7a3\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u.test(text)
     }
     function lyricFont(text) { return usesUiFont(text) ? uiFont : englishFont }
-    function lyricSize(text) { return usesUiFont(text) ? mainFontPx : englishFontPx }
     function secondarySize(text) { return usesUiFont(text) ? mainFontPx : englishSecondaryPx }
     readonly property real designBottom: hudScale > 0 ? Math.min(1080,(height-bottomInset-canvasTop)/hudScale) : 0
     readonly property rect lyricsRect: geometry()
@@ -84,12 +80,13 @@ Item {
     readonly property real metadataFontPx: compactMetadata
         ? Math.min(mainFontPx, Math.max(16, (metadataRoom - 10) / 1.8)) : mainFontPx
     readonly property real metadataGap: compactMetadata ? 3 : 8
+    readonly property real metadataHeight: metaColumn.height * metaColumn.scale
     readonly property real metadataY: {
         if (hasZone && !hasLyrics) {
-            const room = Math.min(designZone.height, designBottom - designZone.y) - metaColumn.height
+            const room = Math.min(designZone.height, designBottom - designZone.y) - metadataHeight
             return designZone.y + Math.min(room / 2 + designOffset, room)
         }
-        const top = lyricsRect.y - metaColumn.height - metadataGap
+        const top = lyricsRect.y - metadataHeight - metadataGap
         if (!sideLyrics || !hasLyrics) return top
         let first = lyricsRect.height
         for (let index = 0; index < verticalRows.count; ++index) {
@@ -100,12 +97,12 @@ Item {
         return top + (first < lyricsRect.height ? Math.min(first, 96) : 0)
     }
     readonly property bool metadataVisible: hasMetadata && sideLyrics
-        && (hasZone ? metadataY >= designZone.y - .01 : metadataY+metaColumn.height <= Math.min(1080*.748,designBottom))
+        && (hasZone ? metadataY >= designZone.y - .01 : metadataY+metadataHeight <= Math.min(1080*.748,designBottom))
     readonly property bool hasContent: hudScale > 0 && (hasLyrics || metadataVisible)
     readonly property rect lyricsBounds: Qt.rect(canvasLeft+lyricsRect.x*hudScale,canvasTop+lyricsRect.y*hudScale,
                                                lyricsRect.width*hudScale,lyricsRect.height*hudScale)
     readonly property rect metadataBounds: metadataVisible ? Qt.rect(canvasLeft+metaColumn.x*hudScale,
-        canvasTop+metadataY*hudScale,metaColumn.width*hudScale,metaColumn.height*hudScale) : Qt.rect(0,0,0,0)
+        canvasTop+metadataY*hudScale,metaColumn.width*hudScale,metadataHeight*hudScale) : Qt.rect(0,0,0,0)
     readonly property rect contrastBounds: contrastGeometry()
     property string loadedAudioId: ""
     property real loadedScrollIndex: -1
@@ -132,7 +129,7 @@ Item {
     FontMetrics {
         id: lyricMetrics
         font.family: root.lyricFont(root.currentText || "字")
-        font.pixelSize: root.lyricSize(root.currentText || "字")
+        font.pixelSize: root.mainFontPx
         font.weight: Font.Medium
     }
     FontMetrics {
@@ -216,7 +213,7 @@ Item {
     }
     function geometry() {
         if (hasZone) {
-            const metaHeight = metaColumn.height + metadataGap
+            const metaHeight = metadataHeight + metadataGap
             const bottom = Math.min(designZone.y + designZone.height, designBottom)
             const reserve = hasMetadata && bottom - designZone.y >= metaHeight + 64 ? metaHeight : 0
             const top = designZone.y + reserve
@@ -246,7 +243,7 @@ Item {
         let x=hasLyrics ? lyricsRect.x : metaColumn.x
         let top=hasLyrics ? lyricsRect.y : metadataY
         let right=hasLyrics ? lyricsRect.x+lyricsRect.width : metaColumn.x+metaColumn.width
-        let bottom=hasLyrics ? lyricsRect.y+lyricsRect.height : metadataY+metaColumn.height
+        let bottom=hasLyrics ? lyricsRect.y+lyricsRect.height : metadataY+metadataHeight
         if (hasLyrics && sideCurrentRow) {
             const radius=sideCurrentRow.textHeight/2+4
             const focus=lyricsRect.y+Math.min(sideCurrentRow.sideFocus,lyricsRect.height-sideCurrentRow.sideRadius)
@@ -256,7 +253,7 @@ Item {
         if (metadataVisible) {
             x=Math.min(x,metaColumn.x); top=Math.min(top,metadataY)
             right=Math.max(right,metaColumn.x+metaColumn.width)
-            bottom=Math.max(bottom,metadataY+metaColumn.height)
+            bottom=Math.max(bottom,metadataY+metadataHeight)
         }
         if (hasZone) {
             const left = Math.max(designZone.x, x - 18)
@@ -303,8 +300,7 @@ Item {
     Component.onCompleted: Qt.callLater(syncCues)
     ListModel { id: cueModel; objectName:"lyricsCueModel" }
 
-    // The preview elides after two lines. The scroll uses the original wrapped
-    // text, so even the characters replaced by the ellipsis pass through.
+    // Scroll only when the complete cue cannot fit at the selected size.
     component ReadingBand: Item {
         id: band
         property alias text: head.text
@@ -320,7 +316,7 @@ Item {
             visible:band.progress===0
             textFormat:Text.PlainText; wrapMode:Text.Wrap
             horizontalAlignment:root.textAlignment
-            maximumLineCount:2; elide:Text.ElideRight
+            maximumLineCount:2
             renderTypeQuality: Text.VeryHighRenderTypeQuality
             style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
         }
@@ -439,21 +435,24 @@ Item {
             extraOutline: root.outlineStep
             id: primaryLine
             objectName: line.current ? (line.rowHorizontal ? "currentHorizontalLyric" : "currentVerticalLyric") : "neighborLyric"
-            x: line.rowHorizontal ? (parent.width-width)/2 : root.textInset
+            // Use the full column even when the adjacent rows are scaled down.
+            readonly property real columnWidth: Math.max(1, parent.width - 2 * root.textInset)
+            x: line.rowHorizontal ? (parent.width-width)/2 : root.textInset + (columnWidth-width)*root.alignmentFactor
             y: (line.height-line.textHeight)/2
-            width: line.rowHorizontal ? viewport.width*(.25+.25*line.frontness)-12 : parent.width-2*root.textInset
+            width: line.rowHorizontal ? viewport.width*(.25+.25*line.frontness)-12
+                : line.inSideColumn && !line.current ? columnWidth / line.wheelScale : columnWidth
             visible:!line.readingContinuation
             text: line.primaryText; textFormat:Text.PlainText
             font.family:root.lyricFont(text)
-            font.pixelSize:Math.max(1,Math.floor(root.lyricSize(text)*line.fontFit))
+            font.pixelSize:Math.max(1,Math.floor(root.mainFontPx*line.fontFit))
             font.weight:Font.Medium
             color:line.current ? "#FAFAFA" : "#E5E5E5"
             renderTypeQuality: Text.VeryHighRenderTypeQuality
             style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
             horizontalAlignment:root.textAlignment
             wrapMode:Text.Wrap
-            maximumLineCount:line.current ? 2147483647 : 1
-            elide:line.current ? Text.ElideNone : Text.ElideRight
+            maximumLineCount:line.inSideColumn || line.current ? 2147483647 : 1
+            elide:line.inSideColumn || line.current ? Text.ElideNone : Text.ElideRight
         }
         FdCaptionText {
             extraOutline: root.outlineStep
@@ -469,12 +468,13 @@ Item {
             style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
             horizontalAlignment:primaryLine.horizontalAlignment
             wrapMode:Text.Wrap
-            maximumLineCount:line.current ? 2147483647 : 1
-            elide:line.current ? Text.ElideNone : Text.ElideRight
+            maximumLineCount:line.inSideColumn || line.current ? 2147483647 : 1
+            elide:line.inSideColumn || line.current ? Text.ElideNone : Text.ElideRight
         }
         Loader {
             id: reading
-            active:line.inSideColumn && line.current && !root.reducedMotion && root.sideCueSpan>=2.4
+            active:line.inSideColumn && line.current && !root.sidePairFits
+                && !root.reducedMotion && root.sideCueSpan>=2.4
                 && (sideMainMeasure.lineCount>2 || (line.showOriginal && sideSourceMeasure.lineCount>2))
             visible:line.readingContinuation
             width:line.width
@@ -589,6 +589,9 @@ Item {
                 y: root.metadataY
                 width: root.sidePanelWidth - 2 * root.textInset
                 height: divider.y + divider.height
+                scale: root.hasZone ? Math.min(1, Math.max(0, root.metadataRoom - root.metadataGap) / Math.max(1, height)) : 1
+                transformOrigin: root.position === "left" ? Item.TopLeft
+                    : root.position === "right" ? Item.TopRight : Item.Top
                 readonly property real spacing: root.compactMetadata ? 0 : 3
                 Item {
                     id: songHeader
@@ -635,8 +638,7 @@ Item {
                         renderTypeQuality: Text.VeryHighRenderTypeQuality
                         color: "#A8F0A6"; style: Text.Outline; outlineColor: "#101820"
                         horizontalAlignment:root.textAlignment
-                        elide: root.hasZone ? Text.ElideRight : Text.ElideNone
-                        wrapMode: root.hasZone ? Text.NoWrap : Text.Wrap
+                        wrapMode: Text.Wrap
                     }
                 }
                 FdCaptionText {
@@ -648,8 +650,7 @@ Item {
                     renderTypeQuality: Text.VeryHighRenderTypeQuality
                     color: "#A6DEFF"; style: Text.Outline; outlineColor: "#101820"
                     horizontalAlignment:root.textAlignment
-                    elide: root.hasZone ? Text.ElideRight : Text.ElideNone
-                    wrapMode: root.hasZone ? Text.NoWrap : Text.Wrap
+                    wrapMode: Text.Wrap
                 }
                 Item {
                     id: divider

@@ -120,16 +120,19 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             font.setHintingPreference(QFont::PreferNoHinting);
             return font;
         };
-        const auto titleFont=makeFont(std::max(10,qRound(bodySize*.76)),QFont::Medium);
-        const auto bodyFont=makeFont(bodySize,QFont::DemiBold);
-        const auto quietFont=makeFont(std::max(10,qRound(bodySize*.82)),QFont::Medium);
-        const QFontMetricsF titleMetrics(titleFont), bodyMetrics(bodyFont), quietMetrics(quietFont);
+        const auto lineFont=[&](const QVariantMap& line,bool title=false){
+            const int size=line.value("lyricSize",bodySize).toInt();
+            if(title)return makeFont(std::max(10,qRound(size*.76)),QFont::Medium);
+            if(line.value("muted").toBool())return makeFont(std::max(10,qRound(size*.82)),QFont::Medium);
+            return makeFont(size,QFont::DemiBold);
+        };
         double widest=0;
         for(const auto& value:lines){
             const auto line=value.toMap();
-            widest=std::max(widest,titleMetrics.horizontalAdvance(line.value("title").toString()));
+            const auto title=line.value("title").toString();
+            if(!title.isEmpty())widest=std::max(widest,QFontMetricsF(lineFont(line,true)).horizontalAdvance(title));
             const auto body=line.value("text").toString();
-            const auto& metrics=line.value("muted").toBool()?quietMetrics:bodyMetrics;
+            const QFontMetricsF metrics(lineFont(line));
             for(const auto part:QStringView(body).split(u'\n'))
                 widest=std::max(widest,metrics.horizontalAdvance(part.toString()));
         }
@@ -149,7 +152,6 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
         double y=6;
         const auto drawText=[&](QString text,const QFont& font,int maxLines,QColor color=Qt::white){
             if(text.isEmpty())return;
-            if(maxLines==1)text=QFontMetrics(font).elidedText(text,Qt::ElideRight,int(textWidth));
             text.replace(u'\n', QChar::LineSeparator);
             QTextLayout layout(text,font);
             QTextOption option(centered?Qt::AlignHCenter:rightAligned?Qt::AlignRight:Qt::AlignLeft);
@@ -157,7 +159,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             layout.setTextOption(option);
             double lineY=0;
             layout.beginLayout();
-            for(int i=0;i<maxLines;++i){
+            for(int i=0;maxLines==0||i<maxLines;++i){
                 auto line=layout.createLine();
                 if(!line.isValid())break;
                 line.setLineWidth(textWidth);
@@ -193,11 +195,10 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
         };
         for(const auto& value:lines){
             const auto line=value.toMap();
-            drawText(line.value("title").toString(),titleFont,1);
-            if(line.value("muted").toBool())
-                drawText(line.value("text").toString(),quietFont,3,QColor(214,218,228));
-            else
-                drawText(line.value("text").toString(),bodyFont,3);
+            const auto title=line.value("title").toString();
+            if(!title.isEmpty())drawText(title,lineFont(line,true),0);
+            const QColor color=line.value("muted").toBool()?QColor(214,218,228):QColor(Qt::white);
+            drawText(line.value("text").toString(),lineFont(line),line.contains("lyricSize")?0:3,color);
             y+=4;
         }
         painter.restore();

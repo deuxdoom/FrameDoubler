@@ -609,6 +609,8 @@ struct QmlPlayerBridge::Impl {
             return;
         }
         prefs = doc.object().toVariantMap();
+        if (auto size = prefs.find(QStringLiteral("gameSubSize")); size != prefs.end())
+            size.value() = qBound(0, size.value().toInt(), 3);
         if (auto pos = prefs.find(QStringLiteral("captionBottomSpace")); pos != prefs.end())
             pos.value() = qBound(-8, pos.value().toInt(), 15);
         const auto legacyLanguage = prefs.take(QStringLiteral("gameSubDisplay"));

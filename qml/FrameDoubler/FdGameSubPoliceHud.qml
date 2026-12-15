@@ -34,7 +34,7 @@ Item {
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real zoneOffset: 0
     property string captionStyle: "outline"
-    property int sizePreset: 0
+    property int sizePreset: Sizes.defaultSize
     readonly property real sizeScale: Sizes.scale(sizePreset)
     readonly property bool captionShadow: captionStyle === "shadow"
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
@@ -268,7 +268,7 @@ Item {
     readonly property int pxHeadline: 17
     readonly property int pxBody: 14
     readonly property int pxMeta: 12
-    readonly property int pxCaption: 16
+    readonly property int pxCaption: Sizes.dispatchPx
     readonly property int pxSource: 14
     // Shared grid: label, optional glyph, value and a right-aligned age column.
     readonly property int labelColumnWidth: 60

@@ -2,6 +2,7 @@
 // Adapted from Veyra 2.2.5 Hud.qml.
 // Installed as GameSub/ui/Hud.qml. No Veyra objects, Theme or private imports.
 import QtQuick
+import "FdCaptionSizes.js" as Sizes
 
 Item {
     id: root
@@ -37,7 +38,7 @@ Item {
         dialogueLanguages: root.state.dialogueLanguages || ({})
         gameSubDisplayMode: Number(root.state.displayMode || 0)
         musicDisplayMode: root.state.musicDisplayMode === 1 ? 1 : 0
-        gameSubSize: Number(root.state.size ?? 0)
+        gameSubSize: Number(root.state.size ?? Sizes.defaultSize)
         gameSubPosition: root.state.position || "belowOfficial"
         bottomInset: Number(root.state.bottomInset || 0)
         reducedMotion: root.state.reducedMotion === true

@@ -1,5 +1,6 @@
 // The native D3D12 child window tracks the visible videoHost item.
 import QtQuick
+import "FdCaptionSizes.js" as Sizes
 import QtQuick.Controls
 import QtQuick.Layouts
 import "EffectSupport.js" as Support
@@ -270,7 +271,7 @@ Window {
             captionLayout: framedoubler.preferences.gameSubLayout || "channels"
             captionStyle: framedoubler.preferences.gameSubStyle ?? "outline"
             backgroundOpacity: framedoubler.preferences.captionBackgroundOpacity ?? 50
-            captionSize: framedoubler.preferences.gameSubSize ?? 0
+            captionSize: framedoubler.preferences.gameSubSize ?? Sizes.defaultSize
             speechRegion: speechCaptionLayer.item?.dialogueRegion ?? null
             supplementalLines: grouped && !hasCentralSpeech && speechCaptionLayer.item
                 && speechCaptionLayer.item.controller.enabled ? speechCaptionLayer.item.dialoguePanelLines : []
@@ -290,7 +291,7 @@ Window {
             captionPosition: framedoubler.preferences.gameSpeechPosition || "bottom"
             captionStyle: framedoubler.preferences.gameSubStyle ?? "outline"
             backgroundOpacity: framedoubler.preferences.captionBackgroundOpacity ?? 50
-            captionSize: framedoubler.preferences.gameSubSize ?? 0
+            captionSize: framedoubler.preferences.gameSubSize ?? Sizes.defaultSize
         }
     }
 

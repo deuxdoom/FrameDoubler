@@ -12,7 +12,7 @@ Item {
     property string captionLayout: "channels"
     property string captionStyle: "outline"
     property int backgroundOpacity: 50
-    property int captionSize: 0
+    property int captionSize: Sizes.defaultSize
     readonly property string captionFamily: framedoubler.captionFonts[framedoubler.preferences.captionFont || Sizes.defaultFont] || Theme.fontUi
     readonly property real bottomSpace: Zones.bottomSpace(framedoubler.preferences)
     readonly property var areas: Zones.layout(bottomSpace)
@@ -84,12 +84,13 @@ Item {
     readonly property var policeLines: captionLines.filter(line => line.kind === "police").slice(0, 2)
     readonly property string songTitle: trackLabel(music.title)
     readonly property string songArtist: trackLabel(music.artist)
+    readonly property int lyricSize: Math.round(Math.max(preset.minimum, height * Sizes.lyricPx(captionSize) / 1080))
     readonly property var lyricPanelLines: {
         if (!music.audio_id) return []
-        const lines = songTitle || songArtist ? [{ title: songTitle, text: songArtist, muted: true }] : []
+        const lines = songTitle || songArtist ? [{ title: songTitle, text: songArtist, muted: true, lyricSize: lyricSize }] : []
         for (const cue of music.cues || []) {
             const text = format(cue.original, cue.translation, musicDisplay)
-            if (text) lines.push({ text: text, muted: cue.index !== music.current_index })
+            if (text) lines.push({ text: text, muted: cue.index !== music.current_index, lyricSize: lyricSize })
         }
         return lines
     }
@@ -302,14 +303,15 @@ Item {
                 model: panel.lines
                 delegate: Column {
                     required property var modelData
+                    readonly property int lineSize: modelData.lyricSize ?? panel.bodySize
                     width: content.width
                     CaptionText {
                         text: parent.modelData.title || ""
                         visible: text !== ""
                         width: parent.width
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : panel.rightAligned ? Text.AlignRight : Text.AlignLeft
-                        font.pixelSize: Math.max(10, Math.round(panel.bodySize * 0.76))
+                        font.pixelSize: Math.max(10, Math.round(parent.lineSize * 0.76))
                         font.weight: Font.Medium; color: "white"
                     }
                     CaptionText {
@@ -317,8 +319,10 @@ Item {
                         visible: text !== ""
                         width: parent.width
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : panel.rightAligned ? Text.AlignRight : Text.AlignLeft
-                        wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                        font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(panel.bodySize * 0.82)) : panel.bodySize
+                        wrapMode: Text.Wrap
+                        maximumLineCount: parent.modelData.lyricSize ? 2147483647 : 3
+                        elide: parent.modelData.lyricSize ? Text.ElideNone : Text.ElideRight
+                        font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(parent.lineSize * 0.82)) : parent.lineSize
                         font.weight: parent.modelData.muted ? Font.Medium : Font.DemiBold
                         color: parent.modelData.muted ? "#d6dae4" : "white"
                     }
@@ -396,7 +400,7 @@ Item {
         y: root.fallbackZones ? root.fallbackY("music", zone, height * scale) : root.avoidRegions(x, width, root.height * 0.36, height, [podcastPanel, dialoguePanel])
         scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
         transformOrigin: Item.TopLeft
-        bodySize: Math.round(Math.max(root.preset.minimum, root.height * 29 * Sizes.scale(root.captionSize) / 1080))
+        bodySize: root.lyricSize
         lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.lyricPanelLines)
     }
 

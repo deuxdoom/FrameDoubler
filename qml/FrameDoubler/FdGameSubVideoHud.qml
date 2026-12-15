@@ -3,6 +3,7 @@
 // Common Qt Quick display surface for subtitles and passive game HUDs.
 pragma ComponentBehavior: Bound
 import QtQuick
+import "FdCaptionSizes.js" as Sizes
 import "FdGameSubZones.js" as Zones
 
 Item {
@@ -28,7 +29,7 @@ Item {
         return language === "original" ? 1 : language === "translated" ? 0 : gameSubDisplayMode
     }
     property int musicDisplayMode: 0
-    property int gameSubSize: 0
+    property int gameSubSize: Sizes.defaultSize
     property string gameSubPosition: "belowOfficial"
     property var layoutData: null
     property var policeCaption: null
