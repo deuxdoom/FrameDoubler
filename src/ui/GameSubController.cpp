@@ -324,7 +324,8 @@ void GameSubController::updateCaptions(const QJsonObject& event, qint64 now) {
 
 void GameSubController::updateMusic(const QJsonObject& song, qint64 now) {
     const auto end = song.value("valid_until_us").toInteger();
-    if (end <= now || song.value("audio_id").toString().isEmpty()) {
+    const auto track = song.value("audio_id").toString();
+    if (end <= now || track.isEmpty()) {
         if (!keepMusicAcrossGap_ || music_.value(QStringLiteral("valid_until_us")).toLongLong() <= now) {
             keepMusicAcrossGap_ = false;
             music_.clear();
@@ -333,12 +334,32 @@ void GameSubController::updateMusic(const QJsonObject& song, qint64 now) {
         return;
     }
     keepMusicAcrossGap_ = false;
-    music_ = song.toVariantMap();
+    if (lyricTrack_ != track) {
+        lyricTrack_ = track;
+        QFile file(QStringLiteral(":/gamesub/lyrics/") + track);
+        originalLyrics_ = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).array() : QJsonArray{};
+    }
+    auto snapshot = song;
+    auto cues = song.value("cues").toArray();
+    if (!originalLyrics_.isEmpty()) {
+        for (auto cue : cues) {
+            auto row = cue.toObject();
+            if (!row.value("original").toString().trimmed().isEmpty()) continue;
+            const auto line = originalLyrics_.at(row.value("index").toInt(-1)).toArray();
+            // Never mix lines from a different timeline.
+            if (line.size() != 3 || line.at(0) != row.value("start_seconds") || line.at(1) != row.value("end_seconds"))
+                continue;
+            row.insert(QStringLiteral("original"), line.at(2));
+            cue = row;
+        }
+        snapshot.insert(QStringLiteral("cues"), cues);
+    }
+    music_ = snapshot.toVariantMap();
     lyricExpiryUs_ = 0;
     const int current = song.value("current_index").toInt(-1);
     const double position = song.value("position_seconds").toDouble(-1);
     if (current < 0 || position < 0) return;
-    for (const auto& value : song.value("cues").toArray()) {
+    for (const auto& value : std::as_const(cues)) {
         const auto row = value.toObject();
         if (row.value("index").toInt(-1) != current) continue;
         const double remaining = row.value("end_seconds").toDouble() - position;

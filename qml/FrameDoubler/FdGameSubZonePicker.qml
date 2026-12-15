@@ -17,12 +17,13 @@ ColumnLayout {
     })
     readonly property var zoneNames: ({
         upperLeft: qsTr("왼쪽 상단"), upperCenter: qsTr("화면 상단"), upperRight: qsTr("오른쪽 상단"),
-        middleLeft: qsTr("왼쪽 중앙"), middleCenter: qsTr("화면 중앙"), middleRight: qsTr("오른쪽 중앙"),
-        bottomCenter: qsTr("화면 하단")
+        middleLeft: qsTr("왼쪽 중앙"), middleRight: qsTr("오른쪽 중앙"),
+        bottomLeft: qsTr("왼쪽 하단"), bottomCenter: qsTr("화면 하단"), bottomRight: qsTr("오른쪽 하단")
     })
 
     spacing: 8
     RowLayout {
+        Layout.alignment: Qt.AlignHCenter
         Text {
             text: qsTr("자막 위치")
             color: Theme.t1
@@ -33,7 +34,8 @@ ColumnLayout {
         VHelp { topicId: "sub-zones" }
     }
     Flow {
-        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignHCenter
+        Layout.maximumWidth: root.width
         spacing: 6
         Repeater {
             model: Zones.channels
@@ -60,44 +62,16 @@ ColumnLayout {
         id: preview
         objectName: "gamesub-zone-map"
         Layout.fillWidth: true
-        Layout.maximumWidth: 580
+        Layout.alignment: Qt.AlignHCenter
         Layout.preferredHeight: width * 9 / 16
         radius: Theme.rCtl
         color: "#10141b"
         border.color: Theme.stroke2
 
-        Rectangle {
-            x: parent.width * .39; y: parent.height * .05
-            width: parent.width * .22; height: 2
-            color: Theme.stroke2
-        }
-        Rectangle {
-            x: parent.width * .04; y: parent.height * .79
-            width: parent.width * .15; height: parent.height * .15
-            radius: 4; color: Theme.card2; border.color: Theme.stroke
-        }
-        Rectangle {
-            x: parent.width * .84; y: parent.height * .86
-            width: parent.width * .12; height: 2
-            color: Theme.stroke2
-        }
-        Rectangle {
-            objectName: "gamesub-native-subtitles"
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width * .56
-            readonly property real lowerTop: root.bottomZone.y + root.bottomZone.offset
-            y: parent.height * (root.bottomSpace < 0 ? .75 : 1 - root.bottomSpace)
-            height: parent.height * (root.bottomSpace < 0 ? lowerTop - .76 : root.bottomSpace)
-            visible: height > 0
-            color: Theme.accentSoft
-            Text {
-                anchors.centerIn: parent
-                text: qsTr("게임 자체 자막")
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fsBody
-                color: Theme.accent
-                visible: parent.height > implicitHeight + 4
-            }
+        FdGameSubHudGuide {
+            anchors.fill: parent
+            bottomTop: root.bottomZone.y
+            bottomEdge: root.bottomZone.y + root.bottomZone.h
         }
         Repeater {
             model: root.areas
@@ -106,9 +80,11 @@ ColumnLayout {
                 required property var modelData
                 readonly property bool selected: root.currentZones[root.channel] === modelData.id
                 objectName: "gamesub-zone-" + modelData.id
-                readonly property real offset: modelData.offset ?? 0
-                x: preview.width * modelData.x; y: preview.height * (modelData.y + offset)
-                width: preview.width * modelData.w; height: preview.height * (modelData.h - offset)
+                x: Math.round(preview.width * modelData.x)
+                y: Math.round(preview.height * modelData.y)
+                width: Math.round(preview.width * modelData.w)
+                height: Math.round(preview.height * modelData.h)
+                horizontalPadding: Math.min(20, width * .14)
                 text: root.zoneNames[modelData.id]
                 focusPolicy: Qt.StrongFocus
                 hoverEnabled: true
@@ -117,14 +93,24 @@ ColumnLayout {
                 Accessible.checked: selected
                 onClicked: framedoubler.setPreference(Zones.keys[root.channel], modelData.id)
                 background: Rectangle {
-                    radius: 5
+                    radius: Theme.rCtl
                     color: zone.selected ? Theme.accentSoft : zone.hovered ? Theme.card3 : Theme.card2
                     border.width: zone.selected || zone.visualFocus ? 2 : 1
-                    border.color: zone.selected || zone.visualFocus ? Theme.accent : Theme.stroke2
+                    border.color: zone.selected || zone.visualFocus || zone.hovered ? Theme.accent : Theme.stroke2
+                    VIcon {
+                        visible: zone.selected
+                        anchors.right: parent.right
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "check"
+                        color: Theme.accent
+                        size: Math.min(16, zone.width * .10)
+                    }
                 }
                 contentItem: Text {
                     text: zone.text
-                    color: zone.selected ? Theme.t1 : Theme.t2
+                    color: zone.selected || zone.hovered ? Theme.t1 : Theme.t2
+                    font.weight: zone.selected ? Font.Bold : Font.Medium
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fsBody
                     minimumPixelSize: 9
@@ -140,6 +126,7 @@ ColumnLayout {
     }
     Text {
         Layout.fillWidth: true
+        horizontalAlignment: Text.AlignHCenter
         text: qsTr("채널을 고른 뒤 구역을 누르세요. HUD 보호 영역이나 다른 자막과 겹치면 빈 구역에 표시합니다.")
         color: Theme.t2
         font.family: Theme.fontUi

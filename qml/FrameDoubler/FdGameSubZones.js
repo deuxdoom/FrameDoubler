@@ -2,15 +2,26 @@
 .pragma library
 
 var sideMargin = .015
-var sideWidth = .280
+var zoneWidth = .300
+var zoneHeight = .200
+var rowStep = zoneHeight + .020
+var firstRow = .108
+var minimap = { x: .017, y: .818, w: .157, h: .156 }
+
+function zone(id, column, top) {
+    const step = (1 - 2 * sideMargin - zoneWidth) / 2
+    return { id: id, x: sideMargin + column * step, y: top, w: zoneWidth, h: zoneHeight }
+}
+
 var zones = [
-    { id: "upperLeft", x: sideMargin, y: .128, w: sideWidth, h: .272 },
-    { id: "upperCenter", x: .330, y: .164, w: .340, h: .200 },
-    { id: "upperRight", x: 1 - sideMargin - sideWidth, y: .128, w: sideWidth, h: .272 },
-    { id: "middleLeft", x: sideMargin, y: .460, w: sideWidth, h: .272 },
-    { id: "middleCenter", x: .330, y: .548, w: .340, h: .196 },
-    { id: "middleRight", x: 1 - sideMargin - sideWidth, y: .460, w: sideWidth, h: .272 },
-    { id: "bottomCenter", x: .250, y: .814, w: .500, h: .152 }
+    zone("upperLeft", 0, firstRow),
+    zone("upperCenter", 1, firstRow),
+    zone("upperRight", 2, firstRow),
+    zone("middleLeft", 0, firstRow + rowStep),
+    zone("middleRight", 2, firstRow + rowStep),
+    zone("bottomLeft", 0, firstRow + 2 * rowStep),
+    zone("bottomCenter", 1, .890 - zoneHeight / 2),
+    zone("bottomRight", 2, firstRow + 2 * rowStep)
 ]
 
 var minBottomSpace = -8
@@ -26,26 +37,19 @@ function bottomSpace(prefs) {
     return bottomPercent(prefs) / 100
 }
 
-// Keep the lower band clear without placing the middle row over its neighbours.
 function layout(space) {
     const bottom = find("bottomCenter")
     // Move the whole band first, then lower shorter captions inside it.
     const target = space < 0 ? bottom.y - space : Math.min(bottom.y, 1 - space - bottom.h)
     const top = Math.min(target, 1 - bottomInset - bottom.h)
-    return zones.map(zone => {
-        if (zone === bottom) return Object.assign({}, zone, { y: top, offset: target - top })
-        if (!zone.id.startsWith("middle") || zone.y + zone.h <= top - .016) return zone
-        const upper = find(zone.id.replace("middle", "upper"))
-        const y = Math.max(upper.y + upper.h + .016, top - .016 - zone.h)
-        return Object.assign({}, zone, { y: y, h: top - .016 - y })
-    })
+    return zones.map(zone => zone === bottom ? Object.assign({}, zone, { y: top, offset: target - top }) : zone)
 }
 
 var channels = ["police", "radio", "npc", "music"]
 var keys = { police: "gameSubPoliceZone", radio: "gameSubRadioZone",
     npc: "gameSubNpcZone", music: "gameSubMusicZone" }
 var defaults = { police: "upperLeft", radio: "bottomCenter", npc: "middleLeft", music: "middleRight" }
-var legacyNpc = { top: "upperCenter", middle: "middleCenter", bottom: "bottomCenter" }
+var legacyNpc = { top: "upperCenter", bottom: "bottomCenter" }
 
 function find(id, areas = zones) {
     return areas.find(zone => zone.id === id)
@@ -55,7 +59,7 @@ function preferred(prefs) {
     const result = {}
     for (const channel of channels) {
         const saved = prefs[keys[channel]]
-        const migrated = channel === "npc" ? find(legacyNpc[prefs.gameSubPosition]) : null
+        const migrated = channel === "npc" && !saved ? find(legacyNpc[prefs.gameSubPosition]) : null
         result[channel] = find(saved) ? saved : migrated?.id ?? defaults[channel]
     }
     return result

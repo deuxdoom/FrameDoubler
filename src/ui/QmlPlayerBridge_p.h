@@ -609,6 +609,8 @@ struct QmlPlayerBridge::Impl {
             return;
         }
         prefs = doc.object().toVariantMap();
+        if (!prefs.contains(QStringLiteral("gameSubMusicDisplay")) && prefs.contains(QStringLiteral("gameSubDisplay")))
+            prefs.insert(QStringLiteral("gameSubMusicDisplay"), prefs.value(QStringLiteral("gameSubDisplay")));
         prefs.remove(QStringLiteral("fdSignalAdviceUndo"));
         if (!prefs.contains(QStringLiteral("gameSpeechPosition")) && prefs.contains(QStringLiteral("gameSubPosition")))
             prefs.insert(QStringLiteral("gameSpeechPosition"), prefs.value(QStringLiteral("gameSubPosition")));

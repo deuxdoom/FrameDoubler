@@ -35,6 +35,7 @@ Item {
         channelZones: root.state.channelZones ?? null
         protectedRegions: root.state.protectedRegions ?? []
         gameSubDisplayMode: Number(root.state.displayMode || 0)
+        musicDisplayMode: Number(root.state.musicDisplayMode ?? gameSubDisplayMode)
         gameSubSize: Number(root.state.size ?? 0)
         gameSubPosition: root.state.position || "belowOfficial"
         bottomInset: Number(root.state.bottomInset || 0)

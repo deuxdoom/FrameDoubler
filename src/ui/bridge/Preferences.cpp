@@ -454,7 +454,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
                                    "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
                                    "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay", "gameSubNpcCompletion",
-                                   "gameSubEnabled", "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc",
+                                   "gameSubEnabled", "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc", "gameSubShowMusic",
                                    "captureSubtitles"};
     QVariant stored;
     const bool christmasChoice = key == u"palette" && seasonalPalette_ == u"xmas";
@@ -476,7 +476,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const auto id = value.toString();
         if (!captionFonts().contains(id)) return false;
         stored = id;
-    } else if (key == u"gameSubDisplay" || key == u"gameSpeechDisplay") {
+    } else if (key == u"gameSubDisplay" || key == u"gameSubMusicDisplay" || key == u"gameSpeechDisplay") {
         const QString mode = value.toString();
         if (mode != u"translated" && mode != u"original" && mode != u"both") return false;
         stored = mode;
@@ -484,7 +484,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                key == u"gameSubNpcZone" || key == u"gameSubMusicZone") {
         const QString zone = value.toString();
         static const QStringList zones{"upperLeft", "upperCenter", "upperRight", "middleLeft",
-                                       "middleCenter", "middleRight", "bottomCenter"};
+                                       "middleRight", "bottomLeft", "bottomCenter", "bottomRight"};
         if (!zones.contains(zone)) return false;
         stored = zone;
     } else if (key == u"gameSubPosition" || key == u"gameSubGroupedPosition" || key == u"gameSpeechPosition") {

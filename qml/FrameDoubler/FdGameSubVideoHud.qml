@@ -22,6 +22,7 @@ Item {
     property string musicPosition: "right"
     property real pixelRatio: Screen.devicePixelRatio
     property int gameSubDisplayMode: 0
+    property int musicDisplayMode: gameSubDisplayMode
     property int gameSubSize: 0
     property string gameSubPosition: "belowOfficial"
     property var layoutData: null
@@ -48,14 +49,14 @@ Item {
         return gameSubCaption.channels && gameSubCaption.channels.length > 0
             ? gameSubCaption.channels : [gameSubCaption]
     }
-    readonly property bool hasSong: !!gameSubMusic && gameSubMusic.visible !== false
+    readonly property bool hasSong: musicEnabled && !!gameSubMusic && gameSubMusic.visible !== false
         && String(gameSubMusic.audioId || "").length > 0
         && (!!gameSubMusic.title || !!gameSubMusic.artist || (gameSubMusic.cues || []).some(c =>
             (Number(gameSubMusic.currentIndex ?? -1) < 0 || Number(c.index) === Number(gameSubMusic.currentIndex))
-            && hasText(c)))
-    function hasText(c) {
-        return (gameSubDisplayMode !== 0 && !!String(c.original || "").trim())
-            || (gameSubDisplayMode !== 1 && !!String(c.translation || "").trim())
+            && hasText(c, musicDisplayMode)))
+    function hasText(c, mode = gameSubDisplayMode) {
+        return (mode !== 0 && !!String(c.original || "").trim())
+            || (mode !== 1 && !!String(c.translation || "").trim())
     }
     function isLyricCaption(c) {
         return c.source === "music" || c.channel === "music"
@@ -99,7 +100,7 @@ Item {
     readonly property var positions: hasZoneLayout ? Zones.allocate(channelZones, {
         police: police.captionVisible || (policeRecentlyActive && (police.hasAnyStatus || !!police.supportNotice)),
         radio: radioCaption !== null,
-        npc: npcCaption !== null, music: musicEnabled && hasSong
+        npc: npcCaption !== null, music: hasSong
     }, protectedRegions, areas) : ({})
     // Keep the last assigned edge while the radio plates retract.
     property string policeZone: ""
@@ -175,7 +176,7 @@ Item {
         zoneRect: root.channelRect("music")
         zoneOffset: root.channelOffset("music")
         position: root.hasZoneLayout ? Zones.alignment(root.positions.music) : root.musicPosition
-        displayMode: root.gameSubDisplayMode
+        displayMode: root.musicDisplayMode
         sizePreset: root.gameSubSize
         bottomInset: root.bottomInset
         topObstacle: police.statusBounds

@@ -344,6 +344,7 @@ Item {
     // Existing 1080p gameplay frames place the minimap between x=32 and x=332.
     readonly property real nativeMinimapWidth: 300
     readonly property int statusHorizontalPadding: 14
+    readonly property int statusVerticalPadding: hasZone ? 5 : 9
     property real statusMinWidth: 260
     property real statusMaxWidth: nativeMinimapWidth
     readonly property real captionMinWidth: Math.min(nativeMinimapWidth,captionWidthLimit)
@@ -1664,7 +1665,7 @@ Item {
                         readonly property int rightPadding: root.statusHorizontalPadding
                         readonly property real targetWidth: root.desiredStatusWidth
                         readonly property real targetHeight: root.hasAnyStatus || statusPresence.shown
-                            ? Math.min(root.statusHeightLimit, Math.ceil(statusContent.implicitHeight+18)) : 0
+                            ? Math.min(root.statusHeightLimit, Math.ceil(statusContent.implicitHeight + 2 * root.statusVerticalPadding)) : 0
                         readonly property real shownWidth: cardW.value
                         readonly property bool widthAnimating: cardW.animating
                         x: (statusWrapper.width - width) * root.stackAnchor
@@ -1683,7 +1684,7 @@ Item {
                             objectName: "policeStatusContent"
                             opacity: root.statusRestingOpacity
                             x: statusCard.leftPadding
-                            y: 9
+                            y: root.statusVerticalPadding
                             readonly property real targetInnerWidth: Math.max(0,statusCard.targetWidth-statusCard.leftPadding-statusCard.rightPadding)
                             width: targetInnerWidth
                             spacing: 0
@@ -1693,7 +1694,7 @@ Item {
                                 id: statusBody
                                 objectName: "policeStatusBody"
                                 width: parent.width
-                                spacing: 7
+                                spacing: root.hasZone ? 4 : 7
 
                                 // --- ROW A: Primary Visual Status (First-Glance #1) ---
                                 RowLayout {
@@ -2654,7 +2655,7 @@ Item {
                     x: (policeStack.width - width) * root.stackAnchor
                     y: root.bottomRight ? 0 : statusSlot.height+majorEventWrapper.height
                     visible: !root.captionOutsideStack
-                    DampedScalar { id: captionGap; target: statusPresence.shown || majorPresence.shown ? 8 : 0 }
+                    DampedScalar { id: captionGap; target: statusPresence.shown || majorPresence.shown ? (root.hasZone ? 5 : 8) : 0 }
                     readonly property real relativeScale: policeStack.scale > 0 ? policeStack.speechScale / policeStack.scale : 1
                     width: captionBoxTop.width * relativeScale
                     height: policeStack.speechHeight * relativeScale
@@ -3109,6 +3110,8 @@ Item {
                 // Left-anchored text block: confirmed prefix never moves horizontally!
                 Column {
                     objectName: "policeCaptionBodyLayer"
+                    // Measure both tickers even while the plate is entering or hidden.
+                    Layout.preferredHeight: primaryTicker.height + (plate.presented.showEnglish ? spacing + sourceTicker.height : 0)
                     opacity: plate.bodyLevel
                     transform: Translate { x: plate.bodyShiftX }
                     Layout.fillWidth: true
@@ -3117,6 +3120,7 @@ Item {
                     spacing: 3
 
                     DispatchTicker {
+                        id: primaryTicker
                         objectName: "policeCaptionPrimaryTicker"
                         textShadow: root.captionShadow
                         layoutSettled: !widthMorph.running && !heightMorph.running
@@ -3136,6 +3140,7 @@ Item {
                         resetKey: plate.presented.key
                     }
                     DispatchTicker {
+                        id: sourceTicker
                         objectName: "policeCaptionSourceTicker"
                         textShadow: root.captionShadow
                         visible: plate.presented.showEnglish && text.length > 0

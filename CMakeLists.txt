@@ -1111,6 +1111,17 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # cannot ship without it. scripts/i18n/ builds it from the source strings.
   qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n"
     FILES i18n/catalog.json OPTIONS ${fd_rcc_compression})
+  set(FRAMEDOUBLER_LYRICS_DB "" CACHE FILEPATH "Optional GameSub music source database for original lyrics")
+  if(FRAMEDOUBLER_LYRICS_DB)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(lyrics_cpp "${CMAKE_CURRENT_BINARY_DIR}/qrc_gamesub_lyrics.cpp")
+    add_custom_command(OUTPUT "${lyrics_cpp}"
+      COMMAND Python3::Interpreter -I -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gamesub/pack_lyrics.py"
+              "${FRAMEDOUBLER_LYRICS_DB}" "$<TARGET_FILE:Qt6::rcc>" "${lyrics_cpp}"
+      DEPENDS scripts/gamesub/pack_lyrics.py "${FRAMEDOUBLER_LYRICS_DB}" Qt6::rcc
+      VERBATIM)
+    target_sources(framedoubler_qml_ui PRIVATE "${lyrics_cpp}")
+  endif()
   qt_add_resources(framedoubler_qml_ui "framedoubler_fonts" PREFIX "/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
     FILES assets/fonts/PretendardVariable.ttf assets/fonts/NanumSquareNeo-Variable.ttf assets/fonts/SUITE-Variable.ttf
     OPTIONS ${fd_rcc_compression})

@@ -4,6 +4,7 @@
 #include "AsrProtocol.h"
 #include "framedoubler/sink/CaptureAudioTap.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QProcess>
@@ -97,6 +98,8 @@ private:
     qint64 lyricExpiryUs_ = 0;
     qint64 nextAudioTraceUs_ = 0;
     int audioResets_ = 0, lateBlocks_ = 0;
+    QString lyricTrack_;
+    QJsonArray originalLyrics_;
     QVariantMap cue_, music_, police_;
 };
 

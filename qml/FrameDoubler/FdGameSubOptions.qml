@@ -20,7 +20,7 @@ VGroup {
         }
     }
     VRow {
-        label: qsTr("자막 표시")
+        label: qsTr("대사 언어")
         helpTopic: "sub-display"
         VSeg {
             options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원문만") },
@@ -45,6 +45,8 @@ VGroup {
         active: !group.grouped
         visible: active
         Layout.fillWidth: true
+        Layout.maximumWidth: 620
+        Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: 8
         Layout.bottomMargin: 10
         sourceComponent: FdGameSubZonePicker {}
@@ -94,6 +96,29 @@ VGroup {
         VSwitch {
             checked: framedoubler.preferences.gameSubNpcCompletion === true
             onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)
+        }
+    }
+    VRow {
+        label: qsTr("노래 가사")
+        helpTopic: "sub-lyrics"
+        Row {
+            spacing: 12
+            VSeg {
+                objectName: "settings-gamesub-music-display"
+                enabled: musicSwitch.checked
+                opacity: enabled ? 1 : .65
+                options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원어(영어)") },
+                    { id: "both", label: qsTr("두 언어") }]
+                current: framedoubler.preferences.gameSubMusicDisplay || "translated"
+                onPicked: id => framedoubler.setPreference("gameSubMusicDisplay", id)
+            }
+            VSwitch {
+                id: musicSwitch
+                objectName: "settings-gamesub-music"
+                anchors.verticalCenter: parent.verticalCenter
+                checked: framedoubler.preferences.gameSubShowMusic !== false
+                onToggled: checked => framedoubler.setPreference("gameSubShowMusic", checked)
+            }
         }
     }
 }

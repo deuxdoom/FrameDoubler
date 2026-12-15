@@ -49,9 +49,9 @@ Item {
     readonly property var lyricCues: hasTrack && music.cues ? music.cues : []
     readonly property var currentCue: lyricCues.find(c => Number(c.index) === currentCueIndex) || null
     readonly property string currentText: currentCue ? primary(currentCue.original,currentCue.translation) : ""
-    // In a gap the worker sends at most two neighbors and no current cue.
+    // Local expiry can precede the worker's two-line gap snapshot.
     readonly property var contextCues: currentCueIndex < 0 && sideLyrics
-        ? lyricCues.filter(c => primary(c.original,c.translation).trim().length > 0) : []
+        ? lyricCues.filter(c => primary(c.original,c.translation).trim().length > 0).slice(-2) : []
     readonly property bool hasContext: contextCues.length > 0
     readonly property int pastContextIndex: {
         const first = contextCues[0]
@@ -395,8 +395,10 @@ Item {
             // Fade a complete row into the edge rather than cutting glyphs.
             const edge = beforeCenter ? sideCenter-sideRadius : viewport.height-sideCenter-sideRadius
             const mask = Math.max(0,Math.min(1,edge/5))
-            if (root.hasContext)
-                return mask*(beforeCenter ? (root.contextCues.length===1 ? .25 : 0) : .45)
+            if (root.hasContext) {
+                const last = root.contextCues[root.contextCues.length - 1]
+                return cueNumber === Number(last.index) ? mask * (beforeCenter ? .25 : .45) : 0
+            }
             // In reading mode the visible bands have a fixed height. The edge
             // mask above already checks whether the neighbor fits beside them.
             const readingActive=root.sideCurrentRow?.readingContinuation

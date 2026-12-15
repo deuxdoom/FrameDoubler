@@ -21,6 +21,8 @@ Item {
     property bool channelHud: gameSub && !grouped
     readonly property bool showPolice: framedoubler.preferences.gameSubShowPolice !== false
     readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
+    readonly property bool showMusic: framedoubler.preferences.gameSubShowMusic !== false
+    readonly property string musicDisplay: framedoubler.preferences.gameSubMusicDisplay || "translated"
     readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
     readonly property var channelZones: channelHud ? Zones.preferred(framedoubler.preferences) : null
     property var speechRegion: null
@@ -45,7 +47,7 @@ Item {
     readonly property real bottomMargin: bottomSpace < 0 && captionPosition === "bottom"
         ? Math.max(height * Zones.bottomInset, margin + height * bottomSpace) : Math.max(margin, height * bottomSpace)
     readonly property var cue: controller ? controller.cue : ({})
-    readonly property var music: gameSub && controller ? controller.music : ({})
+    readonly property var music: gameSub && showMusic && controller ? controller.music : ({})
     readonly property var police: gameSub && controller ? controller.police : ({})
     readonly property var captionLines: {
         const list = cue.channels && cue.channels.length ? cue.channels : [cue]
@@ -78,7 +80,7 @@ Item {
         if (!music.audio_id) return []
         const lines = songTitle || songArtist ? [{ title: songTitle, text: songArtist, muted: true }] : []
         for (const cue of music.cues || []) {
-            const text = format(cue.original, cue.translation)
+            const text = format(cue.original, cue.translation, musicDisplay)
             if (text) lines.push({ text: text, muted: cue.index !== music.current_index })
         }
         return lines
@@ -120,14 +122,14 @@ Item {
     }
     function trackLabel(value) {
         const text = String(value ?? "")
-        if (displayMode === "original" || !PoliceText.hasHan(text)) return text
+        if (musicDisplay === "original" || !PoliceText.hasHan(text)) return text
         return text === "敢愛敢做 (Gan Ai Gan Zuo)" ? "Gan Ai Gan Zuo" : ""
     }
-    function format(original, translation) {
+    function format(original, translation, mode = displayMode) {
         original = original || ""
         translation = translated(translation)
-        if (displayMode === "original") return original
-        if (displayMode === "both") return original && translation && original !== translation ? translation + "\n" + original : translation || original
+        if (mode === "original") return original
+        if (mode === "both") return original && translation && original !== translation ? translation + "\n" + original : translation || original
         return translation
     }
     function label(kind, speaker) {
@@ -180,6 +182,9 @@ Item {
     function invalidate() {
         Qt.callLater(root.renderOverlay)
     }
+    function hudMode(mode) {
+        return mode === "original" ? 1 : mode === "both" ? 2 : 0
+    }
     function renderOverlay() {
         if (!visible || width < 16 || height < 16) {
             framedoubler.clearSubtitleOverlay(gameSub)
@@ -206,7 +211,7 @@ Item {
                     radioEnabled: showRadio, npcEnabled: showNpc, reducedMotion: Theme.reduced, pixelRatio: 1,
                     channelZones: channelZones, protectedRegions: protectedRegions,
                     fontFamily: captionFamily, bottomSpace: bottomSpace,
-                    displayMode: displayMode === "original" ? 1 : displayMode === "both" ? 2 : 0,
+                    displayMode: hudMode(displayMode), musicDisplayMode: hudMode(musicDisplay), musicEnabled: showMusic,
                     size: captionSize, style: captionStyle, backgroundOpacity: backgroundOpacity,
                     position: captionPosition === "top" ? "top" : captionPosition === "middle" ? "middle" : "belowOfficial"
                 })) return
@@ -234,6 +239,7 @@ Item {
     onCaptionFamilyChanged: invalidate()
     onBottomSpaceChanged: invalidate()
     onDisplayModeChanged: invalidate()
+    onMusicDisplayChanged: invalidate()
     onProtectedRegionsChanged: invalidate()
     onCueChanged: if (channelHud) invalidate()
     onMusicChanged: if (channelHud) invalidate()

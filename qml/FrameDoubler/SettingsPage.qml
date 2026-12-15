@@ -222,7 +222,7 @@ VPage {
 
             ColumnLayout {
                 id: body
-                x: 26
+                x: root.section === "gamesub" ? Math.round((settingsBodyScroll.width - width) / 2) : 26
                 y: 22
                 // .setbody section { max-width: 720px }
                 width: Math.min(parent.width - 52, 720)
