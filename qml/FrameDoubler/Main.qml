@@ -266,7 +266,6 @@ Window {
         width: root.subtitleCanvas.width; height: root.subtitleCanvas.height
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.gameSub
-            displayMode: framedoubler.preferences.gameSubDisplay || "translated"
             captionPosition: framedoubler.preferences.gameSubGroupedPosition ?? framedoubler.preferences.gameSubPosition ?? "middle"
             captionLayout: framedoubler.preferences.gameSubLayout || "channels"
             captionStyle: framedoubler.preferences.gameSubStyle ?? "outline"

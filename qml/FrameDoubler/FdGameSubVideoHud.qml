@@ -22,6 +22,11 @@ Item {
     property string musicPosition: "right"
     property real pixelRatio: Screen.devicePixelRatio
     property int gameSubDisplayMode: 0
+    property var dialogueLanguages: ({})
+    function languageMode(source) {
+        const language = dialogueLanguages[source === "podcast" ? "radio" : source]
+        return language === "original" ? 1 : language === "translated" ? 0 : gameSubDisplayMode
+    }
     property int musicDisplayMode: 0
     property int gameSubSize: 0
     property string gameSubPosition: "belowOfficial"
@@ -54,7 +59,7 @@ Item {
         && (!!gameSubMusic.title || !!gameSubMusic.artist || (gameSubMusic.cues || []).some(c =>
             (Number(gameSubMusic.currentIndex ?? -1) < 0 || Number(c.index) === Number(gameSubMusic.currentIndex))
             && hasText(c, musicDisplayMode)))
-    function hasText(c, mode = gameSubDisplayMode) {
+    function hasText(c, mode = languageMode(c.source)) {
         return (mode !== 0 && !!String(c.original || "").trim())
             || (mode !== 1 && !!String(c.translation || "").trim())
     }
@@ -75,22 +80,24 @@ Item {
         if (!captions.length) return null
         const lines = Zones.uniqueCaptions(captions)
         if (lines.length === 1) return lines[0]
+        const mode = languageMode(lines[0].source)
         return {visible: true, source: lines.every(c => c.source === lines[0].source) ? lines[0].source : "",
             speaker: lines.every(c => c.speaker === lines[0].speaker) ? lines[0].speaker : "",
-            original: lines.filter(c => gameSubDisplayMode !== 2 || (String(c.translation || "").trim()
+            original: lines.filter(c => mode !== 2 || (String(c.translation || "").trim()
                 && c.original !== c.translation)).map(c => c.original).filter(Boolean).join("\n"),
-            translation: lines.map(c => gameSubDisplayMode === 2 && !String(c.translation || "").trim()
+            translation: lines.map(c => mode === 2 && !String(c.translation || "").trim()
                 ? c.original : c.translation).filter(Boolean).join("\n")}
     }
     readonly property var policeChannels: !policeEnabled ? [] : channelCaptions.filter(c => c.visible !== false && c.source === "police")
     function policeInput(c) {
-        const primary = gameSubDisplayMode === 1 ? String(c.original || "")
-            : gameSubDisplayMode === 2 && !String(c.translation || "").trim()
+        const mode = languageMode("police")
+        const primary = mode === 1 ? String(c.original || "")
+            : mode === 2 && !String(c.translation || "").trim()
                 ? String(c.original || "") : String(c.translation || "")
         return {visible:primary.trim().length>0,provisional:c.provisional === true,text:primary,
             identity:c.presentationId || c.audioId || "",audioId:c.audioId || "",speakerRole:c.speakerRole || "",
             sourceText:c.original || "",updatedAt:c.updatedAt,
-            showEnglish:gameSubDisplayMode === 2 && !!String(c.original || "").trim()
+            showEnglish:mode === 2 && !!String(c.original || "").trim()
                 && !!String(c.translation || "").trim() && c.original !== c.translation}
     }
     readonly property var policeInputs: !policeEnabled ? [] : policeCaptions !== null ? policeCaptions
@@ -136,7 +143,7 @@ Item {
         anchors.fill: parent
         videoRect: root.videoRect
         caption: root.entertainmentCaption
-        displayMode: root.gameSubDisplayMode
+        displayMode: root.languageMode(caption?.source || "radio")
         sizePreset: root.gameSubSize
         position: root.hasZoneLayout ? "middle" : root.dialoguePosition
         zoneRect: root.channelRect("radio")
@@ -156,7 +163,7 @@ Item {
         anchors.fill: parent
         videoRect: root.videoRect
         caption: root.hasZoneLayout ? root.npcCaption : null
-        displayMode: root.gameSubDisplayMode
+        displayMode: root.languageMode("npc")
         sizePreset: root.gameSubSize
         position: "middle"
         zoneRect: root.channelRect("npc")

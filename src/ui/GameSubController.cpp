@@ -334,32 +334,13 @@ void GameSubController::updateMusic(const QJsonObject& song, qint64 now) {
         return;
     }
     keepMusicAcrossGap_ = false;
-    if (lyricTrack_ != track) {
-        lyricTrack_ = track;
-        QFile file(QStringLiteral(":/gamesub/lyrics/") + track);
-        originalLyrics_ = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).array() : QJsonArray{};
-    }
-    auto snapshot = song;
-    auto cues = song.value("cues").toArray();
-    if (!originalLyrics_.isEmpty()) {
-        for (auto cue : cues) {
-            auto row = cue.toObject();
-            if (!row.value("original").toString().trimmed().isEmpty()) continue;
-            const auto line = originalLyrics_.at(row.value("index").toInt(-1)).toArray();
-            // Never mix lines from a different timeline.
-            if (line.size() != 3 || line.at(0) != row.value("start_seconds") || line.at(1) != row.value("end_seconds"))
-                continue;
-            row.insert(QStringLiteral("original"), line.at(2));
-            cue = row;
-        }
-        snapshot.insert(QStringLiteral("cues"), cues);
-    }
-    music_ = snapshot.toVariantMap();
+    music_ = song.toVariantMap();
+    const auto cues = song.value("cues").toArray();
     lyricExpiryUs_ = 0;
     const int current = song.value("current_index").toInt(-1);
     const double position = song.value("position_seconds").toDouble(-1);
     if (current < 0 || position < 0) return;
-    for (const auto& value : std::as_const(cues)) {
+    for (const auto& value : cues) {
         const auto row = value.toObject();
         if (row.value("index").toInt(-1) != current) continue;
         const double remaining = row.value("end_seconds").toDouble() - position;

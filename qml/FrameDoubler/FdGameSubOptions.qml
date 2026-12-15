@@ -3,6 +3,9 @@ import QtQuick.Layouts
 
 VGroup {
     id: group
+    required property Item dialogParent
+    signal showPackages(bool installed)
+    readonly property var assets: framedoubler.gameSubAssets
     readonly property var captions: framedoubler.gameSub
     readonly property bool grouped: framedoubler.preferences.gameSubLayout === "center"
     VRow {
@@ -17,16 +20,6 @@ VGroup {
             enabled: group.captions.available
             checked: group.captions.enabled
             onToggled: group.captions.enabled = checked
-        }
-    }
-    VRow {
-        label: qsTr("대사 언어")
-        helpTopic: "sub-display"
-        VSeg {
-            options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원문만") },
-                { id: "both", label: qsTr("두 언어") }]
-            current: framedoubler.preferences.gameSubDisplay || "translated"
-            onPicked: id => framedoubler.setPreference("gameSubDisplay", id)
         }
     }
     VRow {
@@ -74,50 +67,72 @@ VGroup {
             onMoved: value => framedoubler.setPreference("gameSubOffset", Math.round(value))
         }
     }
+    VConfirm {
+        id: originalNotice
+        objectName: "gamesub-original-notice"
+        parent: group.dialogParent
+        property string displayKey
+        title: group.assets.hasTranslations ? qsTr("기본 자막 업데이트") : qsTr("GTA 6 자막 자료")
+        text: group.assets.hasTranslations
+            ? qsTr("원어를 표시하려면 기본 자막을 업데이트하세요. 업데이트가 끝나면 이 채널에 원어가 표시됩니다.")
+            : qsTr("원어를 표시하려면 먼저 GTA 6 자막 자료를 설치하세요.")
+        acceptText: group.assets.hasTranslations ? qsTr("업데이트로 이동") : qsTr("설치로 이동")
+        onAccepted: {
+            framedoubler.setPreference(displayKey, "original")
+            group.showPackages(group.assets.hasTranslations)
+        }
+    }
     component ChannelSwitch: VRow {
         id: channel
-        required property string preference
-        VSwitch {
-            checked: framedoubler.preferences[channel.preference] !== false
-            onToggled: checked => framedoubler.setPreference(channel.preference, checked)
+        required property string channelName
+        readonly property string toggleKey: "gameSubShow" + channelName
+        readonly property string displayKey: "gameSub" + channelName + "Display"
+        Row {
+            spacing: 12
+            VSeg {
+                objectName: toggle.objectName + "-display"
+                enabled: toggle.checked
+                opacity: enabled ? 1 : .65
+                options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원어") }]
+                current: group.assets.hasOriginals && framedoubler.preferences[channel.displayKey] === "original"
+                    ? "original" : "translated"
+                onPicked: id => {
+                    if (id === "original" && !group.assets.hasOriginals) {
+                        originalNotice.displayKey = channel.displayKey
+                        originalNotice.open()
+                    } else {
+                        framedoubler.setPreference(channel.displayKey, id)
+                    }
+                }
+            }
+            VSwitch {
+                id: toggle
+                objectName: "settings-gamesub-" + channel.channelName.toLowerCase()
+                anchors.verticalCenter: parent.verticalCenter
+                checked: framedoubler.preferences[channel.toggleKey] !== false
+                onToggled: checked => framedoubler.setPreference(channel.toggleKey, checked)
+            }
         }
     }
     ChannelSwitch {
         label: qsTr("경찰 무전")
         helpTopic: "sub-police"
-        preference: "gameSubShowPolice"
+        channelName: "Police"
     }
     ChannelSwitch {
         label: qsTr("온디맨드(팟캐스트)")
         helpTopic: "sub-radio"
-        preference: "gameSubShowRadio"
+        channelName: "Radio"
     }
-    VRow {
+    ChannelSwitch {
         label: qsTr("노래 가사")
         helpTopic: "sub-lyrics"
-        Row {
-            spacing: 12
-            VSeg {
-                objectName: "settings-gamesub-music-display"
-                enabled: musicSwitch.checked
-                opacity: enabled ? 1 : .65
-                options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원어(영어)") }]
-                current: framedoubler.preferences.gameSubMusicDisplay === "original" ? "original" : "translated"
-                onPicked: id => framedoubler.setPreference("gameSubMusicDisplay", id)
-            }
-            VSwitch {
-                id: musicSwitch
-                objectName: "settings-gamesub-music"
-                anchors.verticalCenter: parent.verticalCenter
-                checked: framedoubler.preferences.gameSubShowMusic !== false
-                onToggled: checked => framedoubler.setPreference("gameSubShowMusic", checked)
-            }
-        }
+        channelName: "Music"
     }
     ChannelSwitch {
         label: qsTr("주변 인물 대사")
         helpTopic: "sub-npc"
-        preference: "gameSubShowNpc"
+        channelName: "Npc"
     }
     VRow {
         label: qsTr("주변 인물 대사 보완")

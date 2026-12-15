@@ -364,6 +364,10 @@ double GameSubAssets::progress() const {
     return installing_ ? double(installer_.received()) / double(installer_.totalBytes()) : 0.0;
 }
 
+bool GameSubAssets::hasOriginals() const {
+    return ready() && revisionNumber(version_) >= revisionNumber(QStringLiteral("2026.12.15.1"));
+}
+
 QString GameSubAssets::availableVersion() const {
     return update_ ? update_->version : QString{};
 }

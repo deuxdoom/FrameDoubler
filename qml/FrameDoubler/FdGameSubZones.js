@@ -48,7 +48,7 @@ function layout(space) {
 var channels = ["police", "radio", "npc", "music"]
 var keys = { police: "gameSubPoliceZone", radio: "gameSubRadioZone",
     npc: "gameSubNpcZone", music: "gameSubMusicZone" }
-var defaults = { police: "upperLeft", radio: "bottomCenter", npc: "middleLeft", music: "middleRight" }
+var defaults = { police: "upperLeft", radio: "bottomCenter", npc: "bottomLeft", music: "middleRight" }
 var legacyNpc = { top: "upperCenter", bottom: "bottomCenter" }
 
 function find(id, areas = zones) {

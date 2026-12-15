@@ -1674,7 +1674,15 @@ VPage {
                         Layout.fillWidth: true
                         spacing: 12
                         VH2 { text: "GTA 6" }
-                        Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdGameSubOptions {} }
+                        Loader {
+                            Layout.fillWidth: true
+                            active: secGameSub.visible
+                            sourceComponent: FdGameSubOptions {
+                                dialogParent: root
+                                onShowPackages: installed => root.reveal("gamesub",
+                                    installed ? "gamesub-base-update" : "gamesub-base-install")
+                            }
+                        }
                         Loader {
                             Layout.fillWidth: true
                             active: secGameSub.visible

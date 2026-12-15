@@ -34,6 +34,7 @@ Item {
         musicPosition: root.state.musicPosition || "right"
         channelZones: root.state.channelZones ?? null
         protectedRegions: root.state.protectedRegions ?? []
+        dialogueLanguages: root.state.dialogueLanguages || ({})
         gameSubDisplayMode: Number(root.state.displayMode || 0)
         musicDisplayMode: root.state.musicDisplayMode === 1 ? 1 : 0
         gameSubSize: Number(root.state.size ?? 0)

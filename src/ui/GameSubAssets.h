@@ -22,6 +22,7 @@ class GameSubAssets final : public QObject {
     Q_PROPERTY(double progress READ progress NOTIFY operationChanged)
     Q_PROPERTY(QString status READ status NOTIFY operationChanged)
     Q_PROPERTY(bool translationBusy READ translationBusy NOTIFY operationChanged)
+    Q_PROPERTY(bool hasOriginals READ hasOriginals NOTIFY packagesChanged)
     Q_PROPERTY(bool hasTranslations READ hasTranslations NOTIFY packagesChanged)
     Q_PROPERTY(QString translationVersion READ translationVersion NOTIFY packagesChanged)
     Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY operationChanged)
@@ -52,6 +53,7 @@ public:
     QString status() const { return status_; }
     QUrl mirrorUrl() const;
 
+    bool hasOriginals() const;
     bool hasTranslations() const { return hasTranslations_; }
     QString translationVersion() const { return ready() ? version_ : QString{}; }
     QString availableVersion() const;

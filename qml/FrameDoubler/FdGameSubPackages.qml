@@ -10,7 +10,7 @@ VGroup {
     readonly property bool inUse: framedoubler.gameSub.enabled
     readonly property bool translationBusy: assets.translationBusy
     readonly property bool migrating: assets.migrationBusy
-    readonly property bool updateAvailable: !!assets.availableVersion && !useDrive
+    readonly property bool updateAvailable: !!assets.availableVersion
     readonly property bool useDrive: framedoubler.preferences.gameSubSource === "drive"
 
     VRow {
@@ -49,6 +49,7 @@ VGroup {
     }
 
     VRow {
+        objectName: "gamesub-base-install"
         label: qsTr("GTA 6 자막 자료")
         helpTopic: "sub-install"
         hint: group.assets.status || (group.assets.checking ? qsTr("다운로드 목록 확인")
@@ -79,24 +80,25 @@ VGroup {
     }
 
     VRow {
+        objectName: "gamesub-base-update"
         visible: group.assets.hasTranslations
         label: "FrameDoubler · " + qsTr("번역 버전")
         helpTopic: "sub-source"
         hintBelow: true
         hintColor: group.updateAvailable ? Theme.accent : Theme.t2
         readonly property string currentVersion: group.assets.translationVersion || qsTr("버전 정보 없음")
-        hint: group.useDrive ? currentVersion + " · " + qsTr("번역 업데이트는 GitHub에서 확인할 수 있습니다.")
-            : group.updateAvailable ? currentVersion + " → " + group.assets.availableVersion
+        hint: group.updateAvailable ? currentVersion + " → " + group.assets.availableVersion
                 + " · " + (group.assets.updateBytes / 1000000).toFixed(1) + " MB"
+            : group.useDrive ? currentVersion + " · " + qsTr("번역 업데이트는 GitHub에서 확인할 수 있습니다.")
             : currentVersion
         VButton {
             objectName: group.translationBusy ? "gamesub-translation-cancel"
                 : group.updateAvailable ? "gamesub-translation-update" : "gamesub-translation-check"
-            visible: !group.useDrive
             enabled: !group.busy || group.translationBusy
-            primary: group.updateAvailable && !group.busy
+            primary: (group.updateAvailable || !group.assets.hasOriginals) && !group.busy
             text: group.translationBusy ? qsTr("取消")
-                : group.updateAvailable ? qsTr("번역 업데이트") : qsTr("업데이트 확인")
+                : group.updateAvailable ? qsTr("번역 업데이트")
+                : !group.assets.hasOriginals ? qsTr("기본 자막 업데이트") : qsTr("업데이트 확인")
             onClicked: {
                 if (group.translationBusy) group.assets.cancel()
                 else if (group.updateAvailable) group.assets.updateTranslations()

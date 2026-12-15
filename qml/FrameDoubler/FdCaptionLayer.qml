@@ -22,7 +22,15 @@ Item {
     readonly property bool showPolice: framedoubler.preferences.gameSubShowPolice !== false
     readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
     readonly property bool showMusic: framedoubler.preferences.gameSubShowMusic !== false
-    readonly property string musicDisplay: framedoubler.preferences.gameSubMusicDisplay === "original" ? "original" : "translated"
+    function channelLanguage(value) {
+        return gameSub && framedoubler.gameSubAssets.hasOriginals && value === "original" ? "original" : "translated"
+    }
+    readonly property string musicDisplay: channelLanguage(framedoubler.preferences.gameSubMusicDisplay)
+    readonly property var dialogueLanguages: ({
+        police: channelLanguage(framedoubler.preferences.gameSubPoliceDisplay),
+        radio: channelLanguage(framedoubler.preferences.gameSubRadioDisplay),
+        npc: channelLanguage(framedoubler.preferences.gameSubNpcDisplay)
+    })
     readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
     readonly property var channelZones: channelHud ? Zones.preferred(framedoubler.preferences) : null
     property var speechRegion: null
@@ -52,7 +60,7 @@ Item {
     readonly property var captionLines: {
         const list = cue.channels && cue.channels.length ? cue.channels : [cue]
         const lines = list.filter(line => (!gameSub || line.visible !== false) && (line.source_kind || line.channel) !== "music" &&
-            (line.source || line.translation || line.source_text || line.translated_text || line.text))
+            (line.source || line.original || line.translation || line.source_text || line.translated_text || line.text))
             .map(line => ({ kind: line.source_kind || line.channel || "",
                  speaker: gameSub ? PoliceText.label(line.speaker) : line.speaker || "",
                  speakerRole: PoliceText.speakerRole(line.speaker_role, line.speaker),
@@ -66,7 +74,7 @@ Item {
                 if (line.kind === "podcast" || line.kind === "radio") return showRadio
                 return showNpc
             })
-            .filter(line => format(line.original, line.translation) !== "")
+            .filter(line => dialogueText(line) !== "")
         return gameSub ? Zones.uniqueCaptions(lines) : lines
     }
     readonly property var broadcastLines: captionLines.filter(line => line.kind === "radio").slice(-1)
@@ -124,6 +132,10 @@ Item {
         const text = String(value ?? "")
         if (musicDisplay === "original" || !PoliceText.hasHan(text)) return text
         return text === "敢愛敢做 (Gan Ai Gan Zuo)" ? "Gan Ai Gan Zuo" : ""
+    }
+    function dialogueText(line) {
+        const key = line.kind === "podcast" ? "radio" : line.kind
+        return format(line.original, line.translation, gameSub ? dialogueLanguages[key] || dialogueLanguages.npc : displayMode)
     }
     function format(original, translation, mode = displayMode) {
         original = original || ""
@@ -211,7 +223,7 @@ Item {
                     radioEnabled: showRadio, npcEnabled: showNpc, reducedMotion: Theme.reduced, pixelRatio: 1,
                     channelZones: channelZones, protectedRegions: protectedRegions,
                     fontFamily: captionFamily, bottomSpace: bottomSpace,
-                    displayMode: hudMode(displayMode), musicDisplayMode: hudMode(musicDisplay), musicEnabled: showMusic,
+                    dialogueLanguages: dialogueLanguages, musicDisplayMode: hudMode(musicDisplay), musicEnabled: showMusic,
                     size: captionSize, style: captionStyle, backgroundOpacity: backgroundOpacity,
                     position: captionPosition === "top" ? "top" : captionPosition === "middle" ? "middle" : "belowOfficial"
                 })) return
@@ -239,6 +251,7 @@ Item {
     onCaptionFamilyChanged: invalidate()
     onBottomSpaceChanged: invalidate()
     onDisplayModeChanged: invalidate()
+    onDialogueLanguagesChanged: if (channelHud) invalidate()
     onMusicDisplayChanged: invalidate()
     onProtectedRegionsChanged: invalidate()
     onCueChanged: if (channelHud) invalidate()
@@ -316,7 +329,7 @@ Item {
 
     function panelLine(line) {
         const speaker = line.kind === "podcast" && line.speaker ? line.speaker : label(line.kind, line.speakerRole)
-        const text = format(line.original, line.translation)
+        const text = dialogueText(line)
         return { text: speaker ? "[" + speaker + "] " + text : text }
     }
 
