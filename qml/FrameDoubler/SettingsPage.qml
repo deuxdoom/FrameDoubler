@@ -1645,18 +1645,14 @@ VPage {
                             }
                         }
                         VRow {
-                            label: qsTr("게임 자막용 하단 여백")
+                            id: bottomPosition
+                            label: qsTr("하단 중앙 자막 위치")
                             helpTopic: "sub-bottom-space"
-                            hint: qsTr("게임 자체 자막 아래로 내리려면 음수로, 위로 올리려면 양수로 설정하세요.")
-                            value: Zones.bottomPercent(framedoubler.preferences) + "%"
-                            VSlider {
-                                objectName: "caption-bottom-space"
-                                from: Zones.minBottomSpace; to: Zones.maxBottomSpace; stepSize: 1
-                                resettable: true
-                                defaultValue: Zones.defaultBottomSpace
+                            hint: qsTr("게임 자체 자막 아래에 두려면 0% 아래로 내리세요.")
+                            FdCaptionHeightSlider {
+                                label: bottomPosition.label
                                 value: Zones.bottomPercent(framedoubler.preferences)
-                                Accessible.name: qsTr("게임 자막용 하단 여백")
-                                onMoved: value => framedoubler.setPreference("captionBottomSpace", Math.round(value))
+                                onMoved: value => framedoubler.setPreference("captionBottomSpace", value)
                             }
                         }
                         VRow {
