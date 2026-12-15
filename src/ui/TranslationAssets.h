@@ -137,7 +137,7 @@ public:
     explicit TranslationAssets(const QString& dataDirectory);
     QString runtimePath() const;
     QString modelPath() const;
-    bool verifyRuntime() const;
+    bool verifyRuntime(bool vulkan) const;
     void refreshInstalled();
     bool installed() const { return vulkanInstalled() || cpuInstalled_; }
     bool vulkanInstalled() const { return downloads.installed(); }

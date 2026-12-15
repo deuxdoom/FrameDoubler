@@ -100,25 +100,50 @@ function distance(a, b) {
 }
 
 function unblocked(zone, protectedRegions) {
-    return !protectedRegions.some(region => zone.x < region.right && zone.x + zone.w > region.left
-        && zone.y < region.bottom && zone.y + zone.h > region.top)
+    return !protectedRegions.some(region => overlap(zone, region) > 0)
+}
+
+function overlap(zone, region) {
+    const left = Math.max(zone.x, region.left), right = Math.min(zone.x + zone.w, region.right)
+    const top = Math.max(zone.y, region.top), bottom = Math.min(zone.y + zone.h, region.bottom)
+    if (right <= left || bottom <= top) return 0
+    if (region.ellipse) {
+        // The corners of an ellipse's bounding box are free.
+        const cx = (region.left + region.right) / 2, cy = (region.top + region.bottom) / 2
+        const dx = Math.max(left - cx, cx - right, 0) / (region.right - cx)
+        const dy = Math.max(top - cy, cy - bottom, 0) / (region.bottom - cy)
+        if (dx * dx + dy * dy >= 1) return 0
+    }
+    return (right - left) * (bottom - top)
 }
 
 function allocate(choices, active, protectedRegions, areas = zones) {
     const result = {}
-    const available = areas.filter(zone => unblocked(zone, protectedRegions))
+    const available = areas.map(zone => {
+        let speech = 0, hud = 0
+        for (const region of protectedRegions) {
+            if (region.speech) speech += overlap(zone, region)
+            else hud += overlap(zone, region)
+        }
+        return { zone, speech, hud }
+    })
     for (const channel of channels) {
         if (!active[channel]) continue
-        const index = available.findIndex(zone => zone.id === choices[channel])
-        if (index >= 0) result[channel] = available.splice(index, 1)[0].id
+        const index = available.findIndex(a => a.zone.id === choices[channel] && !a.speech && !a.hud)
+        if (index >= 0) result[channel] = available.splice(index, 1)[0].zone.id
     }
+    // Prefer empty zones, then protect speech before HUD. Never drop a channel.
     for (const channel of channels) {
         if (!active[channel] || result[channel] || !available.length) continue
         const target = find(choices[channel], areas) ?? find(defaults[channel], areas)
         let best = 0
-        for (let i = 1; i < available.length; ++i)
-            if (distance(available[i], target) < distance(available[best], target)) best = i
-        result[channel] = available.splice(best, 1)[0].id
+        for (let i = 1; i < available.length; ++i) {
+            const a = available[i], b = available[best]
+            const delta = a.speech - b.speech || a.hud - b.hud
+            if (Math.abs(delta) < 1e-9 ? distance(a.zone, target) < distance(b.zone, target) : delta < 0)
+                best = i
+        }
+        result[channel] = available.splice(best, 1)[0].zone.id
     }
     return result
 }

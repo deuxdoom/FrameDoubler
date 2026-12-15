@@ -3,7 +3,9 @@
 
 #include "LiveAsr.h"
 
+#include <QThread>
 #include <QVariantMap>
+#include <atomic>
 
 namespace framedoubler::ui {
 
@@ -37,8 +39,10 @@ signals:
 
 private:
     void tick();
+    void prepareServerThread();
     void startServer();
     void stopServer();
+    void closeServerProcess();
     void updateWorkers();
     void failServer(const QString& message);
     void cancelReply();
@@ -49,14 +53,16 @@ private:
 
     LiveAsr asr_;
     TranslationAssets assets_;
-    QProcess server_;
+    QThread serverThread_;
+    QProcess* server_ = nullptr;
+    std::atomic<quint64> serverGeneration_{0};
+    HANDLE serverJob_ = nullptr;
     QNetworkAccessManager network_;
     QNetworkReply* reply_ = nullptr;
     QTimer timer_;
-    HANDLE job_ = nullptr;
     quint16 port_ = 0;
     QByteArray key_;
-    bool enabled_ = false, capturing_ = false, ready_ = false, downloadTranslation_ = false, serverStopping_ = false;
+    bool enabled_ = false, capturing_ = false, ready_ = false, downloadTranslation_ = false;
     int model_ = asr::Parakeet;
     QString target_, status_, pending_;
     qint64 startupMs_ = 0, pendingAtMs_ = 0, expiresMs_ = 0;

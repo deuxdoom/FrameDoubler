@@ -15,7 +15,8 @@ namespace framedoubler::sink {
 namespace {
 constexpr int outputRate = 48000;
 constexpr int64_t maxBufferUs = 500000;
-constexpr size_t maxPackets = 128;
+constexpr size_t maxPackets = 1024; // Keep 500 ms even at 0.5 ms per callback.
+constexpr int64_t targetBlockUs = 10000;
 constexpr int64_t maxPacketAgeUs = 350000;
 constexpr int64_t clockToleranceUs = 40000;
 constexpr int64_t repeatWindowUs = 2000000;
@@ -28,12 +29,9 @@ struct Packet {
     int64_t firstSampleUs = 0;
     int64_t durationUs = 0;
     bool discontinuity = false;
-};
 
-// Leave time for delivery even when the driver batches half a second of PCM.
-int64_t captureStartUs(const Packet& packet) {
-    return packet.firstSampleUs + std::max<int64_t>(0, packet.durationUs - maxPacketAgeUs);
-}
+    int64_t endUs() const { return firstSampleUs + durationUs; }
+};
 
 std::mutex tapMutex;
 std::vector<CaptureAudioTap*> taps;
@@ -66,7 +64,42 @@ struct CaptureAudioTap::State {
 
     ~State() { swr_free(&resampler); }
 
-    bool reset(const Packet& packet) {
+    std::shared_ptr<Packet> take(int64_t& startUs, bool& dropped) {
+        std::lock_guard lock(tapMutex);
+        if (queued.empty()) return {};
+        dropped = lost;
+        lost = false;
+        const auto batchStartUs = queued.back()->endUs() - queuedUs;
+        auto packet = std::move(queued.front());
+        queued.pop_front();
+
+        // Batch short PCM callbacks before the workers' per-tick message limits.
+        bool copied = false;
+        while (!queued.empty() && packet->durationUs < targetBlockUs) {
+            const auto& next = *queued.front();
+            if (packet->durationUs + next.durationUs > targetBlockUs ||
+                next.session != packet->session || !sameFormat(next.format, packet->format) ||
+                (next.discontinuity && !packet->discontinuity) ||
+                std::abs(next.firstSampleUs - packet->endUs()) > 45000 ||
+                std::abs(next.ptsMs - packet->ptsMs - packet->durationUs / 1000.0) > 45) break;
+            if (!copied) {
+                // Another tap may already be reading the original packet.
+                packet = std::make_shared<Packet>(*packet);
+                packet->bytes.reserve(packet->format.wave.nAvgBytesPerSec / 100);
+                copied = true;
+            }
+            packet->bytes.insert(packet->bytes.end(), next.bytes.begin(), next.bytes.end());
+            packet->durationUs += next.durationUs;
+            packet->firstSampleUs = next.endUs() - packet->durationUs;
+            queued.pop_front();
+        }
+        queuedUs -= packet->durationUs;
+        // A burst may share one arrival time. Only account for PCM actually queued.
+        startUs = std::min(packet->firstSampleUs, batchStartUs);
+        return packet;
+    }
+
+    bool reset(const Packet& packet, int64_t anchorUs) {
         swr_free(&resampler);
         AVChannelLayout layout{};
         if (av_channel_layout_from_mask(&layout, packet.format.layout.mask) < 0) return false;
@@ -82,7 +115,7 @@ struct CaptureAudioTap::State {
         }
         format = packet.format;
         session = packet.session;
-        firstSampleUs = captureStartUs(packet);
+        firstSampleUs = anchorUs;
         outputFrames = 0;
         return true;
     }
@@ -142,39 +175,35 @@ void CaptureAudioTap::clear() {
 bool CaptureAudioTap::next(Block& block) {
     auto& s = *state_;
     for (;;) {
-        std::shared_ptr<Packet> packet;
         bool lost = false;
-        {
-            std::lock_guard lock(tapMutex);
-            if (s.queued.empty()) return false;
-            lost = s.lost;
-            s.lost = false;
-            packet = std::move(s.queued.front());
-            s.queued.pop_front();
-            s.queuedUs -= packet->durationUs;
-        }
+        int64_t startUs = 0;
+        const auto packet = s.take(startUs, lost);
+        if (!packet) return false;
 
         const bool newStream = !s.resampler || lost || packet->session != s.session ||
             !sameFormat(packet->format, s.format);
-        const auto arrivalGap = std::abs(packet->firstSampleUs - s.lastEndUs);
-        const auto arrival = packet->firstSampleUs + packet->durationUs;
+        const auto arrivalGap = std::abs(startUs - s.lastEndUs);
+        const auto arrival = packet->endUs();
+        const auto anchorUs = std::max(startUs, arrival - maxPacketAgeUs);
         const bool hint = packet->discontinuity || (!newStream && std::abs(packet->ptsMs - s.expectedPtsMs) > 45);
         // Some drivers flag every packet despite uninterrupted delivery.
         const bool repeated = s.lastBreakHintUs && arrival - s.lastBreakHintUs < repeatWindowUs;
         if (newStream || arrivalGap > 140000 || (hint && (!repeated || arrivalGap > 45000))) {
             s.resetPending = true;
-            if (!s.reset(*packet)) continue;
+            if (!s.reset(*packet, anchorUs)) continue;
             s.lastBreakHintUs = 0;
         } else {
             // Correct accumulated device drift without restarting the recognition window.
             const auto expected = s.firstSampleUs + s.outputFrames * 1000000 / outputRate;
-            const auto skew = captureStartUs(*packet) - expected;
+            const auto skew = anchorUs - expected;
             const auto excess = skew - std::clamp(skew, -clockToleranceUs, clockToleranceUs);
             const auto step = std::min<int64_t>(10000, packet->durationUs / 2);
-            s.firstSampleUs += std::clamp(excess, -step, step);
+            // Keep a delivery margin when the first burst fills the whole queue.
+            const auto minimum = arrival - (maxBufferUs - clockToleranceUs) - expected;
+            s.firstSampleUs += std::max(minimum, std::clamp(excess, -step, step));
         }
         if (hint) s.lastBreakHintUs = arrival;
-        s.lastEndUs = arrival;
+        s.lastEndUs = startUs + packet->durationUs;
         s.expectedPtsMs = packet->ptsMs + packet->durationUs / 1000.0;
 
         const auto& wave = packet->format.wave;

@@ -38,11 +38,14 @@ Item {
         ? {left: dialoguePanel.x / width, right: (dialoguePanel.x + dialoguePanel.width) / width,
            top: (dialoguePanel.y - 6) / height, bottom: (dialoguePanel.y + dialoguePanel.height + 6) / height} : null
     readonly property var protectedRegions: {
-        const nr = framedoubler.protectionEnabled ? framedoubler.protectionRegions : []
+        // A failed effect can remain selected while capture continues without it.
+        const nrOn = framedoubler.isCapture ? framedoubler.nrActive : framedoubler.nrAnyEnabled
+        const fgOn = framedoubler.isCapture ? framedoubler.fgActive : framedoubler.fgEnabled
+        const nr = nrOn && framedoubler.protectionEnabled ? framedoubler.protectionRegions : []
         const exclusion = framedoubler.exclusionState.enabled ? framedoubler.exclusionState.regions : []
-        const manual = framedoubler.hudProtect === 3 ? framedoubler.manualHudRegions : []
+        const manual = fgOn && framedoubler.hudProtect === 3 ? framedoubler.manualHudRegions : []
         const regions = nr.concat(exclusion, manual || [])
-        if (channelHud && speechRegion) regions.push(speechRegion)
+        if (channelHud && speechRegion) regions.unshift(Object.assign({ speech: true }, speechRegion))
         return regions.filter((region, index) => regions.findIndex(other =>
             other.left === region.left && other.top === region.top
             && other.right === region.right && other.bottom === region.bottom) === index)

@@ -149,10 +149,7 @@ void LiveAsr::setStatus(QString value) {
 }
 
 void LiveAsr::start() {
-    if (!asr::installedRuntime(root_, true)) {
-        fail(QStringLiteral("runtime-verification"));
-        return;
-    }
+    // The isolated recognizer verifies the model and runtime hashes before loading the DLL.
     ready_ = false;
     stopping_ = false;
     lines_.clear();

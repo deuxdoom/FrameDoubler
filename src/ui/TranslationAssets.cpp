@@ -854,7 +854,7 @@ QString TranslationAssets::runtimePath() const {
     return ModelAssets::path(root_, vulkanInstalled() ? translationAssets[0] : legacyCpuRuntime);
 }
 QString TranslationAssets::modelPath() const { return ModelAssets::path(root_, translationAssets[1]); }
-bool TranslationAssets::verifyRuntime() const {
-    return installed() && ModelAssets::verify(root_, vulkanInstalled() ? translationAssets[0] : legacyCpuRuntime, true);
+bool TranslationAssets::verifyRuntime(bool vulkan) const {
+    return ModelAssets::verify(root_, vulkan ? translationAssets[0] : legacyCpuRuntime, true);
 }
 } // namespace framedoubler::ui

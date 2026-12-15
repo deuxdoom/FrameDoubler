@@ -3,6 +3,7 @@
 #include "LocalWorkerJob.h"
 
 #include <QDir>
+#include <QProcess>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -30,27 +31,7 @@ LiveGameCaptions::LiveGameCaptions(const QString& dataDirectory, QObject* parent
     clock_.start();
     timer_.setInterval(150);
     network_.setProxy(QNetworkProxy::NoProxy);
-    server_.setStandardOutputFile(QProcess::nullDevice());
-    server_.setStandardErrorFile(QProcess::nullDevice());
-    server_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
-        args->flags |= CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
-    });
-    connect(&server_, &QProcess::started, this, [this] {
-        job_ = attachLocalWorkerJob(DWORD(server_.processId()));
-        if (job_) return;
-        failServer(tr("로컬 번역을 시작하지 못했습니다."));
-    });
-    const auto startFailed = [this] {
-        if (enabled_) failServer(tr("로컬 번역을 시작하지 못했습니다."));
-    };
-    connect(&server_, &QProcess::errorOccurred, this, [startFailed](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) startFailed();
-    });
-    connect(&server_, &QProcess::finished, this, [this, startFailed] {
-        if (std::exchange(serverStopping_, false)) {
-            if (enabled_ && capturing_) startServer();
-        } else startFailed();
-    });
+    if (installed()) prepareServerThread();
     connect(&timer_, &QTimer::timeout, this, &LiveGameCaptions::tick);
     connect(&asr_, &LiveAsr::changed, this, [this] {
         if (downloadTranslation_ && !asr_.downloading()) {
@@ -77,9 +58,12 @@ LiveGameCaptions::LiveGameCaptions(const QString& dataDirectory, QObject* parent
 }
 
 LiveGameCaptions::~LiveGameCaptions() {
-    server_.disconnect(this);
     stopServer();
-    if (server_.state() != QProcess::NotRunning) server_.waitForFinished(1000);
+    if (server_) {
+        serverThread_.requestInterruption();
+        serverThread_.quit();
+        serverThread_.wait();
+    }
 }
 
 QString LiveGameCaptions::size() const {
@@ -122,7 +106,7 @@ void LiveGameCaptions::setCapture(bool active, bool discontinuity) {
 
 void LiveGameCaptions::updateWorkers() {
     const bool run = capturing_ && enabled_;
-    asr_.setEnabled(run);
+    if (!run) asr_.setEnabled(false);
     if (run && !timer_.isActive()) {
         timer_.start();
         startServer();
@@ -154,25 +138,75 @@ void LiveGameCaptions::cancel() {
     assets_.downloads.cancel();
 }
 
+void LiveGameCaptions::prepareServerThread() {
+    if (server_) return;
+    server_ = new QProcess;
+    server_->setStandardOutputFile(QProcess::nullDevice());
+    server_->setStandardErrorFile(QProcess::nullDevice());
+    server_->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+        args->flags |= CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
+    });
+    server_->moveToThread(&serverThread_);
+    connect(&serverThread_, &QThread::finished, server_, [this] {
+        closeServerProcess();
+        server_->deleteLater();
+    });
+    serverThread_.start();
+}
+
 void LiveGameCaptions::startServer() {
-    if (server_.state() != QProcess::NotRunning) return;
-    QTcpServer listener;
-    if (!assets_.verifyRuntime() || !listener.listen(QHostAddress::LocalHost, 0)) {
+    if (!assets_.installed()) {
         failServer(tr("로컬 번역을 시작하지 못했습니다."));
         return;
     }
-    port_ = listener.serverPort();
-    listener.close();
-    key_ = QUuid::createUuid().toByteArray(QUuid::Id128);
+    prepareServerThread();
+    const auto generation = ++serverGeneration_;
     startupMs_ = clock_.elapsed();
-    const auto program = QDir(assets_.runtimePath()).filePath(QStringLiteral("llama-server.exe"));
-    server_.setWorkingDirectory(assets_.runtimePath());
-    server_.start(program, {QStringLiteral("--model"), assets_.modelPath(), QStringLiteral("--host"), QStringLiteral("127.0.0.1"),
-        QStringLiteral("--port"), QString::number(port_), QStringLiteral("--api-key"), QString::fromLatin1(key_),
+    const auto directory = assets_.runtimePath();
+    const bool vulkan = assets_.vulkanInstalled();
+    const QStringList arguments{QStringLiteral("--model"), assets_.modelPath(), QStringLiteral("--host"), QStringLiteral("127.0.0.1"),
         QStringLiteral("--parallel"), QStringLiteral("1"), QStringLiteral("--threads"), QStringLiteral("2"),
         QStringLiteral("--alias"), QStringLiteral("framedoubler-local"), QStringLiteral("--ctx-size"), QStringLiteral("1024"),
-        QStringLiteral("--n-gpu-layers"), assets_.vulkanInstalled() ? QStringLiteral("99") : QStringLiteral("0"),
-        QStringLiteral("--offline"), QStringLiteral("--no-webui"), QStringLiteral("--log-disable")});
+        QStringLiteral("--n-gpu-layers"), vulkan ? QStringLiteral("99") : QStringLiteral("0"),
+        QStringLiteral("--offline"), QStringLiteral("--no-webui"), QStringLiteral("--log-disable")};
+
+    // Only the worker touches the process and job. Ignore results from a previous capture.
+    QMetaObject::invokeMethod(server_, [this, generation, directory, vulkan, arguments] {
+        const auto failed = [this, generation] {
+            QMetaObject::invokeMethod(this, [this, generation] {
+                if (generation == serverGeneration_) failServer(tr("로컬 번역을 시작하지 못했습니다."));
+            }, Qt::QueuedConnection);
+        };
+        if (generation != serverGeneration_) return;
+        QTcpServer listener;
+        if (server_->state() != QProcess::NotRunning || !assets_.verifyRuntime(vulkan) ||
+            !listener.listen(QHostAddress::LocalHost, 0)) return failed();
+        const auto port = listener.serverPort();
+        listener.close();
+        if (generation != serverGeneration_) return;
+        const auto key = QUuid::createUuid().toByteArray(QUuid::Id128);
+        server_->setWorkingDirectory(directory);
+        server_->start(QDir(directory).filePath(QStringLiteral("llama-server.exe")),
+                       arguments + QStringList{QStringLiteral("--port"), QString::number(port),
+                                               QStringLiteral("--api-key"), QString::fromLatin1(key)});
+        if (!server_->waitForStarted()) return failed();
+        serverJob_ = attachLocalWorkerJob(DWORD(server_->processId()));
+        if (!serverJob_) {
+            server_->kill();
+            return failed();
+        }
+        connect(server_, &QProcess::finished, server_, [this, failed] {
+            if (serverJob_) CloseHandle(std::exchange(serverJob_, nullptr));
+            failed();
+        }, Qt::SingleShotConnection);
+        QMetaObject::invokeMethod(this, [this, generation, port, key] {
+            if (generation != serverGeneration_) return;
+            key_ = key;
+            port_ = port;
+            // Avoid launching both model processes while runtime verification is still running.
+            asr_.setEnabled(true);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 void LiveGameCaptions::stopServer() {
@@ -180,10 +214,15 @@ void LiveGameCaptions::stopServer() {
     port_ = 0;
     key_.clear();
     cancelReply();
-    if (job_) CloseHandle(std::exchange(job_, nullptr));
-    if (server_.state() != QProcess::NotRunning) {
-        serverStopping_ = true;
-        server_.kill();
+    ++serverGeneration_;
+    if (server_) QMetaObject::invokeMethod(server_, [this] { closeServerProcess(); }, Qt::QueuedConnection);
+}
+
+void LiveGameCaptions::closeServerProcess() {
+    if (serverJob_) CloseHandle(std::exchange(serverJob_, nullptr));
+    if (server_->state() != QProcess::NotRunning) {
+        server_->kill();
+        server_->waitForFinished(1000);
     }
 }
 
@@ -213,11 +252,11 @@ void LiveGameCaptions::tick() {
     }
     if (reply_) return;
     if (ready_) { translate(); return; }
-    if (!port_) return;
     if (now - startupMs_ > 45000) {
         failServer(tr("로컬 번역 모델을 불러오는 시간이 너무 오래 걸립니다."));
         return;
     }
+    if (!port_) return;
     QNetworkRequest request(QUrl(QStringLiteral("http://127.0.0.1:%1/health").arg(port_)));
     request.setRawHeader("Authorization", "Bearer " + key_);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
