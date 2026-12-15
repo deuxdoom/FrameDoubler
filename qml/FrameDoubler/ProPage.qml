@@ -1275,7 +1275,9 @@ VPage {
                     TextMetrics { id: fullTitleMetrics; font: latencyTitle.font; text: latencyHeader.fullTitle }
                     TextMetrics { id: shortTitleMetrics; font: latencyTitle.font; text: latencyHeader.shortTitle }
                     // The help mark sits right after the title.
-                    readonly property real room: meter2.width - 28 - latencyTotal.implicitWidth - columnSpacing - 20
+                    // Use the card width so the title never resizes its own row during layout.
+                    readonly property real titleSpace: Math.max(0, meter2.width - 28 - 20)
+                    readonly property real room: titleSpace - latencyTotal.implicitWidth - columnSpacing
                     columns: shortTitleMetrics.advanceWidth <= room ? 2 : 1
                     columnSpacing: 8
                     rowSpacing: 2
@@ -1285,7 +1287,7 @@ VPage {
                         VEyebrow {
                             id: latencyTitle
                             text: fullTitleMetrics.advanceWidth <= latencyHeader.room ? latencyHeader.fullTitle : latencyHeader.shortTitle
-                            Layout.maximumWidth: Math.max(0, parent.width - 20)
+                            Layout.maximumWidth: latencyHeader.columns === 2 ? latencyHeader.room : latencyHeader.titleSpace
                             elide: Text.ElideRight
                         }
                         VHelp { topicId: "latency-parts"; Layout.alignment: Qt.AlignVCenter }
