@@ -22,7 +22,7 @@ Item {
     property string musicPosition: "right"
     property real pixelRatio: Screen.devicePixelRatio
     property int gameSubDisplayMode: 0
-    property int musicDisplayMode: gameSubDisplayMode
+    property int musicDisplayMode: 0
     property int gameSubSize: 0
     property string gameSubPosition: "belowOfficial"
     property var layoutData: null

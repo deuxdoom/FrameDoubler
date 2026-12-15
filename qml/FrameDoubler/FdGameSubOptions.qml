@@ -74,29 +74,23 @@ VGroup {
             onMoved: value => framedoubler.setPreference("gameSubOffset", Math.round(value))
         }
     }
-    Repeater {
-        model: [{ key: "gameSubShowPolice", label: qsTr("경찰 무전"), topic: "sub-police" },
-                { key: "gameSubShowRadio", label: qsTr("라디오와 팟캐스트"), topic: "sub-radio" },
-                { key: "gameSubShowNpc", label: qsTr("주변 인물 대사"), topic: "sub-npc" }]
-        delegate: VRow {
-            required property var modelData
-            id: channel
-            label: modelData.label
-            helpTopic: modelData.topic
-            VSwitch {
-                checked: framedoubler.preferences[channel.modelData.key] !== false
-                onToggled: framedoubler.setPreference(channel.modelData.key, checked)
-            }
+    component ChannelSwitch: VRow {
+        id: channel
+        required property string preference
+        VSwitch {
+            checked: framedoubler.preferences[channel.preference] !== false
+            onToggled: checked => framedoubler.setPreference(channel.preference, checked)
         }
     }
-    VRow {
-        label: qsTr("주변 인물 대사 보완")
-        helpTopic: "sub-completion"
-        hint: qsTr("주변 인물 대사의 인식 방식을 바꿉니다.") + " (Shift+F8)"
-        VSwitch {
-            checked: framedoubler.preferences.gameSubNpcCompletion === true
-            onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)
-        }
+    ChannelSwitch {
+        label: qsTr("경찰 무전")
+        helpTopic: "sub-police"
+        preference: "gameSubShowPolice"
+    }
+    ChannelSwitch {
+        label: qsTr("온디맨드(팟캐스트)")
+        helpTopic: "sub-radio"
+        preference: "gameSubShowRadio"
     }
     VRow {
         label: qsTr("노래 가사")
@@ -107,9 +101,8 @@ VGroup {
                 objectName: "settings-gamesub-music-display"
                 enabled: musicSwitch.checked
                 opacity: enabled ? 1 : .65
-                options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원어(영어)") },
-                    { id: "both", label: qsTr("두 언어") }]
-                current: framedoubler.preferences.gameSubMusicDisplay || "translated"
+                options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원어(영어)") }]
+                current: framedoubler.preferences.gameSubMusicDisplay === "original" ? "original" : "translated"
                 onPicked: id => framedoubler.setPreference("gameSubMusicDisplay", id)
             }
             VSwitch {
@@ -119,6 +112,20 @@ VGroup {
                 checked: framedoubler.preferences.gameSubShowMusic !== false
                 onToggled: checked => framedoubler.setPreference("gameSubShowMusic", checked)
             }
+        }
+    }
+    ChannelSwitch {
+        label: qsTr("주변 인물 대사")
+        helpTopic: "sub-npc"
+        preference: "gameSubShowNpc"
+    }
+    VRow {
+        label: qsTr("주변 인물 대사 보완")
+        helpTopic: "sub-completion"
+        hint: qsTr("주변 인물 대사의 인식 방식을 바꿉니다.") + " (Shift+F8)"
+        VSwitch {
+            checked: framedoubler.preferences.gameSubNpcCompletion === true
+            onToggled: framedoubler.setPreference("gameSubNpcCompletion", checked)
         }
     }
 }

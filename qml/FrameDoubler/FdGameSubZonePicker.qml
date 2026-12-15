@@ -12,8 +12,8 @@ ColumnLayout {
     readonly property var bottomZone: Zones.find("bottomCenter", areas)
     readonly property var currentZones: Zones.preferred(framedoubler.preferences)
     readonly property var channelNames: ({
-        police: qsTr("경찰 무전"), radio: qsTr("라디오와 팟캐스트"),
-        npc: qsTr("주변 인물 대사"), music: qsTr("노래 가사")
+        police: qsTr("경찰 무전"), radio: qsTr("온디맨드(팟캐스트)"),
+        music: qsTr("노래 가사"), npc: qsTr("주변 인물 대사")
     })
     readonly property var zoneNames: ({
         upperLeft: qsTr("왼쪽 상단"), upperCenter: qsTr("화면 상단"), upperRight: qsTr("오른쪽 상단"),
@@ -38,7 +38,7 @@ ColumnLayout {
         Layout.maximumWidth: root.width
         spacing: 6
         Repeater {
-            model: Zones.channels
+            model: Object.keys(root.channelNames)
             delegate: RowLayout {
                 id: channelItem
                 required property string modelData

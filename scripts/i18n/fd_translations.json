@@ -3805,22 +3805,22 @@
     "pl": "Spółdzielony czas uruchomienia subtytulów",
     "ru": "Совместное время запуска субтитров"
   },
-  "라디오와 팟캐스트": {
-    "en": "Radio and podcasts",
-    "ko": "라디오와 팟캐스트",
-    "zh-CN": "广播和播客",
-    "zh-TW": "廣播和播客",
-    "ja": "ラジオとポッドキャスト",
-    "nl": "Radio en podcasts",
-    "de": "Radio und Podcasts",
-    "es": "Radio y podcasts",
-    "fr": "Radio et podcasts",
-    "it": "Radio e podcast",
-    "pt-BR": "Rádio e podcasts",
-    "tr": "Radyo ve podcast",
-    "ar": "الراديو والبودكاست",
-    "pl": "Radio i podcasty",
-    "ru": "Радио и подкасты"
+  "온디맨드(팟캐스트)": {
+    "en": "On demand (podcasts)",
+    "ko": "온디맨드(팟캐스트)",
+    "zh-CN": "点播（播客）",
+    "zh-TW": "隨選（Podcast）",
+    "ja": "オンデマンド（ポッドキャスト）",
+    "nl": "Op aanvraag (podcasts)",
+    "de": "Auf Abruf (Podcasts)",
+    "es": "A la carta (pódcasts)",
+    "fr": "À la demande (podcasts)",
+    "it": "On demand (podcast)",
+    "pt-BR": "Sob demanda (podcasts)",
+    "tr": "İsteğe bağlı (podcast)",
+    "ar": "عند الطلب (بودكاست)",
+    "pl": "Na żądanie (podcasty)",
+    "ru": "По запросу (подкасты)"
   },
   "왼쪽 하단": {
     "ko": "왼쪽 하단",

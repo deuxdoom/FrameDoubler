@@ -22,7 +22,7 @@ Item {
     readonly property bool showPolice: framedoubler.preferences.gameSubShowPolice !== false
     readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
     readonly property bool showMusic: framedoubler.preferences.gameSubShowMusic !== false
-    readonly property string musicDisplay: framedoubler.preferences.gameSubMusicDisplay || "translated"
+    readonly property string musicDisplay: framedoubler.preferences.gameSubMusicDisplay === "original" ? "original" : "translated"
     readonly property bool showNpc: framedoubler.preferences.gameSubShowNpc !== false
     readonly property var channelZones: channelHud ? Zones.preferred(framedoubler.preferences) : null
     property var speechRegion: null

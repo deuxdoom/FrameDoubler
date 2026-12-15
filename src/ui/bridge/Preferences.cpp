@@ -478,7 +478,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         stored = id;
     } else if (key == u"gameSubDisplay" || key == u"gameSubMusicDisplay" || key == u"gameSpeechDisplay") {
         const QString mode = value.toString();
-        if (mode != u"translated" && mode != u"original" && mode != u"both") return false;
+        const bool bilingual = mode == u"both" && key != u"gameSubMusicDisplay";
+        if (mode != u"translated" && mode != u"original" && !bilingual) return false;
         stored = mode;
     } else if (key == u"gameSubPoliceZone" || key == u"gameSubRadioZone" ||
                key == u"gameSubNpcZone" || key == u"gameSubMusicZone") {
