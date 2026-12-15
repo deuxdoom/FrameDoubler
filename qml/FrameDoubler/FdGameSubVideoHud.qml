@@ -30,6 +30,7 @@ Item {
     }
     property int musicDisplayMode: 0
     property int gameSubSize: Sizes.defaultSize
+    property var channelSizes: ({})
     property string gameSubPosition: "belowOfficial"
     property var layoutData: null
     property var policeCaption: null
@@ -145,7 +146,7 @@ Item {
         videoRect: root.videoRect
         caption: root.entertainmentCaption
         displayMode: root.languageMode(caption?.source || "radio")
-        sizePreset: root.gameSubSize
+        sizePreset: root.channelSizes.radio ?? root.gameSubSize
         position: root.hasZoneLayout ? "middle" : root.dialoguePosition
         zoneRect: root.channelRect("radio")
         zoneAlignment: Zones.alignment(root.positions.radio)
@@ -165,7 +166,7 @@ Item {
         videoRect: root.videoRect
         caption: root.hasZoneLayout ? root.npcCaption : null
         displayMode: root.languageMode("npc")
-        sizePreset: root.gameSubSize
+        sizePreset: root.channelSizes.npc ?? root.gameSubSize
         position: "middle"
         zoneRect: root.channelRect("npc")
         zoneAlignment: Zones.alignment(root.positions.npc)
@@ -185,7 +186,7 @@ Item {
         zoneOffset: root.channelOffset("music")
         position: root.hasZoneLayout ? Zones.alignment(root.positions.music) : root.musicPosition
         displayMode: root.musicDisplayMode
-        sizePreset: root.gameSubSize
+        sizePreset: root.channelSizes.music ?? root.gameSubSize
         bottomInset: root.bottomInset
         topObstacle: police.statusBounds
         reducedMotion: root.reducedMotion
@@ -209,7 +210,7 @@ Item {
         zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas)
         zoneAlignment: Zones.alignment(root.policeZone)
         zoneOffset: Zones.bottomOffset(root.policeZone, root.areas) * root.videoRect.height
-        sizePreset: root.gameSubSize
+        sizePreset: root.channelSizes.police ?? root.gameSubSize
         position: root.policePosition
         showSourceText: root.showSourceText
         gameSubActive: radio.captionVisible

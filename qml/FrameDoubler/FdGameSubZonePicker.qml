@@ -82,8 +82,8 @@ ColumnLayout {
                 objectName: "gamesub-zone-" + modelData.id
                 x: Math.round(preview.width * modelData.x)
                 y: Math.round(preview.height * modelData.y)
-                width: Math.round(preview.width * modelData.w)
-                height: Math.round(preview.height * modelData.h)
+                implicitWidth: Math.round(preview.width * modelData.w)
+                implicitHeight: Math.round(preview.height * modelData.h)
                 horizontalPadding: Math.min(20, width * .14)
                 bottomPadding: modelData.id === "bottomCenter" ? Math.max(0, y + height - guide.nativeTop + 1) : 0
                 text: root.zoneNames[modelData.id]

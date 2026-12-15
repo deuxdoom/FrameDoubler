@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "FdCaptionSizes.js" as Sizes
 
 VGroup {
     id: group
@@ -8,6 +9,12 @@ VGroup {
     readonly property var assets: framedoubler.gameSubAssets
     readonly property var captions: framedoubler.gameSub
     readonly property bool grouped: framedoubler.preferences.gameSubLayout === "center"
+    readonly property int commonSize: Sizes.selected(framedoubler.preferences.gameSubSize, Sizes.defaultSize)
+    readonly property var sizeLabels: [qsTr("작게"), qsTr("中"), qsTr("크게"), qsTr("TV 모드")]
+    readonly property var sizeOptions: [
+        { id: String(Sizes.inheritSize), label: qsTr("全局") + " (" + sizeLabels[commonSize] + ")" },
+        ...sizeLabels.map((label, index) => ({ id: String(index), label: label }))
+    ]
     VRow {
         label: qsTr("GTA 6 게임 자막")
         hint: group.captions.status || (group.captions.available
@@ -87,30 +94,59 @@ VGroup {
         required property string channelName
         readonly property string toggleKey: "gameSubShow" + channelName
         readonly property string displayKey: "gameSub" + channelName + "Display"
-        Row {
-            spacing: 12
-            VSeg {
-                objectName: toggle.objectName + "-display"
+        readonly property string sizeKey: "gameSub" + channelName + "Size"
+        Grid {
+            columns: channel.width > 0 && channel.width < sizes.implicitWidth + language.implicitWidth + columnSpacing ? 1 : 2
+            columnSpacing: 16
+            rowSpacing: 6
+            verticalItemAlignment: Grid.AlignVCenter
+            Row {
+                id: sizes
+                spacing: 8
                 enabled: toggle.checked
                 opacity: enabled ? 1 : .65
-                options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원어") }]
-                current: group.assets.hasOriginals && framedoubler.preferences[channel.displayKey] === "original"
-                    ? "original" : "translated"
-                onPicked: id => {
-                    if (id === "original" && !group.assets.hasOriginals) {
-                        originalNotice.displayKey = channel.displayKey
-                        originalNotice.open()
-                    } else {
-                        framedoubler.setPreference(channel.displayKey, id)
-                    }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("자막 크기")
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fsBody
+                    color: Theme.t2
+                }
+                VSelect {
+                    objectName: toggle.objectName + "-size"
+                    title: channel.label + " · " + qsTr("자막 크기")
+                    options: group.sizeOptions
+                    value: options[Sizes.selected(framedoubler.preferences[channel.sizeKey]) + 1].label
+                    implicitWidth: 144
+                    onPicked: id => framedoubler.setPreference(channel.sizeKey, Number(id))
                 }
             }
-            VSwitch {
-                id: toggle
-                objectName: "settings-gamesub-" + channel.channelName.toLowerCase()
-                anchors.verticalCenter: parent.verticalCenter
-                checked: framedoubler.preferences[channel.toggleKey] !== false
-                onToggled: checked => framedoubler.setPreference(channel.toggleKey, checked)
+            Row {
+                id: language
+                spacing: 12
+                VSeg {
+                    objectName: toggle.objectName + "-display"
+                    enabled: toggle.checked
+                    opacity: enabled ? 1 : .65
+                    options: [{ id: "translated", label: qsTr("한국어") }, { id: "original", label: qsTr("원어") }]
+                    current: group.assets.hasOriginals && framedoubler.preferences[channel.displayKey] === "original"
+                        ? "original" : "translated"
+                    onPicked: id => {
+                        if (id === "original" && !group.assets.hasOriginals) {
+                            originalNotice.displayKey = channel.displayKey
+                            originalNotice.open()
+                        } else {
+                            framedoubler.setPreference(channel.displayKey, id)
+                        }
+                    }
+                }
+                VSwitch {
+                    id: toggle
+                    objectName: "settings-gamesub-" + channel.channelName.toLowerCase()
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: framedoubler.preferences[channel.toggleKey] !== false
+                    onToggled: checked => framedoubler.setPreference(channel.toggleKey, checked)
+                }
             }
         }
     }

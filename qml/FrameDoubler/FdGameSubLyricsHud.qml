@@ -101,8 +101,10 @@ Item {
     readonly property bool hasContent: hudScale > 0 && (hasLyrics || metadataVisible)
     readonly property rect lyricsBounds: Qt.rect(canvasLeft+lyricsRect.x*hudScale,canvasTop+lyricsRect.y*hudScale,
                                                lyricsRect.width*hudScale,lyricsRect.height*hudScale)
-    readonly property rect metadataBounds: metadataVisible ? Qt.rect(canvasLeft+metaColumn.x*hudScale,
-        canvasTop+metadataY*hudScale,metaColumn.width*hudScale,metadataHeight*hudScale) : Qt.rect(0,0,0,0)
+    readonly property rect metadataBounds: metadataVisible ? Qt.rect(
+        canvasLeft + (metaColumn.x + metaColumn.width * (1 - metaColumn.scale) * alignmentFactor) * hudScale,
+        canvasTop + metadataY * hudScale, metaColumn.width * metaColumn.scale * hudScale, metadataHeight * hudScale)
+        : Qt.rect(0,0,0,0)
     readonly property rect contrastBounds: contrastGeometry()
     property string loadedAudioId: ""
     property real loadedScrollIndex: -1

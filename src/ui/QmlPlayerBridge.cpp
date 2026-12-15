@@ -121,7 +121,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             return font;
         };
         const auto lineFont=[&](const QVariantMap& line,bool title=false){
-            const int size=line.value("lyricSize",bodySize).toInt();
+            const int size=line.value("pixelSize",bodySize).toInt();
             if(title)return makeFont(std::max(10,qRound(size*.76)),QFont::Medium);
             if(line.value("muted").toBool())return makeFont(std::max(10,qRound(size*.82)),QFont::Medium);
             return makeFont(size,QFont::DemiBold);
@@ -198,7 +198,7 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             const auto title=line.value("title").toString();
             if(!title.isEmpty())drawText(title,lineFont(line,true),0);
             const QColor color=line.value("muted").toBool()?QColor(214,218,228):QColor(Qt::white);
-            drawText(line.value("text").toString(),lineFont(line),line.contains("lyricSize")?0:3,color);
+            drawText(line.value("text").toString(),lineFont(line),line.value("lyric").toBool()?0:3,color);
             y+=4;
         }
         painter.restore();

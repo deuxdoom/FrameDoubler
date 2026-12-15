@@ -4,6 +4,7 @@
 var defaultFont = "suite"
 var dispatchPx = 16
 var defaultSize = 1
+var inheritSize = -1
 
 // Keep Small (0) as the 1080p reference for the channel ratios.
 var presets = [
@@ -23,4 +24,8 @@ function scale(size) {
 
 function lyricPx(size) {
     return Math.round((dispatchPx + preset(0).px) * .5 * scale(size))
+}
+
+function selected(value, fallback = inheritSize) {
+    return Number.isInteger(value) && value >= 0 && value < presets.length ? value : fallback
 }

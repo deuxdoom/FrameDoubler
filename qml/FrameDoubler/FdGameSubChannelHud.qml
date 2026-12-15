@@ -39,6 +39,7 @@ Item {
         gameSubDisplayMode: Number(root.state.displayMode || 0)
         musicDisplayMode: root.state.musicDisplayMode === 1 ? 1 : 0
         gameSubSize: Number(root.state.size ?? Sizes.defaultSize)
+        channelSizes: root.state.channelSizes || ({})
         gameSubPosition: root.state.position || "belowOfficial"
         bottomInset: Number(root.state.bottomInset || 0)
         reducedMotion: root.state.reducedMotion === true
