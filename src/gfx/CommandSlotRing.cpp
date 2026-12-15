@@ -147,6 +147,11 @@ ID3D12GraphicsCommandList* CommandSlotRing::acquire(uint32_t slot, Status& statu
         return nullptr;
     }
     Slot& target = slots_[slot];
+    if (!target.list || target.recording) {
+        status = Status::DeviceFailure;
+        framedoubler::log::error("gfx", std::format("slot-ring: unavailable list slot={}", slot));
+        return nullptr;
+    }
     const uint64_t completed = fence_->GetCompletedValue();
     if(completed==UINT64_MAX){status=Status::DeviceFailure;framedoubler::log::error("gfx",std::format("slot-ring: removed-device fence sentinel slot={} removedReason=0x{:X}",slot,unsigned(device_->GetDeviceRemovedReason())));return nullptr;}
     if (target.fenceValue != 0) {
@@ -205,13 +210,21 @@ bool CommandSlotRing::submitAndSignal(uint32_t slot)
     }
     Slot& target = slots_[slot];
 
+    if (!target.recording || !target.list) {
+        framedoubler::log::error("gfx", std::format("slot-ring: no recording to submit slot={}", slot));
+        return false;
+    }
     if(target.timing){
         target.list->EndQuery(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2+1);
         target.list->ResolveQueryData(timestampHeap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,slot*2,2,timingReadback_.Get(),slot*2*sizeof(uint64_t));
         target.timed=true;
     }
-    const HRESULT closeResult = target.list->Close();target.recording=false;
+    const HRESULT closeResult = target.list->Close();
+    target.recording = false;
     if (FAILED(closeResult)) {
+        target.list.Reset();
+        target.timed = target.timing = false;
+        target.label.clear();
         framedoubler::log::error("gfx", std::format("slot-ring: close slot={} failed hr={}", slot, framedoubler::hresultString(closeResult)));
         return false;
     }
@@ -244,9 +257,34 @@ uint32_t CommandSlotRing::inFlightCount() const
     return count;
 }
 
-bool CommandSlotRing::discardRecording(){
-    bool ok=true;for(uint32_t i=0;i<slots_.size();++i){auto& s=slots_[i];if(s.recording){const HRESULT hr=s.list->Close();s.recording=false;s.timed=false;s.label.clear();framedoubler::log::info("gfx",std::format("discard unsubmitted command list slot={} hr=0x{:X}",i,unsigned(hr)));if(FAILED(hr)){s.list.Reset();const HRESULT created=device_->CreateCommandList(0,queue_->GetDesc().Type,s.allocator.Get(),nullptr,IID_PPV_ARGS(&s.list));if(FAILED(created)||FAILED(s.list->Close()))ok=false;}}}return ok;
+bool CommandSlotRing::discardRecording()
+{
+    bool ok = true;
+    for (uint32_t i = 0; i < slots_.size(); ++i) {
+        auto& slot = slots_[i];
+        if (slot.recording) {
+            const HRESULT hr = slot.list ? slot.list->Close() : E_POINTER;
+            slot.recording = slot.timed = slot.timing = false;
+            slot.label.clear();
+            framedoubler::log::info("gfx", std::format("discard unsubmitted command list slot={} hr=0x{:X}", i, unsigned(hr)));
+            if (FAILED(hr)) slot.list.Reset();
+        }
+        // A failed Close makes the list unusable even after Reset.
+        if (slot.list) continue;
+        ComPtr<ID3D12GraphicsCommandList> replacement;
+        HRESULT hr = device_->CreateCommandList(0, queue_->GetDesc().Type, slot.allocator.Get(), nullptr,
+                                                 IID_PPV_ARGS(&replacement));
+        if (SUCCEEDED(hr)) hr = replacement->Close();
+        if (FAILED(hr)) {
+            framedoubler::log::error("gfx", std::format("slot-ring: recreate slot={} failed hr={}", i, framedoubler::hresultString(hr)));
+            ok = false;
+        } else {
+            slot.list = std::move(replacement);
+        }
+    }
+    return ok;
 }
+
 bool CommandSlotRing::drainQueue()
 {
     // s10: waitIdle() only waits for ALREADY-signaled values. The last

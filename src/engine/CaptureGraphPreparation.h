@@ -28,6 +28,7 @@ public:
     struct Result {
         ~Result();
         bool ready=false;
+        bool warmupFailed=false;
         bool retiringPreview=false;
         bool vfgMediumFault=false;
         int maxGeneratedFrames=0;

@@ -67,6 +67,24 @@ static_assert(diagnostics::kTimedNrLayers==engine::kMaxNrInstances&&diagnostics:
 
 namespace {
 
+// R32_FLOAT depth and R16G16_FLOAT motion both use four bytes per pixel.
+constexpr UINT guidancePitch(UINT width) {
+    constexpr UINT mask = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1;
+    return (width * 4u + mask) & ~mask;
+}
+
+uint8_t* mapUpload(ID3D12Resource* buffer, const char* name) {
+    const D3D12_RANGE noRead{0,0};
+    void* data = nullptr;
+    const HRESULT hr = buffer->Map(0, &noRead, &data);
+    if (FAILED(hr) || !data) {
+        if (SUCCEEDED(hr)) buffer->Unmap(0, &noRead);
+        log::error("graph", std::format("{} upload Map failed bytes={} hr=0x{:08X}", name, buffer->GetDesc().Width, unsigned(hr)));
+        return nullptr;
+    }
+    return static_cast<uint8_t*>(data);
+}
+
 constexpr int64_t usPerSecond = 1000000;
 float uintBits(uint32_t v) { return std::bit_cast<float>(v); }
 // RTX Video SR passes. The final pass (SR input -> SR output) takes the second
@@ -905,7 +923,10 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     // layer adds two history/guide pairs on top. The stack is bounded (16 nodes),
     // so a deep chain can genuinely exhaust a small adapter; the estimate has to
     // count the layers or the check would pass and allocation would fail later.
-    uint64_t nrTextureBytes=0;
+    const auto nrGuidance=desc_.nrGuidanceExtent();
+    // The work-size allowance already includes both textures.
+    const uint64_t extraGuidanceBytes=(uint64_t(nrGuidance.width)*nrGuidance.height-uint64_t(workW_)*workH_)*8u;
+    uint64_t nrTextureBytes=extraGuidanceBytes;
     for(const auto extent:desc_.nrLayersExtent)
         nrTextureBytes+=uint64_t(extent.width)*extent.height*(extent.width==nrW_&&extent.height==nrH_?32u:36u);
     uint64_t fullLayerBytes=0,temporalBytes=0;
@@ -1029,14 +1050,12 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     chromaPitch_ = lumaPitch_;
     lumaSize_ = lumaPitch_ * srcH_;
     chromaSize_ = chromaPitch_ * desc_.chromaHeight(srcH_);
-    dPitch_ = (static_cast<size_t>(workW_) * 4 + 255) & ~size_t(255);
-    const size_t dSize = dPitch_ * workH_;
     nv12Buf_.resize(lumaSize_ + chromaSize_);
 
     startEarlyNgxCore();
     if(!gpuTimer_.initialize(context_.device(),ring_->queue()))framedoubler::log::warn("gpu-timestamp","GPU timing unavailable");
     if (!initHudProtect()) return false;
-    if (!createResources()) return false;
+    if (!createResources(nrGuidance)) return false;
     if (!initZeroAndDepthTextures()) return false;
     if (!initNvof()) { failedBackend_=engine::FailedBackend::OpticalFlow; return false; }
     if (!initSpatialSr()) return false;
@@ -1070,11 +1089,12 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     return true;
 }
 
-bool EnhanceGraph::createResources()
+bool EnhanceGraph::createResources(Extent nrGuidance)
 {
     fgDisableInit_=makeUploadBuffer(context_.device(),4);
     if(!fgDisableInit_)return false;
-    void* initial=nullptr;if(FAILED(fgDisableInit_->Map(0,nullptr,&initial)))return false;
+    void* initial=mapUpload(fgDisableInit_.Get(),"FG status");
+    if(!initial)return false;
     *static_cast<uint32_t*>(initial)=1;fgDisableInit_->Unmap(0,nullptr);
     for(unsigned i=0;i<kGeneratedPoolSlots;++i){
         D3D12_RESOURCE_DESC bd{};bd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;bd.Width=4;bd.Height=1;bd.DepthOrArraySize=1;bd.MipLevels=1;bd.SampleDesc.Count=1;bd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;bd.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
@@ -1094,9 +1114,10 @@ bool EnhanceGraph::createResources()
     upLuma_[1] = makeUploadBuffer(context_.device(), lumaSize_);
     upChroma_[0] = makeUploadBuffer(context_.device(), chromaSize_);
     upChroma_[1] = makeUploadBuffer(context_.device(), chromaSize_);
-    upDepth_ = makeUploadBuffer(context_.device(), dPitch_ * workH_);
-    upZeroDepth_ = makeUploadBuffer(context_.device(), dPitch_ * workH_);
-    upZeroMotion_ = makeUploadBuffer(context_.device(), dPitch_ * workH_);
+    const size_t guidanceBytes = size_t(guidancePitch(nrGuidance.width)) * nrGuidance.height;
+    upDepth_ = makeUploadBuffer(context_.device(), size_t(guidancePitch(workW_)) * workH_);
+    upZeroDepth_ = makeUploadBuffer(context_.device(), guidanceBytes);
+    upZeroMotion_ = makeUploadBuffer(context_.device(), guidanceBytes);
     lumaTex_ = makeTexture(context_.device(), srcW_, srcH_, desc_.wideYuvInput()?DXGI_FORMAT_R16_UNORM:DXGI_FORMAT_R8_UNORM, true);
     chromaTex_ = makeTexture(context_.device(), (srcW_+1) / 2, desc_.chromaHeight(srcH_), desc_.wideYuvInput()?DXGI_FORMAT_R16G16_UNORM:DXGI_FORMAT_R8G8_UNORM, true);
     if(desc_.rgbInput||desc_.yuy2Input||desc_.packedInput){
@@ -1107,7 +1128,9 @@ bool EnhanceGraph::createResources()
         rgbTex_=makeTexture(context_.device(),packedWidth,srcH_,DXGI_FORMAT_R8G8B8A8_UNORM,false);
         if(!rgbTex_)return false;
         for(unsigned i=0;i<2;++i){upRgb_[i]=makeUploadBuffer(context_.device(),rgbPitch_*srcH_);
-            if(!upRgb_[i]||FAILED(upRgb_[i]->Map(0,nullptr,reinterpret_cast<void**>(&mappedRgb_[i]))))return false;
+            if(!upRgb_[i])return false;
+            mappedRgb_[i]=mapUpload(upRgb_[i].Get(),"packed capture");
+            if(!mappedRgb_[i])return false;
         }
     }
     srcRgba_ = makeTexture(context_.device(), srcW_, srcH_, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
@@ -1142,9 +1165,9 @@ bool EnhanceGraph::createResources()
         srDepth_=makeTexture(context_.device(),srAuxW_,srAuxH_,DXGI_FORMAT_R32_FLOAT,false);
         srZeroMotion_=makeTexture(context_.device(),srAuxW_,srAuxH_,DXGI_FORMAT_R16G16_FLOAT,false);
         if(!srDepth_||!srZeroMotion_)return false;
-        srDepthPitch_=(size_t(srAuxW_)*sizeof(float)+255)&~size_t(255);
-        upSrDepth_=makeUploadBuffer(context_.device(),srDepthPitch_*srAuxH_);
-        upSrZeroMotion_=makeUploadBuffer(context_.device(),srDepthPitch_*srAuxH_);
+        const size_t bytes=size_t(guidancePitch(srAuxW_))*srAuxH_;
+        upSrDepth_=makeUploadBuffer(context_.device(),bytes);
+        upSrZeroMotion_=makeUploadBuffer(context_.device(),bytes);
         if(!upSrDepth_||!upSrZeroMotion_)return false;
     }
     const bool directBase=!srEnabled_&&srcW_==workW_&&srcH_==workH_&&!desc_.splitNrAcrossSr()&&!desc_.sourcePostActive();
@@ -1245,8 +1268,8 @@ bool EnhanceGraph::createResources()
         genFrame_[i]=makeTexture(context_.device(),used?workW_:1,used?workH_:1,outputFormat(),true);
         if(!genFrame_[i])return false;
     }
-    nrZeroMotion_ = makeTexture(context_.device(), workW_, workH_, DXGI_FORMAT_R16G16_FLOAT, false);
-    nrZeroDepth_ = makeTexture(context_.device(), workW_, workH_, DXGI_FORMAT_R32_FLOAT, false);
+    nrZeroMotion_ = makeTexture(context_.device(), nrGuidance.width, nrGuidance.height, DXGI_FORMAT_R16G16_FLOAT, false);
+    nrZeroDepth_ = makeTexture(context_.device(), nrGuidance.width, nrGuidance.height, DXGI_FORMAT_R32_FLOAT, false);
     // Test-only grid override for flow-quality experiments (1/2/4 per the caps list).
     nvofGrid_=4;if(wchar_t grid[4]{};GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_NVOF_GRID",grid,4)){const unsigned g=unsigned(_wtoi(grid));if(g==1||g==2||g==4)nvofGrid_=g;}
     rawW_ = (nvofW_ + nvofGrid_ - 1) / nvofGrid_;
@@ -1279,16 +1302,11 @@ bool EnhanceGraph::createResources()
     }
 
     // Persistent mapping of the NV12 upload ring (before any views).
-    bool uploadsMapped = true;
     for (int i = 0; i < 2; ++i) {
-        if (FAILED(upLuma_[i]->Map(0, nullptr, reinterpret_cast<void**>(&mappedLuma_[i]))) ||
-            FAILED(upChroma_[i]->Map(0, nullptr, reinterpret_cast<void**>(&mappedChroma_[i])))) {
-            uploadsMapped = false;
-        }
-    }
-    if (!uploadsMapped) {
-        framedoubler::log::error("graph", "NV12 upload persistent map failed");
-        return false;
+        mappedLuma_[i]=mapUpload(upLuma_[i].Get(),"capture luma");
+        if(!mappedLuma_[i])return false;
+        mappedChroma_[i]=mapUpload(upChroma_[i].Get(),"capture chroma");
+        if(!mappedChroma_[i])return false;
     }
     framedoubler::log::info("graph", "NV12 upload ring persistently mapped (2 buffer sets)");
     return true;
@@ -1321,114 +1339,71 @@ bool EnhanceGraph::ensureComparisonReferences()
 
 bool EnhanceGraph::initZeroAndDepthTextures()
 {
-    // Depth constants uploaded once (copies are safe before views exist).
-    uint8_t* d = nullptr; uint8_t* zd = nullptr; uint8_t* zm = nullptr;
-    uint8_t* fd = nullptr;
-    upDepth_->Map(0, nullptr, reinterpret_cast<void**>(&d));
-    upZeroDepth_->Map(0, nullptr, reinterpret_cast<void**>(&zd));
-    upZeroMotion_->Map(0, nullptr, reinterpret_cast<void**>(&zm));
-    if(upSrDepth_!=nullptr)upSrDepth_->Map(0,nullptr,reinterpret_cast<void**>(&fd));
-    for (uint32_t y = 0; y < workH_; ++y) {
-        float* dRow = reinterpret_cast<float*>(d + y * dPitch_);
-        float* zdRow = reinterpret_cast<float*>(zd + y * dPitch_);
-        uint16_t* zmRow = reinterpret_cast<uint16_t*>(zm + y * dPitch_);
-        for (uint32_t x = 0; x < workW_; ++x) {
-            dRow[x] = 0.9f;  // explicit constant far depth (video content)
-            zdRow[x] = 0.5f; // NR zero-depth explicit fallback
-            zmRow[x * 2] = 0; zmRow[x * 2 + 1] = 0;
+    struct Copy {
+        ID3D12Resource* texture;
+        ComPtr<ID3D12Resource> upload;
+        D3D12_SUBRESOURCE_FOOTPRINT footprint;
+    };
+    std::vector<Copy> copies;
+    // Finish every fallible upload before opening the command list.
+    const auto prepare = [&](ID3D12Resource* texture, const ComPtr<ID3D12Resource>& upload,
+                             const char* name, float depth = 0.0f) {
+        const auto desc = texture->GetDesc();
+        const UINT width = static_cast<UINT>(desc.Width);
+        const UINT pitch = guidancePitch(width);
+        const size_t bytes = size_t(pitch) * desc.Height;
+        if (!upload || upload->GetDesc().Width < bytes) {
+            log::error("graph",std::format("{} upload buffer unavailable, required={} bytes",name,bytes));
+            return false;
         }
-    }
-    upDepth_->Unmap(0, nullptr);
-    upZeroDepth_->Unmap(0, nullptr);
-    upZeroMotion_->Unmap(0, nullptr);
-    if(upSrDepth_!=nullptr){
-        for(uint32_t y=0;y<srAuxH_;++y){
-            float* row=reinterpret_cast<float*>(fd+size_t(y)*srDepthPitch_);
-            for(uint32_t x=0;x<srAuxW_;++x)row[x]=0.9f;
-        }
-        upSrDepth_->Unmap(0,nullptr);
+        auto* data = mapUpload(upload.Get(), name);
+        if (!data) return false;
+        if (desc.Format == DXGI_FORMAT_R32_FLOAT)
+            std::fill_n(reinterpret_cast<float*>(data), bytes / sizeof(float), depth);
+        else
+            std::memset(data, 0, bytes);
+        upload->Unmap(0, nullptr);
+        copies.push_back({texture, upload, {desc.Format, width, desc.Height, 1, pitch}});
+        return true;
+    };
+    if (!prepare(depthTex_.Get(), upDepth_, "FG depth", 0.9f) ||
+        !prepare(nrZeroDepth_.Get(), upZeroDepth_, "NR depth", 0.5f) ||
+        !prepare(nrZeroMotion_.Get(), upZeroMotion_, "NR motion")) return false;
+    if (srDepth_ && (!prepare(srDepth_.Get(), upSrDepth_, "SR depth", 0.9f) ||
+                     !prepare(srZeroMotion_.Get(), upSrZeroMotion_, "SR motion"))) return false;
+    for (const auto& instance : dlaa_) {
+        if (!instance.width || instance.copy) continue;
+        const size_t bytes = size_t(guidancePitch(instance.width)) * instance.height;
+        if (!prepare(instance.zeroMotion.Get(), makeUploadBuffer(context_.device(), bytes), "DLAA motion") ||
+            !prepare(instance.depth.Get(), makeUploadBuffer(context_.device(), bytes), "DLAA depth", 0.9f)) return false;
+        log::info("anti-alias",std::format("DLAA guidance initialized extent={}x{} depth=0.9 motion=0",instance.width,instance.height));
     }
 
     Status st = Status::Ok;
     ID3D12GraphicsCommandList* list = ring_->acquire(0, st);
-    if (list == nullptr) return false;
-    auto uploadTex = [&](ID3D12Resource* tex, const ComPtr<ID3D12Resource>& up, DXGI_FORMAT fmt,uint32_t width=0,uint32_t height=0,size_t pitch=0) {
-        D3D12_RESOURCE_BARRIER b{};
-        b.Transition.pResource = tex;
-        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
-        b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        list->ResourceBarrier(1, &b);
+    if (!list) return false;
+    for (const auto& copy : copies) {
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Transition.pResource = copy.texture;
+        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        list->ResourceBarrier(1, &barrier);
         D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
-        dst.pResource = tex;
+        dst.pResource = copy.texture;
         dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        src.pResource = up.Get();
+        src.pResource = copy.upload.Get();
         src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        src.PlacedFootprint.Footprint.Format = fmt;
-        src.PlacedFootprint.Footprint.Width = width?width:workW_;
-        src.PlacedFootprint.Footprint.Height = height?height:workH_;
-        src.PlacedFootprint.Footprint.Depth = 1;
-        src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(pitch?pitch:dPitch_);
+        src.PlacedFootprint.Footprint = copy.footprint;
         list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-        D3D12_RESOURCE_BARRIER back{};
-        back.Transition.pResource = tex;
-        back.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-        back.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
-        back.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        list->ResourceBarrier(1, &back);
-    };
-    uploadTex(depthTex_.Get(), upDepth_, DXGI_FORMAT_R32_FLOAT);
-    uploadTex(nrZeroDepth_.Get(), upZeroDepth_, DXGI_FORMAT_R32_FLOAT);
-    uploadTex(nrZeroMotion_.Get(), upZeroMotion_, DXGI_FORMAT_R16G16_FLOAT);
-    // These are separate native-size resources, not aliases of NR guidance.
-    // Keep uploads alive through the existing one-time initialization fence.
-    std::vector<ComPtr<ID3D12Resource>> dlaaUploads;
-    for(const auto& instance:dlaa_){
-        if(!instance.width||instance.copy)continue;
-        const size_t pitch=(size_t(instance.width)*4+255)&~size_t(255);
-        for(bool depth:{false,true}){
-            auto upload=makeUploadBuffer(context_.device(),pitch*instance.height);
-            void* bytes=nullptr;
-            if(!upload||FAILED(upload->Map(0,nullptr,&bytes))||!bytes)return false;
-            std::memset(bytes,0,pitch*instance.height);
-            if(depth)for(uint32_t y=0;y<instance.height;++y){
-                auto* row=reinterpret_cast<float*>(static_cast<uint8_t*>(bytes)+y*pitch);
-                std::fill_n(row,instance.width,0.9f);
-            }
-            upload->Unmap(0,nullptr);
-            uploadTex(depth?instance.depth.Get():instance.zeroMotion.Get(),upload,
-                depth?DXGI_FORMAT_R32_FLOAT:DXGI_FORMAT_R16G16_FLOAT,instance.width,instance.height,pitch);
-            dlaaUploads.push_back(std::move(upload));
-        }
-        framedoubler::log::info("anti-alias",std::format("DLAA guidance initialized extent={}x{} depth=0.9 motion=0",instance.width,instance.height));
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
     }
-    if(srZeroMotion_){void* data=nullptr;D3D12_RANGE read{0,0};if(FAILED(upSrZeroMotion_->Map(0,&read,&data))||!data)return false;std::memset(data,0,srDepthPitch_*srAuxH_);upSrZeroMotion_->Unmap(0,nullptr);uploadTex(srZeroMotion_.Get(),upSrZeroMotion_,DXGI_FORMAT_R16G16_FLOAT,srAuxW_,srAuxH_,srDepthPitch_);}
-    if(srDepth_!=nullptr&&upSrDepth_!=nullptr){
-        D3D12_RESOURCE_BARRIER b{};
-        b.Transition.pResource=srDepth_.Get();
-        b.Transition.StateBefore=D3D12_RESOURCE_STATE_COMMON;
-        b.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
-        b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        list->ResourceBarrier(1,&b);
-        D3D12_TEXTURE_COPY_LOCATION dst{},src{};
-        dst.pResource=srDepth_.Get();
-        dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        src.pResource=upSrDepth_.Get();
-        src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        src.PlacedFootprint.Footprint.Format=DXGI_FORMAT_R32_FLOAT;
-        src.PlacedFootprint.Footprint.Width=srAuxW_;
-        src.PlacedFootprint.Footprint.Height=srAuxH_;
-        src.PlacedFootprint.Footprint.Depth=1;
-        src.PlacedFootprint.Footprint.RowPitch=static_cast<UINT>(srDepthPitch_);
-        list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
-        b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
-        b.Transition.StateAfter=D3D12_RESOURCE_STATE_COMMON;
-        list->ResourceBarrier(1,&b);
+    if (!ring_->submitAndSignal(0) || !ring_->waitIdle()) {
+        // A failed signal can follow submission. Retain DLAA uploads until retirement.
+        (void)ring_->drainForRelease();
+        return false;
     }
-    // Keep recording/fence ownership in the ring. Closing this list directly
-    // left slot 0 marked recording, so graph rebuild/shutdown closed it again.
-    // This is the existing one-time initialization wait, never a per-pass wait.
-    if(!ring_->submitAndSignal(0)||!ring_->waitIdle())return false;
     framedoubler::log::info("graph", "depth/zero guidance textures initialized");
     return true;
 }
@@ -5067,10 +5042,13 @@ void EnhanceGraph::shutdown()
     upZeroMotion_.Reset();
     upZeroDepth_.Reset();
     upDepth_.Reset();
-    upChroma_[0].Reset();
-    upChroma_[1].Reset();
-    upLuma_[0].Reset();
-    upLuma_[1].Reset();
+    for(unsigned i=0;i<2;++i){
+        if(upChroma_[i]&&mappedChroma_[i])upChroma_[i]->Unmap(0,nullptr);
+        if(upLuma_[i]&&mappedLuma_[i])upLuma_[i]->Unmap(0,nullptr);
+        mappedChroma_[i]=mappedLuma_[i]=nullptr;
+        upChroma_[i].Reset();
+        upLuma_[i].Reset();
+    }
     nvofOutFence_.Reset();
     nvof_.reset();
     fgBackend_.reset();

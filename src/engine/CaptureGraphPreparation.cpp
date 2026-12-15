@@ -77,6 +77,7 @@ bool CaptureGraphPreparation::start(gfx::D3D12DeviceContext& ctx,const gfx::Comm
                     else if(!stop&&r->graph->createViews()){
                         const auto warmup=Clock::now();
                         const bool warmed=r->graph->warmCapture()&&r->ring.waitIdle();
+                        r->warmupFailed=!warmed;
                         r->failure=warmed?FailedBackend::None:r->graph->failedBackend();
                         log::info("capture-startup",std::format("event=warm-finish revision={} ready={} ms={:.3f}",
                             desc.settingsRevision,warmed,std::chrono::duration<double,std::milli>(Clock::now()-warmup).count()));

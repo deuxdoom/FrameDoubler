@@ -907,7 +907,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     }
                     snapshot_.desired=desired_;
                     snapshot_.rejectedRevision=attempted.revision;
-                    snapshot_.backendWarning=L"增强切换失败，正在恢复上一套设置";
+                    snapshot_.backendWarning=L"正在恢复";
                 }
                 log::warn("capture-switch",std::format("revision={} restore={} superseded={}",
                     attempted.revision,restored.revision,!transition.restoring));
@@ -2713,7 +2713,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                                 backendRecoveryWarning=startupWarning;
                             }
                             if(captureEffectSwitch&&captureEffectSwitch->restoring){
-                                backendRecoveryWarning=L"增强切换失败，已恢复上一套设置";
+                                backendRecoveryWarning=L"设置应用失败，已恢复上一套参数";
                                 snapshot_.backendWarning=backendRecoveryWarning;
                             }
                         }
@@ -2738,10 +2738,12 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             startupFallback.reset();startupWarning.clear();startupFailures=0;
                         }else if(prepared->ready&&promote(*prepared)){
                             captureStarting=false;
+                            rawSurfaceRevealed=false;
                             retiredCapturePreview=std::move(prepared);
                         }else{
                             if(lostPresenter)break;
                             const auto failure=prepared->ready?FailedBackend::Infrastructure:prepared->failure;
+                            const bool warmupFailed=prepared->warmupFailed;
                             const bool retryVfg=prepared->vfgMediumFault&&usesVfgMedium(startupRequest->selected.snapshot());
                             const int maxGenerated=prepared->maxGeneratedFrames;
                             if(prepared->graph)capturePreparation.discard(std::move(prepared));
@@ -2760,6 +2762,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             if(++startupFailures<6&&(retryVfg||clamp||disableFailedBackend(fallback,failure))){
                                 startupFallback=fallback;
                                 startupWarning=retryVfg?lowered:clamp?std::format(L"当前最多支持 {}X 帧生成，已按 {}X 应用",fallback.multiplier,fallback.multiplier):
+                                    warmupFailed?std::format(L"{} 运行失败，已关闭对应效果；错误码见日志",backendFailureName(failure)):
                                     std::format(L"{} 初始化失败，已改用兼容设置",backendFailureName(failure));
                             }else{
                                 captureStarting=false;
@@ -3444,7 +3447,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             if(!initializePreview(gd,options)){if(!stop_)status(L"增强故障后的基础图重建失败",true);break;}
                             publishFrameGenerationCapabilities();
                             backendRecoveryWarning=(retryVfgLow?std::wstring(lowered):
-                                std::wstring(backendFailureName(failedComponent))+L"运行失败，已关闭对应效果；错误码见日志")+(backendRecoveryWarning.empty()?L"":L"；"+backendRecoveryWarning);
+                                std::format(L"{} 运行失败，已关闭对应效果；错误码见日志",backendFailureName(failedComponent)))+(backendRecoveryWarning.empty()?L"":L"\n"+backendRecoveryWarning);
                             {std::lock_guard lock(mutex_);desired_.rejectVideoRequest(attempted,options.snapshot());snapshot_.desired=desired_;snapshot_.applied=options.snapshot();snapshot_.rejectedRevision=attempted.revision;snapshot_.applying=desired_!=snapshot_.applied;snapshot_.backendWarning=backendRecoveryWarning;}
                             framedoubler::log::warn("backend-recovery",std::format("runtime component={} disabled; rebuilt revision={} nr={} sr={} multiplier={}; retry next source frame",unsigned(failedComponent),options.settings.revision,options.nr,options.sr,options.snapshot().multiplier));
                             finishReset(diagnostics::ResetOutcome::Failed);reset=true;pendingResetCause=pipeline::ResetReason::Settings;

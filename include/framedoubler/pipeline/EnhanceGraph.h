@@ -33,6 +33,7 @@
 // system (injected-layer era evidence, 2026-09-04): all committed resources
 // and NGX/NVOF objects are created BEFORE any descriptor view; the FG
 // warm-up evaluate runs before views exist; static views are created last.
+#include <algorithm>
 #include <cstdint>
 #include "framedoubler/Result.h"
 #include "framedoubler/pipeline/ResetCoordinator.h"
@@ -300,6 +301,18 @@ struct EnhanceGraphDesc {
             }
         }
         return nrBeforeSr?Extent{sourceWidth,sourceHeight}:Extent{workWidth,workHeight};
+    }
+    // SR/FG share these textures. An NR layer before a shrink can be larger.
+    Extent nrGuidanceExtent() const {
+        Extent size{workWidth,workHeight};
+        if(!enableNr||noFeatures||noNgx)return size;
+        const auto include=[&](Extent layer){
+            size.width=std::max(size.width,layer.width);
+            size.height=std::max(size.height,layer.height);
+        };
+        if(nrLayersExtent.empty())include({nrWidth,nrHeight});
+        for(const auto layer:nrLayersExtent)include(layer);
+        return size;
     }
     bool finalNrAfterSr() const { return !nrBeforeSr||splitNrAcrossSr(); }
     // ---- insertion slots -------------------------------------------------------
@@ -901,7 +914,7 @@ public:
 
 private:
     engine::FailedBackend failedBackend_=engine::FailedBackend::None;
-    bool createResources();
+    bool createResources(Extent nrGuidance);
     bool initZeroAndDepthTextures();
     bool ensureComparisonReferences();
     bool initNvof();
@@ -938,7 +951,7 @@ private:
     uint32_t nrW_=0,nrH_=0;
     uint32_t nvofW_ = 0, nvofH_ = 0, rawW_ = 0, rawH_ = 0, nvofGrid_ = 4, selectedGrid_ = 4;
     bool srEnabled_ = false, nrEnabled_ = false, fgEnabled_ = false, nvofStandalone_ = false;
-    size_t lumaPitch_ = 0, chromaPitch_ = 0, lumaSize_ = 0, chromaSize_ = 0, dPitch_ = 0;
+    size_t lumaPitch_ = 0, chromaPitch_ = 0, lumaSize_ = 0, chromaSize_ = 0;
 
     // Uploads + textures (creation order matters for teardown).
     ComPtr<ID3D12Resource> upLuma_[2];
@@ -1230,7 +1243,6 @@ private:
     // Constant far depth and zero motion for the DLSS SR passes of a double SR: the
     // largest render/motion extent (larger inputs are read in their subrect).
     ComPtr<ID3D12Resource> srDepth_, upSrDepth_, srZeroMotion_, upSrZeroMotion_;
-    size_t srDepthPitch_=0;
     uint32_t srAuxW_=0,srAuxH_=0;
     NVSDK_NGX_Parameter* ngxParams_ = nullptr;
     uint64_t nrResult_ = 0;
