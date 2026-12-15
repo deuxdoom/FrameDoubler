@@ -53,6 +53,14 @@ constexpr size_t kBacklogFailBytes=size_t(512)<<20;  // far behind: stop with an
 constexpr uint64_t kRecordingDiskReserve=uint64_t(512)<<20;
 constexpr int kAudioRate=48000;
 constexpr int kAacBitsPerSecond=192000;
+constexpr int kSurroundAacBitsPerSecond=512000;
+constexpr AVChannelLayout kStereo=AV_CHANNEL_LAYOUT_STEREO;
+constexpr AVChannelLayout kSurround=AV_CHANNEL_LAYOUT_5POINT1_BACK;
+
+bool isSurround51(const sink::AudioFormat& format){
+    return format.channels==6&&(format.mask==KSAUDIO_SPEAKER_5POINT1||format.mask==KSAUDIO_SPEAKER_5POINT1_SURROUND);
+}
+
 constexpr int64_t kAudioHardGap=kAudioRate*60/1000;  // beyond 60 ms: insert silence or drop
 constexpr double kAudioSoftGap=kAudioRate*5/1000.0;  // beyond 5 ms: resample it away
 constexpr int kCompensationWindow=kAudioRate*4;      // one soft correction per 4 s
@@ -141,13 +149,14 @@ struct AudioBlock {std::vector<float> pcm;size_t frames=0;sink::AudioFormat form
 
 // One sound source on the recording timeline: blocks stamped with the
 // recording clock in (the played sound at the moment it reaches the
-// endpoint, the microphone at the moment it was captured), 48 kHz stereo
-// planar samples out, each at its timeline position: the fifo's front is the
+// endpoint, the microphone at the moment it was captured), 48 kHz planar
+// samples out, each at its timeline position: the fifo's front is the
 // sample its track encodes next. Gaps become silence and clock drift is
 // absorbed by resampling, so the track stays continuous and in sync.
 struct AudioLane {
     // Producer thread (audio owner or microphone).
     std::mutex mutex;
+    std::condition_variable firstBlock;
     std::deque<AudioBlock> blocks;
     size_t queued=0;
     const void* source=nullptr;
@@ -158,7 +167,8 @@ struct AudioLane {
     SwrContext* swr=nullptr;
     sink::AudioFormat swrFormat;
     AVAudioFifo* fifo=nullptr;
-    std::vector<float> planes[2];
+    AVChannelLayout output=kStereo;
+    std::array<std::vector<float>,kSurround.nb_channels> planes;
     std::vector<float> silence;
     int64_t produced=0,compensationEnd=0;
     double driftEma=0;
@@ -172,7 +182,18 @@ struct AudioLane {
         if(swr)swr_free(&swr);
         if(fifo){av_audio_fifo_free(fifo);fifo=nullptr;}
     }
-    bool open(){if(!fifo)fifo=av_audio_fifo_alloc(AV_SAMPLE_FMT_FLTP,2,kAudioRate);return fifo!=nullptr;}
+    // Only the writer waits. MP4 needs a fixed layout before its first packet.
+    std::optional<sink::AudioFormat> initialFormat(const std::atomic<bool>& closing){
+        std::unique_lock lock(mutex);
+        firstBlock.wait_for(lock,std::chrono::milliseconds(500),[&]{return !blocks.empty()||closing.load();});
+        if(blocks.empty())return std::nullopt;
+        return blocks.front().format;
+    }
+    bool open(bool surround=false){
+        output=surround?kSurround:kStereo;
+        fifo=av_audio_fifo_alloc(AV_SAMPLE_FMT_FLTP,output.nb_channels,kAudioRate);
+        return fifo!=nullptr;
+    }
 
     // Producer thread: copy and return. One source at a time; another takes
     // over only after the current one has been quiet for half a second
@@ -181,10 +202,12 @@ struct AudioLane {
         const int64_t now=sink::recordingClockUs();
         std::lock_guard lock(mutex);
         if(source&&source!=from&&now-sourceUs<500000)return;
+        const bool first=!source;
         source=from;sourceUs=now;arrivalUs=now;
         AudioBlock block;block.pcm.assign(pcm,pcm+count*format.channels);block.frames=count;block.format=format;block.atUs=atUs;
         queued+=count;blocks.push_back(std::move(block));
         while(queued>kAudioQueueFrames&&!blocks.empty()){queued-=blocks.front().frames;blocks.pop_front();++overflow;}
+        if(first)firstBlock.notify_one();
     }
     bool configureSwr(const sink::AudioFormat& format){
         if(swr&&format==swrFormat)return true;
@@ -194,11 +217,12 @@ struct AudioLane {
             swr_free(&swr);
         }
         AVChannelLayout in{};
-        if(av_channel_layout_from_mask(&in,format.mask)<0||in.nb_channels!=int(format.channels)){
+        // Both WAVE 5.1 masks put the surround pair last. AAC uses the back pair.
+        const auto mask=output.nb_channels==kSurround.nb_channels&&isSurround51(format)?kSurround.u.mask:format.mask;
+        if(av_channel_layout_from_mask(&in,mask)<0||in.nb_channels!=int(format.channels)){
             av_channel_layout_uninit(&in);av_channel_layout_default(&in,int(format.channels));
         }
-        const AVChannelLayout out=AV_CHANNEL_LAYOUT_STEREO;
-        int rc=swr_alloc_set_opts2(&swr,&out,AV_SAMPLE_FMT_FLTP,kAudioRate,&in,AV_SAMPLE_FMT_FLT,kAudioRate,0,nullptr);
+        int rc=swr_alloc_set_opts2(&swr,&output,AV_SAMPLE_FMT_FLTP,kAudioRate,&in,AV_SAMPLE_FMT_FLT,kAudioRate,0,nullptr);
         av_channel_layout_uninit(&in);
         if(rc<0||!swr)return false;
         // The resampler at an equal rate is what lets swr_set_compensation
@@ -212,13 +236,18 @@ struct AudioLane {
     bool convertPcm(const float* pcm,int count){
         const int capacity=swr_get_out_samples(swr,count)+32;
         if(capacity<=0)return true;
-        for(auto& plane:planes)if(plane.size()<size_t(capacity))plane.resize(size_t(capacity));
-        uint8_t* out[2]={reinterpret_cast<uint8_t*>(planes[0].data()),reinterpret_cast<uint8_t*>(planes[1].data())};
+        uint8_t* out[kSurround.nb_channels]{};
+        void* data[kSurround.nb_channels]{};
+        for(int c=0;c<output.nb_channels;++c){
+            auto& plane=planes[c];
+            if(plane.size()<size_t(capacity))plane.resize(size_t(capacity));
+            out[c]=reinterpret_cast<uint8_t*>(plane.data());
+            data[c]=plane.data();
+        }
         const uint8_t* in[1]={reinterpret_cast<const uint8_t*>(pcm)};
         const int got=swr_convert(swr,out,capacity,pcm?in:nullptr,pcm?count:0);
         if(got<0)return false;
         if(got>0){
-            void* data[2]={planes[0].data(),planes[1].data()};
             if(av_audio_fifo_write(fifo,data,got)<got)return false;
             produced+=got;
         }
@@ -318,9 +347,9 @@ struct AudioTrack {
         codec=avcodec_alloc_context3(encoder);
         if(!codec)return false;
         codec->sample_fmt=AV_SAMPLE_FMT_FLTP;codec->sample_rate=kAudioRate;
-        const AVChannelLayout stereo=AV_CHANNEL_LAYOUT_STEREO;
-        av_channel_layout_copy(&codec->ch_layout,&stereo);
-        codec->bit_rate=kAacBitsPerSecond;codec->time_base=AVRational{1,kAudioRate};
+        if(av_channel_layout_copy(&codec->ch_layout,&lane->output)<0)return false;
+        codec->bit_rate=lane->output.nb_channels==kSurround.nb_channels?kSurroundAacBitsPerSecond:kAacBitsPerSecond;
+        codec->time_base=AVRational{1,kAudioRate};
         // MP4 (recordings and saved replays) keeps the decoder configuration
         // in the sample description.
         codec->flags|=AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -329,7 +358,7 @@ struct AudioTrack {
         if(!frame)return false;
         frame->nb_samples=frameSize();
         frame->format=AV_SAMPLE_FMT_FLTP;frame->sample_rate=kAudioRate;
-        av_channel_layout_copy(&frame->ch_layout,&stereo);
+        if(av_channel_layout_copy(&frame->ch_layout,&codec->ch_layout)<0)return false;
         if(av_frame_get_buffer(frame,0)<0)return false;
         AVCodecParameters* par=avcodec_parameters_alloc();
         if(!par||avcodec_parameters_from_context(par,codec)<0){avcodec_parameters_free(&par);return false;}
@@ -366,6 +395,7 @@ struct AudioTrack {
                 for(auto& plane:extra)if(plane.size()<size_t(n))plane.resize(size_t(n));
                 void* data[2]={extra[0].data(),extra[1].data()};
                 if(av_audio_fifo_read(mix->fifo,data,n)<n)return false;
+                // A mixed stereo microphone feeds only front left and right.
                 for(int c=0;c<2;++c){
                     auto* samples=reinterpret_cast<float*>(frame->data[c]);
                     for(int i=0;i<n;++i)samples[i]=std::clamp(samples[i]+extra[c][size_t(i)],-1.0f,1.0f);
@@ -602,6 +632,7 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     }
     void closeJobs(){
         closing=true;
+        soundLane.firstBlock.notify_one();
         {std::lock_guard lock(jobMutex);jobsClosed=true;}
         jobCv.notify_all();
     }
@@ -997,9 +1028,9 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     }
     // The tracks the settings ask for: the played sound, the microphone
     // mixed into it, or the microphone on a second track.
-    bool openAudio(){
+    bool openAudio(bool surround){
         trackCount=0;
-        if((sound&&!soundLane.open())||(microphone&&!micLane.open()))return false;
+        if((sound&&!soundLane.open(surround))||(microphone&&!micLane.open()))return false;
         auto add=[&](AudioLane* lane,AudioLane* mix,const char* label){
             auto& track=tracks[trackCount];
             track.lane=lane;track.mix=mix;track.name=label;
@@ -1013,7 +1044,20 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     }
     void openSound(){
         if(!audio)return;
-        if(!openAudio()){
+        const auto input=sound?soundLane.initialFormat(closing):std::nullopt;
+        const bool surround=input&&isSurround51(*input);
+        bool ready=openAudio(surround);
+        if(!ready&&surround){
+            framedoubler::log::warn("live-recorder","5.1 AAC unavailable, retrying in stereo");
+            for(auto& track:tracks)track.release();
+            soundLane.release();micLane.release();
+            ready=openAudio(false);
+        }
+        if(ready&&sound){
+            framedoubler::log::info("live-recorder",std::format("sound inputChannels={} mask={:#x} AAC channels={} bitrate={}",
+                input?input->channels:0,input?input->mask:0,soundLane.output.nb_channels,tracks[0].codec->bit_rate));
+        }
+        if(!ready){
             audio=false;trackCount=0;
             for(auto& track:tracks)track.release();
             setNote(L"没有可用的 AAC 编码器，本次录制不含声音");
@@ -1190,7 +1234,9 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
         auto storagePolledAt=storageStart-std::chrono::seconds(2);
         const auto directory=replay?std::wstring{}:std::filesystem::path(path).parent_path().wstring();
         // Short VBR bursts cannot predict the cost of the remaining hours.
-        const uint64_t bytesPerSecond=(bitrateMbps*1'000'000ull+trackCount*kAacBitsPerSecond)/8;
+        uint64_t bitsPerSecond=bitrateMbps*1'000'000ull;
+        for(unsigned i=0;i<trackCount;++i)bitsPerSecond+=tracks[i].codec->bit_rate;
+        const uint64_t bytesPerSecond=bitsPerSecond/8;
         wchar_t lowSpaceText[16]{};
         const int lowSpaceTestMs=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_RECORD_DISK_LOW_AFTER_MS",lowSpaceText,16)
             ?_wtoi(lowSpaceText):0;

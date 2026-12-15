@@ -16,7 +16,7 @@
 //    interface ~20 times a second.
 //
 // The DSP is free of platform headers and unit-tested (tests/unit/FdAudioMixTests.cpp).
-// 48 kHz interleaved float stereo, the format of the microphone capture and the sound tap.
+// 48 kHz interleaved float stereo, the format of the microphone capture.
 #include "framedoubler/sink/SoundProfile.h"
 
 #include <algorithm>

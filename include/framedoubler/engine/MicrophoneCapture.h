@@ -4,8 +4,7 @@
 // recorder listens. Every packet is stamped with the recording clock
 // (sink/RecordingAudioTap.h) at the moment it was captured, so the voice lines
 // up with the picture the user saw, and is delivered as 48 kHz interleaved
-// float stereo, the format of the rendered-sound tap. A mono microphone is on
-// both channels at full level.
+// float stereo. A mono microphone is on both channels at full level.
 #include <cstddef>
 #include <cstdint>
 #include <memory>

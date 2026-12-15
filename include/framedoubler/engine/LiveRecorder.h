@@ -11,7 +11,7 @@
 // conversion on the GPU; the Media Foundation path (AMD, Intel) reads it back
 // on the recorder's own thread.
 // Sound: the PCM every renderer plays (sink/RecordingAudioTap.h), before
-// volume and mute, timed by when it reaches the endpoint; AAC 48 kHz stereo.
+// volume and mute, timed by when it reaches the endpoint; AAC 48 kHz stereo or 5.1.
 // Gaps become silence and clock drift is absorbed by resampling, so the track
 // stays continuous and in sync with the picture.
 // Microphone (#101, MicrophoneCapture.h): timed by when it was captured,
