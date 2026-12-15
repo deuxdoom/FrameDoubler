@@ -4,8 +4,7 @@ import "FdGameSubZones.js" as Zones
 
 Item {
     id: guide
-    required property real bottomTop
-    required property real bottomEdge
+    readonly property real nativeTop: height * .86
     readonly property real unit: height / 350
     readonly property color ink: "#c7d6df"
     readonly property color aqua: "#8cbabf"
@@ -146,7 +145,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width * .32
         height: parent.height * .07
-        y: parent.height * (guide.bottomEdge > .90 ? guide.bottomTop - .09 : Math.max(.845, guide.bottomEdge + .014))
+        y: guide.nativeTop
         text: qsTr("게임 자체 자막")
         font.pixelSize: Theme.fsBody
         minimumPixelSize: 8
@@ -154,6 +153,14 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         color: guide.ink
+        Rectangle {
+            z: -1
+            anchors.centerIn: parent
+            width: Math.min(parent.width, parent.contentWidth + 12)
+            height: Math.min(parent.height, parent.contentHeight + 4)
+            radius: 4
+            color: "#10141b"
+        }
         Repeater {
             model: 2
             Rectangle {

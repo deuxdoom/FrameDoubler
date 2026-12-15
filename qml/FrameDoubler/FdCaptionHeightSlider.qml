@@ -26,8 +26,17 @@ Item {
         stepSize: 1
         snapMode: Basic.Slider.SnapAlways
         wheelEnabled: false
-        function commitValue(amount) { control.moved(Math.round(amount)) }
+        function commitValue(amount) {
+            control.moved(Math.max(from, Math.min(to, Math.round(amount))))
+        }
         onMoved: commitValue(value)
+        onPressedChanged: if (pressed) forceActiveFocus()
+        Keys.onShortcutOverride: event => {
+            if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Enter, Qt.Key_Return].includes(event.key))
+                event.accepted = true
+        }
+        Keys.onUpPressed: commitValue(value + stepSize)
+        Keys.onDownPressed: commitValue(value - stepSize)
         Keys.onReturnPressed: number.forceActiveFocus()
         Keys.onEnterPressed: number.forceActiveFocus()
         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -117,6 +126,12 @@ Item {
             border.color: number.activeFocus ? Theme.accent : number.hovered ? Theme.t2 : Theme.stroke2
         }
         function sync() { text = String(Math.round(railSlider.value)) }
+        function step(direction) {
+            const start = text && text !== "-" ? Number(text) : railSlider.value
+            railSlider.commitValue(start + direction * railSlider.stepSize)
+            sync()
+            selectAll()
+        }
         Component.onCompleted: sync()
         Connections {
             target: railSlider
@@ -127,11 +142,13 @@ Item {
                 Qt.callLater(() => { if (activeFocus) selectAll() })
             } else {
                 if (text && text !== "-")
-                    railSlider.commitValue(Math.max(railSlider.from, Math.min(railSlider.to, Number(text))))
+                    railSlider.commitValue(Number(text))
                 sync()
             }
         }
         Keys.onShortcutOverride: event => event.accepted = true
+        Keys.onUpPressed: step(1)
+        Keys.onDownPressed: step(-1)
         Keys.onEscapePressed: { sync(); railSlider.forceActiveFocus() }
         Keys.onReturnPressed: railSlider.forceActiveFocus()
         Keys.onEnterPressed: railSlider.forceActiveFocus()

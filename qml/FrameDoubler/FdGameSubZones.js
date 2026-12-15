@@ -25,8 +25,8 @@ var zones = [
 ]
 
 var minBottomSpace = -8
-var defaultBottomSpace = 15
-var maxBottomSpace = 25
+var defaultBottomSpace = 10
+var maxBottomSpace = 15
 var bottomInset = .005
 
 function bottomPercent(prefs) {

@@ -69,9 +69,9 @@ ColumnLayout {
         border.color: Theme.stroke2
 
         FdGameSubHudGuide {
+            id: guide
             anchors.fill: parent
-            bottomTop: root.bottomZone.y
-            bottomEdge: root.bottomZone.y + root.bottomZone.h
+            z: 1
         }
         Repeater {
             model: root.areas
@@ -85,6 +85,7 @@ ColumnLayout {
                 width: Math.round(preview.width * modelData.w)
                 height: Math.round(preview.height * modelData.h)
                 horizontalPadding: Math.min(20, width * .14)
+                bottomPadding: modelData.id === "bottomCenter" ? Math.max(0, y + height - guide.nativeTop + 1) : 0
                 text: root.zoneNames[modelData.id]
                 focusPolicy: Qt.StrongFocus
                 hoverEnabled: true
@@ -102,6 +103,7 @@ ColumnLayout {
                         anchors.right: parent.right
                         anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: -zone.bottomPadding / 2
                         name: "check"
                         color: Theme.accent
                         size: Math.min(16, zone.width * .10)
@@ -121,6 +123,22 @@ ColumnLayout {
                 }
                 ToolTip.visible: hovered && contentItem.truncated
                 ToolTip.text: text
+            }
+        }
+        // The box stops at the screen edge while short captions can still move down inside it.
+        Repeater {
+            model: 2
+            delegate: Rectangle {
+                required property int index
+                objectName: "gamesub-bottom-marker-" + index
+                z: 2
+                width: Math.round(preview.width * .016)
+                height: 3
+                radius: 1.5
+                color: root.currentZones[root.channel] === "bottomCenter" ? Theme.accent : Theme.t2
+                x: Math.round(preview.width * root.bottomZone.x) +
+                   (index ? Math.round(preview.width * root.bottomZone.w) + 3 : -width - 3)
+                y: Math.round(preview.height * (root.bottomZone.y + root.bottomZone.h / 2 + root.bottomZone.offset) - height / 2)
             }
         }
     }
