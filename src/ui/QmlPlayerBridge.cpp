@@ -17,6 +17,7 @@
 #include <QImage>
 #include <QPainter>
 #include <QTextLayout>
+#include <cmath>
 
 namespace framedoubler::ui {
 
@@ -168,15 +169,23 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             if(style==QLatin1String("outline")){
                 constexpr QPointF directions[]{
                     {1,0}, {-1,0}, {0,1}, {0,-1},
-                    {.707,.707}, {.707,-.707}, {-.707,.707}, {-.707,-.707}
+                    {.707,.707}, {.707,-.707}, {-.707,.707}, {-.707,-.707},
+                    {.924,.383}, {.924,-.383}, {-.924,.383}, {-.924,-.383},
+                    {.383,.924}, {.383,-.924}, {-.383,.924}, {-.383,-.924}
                 };
-                const double radius=std::clamp(font.pixelSize()*.048,1.2,5.2)+1.0/panelScale;
+                const double radius=std::clamp(font.pixelSize()*.048,1.2,5.2)+2.0/panelScale;
                 painter.setPen(Qt::black);
                 for(const auto& direction:directions)layout.draw(&painter,position+direction*radius);
             }else if(style==QLatin1String("shadow")){
-                painter.setPen(Qt::black);
-                const double offset=std::max(1,qRound(font.pixelSize()*.04));
-                layout.draw(&painter,position+QPointF(offset,offset));
+                const double distance=std::sqrt(2.0)*std::max(1,qRound(font.pixelSize()*.04));
+                const QPointF step(distance*.5, distance*std::sqrt(3.0)*.5);
+                // Two shadow samples add up to 204/255 on the RGBA overlay.
+                painter.setCompositionMode(QPainter::CompositionMode_Plus);
+                painter.setPen(QColor(0,0,0,60));
+                layout.draw(&painter,position+step);
+                painter.setPen(QColor(0,0,0,144));
+                layout.draw(&painter,position+step*2);
+                painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
             }
             painter.setPen(color);
             layout.draw(&painter,position);

@@ -799,7 +799,7 @@ Item {
             interval: Math.max(2000,ticker.pages[Math.min(ticker.pageIndex,ticker.pages.length-1)].length*200+800)
             onTriggered: ticker.pageIndex = (ticker.pageIndex+1)%ticker.pages.length
         }
-        HudText {
+        FdCaptionText {
             id: tickerText
             objectName: ticker.textObjectName
             readonly property rect inkBounds: metrics.tightBoundingRect(ticker.singleLine || "国")
@@ -813,8 +813,9 @@ Item {
             color: ticker.color
             wrapMode: Text.NoWrap
             renderType: ticker.textShadow || ticker.textOutline ? Text.QtRendering : Text.CurveRendering
+            extraOutline: ticker.textOutline && root.hudScale > 0 ? 1 / root.hudScale : 0
             style: ticker.textShadow ? Text.Raised : ticker.textOutline ? Text.Outline : Text.Normal
-            styleColor: "#101820"
+            outlineColor: "#101820"
         }
     }
 
@@ -3076,8 +3077,10 @@ Item {
                                 }
                             }
 
-                            HudText {
+                            FdCaptionText {
                                 id: captionBadgeLabel
+                                font.family: root.uiFont
+                                font.weight: Font.Medium
                                 objectName: "policeCaptionBadgeLabel"
                                 readonly property rect inkBounds: speakerMetrics.tightBoundingRect(text.split("\n")[0] || "国")
                                 readonly property real inkHeight: inkBounds.height + Math.max(0,lineCount-1)*lineHeight
@@ -3086,7 +3089,6 @@ Item {
                                 text: plate.badgeText
                                 renderType: root.captionShadow ? Text.QtRendering : Text.CurveRendering
                                 style: root.captionShadow ? Text.Raised : Text.Normal
-                                styleColor: "#101820"
                                 horizontalAlignment: Text.AlignLeft
                                 lineHeightMode: Text.FixedHeight
                                 lineHeight: Math.ceil(speakerMetrics.height)

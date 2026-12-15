@@ -3,24 +3,32 @@ import QtQuick
 
 Text {
     id: line
-    property real extraOutline: style === Text.Outline ? 1 : 0
+    readonly property bool shadow: style === Text.Raised
+    property color outlineColor: "#141418"
+    // Keep Qt's grayscale glyph rendering but replace its built-in 1px shadow.
+    styleColor: shadow ? "transparent" : outlineColor
+    property real extraOutline: style === Text.Outline ? 2 : 0
+    readonly property string inkText: textFormat === Text.StyledText ? text.replace(/<\/?font\b[^>]*>/gi, "") : text
 
-    // Text.Outline has a fixed width. Extend the dark edge behind the original glyphs.
     Repeater {
-        model: line.extraOutline && line.visible && line.text.length ? 4 : 0
+        model: !line.visible || !line.text.length ? 0 : line.shadow ? 2 : line.extraOutline > 0 ? 8 : 0
         Text {
             required property int index
             z: -1
-            x: index === 0 ? -line.extraOutline : index === 1 ? line.extraOutline : 0
-            y: index === 2 ? -line.extraOutline : index === 3 ? line.extraOutline : 0
+            readonly property real angle: index * Math.PI / 4
+            x: line.shadow ? (index + 1) * 0.5 : Math.cos(angle) * line.extraOutline
+            y: line.shadow ? (index + 1) * Math.sqrt(3) / 2 : Math.sin(angle) * line.extraOutline
             width: line.width
-            text: line.textFormat === Text.StyledText ? line.text.replace(/<\/?font\b[^>]*>/gi, "") : line.text
+            text: line.inkText
             textFormat: line.textFormat
             font: line.font
-            color: line.styleColor
-            style: Text.Outline
+            // Composite the two shadow samples to 80% opacity.
+            color: line.shadow ? Qt.rgba(0, 0, 0, index === 0 ? 1/3 : 0.7) : line.styleColor
+            style: line.shadow ? Text.Raised : Text.Outline
             styleColor: line.styleColor
             horizontalAlignment: line.horizontalAlignment
+            lineHeightMode: line.lineHeightMode
+            lineHeight: line.lineHeight
             wrapMode: line.wrapMode
             elide: line.elide
             maximumLineCount: line.maximumLineCount

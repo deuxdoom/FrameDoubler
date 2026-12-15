@@ -1579,7 +1579,7 @@ VPage {
                             implicitHeight: Math.max(54, sampleCaption.implicitHeight + 18)
                             color: "#263243"
                             radius: Theme.rCtl
-                            Text {
+                            FdCaptionText {
                                 id: sampleCaption
                                 objectName: "caption-font-sample"
                                 anchors.centerIn: parent
@@ -1595,7 +1595,6 @@ VPage {
                                 renderTypeQuality: Text.VeryHighRenderTypeQuality
                                 readonly property string mode: framedoubler.preferences.gameSubStyle || "outline"
                                 style: mode === "shadow" ? Text.Raised : mode === "outline" ? Text.Outline : Text.Normal
-                                styleColor: "#141418"
                                 Rectangle {
                                     anchors.centerIn: parent
                                     width: Math.min(parent.width, parent.contentWidth + 18)

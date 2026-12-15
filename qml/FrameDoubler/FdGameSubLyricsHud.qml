@@ -24,7 +24,7 @@ Item {
     // Existing display hosts pass this when loading the lyric overlay.
     property real pixelRatio: 1
     readonly property real hudScale: Math.max(0,Math.min(videoRect.width/1920,videoRect.height/1080))
-    readonly property real outlineStep: captionStyle === "outline" && hudScale > 0 ? 1 / hudScale : 0
+    readonly property real outlineStep: captionStyle === "outline" && hudScale > 0 ? 2 / hudScale : 0
     readonly property real canvasLeft: videoRect.x+(videoRect.width-1920*hudScale)/2
     readonly property real canvasTop: videoRect.y+(videoRect.height-1080*hudScale)/2
     readonly property bool hasZone: zoneRect.width > 0 && hudScale > 0
@@ -322,7 +322,7 @@ Item {
             horizontalAlignment:root.textAlignment
             maximumLineCount:2; elide:Text.ElideRight
             renderTypeQuality: Text.VeryHighRenderTypeQuality
-            style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
+            style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
         }
         Item {
             // Start at the line box, not in the padding above it, so the
@@ -339,7 +339,7 @@ Item {
                 textFormat:head.textFormat; wrapMode:head.wrapMode
                 horizontalAlignment:head.horizontalAlignment
                 renderTypeQuality: head.renderTypeQuality
-                style:head.style; styleColor:head.styleColor
+                style:head.style
             }
         }
     }
@@ -449,7 +449,7 @@ Item {
             font.weight:Font.Medium
             color:line.current ? "#FAFAFA" : "#E5E5E5"
             renderTypeQuality: Text.VeryHighRenderTypeQuality
-            style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
+            style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
             horizontalAlignment:root.textAlignment
             wrapMode:Text.Wrap
             maximumLineCount:line.current ? 2147483647 : 1
@@ -465,7 +465,8 @@ Item {
             font.family:root.lyricFont(text); font.pixelSize:Math.max(1,Math.floor(root.secondarySize(text)*line.fontFit))
             font.italic:!root.usesUiFont(text)
             renderTypeQuality: Text.VeryHighRenderTypeQuality
-            font.weight:Font.Medium; color:"#E5E5E5"; style:root.captionStyle === "shadow" ? Text.Raised : Text.Outline; styleColor:"#141418"
+            font.weight:Font.Medium; color:"#E5E5E5"
+            style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
             horizontalAlignment:primaryLine.horizontalAlignment
             wrapMode:Text.Wrap
             maximumLineCount:line.current ? 2147483647 : 1
@@ -632,7 +633,7 @@ Item {
                             : root.englishFont
                         font.pixelSize:root.metadataFontPx*.75; font.weight:Font.Medium
                         renderTypeQuality: Text.VeryHighRenderTypeQuality
-                        color: "#A8F0A6"; style: Text.Outline; styleColor: "#101820"
+                        color: "#A8F0A6"; style: Text.Outline; outlineColor: "#101820"
                         horizontalAlignment:root.textAlignment
                         elide: root.hasZone ? Text.ElideRight : Text.ElideNone
                         wrapMode: root.hasZone ? Text.NoWrap : Text.Wrap
@@ -645,7 +646,7 @@ Item {
                     objectName:"songArtist"; width:parent.width; text:root.hasTrack ? String(root.music.artist || "") : ""
                     textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.metadataFontPx*.5625; font.weight:Font.Medium
                     renderTypeQuality: Text.VeryHighRenderTypeQuality
-                    color: "#A6DEFF"; style: Text.Outline; styleColor: "#101820"
+                    color: "#A6DEFF"; style: Text.Outline; outlineColor: "#101820"
                     horizontalAlignment:root.textAlignment
                     elide: root.hasZone ? Text.ElideRight : Text.ElideNone
                     wrapMode: root.hasZone ? Text.NoWrap : Text.Wrap

@@ -137,7 +137,6 @@ Item {
                 font.hintingPreference: Font.PreferNoHinting
                 renderTypeQuality: Text.VeryHighRenderTypeQuality
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
-                styleColor: "#141418"
                 horizontalAlignment: root.textAlignment
                 wrapMode: Text.Wrap
             }
@@ -156,7 +155,6 @@ Item {
                 font.hintingPreference: Font.PreferNoHinting
                 renderTypeQuality: Text.VeryHighRenderTypeQuality
                 style: root.captionStyle === "outline" ? Text.Outline : root.captionStyle === "shadow" ? Text.Raised : Text.Normal
-                styleColor: "#141418"
                 horizontalAlignment: root.textAlignment
                 wrapMode: Text.Wrap
             }
