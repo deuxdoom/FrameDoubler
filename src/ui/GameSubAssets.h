@@ -97,7 +97,8 @@ private:
     static bool completeCatalog(const Catalog& catalog);
     void saveInstalledCatalog();
     void refresh(bool verifyTranslations = false);
-    void requestCatalog(bool translations);
+    void requestCatalog(bool translations, bool legacy = false);
+    bool loadLocalCatalog(bool bundled);
     void offerTranslations(const QByteArray& json, Catalog catalog);
     void readCatalog();
     void finishCatalog();
@@ -118,6 +119,7 @@ private:
     QByteArray pendingCatalog_;
     bool hasTranslations_ = false;
     bool checkingTranslations_ = false;
+    bool separateCatalog_ = false;
     bool updating_ = false;
     bool cancelledUpdate_ = false;
     std::array<bool, 5> present_{}, installed_{};

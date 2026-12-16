@@ -228,19 +228,15 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
         }
         if (QDir().rmdir(old.absolutePath())) QDir().rmdir(QFileInfo(old.absolutePath()).absolutePath());
     }
-    const auto bundled = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lib/gamesub-manifest.json"));
-    for (const auto& path : {cachePath(root_), bundled}) {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly) || file.size() > catalogLimit) continue;
-        const auto json = file.readAll();
-        if (auto catalog = parseCatalog(json, catalogUrl_); catalog && completeCatalog(*catalog)) {
-            if (path == bundled) pendingCatalog_ = json;
-            else version_ = revision(QJsonDocument::fromJson(json).object());
-            catalog_ = std::move(*catalog);
-            break;
-        }
+    const bool cached = loadLocalCatalog(false);
+    if (cached) refresh();
+    // A patched DB can have a different hash from the matching offline installer.
+    if (!ready() && loadLocalCatalog(true)) {
+        refresh(true);
+        if (ready()) saveInstalledCatalog();
+    } else if (!cached) {
+        refresh();
     }
-    refresh();
     connect(&song_, &SongGrylls::changed, this, &GameSubAssets::operationChanged);
     connect(&song_, &SongGrylls::applied, this, &GameSubAssets::packagesChanged);
     connect(&installer_, &ModelAssets::changed, this, [this] {
@@ -294,6 +290,23 @@ GameSubAssets::~GameSubAssets() {
         archiveCleanup_->requestInterruption();
         archiveCleanup_->wait();
     }
+}
+
+bool GameSubAssets::loadLocalCatalog(bool bundled) {
+    QFile file(bundled ? QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lib/gamesub-manifest.json"))
+                       : cachePath(root_));
+    if (!file.open(QIODevice::ReadOnly) || file.size() > catalogLimit) return false;
+    auto json = file.readAll();
+    auto catalog = parseCatalog(json, catalogUrl_);
+    if (!catalog || !completeCatalog(*catalog)) return false;
+    catalog_ = std::move(*catalog);
+    if (bundled) {
+        version_.clear();
+        pendingCatalog_ = std::move(json);
+    } else {
+        version_ = revision(QJsonDocument::fromJson(json).object());
+    }
+    return true;
 }
 
 void GameSubAssets::saveInstalledCatalog() {
@@ -399,7 +412,9 @@ void GameSubAssets::offerTranslations(const QByteArray& json, Catalog catalog) {
     auto& archive = patch.archives.emplace_back();
     archive.hash = digest(item);
     QSet<QString> names, directories;
-    if (name != QStringLiteral("gamesub-translations.zip") || bytes <= 0 || bytes >= (qint64(1) << 31) ||
+    const auto expected = separateCatalog_ ? QStringLiteral("gamesub-translations-%1.zip").arg(version)
+                                           : QStringLiteral("gamesub-translations.zip");
+    if (name != expected || bytes <= 0 || bytes >= (qint64(1) << 31) ||
         archive.hash.isEmpty() || !readMembers(item.value(QStringLiteral("files")).toArray(),
             archive.memberStrings, archive.members, names, directories, patch.diskBytes) ||
         archive.members.size() != translationEntries.size()) return;
@@ -466,11 +481,14 @@ void GameSubAssets::download() {
     if (!busy() && !ready()) requestCatalog(false);
 }
 
-void GameSubAssets::requestCatalog(bool translations) {
+void GameSubAssets::requestCatalog(bool translations, bool legacy) {
     checkingTranslations_ = translations;
+    separateCatalog_ = translations && !legacy;
     update_.reset();
     setLocalInstallPending(false);
-    QNetworkRequest request(catalogUrl_);
+    const auto url = separateCatalog_ ? catalogUrl_.resolved(QUrl(QStringLiteral("gamesub-translations.json")))
+                                      : catalogUrl_;
+    QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     request.setRawHeader("Cache-Control", "no-cache");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -501,6 +519,10 @@ void GameSubAssets::finishCatalog() {
     const auto error = reply_->error();
     auto json = std::exchange(response_, {});
     closeCatalog();
+    if (code == 404 && separateCatalog_) {
+        requestCatalog(true, true);
+        return;
+    }
     if (code == 404) status_ = tr("아직 공개된 게임 자막 자료가 없습니다.");
     else if (code != 200 || error != QNetworkReply::NoError) status_ = tr("게임 자막 자료 목록을 받지 못했습니다.");
     else if (auto catalog = parseCatalog(json, catalogUrl_); catalog && completeCatalog(*catalog)) {
@@ -676,6 +698,13 @@ void GameSubAssets::remove() {
         if (!installer_.remove(asset)) removed = false;
     }
     if (!song_.remove()) removed = false;
+    if (removed) {
+        QFile::remove(cachePath(root_));
+        version_.clear();
+        pendingCatalog_.clear();
+        catalog_ = {};
+        loadLocalCatalog(true);
+    }
     status_ = removed ? QString{} : tr("게임 자막 자료를 완전히 삭제하지 못했습니다.");
     refresh();
     emit operationChanged();
