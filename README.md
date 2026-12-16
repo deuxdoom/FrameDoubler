@@ -16,6 +16,9 @@
 **30fps 콘솔 게임을 PC에서 60·120fps로**<br>
 캡처 카드 · RTX 프레임 생성 · 녹화
 
+<a href="#requirements"><img src="docs/img/rtx-only.svg" width="306" alt="NVIDIA GeForce RTX 전용 · 시스템 요구 사항 보기"></a><br>
+**NVIDIA GeForce RTX 전용입니다.** AMD·Intel GPU는 지원하지 않습니다.
+
 <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=for-the-badge&label=Windows%20%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=2f353a&color=FF6B3D" alt="Windows용 최신 버전 다운로드"></a>
 <a href="https://deuxdoom.github.io/FrameDoubler/"><img src="https://img.shields.io/badge/%EA%B3%B5%EC%8B%9D%20%ED%99%88%ED%8E%98%EC%9D%B4%EC%A7%80-2f353a?style=for-the-badge&logo=github&logoColor=white" alt="공식 홈페이지"></a>
 <a href="https://discord.gg/G6PteTNTqg"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="FrameDoubler 디스코드 참여"></a>
