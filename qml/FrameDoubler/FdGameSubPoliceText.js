@@ -53,6 +53,47 @@ var labels = {
     "面罩": "얼굴 가리개", "牛仔裤": "청바지", "连帽衫": "후드티", "警服": "경찰 제복"
 }
 
+function tickerPages(text, width, metrics) {
+    const fits = value => metrics.advanceWidth(value) <= width
+    if (width <= 0 || fits(text)) return [text]
+
+    const pages = []
+    let page = ""
+    function append(part, separator) {
+        const next = page ? page + separator + part : part
+        if (page && !fits(next)) {
+            pages.push(page)
+            page = part
+        } else {
+            page = next
+        }
+    }
+
+    // 상황 정보는 가운뎃점 단위로 묶고, 한 페이지보다 길 때만 어절과 글자 순으로 나눈다.
+    const parts = text.split(/(\s*·\s*)/)
+    for (let i = 0; i < parts.length; i += 2) {
+        const phrase = parts[i]
+        if (!phrase) continue
+        if (fits(phrase)) {
+            append(phrase, parts[i-1] || "")
+            continue
+        }
+        if (page) pages.push(page)
+        page = ""
+        for (const word of phrase.split(/\s+/)) {
+            if (fits(word)) {
+                append(word, " ")
+                continue
+            }
+            if (page) pages.push(page)
+            page = ""
+            for (const ch of Array.from(word)) append(ch, "")
+        }
+    }
+    if (page) pages.push(page)
+    return pages.length ? pages : [text]
+}
+
 function label(value) {
     const text = String(value ?? "").trim()
     const translated = labels[text] || labels[text.toLowerCase()]
