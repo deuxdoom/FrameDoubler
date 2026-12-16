@@ -195,7 +195,7 @@ Item {
         id: police
         objectName: "policeOverlay"
         uiFont: root.uiFont
-        captionStyle: root.captionStyle
+        dualLanguage: root.languageMode("police") === 2
         anchors.fill: parent
         videoRect: root.videoRect
         currentTimeSec: root.currentTimeSec

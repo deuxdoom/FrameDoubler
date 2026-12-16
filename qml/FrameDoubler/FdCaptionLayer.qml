@@ -216,6 +216,7 @@ Item {
     }
     function renderOverlay() {
         if (!visible || width < 16 || height < 16) {
+            policePages.stop()
             framedoubler.clearSubtitleOverlay(gameSub)
             return
         }
@@ -243,19 +244,37 @@ Item {
                     dialogueLanguages: dialogueLanguages, musicDisplayMode: hudMode(musicDisplay), musicEnabled: showMusic,
                     size: captionSize, channelSizes: channelSizes, style: captionStyle, backgroundOpacity: backgroundOpacity,
                     position: captionPosition === "top" ? "top" : captionPosition === "middle" ? "middle" : "belowOfficial"
-                })) return
+                })) {
+                policePages.stop()
+                return
+            }
         }
         if (!hasContent) {
+            policePages.stop()
             framedoubler.clearSubtitleOverlay(gameSub)
             return
         }
         const activePanels = [podcastPanel, dialoguePanel, policePanel, broadcastPanel, lyricPanel, groupedPanel]
             .filter(panel => panel.lines.length)
         for (const panel of activePanels) panel.layoutLines()
+        const dispatch = channelHud && policePanel.visible
+        if (dispatch && !policePages.running) policePages.start()
+        else if (!dispatch) policePages.stop()
         const panels = activePanels.map(panel => ({x: panel.x, y: panel.y, width: panel.width, height: panel.height,
+                dispatchPage: dispatch && panel === policePanel ? policePages.page : -1,
                 scale: panel.scale, bodySize: panel.bodySize, centered: panel.centered,
                 rightAligned: panel.rightAligned, lines: panel.lines}))
         framedoubler.renderSubtitleOverlay(canvas, panels, captionFamily, captionStyle, backgroundOpacity, gameSub)
+    }
+    Timer {
+        id: policePages
+        interval: 2300
+        repeat: true
+        property int page: 0
+        property string key: JSON.stringify(root.policePanelLines)
+        onKeyChanged: { page = 0; if (running) restart() }
+        onTriggered: { ++page; root.invalidate() }
+        onRunningChanged: if (!running) page = 0
     }
     onOverlayKeyChanged: invalidate()
     onHasContentChanged: invalidate()
@@ -353,6 +372,10 @@ Item {
         const text = dialogueText(line)
         const entry = { text: speaker ? "[" + speaker + "] " + text : text }
         if (gameSub) entry.pixelSize = channelFont(line.kind === "podcast" ? "radio" : line.kind)
+        if (line.kind === "police" && channelHud) {
+            entry.speaker = speaker
+            entry.body = text
+        }
         return entry
     }
 
@@ -391,8 +414,8 @@ Item {
         alignment: root.fallbackZones ? Zones.alignment(root.fallbackZones.police) : "left"
         width: root.fallbackZones ? zone.width : root.width * 0.30
         x: root.fallbackZones ? zone.x + scaledOffset : root.margin
-        y: root.fallbackZones ? root.fallbackY("police", zone, height * scale) : root.avoidRegions(x, width, root.margin, height)
-        scale: root.fallbackZones ? Math.min(1, zone.height / Math.max(1, height)) : 1
+        height: root.fallbackZones ? zone.height : root.height * .20
+        y: root.fallbackZones ? zone.y : root.avoidRegions(x, width, root.margin, height)
         transformOrigin: Item.TopLeft
         bodySize: root.channelFont("police")
         lines: root.grouped || (root.fallbackZones && !zone.width) ? [] : (root.policePanelLines)

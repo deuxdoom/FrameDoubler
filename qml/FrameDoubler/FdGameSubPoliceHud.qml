@@ -33,10 +33,8 @@ Item {
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real zoneOffset: 0
-    property string captionStyle: "outline"
     property int sizePreset: Sizes.defaultSize
     readonly property real sizeScale: Sizes.scale(sizePreset)
-    readonly property bool captionShadow: captionStyle === "shadow"
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
     property real bottomInset: 0    // Optional extra inset (e.g., transport bar)
     property bool reducedMotion: false
@@ -115,10 +113,10 @@ Item {
             seen[key] = true
             values.push(value)
         }
-        // The worker sends newest first. Demo inputs can also supply a clock.
+        // Newest first.
         if (values.every(v => typeof v.updatedAt === "number" && isFinite(v.updatedAt)))
             values.sort((a,b) => b.updatedAt-a.updatedAt)
-        return values.slice(0,3)
+        return values.slice(0,maxRows)
     }
 
     // --- 6. Confirmed dispatch facts ONLY (independent timestamps) ---------
@@ -270,6 +268,13 @@ Item {
     readonly property int pxMeta: 12
     readonly property int pxCaption: Sizes.dispatchPx
     readonly property int pxSource: 14
+    readonly property int rowHeight: 26
+    readonly property int maxRows: 3
+    readonly property int rowSpacing: 3
+    readonly property int reportGap: 4
+    readonly property int reportHeight: 84
+    readonly property int minimumReportHeight: 28
+    property bool dualLanguage: false
     // Shared grid: label, optional glyph, value and a right-aligned age column.
     readonly property int labelColumnWidth: 60
     readonly property int glyphColumnWidth: 14
@@ -280,7 +285,6 @@ Item {
     readonly property real ageColumnWidth: Math.ceil(ageMetrics.advanceWidth("999분 전"))
     readonly property real chipAgeColumnWidth: Math.ceil(Math.max(ageMetrics.advanceWidth("59초 전"), ageMetrics.advanceWidth("1분 전")))
     FontMetrics { id: metaMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
-    FontMetrics { id: supportMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
     FontMetrics { id: smallMetaMetrics; font.family: root.uiFont; font.pixelSize: Math.max(11,root.pxMeta-1); font.weight: Font.Medium }
     FontMetrics { id: ageMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
 
@@ -304,7 +308,7 @@ Item {
     component HudCanvas: Item {
         id: artwork
         signal paint(var painter)
-        readonly property real rasterScale: Math.max(1, root.hudScale * root.sizeScale)
+        readonly property real rasterScale: Math.max(1, root.hudScale * root.panelScale)
         readonly property real pixelRatio: root.pixelRatio
         function requestPaint() { raster.requestPaint() }
         Canvas {
@@ -345,9 +349,7 @@ Item {
     readonly property real nativeMinimapWidth: 300
     readonly property int statusHorizontalPadding: 14
     readonly property int statusVerticalPadding: hasZone ? 5 : 9
-    property real statusMinWidth: 260
     property real statusMaxWidth: nativeMinimapWidth
-    readonly property real captionMinWidth: Math.min(nativeMinimapWidth,captionWidthLimit)
     property real captionMaxWidth: 500
     property real statusMaxHeight: 520
     // Align with the native minimap's left edge in the 1080p game canvas.
@@ -356,44 +358,17 @@ Item {
     readonly property real hudTopMargin: 140
     // Leave the lower-right native interaction prompts a clear bottom band.
     readonly property real hudBottomMargin: 132
-    // Let long dispatches scroll inside the scaled plate instead of shrinking all text.
-    readonly property real availableWidth: hasZone ? designZone.width / sizeScale : Math.max(0, designWidth-2*hudLeftMargin)
+    // Reserve all three speech slots at a fixed scale, including legacy dual-language rows.
+    readonly property int sourceHeight: 3 + Math.ceil(sourceMetrics.height)
+    readonly property real maxSpeechHeight: maxRows * (rowHeight + (dualLanguage || showSourceText ? sourceHeight : 0))
+        + (maxRows - 1) * rowSpacing + reportGap
+    FontMetrics { id: sourceMetrics; font.family: root.englishFont; font.pixelSize: root.pxSource; font.weight: Font.Medium }
+    readonly property real panelScale: hasZone ? Math.min(sizeScale, designZone.height / (maxSpeechHeight + minimumReportHeight)) : 1
+    readonly property real availableWidth: hasZone ? designZone.width / panelScale : Math.max(0, designWidth-2*hudLeftMargin)
     readonly property real statusWidthLimit: Math.min(nativeMinimapWidth, statusMaxWidth, availableWidth)
     readonly property real captionWidthLimit: Math.min(captionMaxWidth, availableWidth)
     readonly property real statusHeightLimit: Math.max(0, Math.min(statusMaxHeight,
         designHeight*0.74-hudTopMargin-(hudScale > 0 ? topInset/hudScale : 0)))
-    FontMetrics { id: headlineMetrics; font.family: root.uiFont; font.pixelSize: root.pxHeadline; font.weight: Font.Medium }
-    function chipMeasure(label) { return metaMetrics.advanceWidth(label) + chipAgeColumnWidth + 38 }
-    // These are upper bounds. Short reports use a compact card; long values
-    // scroll inside the bounded column instead of extending into the picture.
-    readonly property real desiredStatusWidth: {
-        const values = [0], factColumns = labelColumnWidth+glyphColumnWidth+3*factGap
-        if (visualObj || searchObj || wantedStyleObj)
-            values.push(headlineMetrics.advanceWidth(headerLabel)+14+2*Math.max(18,
-                primaryStatusUpdatedAt >= 0 ? ageMetrics.advanceWidth(formatAge(primaryStatusUpdatedAt,false)) : 0))
-        if (mobilityObj) values.push(factColumns+clothingMetrics.advanceWidth(mobilityLabel))
-        if (locationObj) {
-            values.push(factColumns+clothingMetrics.advanceWidth(locationObj.place))
-        }
-        if (appearanceColumns.length || threatObj) {
-            values.push(appearanceHeader.implicitWidth)
-            if (appearanceColumns.length) {
-                const widths = appearanceColumns.map(person => Math.max(
-                    metaMetrics.advanceWidth(appearanceSubjectLabel(person)),
-                    ...(person.rows.length ? person.rows.map(row => clothingMetrics.advanceWidth(row.description))
-                        : [clothingMetrics.advanceWidth(appearanceText(person))])
-                ))
-                values.push(Math.max(...widths)*Math.min(2,widths.length)+(widths.length > 1 ? 24 : 0))
-            }
-        }
-        if (deploymentItems.length) {
-            const columns = Math.min(2,deploymentItems.length)
-            values.push(columns*deploymentChipNaturalWidth+(columns-1)*6)
-        }
-        return Math.ceil(Math.min(statusWidthLimit,Math.max(Math.min(statusMinWidth,statusWidthLimit),Math.max(...values)+2*statusHorizontalPadding)))
-    }
-
-
     // One frame clock for all geometry. Keep fractional positions through
     // intermediate frames so scaled HUDs do not jump between whole pixels.
     // Retargeting preserves velocity; idle HUDs do not run a frame callback.
@@ -629,7 +604,7 @@ Item {
             id: presence
             // 35ms is the minimum lead. A newly inserted lower section waits
             // for its whole text area, so the moving plate never cuts a glyph.
-            revealReady: statusCard.height+0.5 >= block.bottomInCard
+            revealReady: statusCard.compact || statusCard.height+0.5 >= block.bottomInCard
         }
         readonly property real bottomInCard: {
             const geometryDependency = statusCard.height + y + naturalHeight
@@ -735,8 +710,6 @@ Item {
         id: ticker
         property string text: ""
         property string richText: ""
-        property bool textShadow: false
-        property bool textOutline: false
         property string textObjectName: ""
         property string resetKey: ""
         property font font
@@ -799,7 +772,7 @@ Item {
             interval: Math.max(2000,ticker.pages[Math.min(ticker.pageIndex,ticker.pages.length-1)].length*200+800)
             onTriggered: ticker.pageIndex = (ticker.pageIndex+1)%ticker.pages.length
         }
-        FdCaptionText {
+        HudText {
             id: tickerText
             objectName: ticker.textObjectName
             readonly property rect inkBounds: metrics.tightBoundingRect(ticker.singleLine || "国")
@@ -812,10 +785,6 @@ Item {
             font: ticker.font
             color: ticker.color
             wrapMode: Text.NoWrap
-            renderType: ticker.textShadow || ticker.textOutline ? Text.QtRendering : Text.CurveRendering
-            extraOutline: ticker.textOutline && root.hudScale > 0 ? 1 / root.hudScale : 0
-            style: ticker.textShadow ? Text.Raised : ticker.textOutline ? Text.Outline : Text.Normal
-            outlineColor: "#101820"
         }
     }
 
@@ -1418,8 +1387,6 @@ Item {
         }
     }
     Component.onCompleted: { presentationReady = true; refreshStatusPresentation(); synchronizeSupport(); syncDeploymentModel(); syncPeopleModel() }
-    readonly property real deploymentChipNaturalWidth: Math.ceil(Math.max(0,
-        ...deploymentItems.map(item => supportMetrics.advanceWidth(stageLabel(item))))+33)
     readonly property bool showDeploymentChip: deploymentItems.length > 0
     readonly property bool supportArrived: deploymentItems.some(item => item.stage === "on_scene")
     // A general identity report may refer to someone else. Keep its own age in
@@ -1565,7 +1532,6 @@ Item {
             transformOrigin: Item.TopLeft
             readonly property real marginX: root.hudLeftMargin
             readonly property real marginY: root.hudTopMargin + (root.hudScale > 0 ? root.topInset/root.hudScale : 0)
-            readonly property real captionMaxWidth: root.captionWidthLimit
             readonly property real bottomEdge: Math.min(height-root.hudBottomMargin, root.hudScale > 0
                 ? (root.height-root.videoRect.y-root.bottomInset)/root.hudScale-marginX : height-root.hudBottomMargin)
 
@@ -1580,18 +1546,13 @@ Item {
                 y: root.hasZone ? root.designZone.y + (root.zoneAlignment === "center"
                         ? Math.min(freeHeight, freeHeight / 2 + root.zoneOffset / root.hudScale) : 0)
                     : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
-                readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
                 readonly property real speechHeight: !root.captionOutsideStack && captionBoxTop.shown
-                    ? captionBoxTop.height + captionGap.value : 0
-                // Keep the small preset's fit. Give speech first use of extra height at every larger size.
-                readonly property real baseScale: Math.min(1, root.designZone.height / Math.max(1, reportHeight + speechHeight))
-                readonly property real reportLimit: Math.max(baseScale,
-                    (root.designZone.height - speechHeight * Sizes.scale(3)) / Math.max(1, reportHeight))
-                scale: !root.hasZone ? 1 : Math.min(root.sizeScale, reportLimit,
-                    root.designZone.width / Math.max(1, statusWrapper.width, majorEventWrapper.width))
-                readonly property real speechScale: !root.hasZone ? 1 : Math.min(root.sizeScale,
-                    root.designZone.width / Math.max(1, captionBoxTop.width),
-                    speechHeight > 0 ? (root.designZone.height - reportHeight * scale) / speechHeight : root.sizeScale)
+                    ? captionBoxTop.height + captionGap : 0
+                readonly property real captionGap: statusPresence.shown || majorPresence.shown ? root.reportGap : 0
+                readonly property real reportRoom: root.hasZone
+                    ? Math.max(0, root.designZone.height / scale - root.maxSpeechHeight) : root.statusMaxHeight
+                readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
+                scale: root.panelScale
                 transformOrigin: Item.TopLeft
                 width: Math.max(statusWrapper.width,majorEventWrapper.width,topCaptionHost.width)
                 height: reportHeight + topCaptionHost.height
@@ -1604,7 +1565,7 @@ Item {
                     x: (policeStack.width - width) * root.stackAnchor
                     y: root.bottomRight ? topCaptionHost.height+majorEventWrapper.height : 0
                     width: statusWrapper.width
-                    height: statusSlotH.value
+                    height: Math.min(statusSlotH.value, statusWrapper.room)
                     DampedScalar {
                         id: statusSlotH
                         target: statusPresence.shown ? statusWrapper.height : 0
@@ -1619,8 +1580,9 @@ Item {
                     objectName: "policeStatusCard"
                     x: statusSlot.x
                     y: statusSlot.y + (root.bottomRight ? statusSlot.height-height : 0)
-                    width: Math.min(root.nativeMinimapWidth,cardW.value)
-                    height: cardH.value
+                    width: root.statusWidthLimit
+                    readonly property real room: Math.min(policeStack.reportRoom, root.hasZone ? root.reportHeight : root.statusMaxHeight)
+                    height: Math.min(cardH.value, room)
                     visible: statusPresence.shown
                     property bool entryLayoutReady: true
                     opacity: entryLayoutReady ? 1 : 0
@@ -1631,7 +1593,7 @@ Item {
                         interval: root.reducedMotion ? 0 : 32
                         onTriggered: {
                             root.arrangeStatusContent()
-                            cardW.snap(); cardH.snap()
+                            cardH.snap()
                             statusWrapper.entryLayoutReady = true
                         }
                     }
@@ -1640,7 +1602,7 @@ Item {
                         revealReady: statusWrapper.entryLayoutReady && statusSlot.height+0.5 >= statusWrapper.height
                         onPreparingEntry: {
                             statusWrapper.entryLayoutReady = false
-                            cardW.snap(); cardH.snap()
+                            cardH.snap()
                             statusEntryMeasure.restart()
                         }
                         onRetired: {
@@ -1665,16 +1627,16 @@ Item {
 
                         readonly property int leftPadding: root.statusHorizontalPadding
                         readonly property int rightPadding: root.statusHorizontalPadding
-                        readonly property real targetWidth: root.desiredStatusWidth
+                        readonly property real contentHeight: Math.ceil(statusContent.implicitHeight + 2 * root.statusVerticalPadding)
                         readonly property real targetHeight: root.hasAnyStatus || statusPresence.shown
-                            ? Math.min(root.statusHeightLimit, Math.ceil(statusContent.implicitHeight + 2 * root.statusVerticalPadding)) : 0
-                        readonly property real shownWidth: cardW.value
-                        readonly property bool widthAnimating: cardW.animating
+                            ? (root.hasZone ? statusWrapper.room : Math.min(root.statusHeightLimit, contentHeight)) : 0
+                        readonly property bool compact: compactBody.notice || contentHeight > targetHeight
+                        readonly property bool inlineFacts: compact && headerRow.visible
+                            && statusWrapper.room < headerRow.height + compactBody.height + 8
                         x: (statusWrapper.width - width) * root.stackAnchor
                         y: (statusWrapper.height-height)/2
                         width: root.revealWidth(statusWrapper.width,statusPresence.progress)
                         height: root.revealHeight(statusWrapper.height,statusPresence.progress)
-                        DampedScalar { id: cardW; objectName: "policeCardWidthMotion"; target: statusCard.targetWidth; deferred: root.geometryHolding && target < value; settleHidden: !statusPresence.shown || statusPresence.progress === 0 }
                         DampedScalar { id: cardH; objectName: "policeCardHeightMotion"; target: statusCard.targetHeight; deferred: root.geometryHolding && target < value; settleHidden: !statusPresence.shown || statusPresence.progress === 0 }
                         radius: root.statusCornerRadius
                         color: root.cPlateBg
@@ -1684,11 +1646,14 @@ Item {
                         Column {
                             id: statusContent
                             objectName: "policeStatusContent"
+                            clip: statusCard.compact
+                            height: statusCard.compact ? (headerRow.visible ? headerRow.height : 0) : implicitHeight
                             opacity: root.statusRestingOpacity
                             x: statusCard.leftPadding
-                            y: root.statusVerticalPadding
-                            readonly property real targetInnerWidth: Math.max(0,statusCard.targetWidth-statusCard.leftPadding-statusCard.rightPadding)
-                            width: targetInnerWidth
+                            readonly property real extraHeight: (compactBody.visible ? compactBody.height + 3 : 0)
+                                + (compactLocation.visible ? compactLocation.height + 3 : 0)
+                            y: Math.max(0,(statusWrapper.height - height - extraHeight)/2)
+                            width: Math.max(0,statusWrapper.width-statusCard.leftPadding-statusCard.rightPadding)
                             spacing: 0
                             Behavior on opacity { NumberAnimation { duration: root.dur(root.animEnterMs) } }
 
@@ -1696,12 +1661,12 @@ Item {
                                 id: statusBody
                                 objectName: "policeStatusBody"
                                 width: parent.width
-                                spacing: root.hasZone ? 4 : 7
+                                spacing: root.hasZone ? 3 : 7
 
                                 // --- ROW A: Primary Visual Status (First-Glance #1) ---
                                 RowLayout {
                                     id: headerRow
-                                    readonly property real edgeWidth: Math.max(18,visualAge.visible ? visualAge.contentWidth : 0)
+                                    readonly property real edgeWidth: root.ageColumnWidth
                                     width: parent.width
                                     spacing: 7
                                     visible: root.visualObj !== null || root.searchObj !== null || root.wantedStyleObj !== null
@@ -1814,17 +1779,17 @@ Item {
 
                                     }
 
-                                    HudText {
-                                        objectName: "policeVisualHeadline"
+                                    DispatchTicker {
                                         Layout.alignment: Qt.AlignVCenter
+                                        Layout.minimumWidth: 0
                                         Layout.fillWidth: true
-                                        text: root.headerLabel
-                                        horizontalAlignment: Text.AlignHCenter
+                                        textObjectName: "policeVisualHeadline"
+                                        text: statusCard.inlineFacts ? [root.headerLabel, compactBody.text].filter(Boolean).join("  ·  ")
+                                            : root.headerLabel
                                         color: root.isStandDown ? root.cInkSecondary : root.cInkPrimary
-                                        font.pixelSize: root.mergeSearch ? root.pxBody : root.pxHeadline
-                                        fontSizeMode: Text.HorizontalFit
-                                        minimumPixelSize: root.pxBody
-                                        elide: Text.ElideRight
+                                        font.family: root.uiFont
+                                        font.pixelSize: root.pxHeadline
+                                        font.weight: Font.Medium
                                     }
 
                                     // Independent visual-state age tag
@@ -1897,7 +1862,7 @@ Item {
                                     id: factsCol
                                     transform: LayoutShift { item: factsCol }
                                     width: parent.width
-                                    spacing: 5
+                                    spacing: root.hasZone ? 3 : 5
                                     visible: !root.isStandDown
 
                                 MotionBlock {
@@ -2512,6 +2477,50 @@ Item {
                                 }
                             }
                         }
+                        // Keep the original heading, icon and clock when the details need a ticker.
+                        DispatchTicker {
+                            id: compactBody
+                            objectName: "policeCompactTicker"
+                            x: statusContent.x
+                            width: statusContent.width
+                            y: headerRow.visible ? statusContent.y + headerRow.height + 3 : (statusWrapper.height-height)/2
+                            readonly property bool notice: !!root.supportNotice && majorEventWrapper.inCard
+                            visible: statusCard.compact && !statusCard.inlineFacts
+                            text: {
+                                if (!statusCard.compact) return ""
+                                const lines = []
+                                if (notice) lines.push(root.stageLabel(root.supportNotice))
+                                if (root.visualObj && root.searchObj && !root.mergeSearch) lines.push(root.searchLabel)
+                                if (!root.isStandDown) {
+                                    if (root.mobilityObj) lines.push(root.mobilityLabel)
+                                    if (root.locationObj && !compactLocation.visible) lines.push(compactLocation.text)
+                                    if (root.threatObj) lines.push(root.threatText(root.threatObj))
+                                    for (const p of root.appearanceColumns) {
+                                        const details = p.rows.length ? p.rows.map(r => r.description).join(", ") : root.appearanceText(p)
+                                        lines.push(root.appearanceSubjectLabel(p) + " " + details)
+                                    }
+                                }
+                                if (root.suspectsObj) lines.push(susText.text)
+                                for (const unit of root.deploymentItems) lines.push(root.stageLabel(unit))
+                                return lines.filter(Boolean).join("  ·  ")
+                            }
+                            font.family: root.uiFont
+                            font.pixelSize: root.pxBody
+                            font.weight: Font.Medium
+                        }
+
+                        DispatchTicker {
+                            id: compactLocation
+                            width: statusContent.width
+                            x: statusContent.x
+                            y: compactBody.y + compactBody.height + 3
+                            visible: compactBody.visible && headerRow.visible && !!root.locationObj && !root.isStandDown
+                                && statusWrapper.room >= statusContent.height + compactBody.height + height + 16
+                            text: root.locationObj ? root.locationLabel + " " + root.locationObj.place : ""
+                            font: compactBody.font
+                            pixelsPerSecond: 28
+                        }
+
                         HudCanvas {
                             objectName: "policeStatusOutline"
                             anchors.fill: parent
@@ -2566,9 +2575,11 @@ Item {
                     x: (policeStack.width - width) * root.stackAnchor
                     y: root.bottomRight ? topCaptionHost.height : statusSlot.height
                     width: statusWrapper.width
-                    height: majorH.value
-                    visible: height > 0 || majorPresence.shown
-                    SidePresence { id: majorPresence; revealReady: majorEventWrapper.height+0.5 >= majorEventCard.nominalHeight+8 }
+                    readonly property real bannerSpace: policeStack.reportRoom - (statusPresence.shown ? statusWrapper.room : statusSlot.height)
+                    readonly property bool inCard: root.hasZone && statusPresence.shown && bannerSpace < majorEventCard.nominalHeight
+                    height: !root.hasZone ? majorH.value : inCard ? 0 : Math.min(majorH.value, bannerSpace)
+                    visible: height > 0
+                    SidePresence { id: majorPresence; revealReady: majorH.value+0.5 >= majorEventCard.nominalHeight+8 }
                     DampedScalar {
                         id: majorH
                         target: majorPresence.shown || root.supportTransitionActive ? majorEventCard.nominalHeight+8 : 0
@@ -2595,10 +2606,11 @@ Item {
 
                         readonly property real nominalHeight: Math.ceil(majorRow.implicitHeight + 12)
                         x: (majorEventWrapper.width - width) * root.stackAnchor
-                        y: (root.bottomRight ? 0 : 8)+(nominalHeight-height)/2
+                        readonly property real availableHeight: Math.min(majorEventWrapper.height, nominalHeight)
+                        y: (root.bottomRight ? 0 : majorEventWrapper.height-availableHeight)+(availableHeight-height)/2
                         visible: majorPresence.shown
                         width: root.revealWidth(majorEventWrapper.width,majorEventCard.revealProgress)
-                        height: root.revealHeight(nominalHeight,majorEventCard.revealProgress)
+                        height: root.revealHeight(availableHeight,majorEventCard.revealProgress)
                         radius: root.radiusPanel
                         color: isCritical ? root.cDangerBg : isRadioReport ? root.cPlateBg : root.cWarnBg
                         border.width: 1
@@ -2657,10 +2669,8 @@ Item {
                     x: (policeStack.width - width) * root.stackAnchor
                     y: root.bottomRight ? 0 : statusSlot.height+majorEventWrapper.height
                     visible: !root.captionOutsideStack
-                    DampedScalar { id: captionGap; target: statusPresence.shown || majorPresence.shown ? (root.hasZone ? 5 : 8) : 0 }
-                    readonly property real relativeScale: policeStack.scale > 0 ? policeStack.speechScale / policeStack.scale : 1
-                    width: captionBoxTop.width * relativeScale
-                    height: policeStack.speechHeight * relativeScale
+                    width: captionBoxTop.width
+                    height: policeStack.speechHeight
                 }
             }
 
@@ -2670,14 +2680,12 @@ Item {
                 id: captionBoxTop
                 objectName: root.captionOutsideStack ? "policeFallbackCaption" : "policeCaptionStack"
                 active: root.captionVisible
-                scale: policeStack.speechScale
+                scale: policeStack.scale
                 transformOrigin: Item.TopLeft
                 x: root.captionOutsideStack ? videoStage.marginX : policeStack.x + topCaptionHost.x * policeStack.scale
                 y: root.captionOutsideStack ? videoStage.height - Math.round(Math.max(videoStage.height * 0.255,
                     (root.hudScale > 0 ? root.bottomInset/root.hudScale : 0) + 20)) - height
-                    : policeStack.y + topCaptionHost.y * policeStack.scale + (root.bottomRight ? 0 : captionGap.value * scale)
-                minWidth: root.captionMinWidth
-                maxWidth: videoStage.captionMaxWidth
+                    : policeStack.y + topCaptionHost.y * policeStack.scale + (root.bottomRight ? 0 : policeStack.captionGap * scale)
             }
         }
     }
@@ -2688,14 +2696,12 @@ Item {
     component PoliceCaptionStack: Item {
         id: group
         property bool active: false
-        property real minWidth: root.captionMinWidth
-        property real maxWidth: root.captionWidthLimit
         property bool ready: false
         property var ordered: []
         readonly property var slots: [first, second, third]
         readonly property bool shown: slots.some(slot => slot.shown)
         readonly property bool entering: slots.every(slot => !slot.shown || slot.entering)
-        width: Math.max(minWidth, ...slots.map(slot => slot.shown ? slot.width : 0))
+        width: root.captionWidthLimit
         height: {
             const shownSlots = ordered.filter(slot => slot.shown)
             return shownSlots.reduce((height, slot, i) =>
@@ -2723,7 +2729,9 @@ Item {
             for (let i=0; i<keys.length; ++i) {
                 let slot = slots.find(slot => slot.assignedKey === keys[i])
                 if (!slot) {
-                    slot = slots.find(slot => !slot.shown && !slot.assignedKey)
+                    // Replace a finished utterance in place instead of growing a transient extra row.
+                    slot = ordered.find(slot => slot.shown && !slot.inputCaption)
+                        || slots.find(slot => !slot.shown && !slot.assignedKey)
                     if (!slot) {
                         // Three physical rows: make room immediately on overflow.
                         // A survivor keeps its own plate and ticker.
@@ -2735,8 +2743,7 @@ Item {
                 }
                 next.push(slot)
             }
-            // Hold a retiring row in place while it retracts. Its remaining
-            // height drives the movement of its neighbours without overlap.
+            // Keep a fading row in its own slot until it retires.
             for (let i=0; i<ordered.length; ++i) {
                 const slot = ordered[i]
                 if (slot.shown && !slot.inputCaption) next.splice(Math.min(i,next.length),0,slot)
@@ -2754,11 +2761,9 @@ Item {
     component StackPlate: PoliceCaptionPlate {
         id: row
         required property PoliceCaptionStack stack
-        x: (stack.width - width) * root.stackAnchor
-        y: stack.rowY(row) + (root.bottomRight ? rowSpace-height : 0)
+        y: stack.rowY(row)
         active: inputCaption !== null
-        minWidth: stack.minWidth
-        maxWidth: stack.maxWidth
+        width: stack.width
     }
 
     component PoliceCaptionPlate: Item {
@@ -2767,13 +2772,10 @@ Item {
         property bool active: false
         property var inputCaption: null
         property string assignedKey: ""
-        property real minWidth: root.captionMinWidth
-        property real maxWidth: root.captionWidthLimit
         property bool ready: false
         property var presented: ({text:"", role:"", label:"", sourceText:"", showEnglish:false, provisional:false, richHtml:"", key:""})
         property var pending: null
         property string switchPhase: "idle"
-        property bool roleSwitch: false
         property real fadeStartedAt: 0
         property int enterMs: 140
         property real bodyLevel: 1
@@ -2785,8 +2787,8 @@ Item {
         readonly property bool shown: platePresence.shown
         readonly property bool entering: platePresence.entering
         readonly property real visibilityLevel: platePresence.progress
-        readonly property real rowSpace: shown ? root.revealHeight(height,visibilityLevel) : 0
-        readonly property real rowGap: shown ? 8*Math.min(1,visibilityLevel/0.36) : 0
+        readonly property real rowSpace: shown ? height : 0
+        readonly property real rowGap: shown ? root.rowSpacing : 0
         function drop() {
             inputCaption = null
             assignedKey = ""
@@ -2797,15 +2799,10 @@ Item {
             active: plate.active
             onRetired: plate.clearPresentation()
         }
-        property real layoutWidth: minWidth
-        property real frameWidth: minWidth
-        property real frameHeight: 32
-        property real frameWidthTarget: minWidth
-        property real frameHeightTarget: 32
-        property bool instantSize: true
         readonly property string badgeText: presented.label || ""
         readonly property int horizontalPadding: 12
-        readonly property real badgeReserve: Math.ceil(Math.max(speakerMetrics.advanceWidth("상황실"),speakerMetrics.advanceWidth("항공 지원")))+24
+        readonly property real badgeReserve: Math.ceil(Math.max(speakerMetrics.advanceWidth("현장 경찰"),
+            speakerMetrics.advanceWidth("항공 지원"), speakerMetrics.advanceWidth("경찰 무전")))+24
         readonly property color channelInk: presented.role === "dispatcher" ? "#E9E0C6"
             : presented.role === "officer" ? "#91B6DF" : presented.role === "air_dispatch" ? "#7FC7D0" : "#BEC4CA"
         FontMetrics { id: speakerMetrics; font.family: root.uiFont; font.pixelSize: Math.max(11,root.pxMeta-1); font.weight: Font.Medium }
@@ -2828,58 +2825,21 @@ Item {
         function singleLine(text) {
             return String(text || "").replace(/[\r\n\u2028\u2029]+/g," ")
         }
-        FontMetrics { id: chineseCaptionMetrics; font.family: root.uiFont; font.pixelSize: root.pxCaption; font.weight: Font.Medium }
-        FontMetrics { id: englishCaptionMetrics; font.family: root.englishFont; font.pixelSize: root.pxCaption; font.weight: Font.Medium }
-        FontMetrics { id: sourceMetrics; font.family: root.englishFont; font.pixelSize: root.pxSource; font.weight: Font.Medium }
-        function measureWidth(value) {
-            const metrics = root.captionFont(value.text) === root.uiFont ? chineseCaptionMetrics : englishCaptionMetrics
-            const textWidth = Math.max(metrics.advanceWidth(singleLine(value.text)),
-                value.showEnglish ? sourceMetrics.advanceWidth(singleLine(value.sourceText)) : 0)
-            return Math.ceil(Math.min(maxWidth,Math.max(minWidth,
-                textWidth+badgeReserve+34)))
-        }
-        function fitWidth() {
-            if (!ready || !active || !presented.text) return
-            layoutWidth = Math.max(minWidth,measureWidth(presented))
-            Qt.callLater(resizeFrame)
-        }
-        onMinWidthChanged: Qt.callLater(fitWidth)
-        onMaxWidthChanged: Qt.callLater(fitWidth)
         function stopContentMotion() {
             bodyOut.stop(); bodyIn.stop(); badgeOut.stop(); badgeIn.stop()
             channelFlash.stop(); iconFlash.stop()
         }
         function clearPresentation() {
-            stopContentMotion(); widthMorph.stop(); heightMorph.stop()
+            stopContentMotion()
             pending = null; switchPhase = "idle"
             bodyLevel = 1; bodyShiftX = 0; badgeLevel = 1; badgeShiftY = 0
             channelPulse = 0; iconPulse = 0
             presented = {text:"",role:"",label:"",sourceText:"",showEnglish:false,provisional:false,richHtml:"",key:""}
         }
-        function resizeFrame() {
-            if (!ready || !active || switchPhase === "out") return
-            const w = measureWidth(presented), h = Math.ceil(captionRow.implicitHeight+16)
-            if (root.reducedMotion || instantSize) {
-                widthMorph.stop(); heightMorph.stop()
-                frameWidthTarget = w; frameHeightTarget = h
-                frameWidth = w; frameHeight = h
-            } else {
-                if (frameWidthTarget !== w || (!widthMorph.running && Math.abs(frameWidth-w) > 0.01)) { widthMorph.stop(); frameWidthTarget = w; widthMorph.to = w; widthMorph.restart() }
-                if (frameHeightTarget !== h || (!heightMorph.running && Math.abs(frameHeight-h) > 0.01)) { heightMorph.stop(); frameHeightTarget = h; heightMorph.to = h; heightMorph.restart() }
-            }
-        }
         function settle(value,animate,changedRole) {
             badgeOut.stop()
-            const first = !presented.text
-            const continuingCandidate = value.provisional && presented.provisional && value.role === presented.role
-            const newWidth = measureWidth(value)
-            const candidateWidth = Math.min(maxWidth,Math.ceil(newWidth/48)*48)
-            const oldWidth = layoutWidth
             presented = value; pending = null
-            layoutWidth = value.provisional ? Math.max(continuingCandidate ? oldWidth : 0,candidateWidth) : Math.max(minWidth,newWidth)
-            roleSwitch = changedRole
             enterMs = changedRole ? 140 : 120
-            instantSize = !animate && (!value.provisional || first)
             switchPhase = animate ? "in" : "idle"
             if (animate) {
                 bodyLevel = 0; bodyShiftX = changedRole ? -6 : -4
@@ -2891,7 +2851,6 @@ Item {
                 bodyLevel = 1; bodyShiftX = 0; badgeLevel = 1; badgeShiftY = 0
                 channelPulse = 0; iconPulse = 0
             }
-            Qt.callLater(resizeFrame)
         }
         function commitPending() {
             if (!active || !pending) return
@@ -2902,7 +2861,7 @@ Item {
             if (!active || !inputCaption) return
             const value = snapshot()
             if (value.key === presented.key) {
-                if (switchPhase === "out") { stopContentMotion(); pending = null; switchPhase = "idle"; bodyLevel = 1; bodyShiftX = 0; badgeLevel = 1; badgeShiftY = 0; Qt.callLater(resizeFrame) }
+                if (switchPhase === "out") { stopContentMotion(); pending = null; switchPhase = "idle"; bodyLevel = 1; bodyShiftX = 0; badgeLevel = 1; badgeShiftY = 0 }
                 return
             }
             if (root.reducedMotion || value.provisional || !presented.text) {
@@ -2912,9 +2871,8 @@ Item {
             if (pending && value.key === pending.key) return
             pending = value
             const changedRole = value.role !== presented.role
-            roleSwitch = changedRole
             if (switchPhase !== "out") {
-                bodyIn.stop(); bodyOut.stop(); widthMorph.stop(); heightMorph.stop()
+                bodyIn.stop(); bodyOut.stop()
                 switchPhase = "out"; fadeStartedAt = Date.now()
                 bodyOut.restart()
             }
@@ -2929,8 +2887,7 @@ Item {
             if (value.key !== presented.key) { settle(value,false,false); return }
             stopContentMotion(); pending = null; switchPhase = "idle"
             bodyLevel = 1; bodyShiftX = 0; badgeLevel = 1; badgeShiftY = 0
-            channelPulse = 0; iconPulse = 0; instantSize = true
-            resizeFrame()
+            channelPulse = 0; iconPulse = 0
         }
 
         NumberAnimation { id: bodyOut; target: plate; property: "bodyLevel"; to: 0; duration: 60; onFinished: plate.commitPending() }
@@ -2948,13 +2905,9 @@ Item {
         }
         NumberAnimation { id: channelFlash; target: plate; property: "channelPulse"; from: 1; to: 0; duration: 140; easing.type: Easing.OutCubic }
         NumberAnimation { id: iconFlash; target: plate; property: "iconPulse"; from: 1; to: 0; duration: 140; easing.type: Easing.OutCubic }
-        NumberAnimation { id: widthMorph; target: plate; property: "frameWidth"; duration: plate.enterMs; easing.type: Easing.OutCubic }
-        NumberAnimation { id: heightMorph; target: plate; property: "frameHeight"; duration: plate.enterMs; easing.type: Easing.OutCubic }
         Connections {
             target: root
             function onShowSourceTextChanged() { Qt.callLater(plate.receiveCaption) }
-            function onUiFontChanged() { Qt.callLater(plate.fitWidth) }
-            function onEnglishFontChanged() { Qt.callLater(plate.fitWidth) }
             function onReducedMotionChanged() {
                 if (root.reducedMotion) {
                     plate.finishMotionNow()
@@ -2968,23 +2921,20 @@ Item {
             else { stopContentMotion(); pending = null; switchPhase = "idle" }
         }
         Component.onCompleted: { ready = true; Qt.callLater(receiveCaption) }
-        width: Math.min(maxWidth,Math.max(minWidth,frameWidth))
-        height: Math.ceil(frameHeight)
+        height: root.rowHeight + (presented.showEnglish ? root.sourceHeight : 0)
         visible: shown
 
         Rectangle {
             id: bgRect
             objectName: "policeCaptionSurface"
-            readonly property bool videoCover: !root.captionShadow && plate.visible && plate.opacity > 0.01
+            readonly property bool videoCover: plate.visible && opacity > 0.01
             readonly property bool passiveVideoCover: true
             readonly property real coverRadius: radius
 
-            x: (plate.width - width) * root.stackAnchor
-            y: root.bottomRight ? plate.height-height : 0
-            width: root.revealWidth(plate.width,platePresence.progress)
-            height: plate.rowSpace
+            anchors.fill: parent
+            opacity: plate.visibilityLevel
             radius: root.captionCornerRadius
-            color: root.captionShadow ? "transparent" : root.cCaptionBg
+            color: root.cCaptionBg
             border.width: 0
             clip: true
 
@@ -2995,7 +2945,6 @@ Item {
                 anchors.bottom: parent.bottom
                 width: 3
                 objectName: "policeCaptionChannelRail"
-                visible: !root.captionShadow
                 anchors.topMargin: root.captionCornerRadius
                 anchors.bottomMargin: root.captionCornerRadius
                 color: plate.presented.provisional ? root.cRadioDraft : channelTone.value
@@ -3005,11 +2954,10 @@ Item {
             RowLayout {
                 id: captionRow
                 anchors.left: parent.left
-                width: Math.max(0,plate.layoutWidth-2*plate.horizontalPadding)
-                height: implicitHeight
+                width: Math.max(0,plate.width-2*plate.horizontalPadding)
+                height: plate.height
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: plate.horizontalPadding
-                onImplicitHeightChanged: Qt.callLater(plate.resizeFrame)
                 spacing: 9
 
                 // Radio channel identity tag (clearly marks Police Radio vs NPC dialogue)
@@ -3022,21 +2970,19 @@ Item {
                     Layout.preferredWidth: plate.badgeReserve
                     Layout.minimumWidth: plate.badgeReserve
                     Layout.maximumWidth: plate.badgeReserve
-                    implicitHeight: channelBadge.implicitHeight + (badgeNote.visible ? 2*(badgeNote.implicitHeight+2) : 0)
+                    implicitHeight: channelBadge.implicitHeight
                     Layout.alignment: Qt.AlignVCenter
-                    // Center the badge itself; its page/draft note stays below.
 
                     Rectangle {
                         id: channelBadge
                         objectName: "policeCaptionBadge"
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: speakerContent.width + 8
-                        implicitHeight: Math.ceil(speakerContent.height + 8)
+                        width: plate.badgeReserve
+                        implicitHeight: Math.ceil(speakerMetrics.height + 6)
                         radius: root.radiusBadge
-                        color: root.captionShadow ? "transparent"
-                            : root.tintAlpha(plate.channelInk,plate.presented.provisional ? 0.04 : 0.07+0.10*plate.channelPulse)
-                        border.width: root.captionShadow ? 0 : 1
+                        color: root.tintAlpha(plate.channelInk,plate.presented.provisional ? 0.04 : 0.07+0.10*plate.channelPulse)
+                        border.width: 1
                         border.color: root.tintAlpha(plate.channelInk,0.30+0.35*plate.channelPulse)
 
                         Item {
@@ -3077,7 +3023,7 @@ Item {
                                 }
                             }
 
-                            FdCaptionText {
+                            HudText {
                                 id: captionBadgeLabel
                                 font.family: root.uiFont
                                 font.weight: Font.Medium
@@ -3087,8 +3033,6 @@ Item {
                                 x: 16
                                 y: (parent.height-inkHeight)/2 - baselineOffset - inkBounds.y
                                 text: plate.badgeText
-                                renderType: root.captionShadow ? Text.QtRendering : Text.CurveRendering
-                                style: root.captionShadow ? Text.Raised : Text.Normal
                                 horizontalAlignment: Text.AlignLeft
                                 lineHeightMode: Text.FixedHeight
                                 lineHeight: Math.ceil(speakerMetrics.height)
@@ -3097,23 +3041,10 @@ Item {
                             }
                         }
                     }
-
-                    HudText {
-                        id: badgeNote
-                        visible: plate.presented.provisional
-                        anchors.top: channelBadge.bottom
-                        anchors.topMargin: 2
-                        anchors.horizontalCenter: channelBadge.horizontalCenter
-                        text: "미확인"
-                        color: root.cInkMuted
-                        font.pixelSize: 11
-                    }
                 }
 
-                // Left-anchored text block: confirmed prefix never moves horizontally!
                 Column {
                     objectName: "policeCaptionBodyLayer"
-                    // Measure both tickers even while the plate is entering or hidden.
                     Layout.preferredHeight: primaryTicker.height + (plate.presented.showEnglish ? spacing + sourceTicker.height : 0)
                     opacity: plate.bodyLevel
                     transform: Translate { x: plate.bodyShiftX }
@@ -3125,12 +3056,11 @@ Item {
                     DispatchTicker {
                         id: primaryTicker
                         objectName: "policeCaptionPrimaryTicker"
-                        textShadow: root.captionShadow
-                        textOutline: root.captionStyle === "outline"
-                        layoutSettled: !widthMorph.running && !heightMorph.running
+                        layoutSettled: true
                         width: parent.width
-                        text: plate.singleLine(plate.presented.text)
-                        richText: plate.presented.provisional ? plate.singleLine(plate.presented.richHtml) : root.escapeHtml(text)
+                        text: (plate.presented.provisional ? "미확인 · " : "") + plate.singleLine(plate.presented.text)
+                        richText: plate.presented.provisional
+                            ? "미확인 · " + plate.singleLine(plate.presented.richHtml) : root.escapeHtml(text)
                         textObjectName: "policeCaptionPrimaryLine"
                         color: root.cInkPrimary
                         font.family: root.captionFont(text)
@@ -3146,10 +3076,8 @@ Item {
                     DispatchTicker {
                         id: sourceTicker
                         objectName: "policeCaptionSourceTicker"
-                        textShadow: root.captionShadow
-                        textOutline: root.captionStyle === "outline"
                         visible: plate.presented.showEnglish && text.length > 0
-                        layoutSettled: !widthMorph.running && !heightMorph.running
+                        layoutSettled: true
                         width: parent.width
                         text: plate.singleLine(plate.presented.sourceText)
                         textObjectName: "policeCaptionSourceLine"
@@ -3166,7 +3094,6 @@ Item {
             }
             Rectangle {
                 objectName: "policeCaptionOutline"
-                visible: !root.captionShadow
                 anchors.fill: parent
                 radius: parent.radius
                 color: "transparent"

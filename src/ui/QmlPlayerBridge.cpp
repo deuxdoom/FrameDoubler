@@ -95,6 +95,63 @@ bool QmlPlayerBridge::renderGameSubChannelHud(const QUrl& source, QSize canvas, 
     return static_cast<GameSubHudRenderer*>(gameSubHudRenderer_)->update(source, canvas, state);
 }
 
+// Used only if the channel HUD cannot be initialized.
+static void drawDispatchFallback(QPainter& painter, const QVariantMap& panel, QFont font, int page) {
+    const double width = panel.value("width").toDouble();
+    const double height = panel.value("height").toDouble();
+    const double gap = height / 60;
+    const double row = std::min(font.pixelSize() * 1.65, (height - 3 * gap) / 4);
+    const double pad = row * .3;
+    const double badge = std::min(width * .35, font.pixelSize() * 3.5);
+    const double textWidth = width - badge - 3 * pad;
+    if (textWidth < 1 || row < 1) return;
+    painter.save();
+    painter.translate(panel.value("x").toDouble(), panel.value("y").toDouble());
+    QFont labelFont = font;
+    labelFont.setPixelSize(std::max(1, qRound(font.pixelSize() * .7)));
+    for (const auto& item : panel.value("lines").toList()) {
+        const auto line = item.toMap();
+        const bool report = line.value("muted").toBool();
+        const QString label = line.value("speaker").toString();
+        const auto text = line.value("body", line.value("text")).toString().simplified();
+        const double h = report ? 2 * row : row;
+        painter.setPen(QColor(255, 255, 255, 102));
+        painter.setBrush(QColor(14, 14, 14, 153));
+        painter.drawRoundedRect(QRectF(.5, .5, width - 1, h - 1), report ? 8 : 2, report ? 8 : 2);
+        if (!report) {
+            painter.setPen(QColor(170, 204, 238));
+            painter.setFont(labelFont);
+            const QRectF tag(pad, row * .12, badge, row * .76);
+            painter.drawRect(tag);
+            painter.drawText(tag, Qt::AlignCenter, label);
+        }
+        const double x = report ? pad : badge + 2 * pad;
+        QTextLayout layout(text, font);
+        QTextOption option(Qt::AlignHCenter);
+        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        while (true) {
+            auto segment = layout.createLine();
+            if (!segment.isValid()) break;
+            segment.setLineWidth(width - x - pad);
+        }
+        layout.endLayout();
+        painter.setPen(Qt::white);
+        const int rows = report ? 2 : 1;
+        if (layout.lineCount()) {
+            const int first = page % ((layout.lineCount() + rows - 1) / rows) * rows;
+            const int count = std::min(rows, layout.lineCount() - first);
+            for (int i = 0; i < count; ++i) {
+                const auto segment = layout.lineAt(first + i);
+                segment.draw(&painter, QPointF(x, (h - count * row) / 2 + row * i + (row - segment.height()) / 2));
+            }
+        }
+        painter.translate(0, h + gap);
+    }
+    painter.restore();
+}
+
 void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& panels,
                                            const QString& family, const QString& style, int opacity, bool gameSub) {
     if (gameSub && gameSubHudRenderer_) static_cast<GameSubHudRenderer*>(gameSubHudRenderer_)->stop();
@@ -120,6 +177,11 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             font.setHintingPreference(QFont::PreferNoHinting);
             return font;
         };
+        const int dispatchPage = panel.value("dispatchPage", -1).toInt();
+        if (gameSub && dispatchPage >= 0) {
+            drawDispatchFallback(painter, panel, makeFont(bodySize, QFont::Medium), dispatchPage);
+            continue;
+        }
         const auto lineFont=[&](const QVariantMap& line,bool title=false){
             const int size=line.value("pixelSize",bodySize).toInt();
             if(title)return makeFont(std::max(10,qRound(size*.76)),QFont::Medium);
