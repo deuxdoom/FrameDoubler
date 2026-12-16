@@ -425,7 +425,14 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         connect(app, &QGuiApplication::applicationStateChanged, this, refreshSeason);
     refreshSeason();
-    QTimer::singleShot(0, this, [this] { gameSubAssets(); });
+    QTimer::singleShot(0, this, [this] {
+        auto* assets = static_cast<GameSubAssets*>(gameSubAssets());
+        connect(assets, &GameSubAssets::translationAvailable, this, [this](const QString& version) {
+            emit notice(QStringLiteral("GTA 6 · ") + tr("번역 업데이트") + QStringLiteral(" · ") + version +
+                        QStringLiteral("  →  ") + tr("설정") + QStringLiteral(" · ") + tr("자막 강화"), false);
+        });
+        if (assets->ready()) QTimer::singleShot(6500, assets, &GameSubAssets::checkTranslationsOnce);
+    });
     impl_->lastAppliedPresetName=wideOf(impl_->prefString("lastAppliedPresetName"));
     if (!impl_->lastAppliedPresetName.empty()) {
         impl_->compareMode = std::clamp(impl_->prefInt("presetCompareMode", 0), 0, 2);

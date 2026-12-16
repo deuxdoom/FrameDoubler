@@ -339,6 +339,7 @@ Window {
     }
     FdNavRail {
         id: navRail
+        subtitleUpdate: !!framedoubler.gameSubAssets?.availableVersion
         visible: root.chromeShown
         enabled: dialogs.dialog === ""
         anchors.left: parent.left

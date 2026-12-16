@@ -4,6 +4,7 @@ import QtQuick.Controls
 Rectangle {
     id: rail
     property string current: "pro"
+    property bool subtitleUpdate: false
     property var topItems: [
         { id: "home", icon: "home", tint: "#FF9A70", label: qsTr("홈") },
         { id: "min", icon: "tv", tint: "#F5C451", label: qsTr("간단 모드") },
@@ -38,7 +39,7 @@ Rectangle {
         function activate() { if (modelData.id === "help") rail.requestHelp(); else rail.requestPage(modelData.id) }
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
-        Accessible.name: modelData.label
+        Accessible.name: modelData.label + (updateMark.visible ? " · " + qsTr("번역 업데이트") : "")
         Accessible.selected: on
         Accessible.onPressAction: activate()
         Keys.onSpacePressed: activate()
@@ -83,6 +84,14 @@ Rectangle {
                 maximumLineCount: 2
                 elide: Text.ElideRight
             }
+        }
+        Rectangle {
+            id: updateMark
+            visible: button.modelData.id === "set" && rail.subtitleUpdate
+            width: 8; height: 8; radius: 4
+            x: parent.width / 2 + 11
+            y: 5
+            color: Theme.accent
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
         TapHandler {

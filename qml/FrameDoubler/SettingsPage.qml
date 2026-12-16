@@ -180,6 +180,11 @@ VPage {
                             font.pixelSize: 13
                             font.weight: Font.Medium
                         }
+                        Rectangle {
+                            visible: modelData.id === "gamesub" && !!framedoubler.gameSubAssets?.availableVersion
+                            implicitWidth: 8; implicitHeight: 8; radius: 4
+                            color: Theme.accent
+                        }
                         VTag {
                             visible: modelData.beta === true
                             text: "Beta"

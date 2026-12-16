@@ -53,6 +53,7 @@ public:
     bool updating() const { return updating_; }
     bool translationBusy() const { return updating_ || (checking() && checkingTranslations_); }
 
+    void checkTranslationsOnce();
     Q_INVOKABLE void checkTranslations();
     Q_INVOKABLE void updateTranslations();
     Q_INVOKABLE void download();
@@ -65,6 +66,7 @@ public:
 signals:
     void packagesChanged();
     void translationUpdateStarted();
+    void translationAvailable(const QString& version);
     void operationChanged();
     void localInstallPendingChanged();
 
@@ -78,6 +80,7 @@ private:
     void refresh(bool verifyTranslations = false);
     void requestCatalog(bool translations, bool legacy = false);
     bool loadLocalCatalog(bool bundled);
+    void saveTranslationCheck(const QByteArray& json = {});
     void offerTranslations(const QByteArray& json, Catalog catalog);
     void readCatalog();
     void finishCatalog();
@@ -98,6 +101,8 @@ private:
     QByteArray pendingCatalog_;
     bool hasTranslations_ = false;
     bool checkingTranslations_ = false;
+    bool automaticCheck_ = false;
+    bool checkedThisSession_ = false;
     bool separateCatalog_ = false;
     bool updating_ = false;
     bool cancelledUpdate_ = false;

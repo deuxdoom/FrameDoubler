@@ -438,8 +438,43 @@ qint64 GameSubAssets::updateBytes() const {
     return update_ ? update_->patch.assets.front().bytes : 0;
 }
 
+void GameSubAssets::saveTranslationCheck(const QByteArray& json) {
+    if (!ready() || !QDir().mkpath(stateDirectory_)) return;
+    QSaveFile file(QDir(stateDirectory_).filePath(QStringLiteral("translation-check.v1")));
+    if (!file.open(QIODevice::WriteOnly)) return;
+    const auto header = QDate::currentDate().toString(Qt::ISODate).toUtf8() + ' ' + version_.toUtf8() +
+                        (separateCatalog_ ? " versioned\n" : " legacy\n");
+    if (file.write(header) == header.size() && file.write(json) == json.size()) file.commit();
+}
+
+void GameSubAssets::checkTranslationsOnce() {
+    if (checkedThisSession_ || busy() || !ready() || !hasTranslations()) return;
+    checkedThisSession_ = true;
+    QFile file(QDir(stateDirectory_).filePath(QStringLiteral("translation-check.v1")));
+    if (file.open(QIODevice::ReadOnly) && file.size() <= catalogLimit + 96) {
+        const auto header = file.readLine(96).trimmed().split(' ');
+        if (header.size() == 3 && header[0] == QDate::currentDate().toString(Qt::ISODate).toUtf8() &&
+            header[1] == version_.toUtf8()) {
+            const auto json = file.readAll();
+            if (auto catalog = parseCatalog(json, catalogUrl_); catalog && completeCatalog(*catalog)) {
+                separateCatalog_ = header[2] == "versioned";
+                offerTranslations(json, std::move(*catalog));
+                status_.clear();
+                emit operationChanged();
+            }
+            return;
+        }
+        file.close();
+    }
+    automaticCheck_ = true;
+    saveTranslationCheck();
+    requestCatalog(true);
+}
+
 void GameSubAssets::checkTranslations() {
-    if (!busy() && hasTranslations()) requestCatalog(true);
+    if (busy() || !hasTranslations()) return;
+    checkedThisSession_ = true;
+    requestCatalog(true);
 }
 
 void GameSubAssets::offerTranslations(const QByteArray& json, Catalog catalog) {
@@ -559,7 +594,7 @@ void GameSubAssets::readCatalog() {
     response_ += reply_->readAll();
     if (response_.size() <= catalogLimit) return;
     closeCatalog();
-    status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
+    if (!std::exchange(automaticCheck_, false)) status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
     emit operationChanged();
 }
 
@@ -574,12 +609,18 @@ void GameSubAssets::finishCatalog() {
         requestCatalog(true, true);
         return;
     }
+    const bool automatic = std::exchange(automaticCheck_, false);
     if (code == 404) status_ = tr("아직 공개된 게임 자막 자료가 없습니다.");
     else if (code != 200 || error != QNetworkReply::NoError) status_ = tr("게임 자막 자료 목록을 받지 못했습니다.");
     else if (auto catalog = parseCatalog(json, catalogUrl_); catalog && completeCatalog(*catalog)) {
         if (checkingTranslations_) {
             status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
             offerTranslations(json, std::move(*catalog));
+            saveTranslationCheck(update_ ? json : QByteArray{});
+            if (automatic) {
+                status_.clear();
+                if (update_) emit translationAvailable(update_->version);
+            }
             emit operationChanged();
             return;
         }
@@ -599,6 +640,7 @@ void GameSubAssets::finishCatalog() {
             emit packagesChanged();
         }
     } else status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
+    if (automatic) status_.clear();
     emit operationChanged();
 }
 
@@ -709,6 +751,7 @@ void GameSubAssets::cancel() {
     setLocalInstallPending(false);
     localAttempted_ = true;
     if (checking()) {
+        automaticCheck_ = false;
         closeCatalog();
         emit operationChanged();
     } else {
@@ -738,6 +781,7 @@ void GameSubAssets::remove() {
     }
     if (removed) {
         QFile::remove(cachePath(root_));
+        QFile::remove(QDir(stateDirectory_).filePath(QStringLiteral("translation-check.v1")));
         version_.clear();
         pendingCatalog_.clear();
         catalog_ = {};
