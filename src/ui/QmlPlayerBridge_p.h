@@ -3,6 +3,7 @@
 // Public QML API, ownership, polling and settings contracts remain in QmlPlayerBridge.h.
 #include "framedoubler/media/FFmpegDeinterlacer.h"
 #include "framedoubler/ui/QmlPlayerBridge.h"
+#include "CaptureUiRefresh.h"
 #include "framedoubler/engine/FdClipMarkers.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/source/FdCaptureAudioSuggest.h"
@@ -214,6 +215,7 @@ struct QmlPlayerBridge::Impl {
     engine::PlayerSnapshot snapshot;
     uint64_t publishedRevision = 0;
     bool stateChanged = false;
+    CaptureUiRefresh captureRefresh;
     bool haveSnapshot = false;
     bool openingSource = false;
     uint64_t openingSessionId = 0;

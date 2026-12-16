@@ -454,8 +454,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     impl_->enumerateGpuAdapters();
     impl_->resolveGpuMonitor();
     impl_->applyComputeGpu();
-    connect(this, &QmlPlayerBridge::playerStateChanged, this, &QmlPlayerBridge::snapshotChanged);
-    connect(this, &QmlPlayerBridge::playerStateChanged, this, &QmlPlayerBridge::audioMetersChanged);
+    connect(this, &QmlPlayerBridge::playerStateChanged, this, [this] {
+        impl_->captureRefresh.markPending(false);
+        emit snapshotChanged();
+        emit audioMetersChanged();
+    });
     connect(this,&QmlPlayerBridge::playerStateChanged,this,
         [this,ceiling=fgMaxMultiplier(),text=fgProviderText()]() mutable {
             const auto nextCeiling=fgMaxMultiplier();const auto nextText=fgProviderText();
@@ -788,8 +791,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     connect(impl_->cameraTimer, &QTimer::timeout, this, &QmlPlayerBridge::pollVirtualCamera);
     pollVirtualCamera();
     impl_->timer = new QTimer(this);
-    connect(impl_->timer, &QTimer::timeout, this, [this, timeLeft=engine::RecordingTimeLeft{},
-            nextStats=quint64{}, nextMeters=quint64{}]() mutable {
+    connect(impl_->timer, &QTimer::timeout, this, [this, timeLeft=engine::RecordingTimeLeft{}]() mutable {
         const bool had = impl_->haveSnapshot;
         const uint64_t before = impl_->publishedRevision;
         const bool wasRunning = impl_->snapshot.running;
@@ -976,19 +978,15 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             if (had && !wasCaptureDriverWaiting && s.captureDriverWaitMs) emit notice(statusText(), true);
             if (had && !wasEngineHung && s.status == engine::kEngineHangStatus) emit notice(uiText(s.status), true);
             maybeApplyFgAutoMultiplier();
-            if (impl_->stateChanged || !s.capture || !s.running) {
-                emit playerStateChanged();
-            } else {
-                const auto now = GetTickCount64();
-                if (now >= nextStats) {
-                    nextStats = now + 100;
-                    emit snapshotChanged();
-                }
-                if (now >= nextMeters) {
-                    nextMeters = now + 40;
-                    emit audioMetersChanged();
-                }
-            }
+            if (impl_->stateChanged || !s.capture || !s.running) emit playerStateChanged();
+            else impl_->captureRefresh.markPending(true);
+        }
+        // The final sample can outlive the last frame.
+        auto& refresh = impl_->captureRefresh;
+        if (refresh.stats.pending || refresh.meters.pending) {
+            const auto now = GetTickCount64();
+            if (refresh.stats.take(now)) emit snapshotChanged();
+            if (refresh.meters.take(now)) emit audioMetersChanged();
         }
         // The reconnect waits for the failed session's teardown (the GPU reset can hold it for
         // seconds) and is dropped if anything else was opened meanwhile.
