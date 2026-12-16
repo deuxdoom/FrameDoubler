@@ -135,3 +135,113 @@ function mobility(fact) {
     return [possible ? "추정" : "", era ? era[0] + "년대" : "", colors[fact.colorKey] || "", kind]
         .filter(Boolean).join(" ")
 }
+
+function reportedFact(value, time) {
+    return value && value.updatedAt !== undefined && value.updatedAt !== null
+        && time - Number(value.updatedAt) >= 0 ? value : null
+}
+
+function locationForDisplay(value, time) {
+    if (!value) return null
+    const fact = value.displayLocation !== undefined ? value.displayLocation : value.location
+    if (!reportedFact(fact, time)) return null
+    const role = fact.role || "reported"
+    const deployment = fact.kind === "deployment" || ["unit_destination","police_destination",
+        "deployment_destination","support_destination","search_area","police_search_area",
+        "roadblock_site","business_lockdown_area","unit_area","police_operating_area",
+        "police_road_closure","police_breach_target","unit_search_area","unit_response_area",
+        "police_watch_area","police_response_site","perimeter_area","road_closure",
+        "roadblock_location","police_operation","verification_area","unit_position",
+        "unit_location","police_position"].indexOf(role) >= 0
+    if (!deployment && fact.kind !== "known" && ["reported","observed","last_seen","last_sighting",
+        "last_reported","possible_sighting","possible_vicinity","recorded_sighting","last_reported_vicinity",
+        "nearby","last_seen_generic_site","possible_presence","outside","beyond","suspect_at_large_area",
+        "camera_sighting","entered_area","reported_inside","caller_reported","alarm_site","relative_position",
+        "possible_location","incident","incident_site","last_reported_incident_site","possible_incident_site"].indexOf(role) < 0) return null
+    // Direct sight suppresses known-location history, never police deployment.
+    const visual = value.visual
+    if (!deployment && visual && ["visual","regained"].indexOf(visual.state) >= 0
+        && visual.timeScope !== "historical" && reportedFact(visual, time)
+        && !(value.wantedStyle && ["heat_known","heat_unknown","inactive"].indexOf(value.wantedStyle.state)>=0)) {
+        const point = value.deploymentLocation
+        const place = location(point)
+        return place && reportedFact(point, time) ? Object.assign({}, point, {place, kind: "deployment"}) : null
+    }
+    const place = location(fact)
+    return place ? Object.assign({}, fact, {place, kind: deployment ? "deployment" : "known"}) : null
+}
+
+function threatText(fact) {
+    if (!fact) return ""
+    if (fact.certainty === "suspected" || fact.label === "可能携带武器") return qsTr("무기 소지 가능")
+    if (fact.label === "重武装嫌犯") return qsTr("중무장 확인")
+    if (fact.certainty === "confirmed" || fact.label === "武装嫌犯") return qsTr("무기 소지 확인")
+    return label(fact.label) || qsTr("위험 정보 확인")
+}
+
+// Keep native stages in the snapshot, but use one vocabulary for the
+// displayed label, glyph, emphasis and ordering.
+function supportPhase(stage, unit, direction) {
+    if (direction === "outbound" && ["requested","ordered","authorized"].indexOf(stage)>=0)
+        return "outbound_order"
+    if (unit === "路障" && (stage === "deploying" || stage === "on_scene")) return "on_scene"
+    switch (stage) {
+    case "requested": case "ordered": case "authorized":
+    case "dispatched": case "expected": return unit === "路障" ? "pending" : "incoming"
+    case "deploying": return unit === "路障" ? "on_scene" : "incoming"
+    case "en_route": case "arriving": return "incoming"
+    case "withdrawing": case "returning": return "leaving"
+    case "refueling": case "unavailable": return "unavailable"
+    default: return stage
+    }
+}
+function stageGlyph(stage, unit, direction) {
+    switch (supportPhase(stage,unit,direction)) {
+    case "pending": return "◷"
+    case "incoming": return "→"
+    case "on_scene": return "▲"
+    case "leaving": case "withdrawn": case "outbound_order": return "↶"
+    case "unavailable": return "⊘"
+    case "deploying": return "»"
+    default: return "·"
+    }
+}
+function stageLabel(item) {
+    const unit = label(item.unit) || qsTr("지원 병력")
+    const phase = supportPhase(item.stage, item.unit, item.direction)
+    if (item.unit === "路障") {
+        if (phase === "pending") return qsTr("차단선 설치 대기")
+        if (phase === "on_scene") return qsTr("차단선 설치")
+    }
+    switch (phase) {
+    case "outbound_order": {
+        const action = item.action === "stand_down" ? qsTr("철수") : qsTr("복귀")
+        const order = item.stage === "authorized" ? qsTr("승인") : item.stage === "requested" ? qsTr("요청") : qsTr("명령")
+        return unit + " " + action + " " + order
+    }
+    case "pending": return qsTr("%1 대기").arg(unit)
+    case "incoming": return qsTr("%1 이동 중").arg(unit)
+    case "on_scene": return qsTr("%1 도착").arg(unit)
+    case "leaving": return qsTr("%1 철수 중").arg(unit)
+    case "withdrawn": return qsTr("%1 철수 완료").arg(unit)
+    case "unavailable": return qsTr("%1 투입 불가").arg(unit)
+    case "deploying": return qsTr("%1 배치 중").arg(unit)
+    case "reported": return ""
+    default: return label(item.label) || unit
+    }
+}
+
+function supportKey(item) { return item.unit + (item.noticeOnly ? ":plan" : "") }
+function supportSignature(item) { return supportKey(item)+":"+supportPhase(item.stage,item.unit,item.direction) }
+
+function deploymentItems(status, time, duration, holds) {
+    if (!status || !status.deployments) return []
+    const ranks = {on_scene:0, incoming:1, deploying:1, pending:2,
+                   reported:3, unavailable:4, outbound_order:5, leaving:5, withdrawn:6}
+    return status.deployments.filter(item => {
+        if (!reportedFact(item, time) || !item.stage || item.stage === "reported") return false
+        const until = Math.max(Number(item.updatedAt) + duration, Number(holds[item.unit + ":" + item.updatedAt] || 0))
+        return !(time > until)
+    }).sort((a, b) => (ranks[supportPhase(a.stage, a.unit, a.direction)] ?? 99)
+                    - (ranks[supportPhase(b.stage, b.unit, b.direction)] ?? 99))
+}

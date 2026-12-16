@@ -28,6 +28,10 @@ FdGameSubVideoHud 1.0 FdGameSubVideoHud.qml
 FdGameSubBroadcastHud 1.0 FdGameSubBroadcastHud.qml
 FdGameSubLyricsHud 1.0 FdGameSubLyricsHud.qml
 FdGameSubPoliceHud 1.0 FdGameSubPoliceHud.qml
+FdGameSubPoliceParts 1.0 FdGameSubPoliceParts.qml
+FdGameSubPoliceTicker 1.0 FdGameSubPoliceTicker.qml
+FdGameSubPoliceCard 1.0 FdGameSubPoliceCard.qml
+FdGameSubPoliceCaptions 1.0 FdGameSubPoliceCaptions.qml
 VH1 1.0 VH1.qml
 VH2 1.0 VH2.qml
 VH3 1.0 VH3.qml
