@@ -222,6 +222,7 @@ Item {
                         Layout.minimumWidth: 0
                         Layout.fillWidth: true
                         textObjectName: "policeVisualHeadline"
+                        wrapLines: statusWrapper.hud.expandReports
                         text: statusCard.inlineFacts ? [statusWrapper.hud.headerLabel, compactBody.text].filter(Boolean).join("  ·  ")
                             : statusWrapper.hud.headerLabel
                         color: statusWrapper.hud.isStandDown ? statusWrapper.hud.cInkSecondary : statusWrapper.hud.cInkPrimary
@@ -390,9 +391,8 @@ Item {
                             targetInk: statusWrapper.hud.mobilityColor(mobilityBlock.presented)
                             Rectangle { objectName: "policeVehicleHighlight"; anchors.fill: parent; radius: 1; color: "white"; opacity: mobilityMotion.highlight; z: -1 }
                             font.pixelSize: statusWrapper.hud.pxBody
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                            maximumLineCount: 1
+                            elide: statusWrapper.hud.expandReports ? Text.ElideNone : Text.ElideRight
+                            wrapMode: statusWrapper.hud.expandReports ? Text.Wrap : Text.NoWrap
                             Layout.fillWidth: true
                         }
 
@@ -478,6 +478,7 @@ Item {
                         FdGameSubPoliceTicker {
                             panel: statusWrapper.hud
                             objectName: "policeLocationValue"
+                            wrapLines: statusWrapper.hud.expandReports
                             Layout.minimumWidth: 0
                             Layout.alignment: Qt.AlignVCenter
                             Layout.fillWidth: true
@@ -626,7 +627,8 @@ Item {
                         readonly property real rowHeight: (statusWrapper.hud.appearanceColumns.some(p => statusWrapper.hud.appearanceSubjectLabel(p).length) ? Math.ceil(statusWrapper.hud.statusMetaMetrics.height)+2 : 0)
                             + (statusWrapper.hud.clothingRowCount ? statusWrapper.hud.clothingRowCount*(statusWrapper.hud.clothingBandHeight("")+2)-2
                                 : statusWrapper.hud.appearanceColumns.length ? Math.ceil(statusWrapper.hud.garmentMetrics.height) : 0)
-                        height: statusWrapper.hud.appearanceColumns.length ? Math.ceil(statusWrapper.hud.appearanceColumns.length/columns)*(rowHeight+8)-8 : 0
+                        height: statusWrapper.hud.expandReports ? childrenRect.height
+                            : statusWrapper.hud.appearanceColumns.length ? Math.ceil(statusWrapper.hud.appearanceColumns.length/columns)*(rowHeight+8)-8 : 0
                         Repeater {
                             model: statusWrapper.hud.people
                             delegate: Item {
@@ -691,7 +693,8 @@ Item {
                                         horizontalAlignment: Text.AlignHCenter
                                         color: statusWrapper.hud.factValueInk(personAppearance.updatedAt,false)
                                         font.pixelSize: statusWrapper.hud.pxBody
-                                        elide: Text.ElideRight; wrapMode: Text.NoWrap
+                                        elide: statusWrapper.hud.expandReports ? Text.ElideNone : Text.ElideRight
+                                        wrapMode: statusWrapper.hud.expandReports ? Text.Wrap : Text.NoWrap
                                     }
                                     FdGameSubPoliceParts.HudText { panel: statusWrapper.hud; objectName: "policeAppearanceMarking"; visible: false; text: "" }
                                     Item {

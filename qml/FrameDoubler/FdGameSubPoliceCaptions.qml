@@ -231,7 +231,9 @@ Item {
             else { stopContentMotion(); pending = null; switchPhase = "idle" }
         }
         Component.onCompleted: { ready = true; Qt.callLater(receiveCaption) }
-        height: group.hud.rowHeight + (presented.showEnglish ? group.hud.sourceHeight : 0)
+        height: group.hud.expandReports
+            ? Math.max(group.hud.rowHeight, primaryTicker.height + (presented.showEnglish ? 3 + sourceTicker.height : 0) + 6)
+            : group.hud.rowHeight + (presented.showEnglish ? group.hud.sourceHeight : 0)
         visible: shown
 
         Rectangle {
@@ -368,6 +370,8 @@ Item {
                     FdGameSubPoliceTicker {
                         panel: group.hud
                         id: primaryTicker
+                        wrapLines: group.hud.expandReports
+                        centerShortText: group.hud.zoneAlignment !== "left"
                         objectName: "policeCaptionPrimaryTicker"
                         layoutSettled: true
                         width: parent.width
@@ -389,6 +393,8 @@ Item {
                     FdGameSubPoliceTicker {
                         panel: group.hud
                         id: sourceTicker
+                        wrapLines: group.hud.expandReports
+                        centerShortText: group.hud.zoneAlignment !== "left"
                         objectName: "policeCaptionSourceTicker"
                         visible: plate.presented.showEnglish && text.length > 0
                         layoutSettled: true

@@ -89,6 +89,26 @@ function rect(id, video, areas = zones) {
         zone.w * video.width, zone.h * video.height) : Qt.rect(0, 0, 0, 0)
 }
 
+// 무전 구역의 기준선은 유지하고, 다른 자막과 보호 영역이 없는 방향으로만 넓힌다.
+function policeRoom(id, positions, protectedRegions, areas = zones) {
+    const base = find(id, areas)
+    if (!base) return null
+    const obstacles = protectedRegions.slice()
+    for (const channel of channels) {
+        if (channel === "police") continue
+        const other = find(positions[channel], areas)
+        if (other) obstacles.push({left:other.x, top:other.y, right:other.x+other.w, bottom:other.y+other.h})
+    }
+    const anchor = alignment(id) === "left" ? 0 : alignment(id) === "right" ? 1 : .5
+    const up = id.startsWith("bottom")
+    for (const [dx, dy] of [[.16, rowStep], [0, rowStep], [.16, 0]]) {
+        const room = {x: base.x - dx * anchor, y: base.y - (up ? dy : 0),
+                      w: base.w + dx, h: base.h + dy}
+        if (unblocked(room, obstacles)) return room
+    }
+    return base
+}
+
 function bottomOffset(id, areas) {
     return id === "bottomCenter" ? find(id, areas).offset : 0
 }

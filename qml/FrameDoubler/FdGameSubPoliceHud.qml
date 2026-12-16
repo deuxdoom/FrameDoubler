@@ -41,6 +41,8 @@ Item {
     property rect videoRect: Qt.rect(0, 0, width, height)
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real zoneOffset: 0
+    property rect reportArea: zoneRect
+    readonly property bool expandReports: hasZone && (sizePreset === 2 || sizePreset === 3)
     property int sizePreset: Sizes.defaultSize
     readonly property real sizeScale: Math.round(Sizes.preset(sizePreset).policePx) / pxCaption
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
@@ -277,7 +279,7 @@ Item {
     readonly property int maxRows: 3
     readonly property int rowSpacing: 3
     readonly property int reportGap: 4
-    readonly property int reportHeight: 84
+    readonly property real reportHeight: expandReports ? Math.max(84, statusCard.contentHeight) : 84
     readonly property int minimumReportHeight: 28
     property bool dualLanguage: false
     // Shared grid: label, optional glyph, value and a right-aligned age column.
@@ -314,7 +316,7 @@ Item {
     readonly property real nativeMinimapWidth: 300
     readonly property int statusHorizontalPadding: 14
     readonly property int statusVerticalPadding: hasZone ? 5 : 9
-    property real statusMaxWidth: nativeMinimapWidth
+    property real statusMaxWidth: expandReports ? 360 : nativeMinimapWidth
     property real captionMaxWidth: 500
     property real statusMaxHeight: 520
     // Align with the native minimap's left edge in the 1080p game canvas.
@@ -328,9 +330,13 @@ Item {
     readonly property real maxSpeechHeight: maxRows * (rowHeight + (dualLanguage || showSourceText ? sourceHeight : 0))
         + (maxRows - 1) * rowSpacing + reportGap
     FontMetrics { id: sourceMetrics; font.family: root.englishFont; font.pixelSize: root.pxSource; font.weight: Font.Medium }
-    readonly property real panelScale: hasZone ? Math.min(sizeScale, designZone.height / (maxSpeechHeight + minimumReportHeight)) : 1
-    readonly property real availableWidth: hasZone ? designZone.width / panelScale : Math.max(0, designWidth-2*hudLeftMargin)
-    readonly property real statusWidthLimit: Math.min(nativeMinimapWidth, statusMaxWidth, availableWidth)
+    // 줄바꿈 폭은 설정 크기로 정하고, 모든 박스가 빈 공간보다 클 때만 함께 맞춘다.
+    readonly property real panelScale: expandReports
+        ? Math.min(sizeScale, reportArea.height / hudScale / Math.max(1, policeStack.height))
+        : hasZone ? Math.min(sizeScale, designZone.height / (maxSpeechHeight + minimumReportHeight)) : 1
+    readonly property real availableWidth: expandReports ? reportArea.width / hudScale / sizeScale
+        : hasZone ? designZone.width / panelScale : Math.max(0, designWidth-2*hudLeftMargin)
+    readonly property real statusWidthLimit: Math.min(statusMaxWidth, availableWidth)
     readonly property real captionWidthLimit: Math.min(captionMaxWidth, availableWidth)
     readonly property real statusHeightLimit: Math.max(0, Math.min(statusMaxHeight,
         designHeight*0.74-hudTopMargin-(hudScale > 0 ? topInset/hudScale : 0)))
@@ -1037,13 +1043,17 @@ Item {
                 x: root.hasZone ? root.designZone.x + (root.designZone.width - width * scale) * root.zoneAnchor
                     : root.bottomRight ? videoStage.width-videoStage.marginX-width : videoStage.marginX
                 readonly property real freeHeight: Math.max(0, root.designZone.height - height * scale)
-                y: root.hasZone ? root.designZone.y + (root.zoneAlignment === "center"
-                        ? Math.min(freeHeight, freeHeight / 2 + root.zoneOffset / root.hudScale) : 0)
-                    : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
+                readonly property real zoneTop: root.designZone.y + (root.zoneAlignment === "center"
+                    ? Math.min(freeHeight, freeHeight / 2 + root.zoneOffset / root.hudScale) : 0)
+                y: root.expandReports ? Math.min(zoneTop,
+                        (root.reportArea.y + root.reportArea.height - root.videoRect.y) / root.hudScale - height * scale)
+                    : root.hasZone ? zoneTop : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
                 readonly property real speechHeight: !root.captionOutsideStack && captionBoxTop.shown
                     ? captionBoxTop.height + captionGap : 0
                 readonly property real captionGap: statusPresence.shown || majorPresence.shown ? root.reportGap : 0
-                readonly property real reportRoom: root.hasZone
+                readonly property real reportRoom: root.expandReports
+                    ? root.reportHeight + majorEventCard.nominalHeight + 8
+                    : root.hasZone
                     ? Math.max(0, root.designZone.height / scale - root.maxSpeechHeight) : root.statusMaxHeight
                 readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
                 scale: root.panelScale

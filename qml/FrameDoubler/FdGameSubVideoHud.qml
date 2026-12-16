@@ -208,6 +208,11 @@ Item {
             && (!root.hasZoneLayout || root.policeRecentlyActive || root.policeInputs.length > 0)
         showCaption: root.policeEnabled && root.showPoliceCaption
         zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas)
+        readonly property var room: expandReports
+            ? Zones.policeRoom(root.policeZone, root.positions, root.protectedRegions, root.areas) : null
+        reportArea: room ? Qt.rect(root.videoRect.x + room.x * root.videoRect.width,
+                                   root.videoRect.y + room.y * root.videoRect.height,
+                                   room.w * root.videoRect.width, room.h * root.videoRect.height) : zoneRect
         zoneAlignment: Zones.alignment(root.policeZone)
         zoneOffset: Zones.bottomOffset(root.policeZone, root.areas) * root.videoRect.height
         sizePreset: root.channelSizes.police ?? root.gameSubSize
