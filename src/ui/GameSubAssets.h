@@ -80,8 +80,8 @@ private:
     void refresh(bool verifyTranslations = false);
     void requestCatalog(bool translations, bool legacy = false);
     bool loadLocalCatalog(bool bundled);
-    void saveTranslationCheck(const QByteArray& json = {});
-    void offerTranslations(const QByteArray& json, Catalog catalog);
+    void saveTranslationCheck(const QByteArray& json);
+    bool offerTranslations(const QByteArray& json, Catalog catalog);
     void readCatalog();
     void finishCatalog();
     void closeCatalog();
