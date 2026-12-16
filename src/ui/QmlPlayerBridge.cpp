@@ -770,6 +770,14 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     impl_->hdrMemorySaveTimer=new QTimer(this);
     impl_->hdrMemorySaveTimer->setSingleShot(true);impl_->hdrMemorySaveTimer->setInterval(400);
     connect(impl_->hdrMemorySaveTimer,&QTimer::timeout,this,[this]{flushHdrMemory();});
+    impl_->preferenceSaveTimer = new QTimer(this);
+    impl_->preferenceSaveTimer->setSingleShot(true);
+    impl_->preferenceSaveTimer->setInterval(300);
+    impl_->preferenceSaveTimer->setTimerType(Qt::PreciseTimer);
+    connect(impl_->preferenceSaveTimer, &QTimer::timeout, this, [this] {
+        if (!impl_->savePrefs()) emit notice(tr("偏好保存失败，已保留原设置"), true);
+        else framedoubler::log::info("ui-prefs", "saved slider settings");
+    });
     impl_->volumeSaveTimer=new QTimer(this);
     impl_->volumeSaveTimer->setSingleShot(true);impl_->volumeSaveTimer->setInterval(500);
     connect(impl_->volumeSaveTimer,&QTimer::timeout,this,[this]{

@@ -209,10 +209,10 @@ void QmlPlayerBridge::setCurrentPage(const QString& value) {
     impl_->currentPage = value;
     emit currentPageChanged();
     static const QStringList remembered{"home", "min", "pro", "node", "set", "exp"};
-    if (remembered.contains(value) && impl_->prefString("lastPage") != value) {
-        impl_->prefs["lastPage"] = value == QLatin1String("node") ? QStringLiteral("pro") : value;
-        impl_->savePrefs();
-    }
+    const bool persistPage = remembered.contains(value) && impl_->prefString("lastPage") != value;
+    if (persistPage) impl_->prefs["lastPage"] = value == QLatin1String("node") ? QStringLiteral("pro") : value;
+    if ((persistPage || (impl_->preferenceSaveTimer && impl_->preferenceSaveTimer->isActive())) && !impl_->savePrefs())
+        emit notice(tr("偏好保存失败，已保留原设置"), true);
 }
 
 QVariantList QmlPlayerBridge::componentList() const {
@@ -786,6 +786,20 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     if (impl_->prefs.value(key) == stored && !christmasChoice) return true;
     if (key == u"fdSignalAdviceUndo") {
         impl_->prefs[key] = stored;
+        emit preferencesChanged();
+        return true;
+    }
+    // One write per interval even while dragging. Any intervening save includes the latest values.
+    static const QSet<QString> sliders{
+        "captionBackgroundOpacity", "captionBottomSpace", "gameSubOffset", "captureDockTransparency",
+        "micGainDb", "micGateDb", "micEq", "soundEq", "captureCropLeft", "captureCropTop",
+        "captureCropRight", "captureCropBottom", "fdShapeShadows", "fdShapeMidtones", "fdShapeHighlights",
+        "fdShapeHue", "fdShapeMaxBrighten", "fdShapeMaxDarken"
+    };
+    if (sliders.contains(key) && impl_->preferenceSaveTimer && !impl_->prefsUnreadable) {
+        impl_->prefs[key] = stored;
+        if (!impl_->preferenceSaveTimer->isActive()) impl_->preferenceSaveTimer->start();
+        applyPreference(key);
         emit preferencesChanged();
         return true;
     }

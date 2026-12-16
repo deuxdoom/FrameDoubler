@@ -257,6 +257,7 @@ struct QmlPlayerBridge::Impl {
     QTimer* sessionSaveTimer = nullptr;
     // 音量 is a shell preference (2026-11-08); a drag is written once it settles.
     QTimer* volumeSaveTimer = nullptr;
+    QTimer* preferenceSaveTimer = nullptr;
     int selectedNr=-1;
     int nrIndex() const {
         if(selectedNr>=0&&uint32_t(selectedNr)<chain.nodeCount&&
@@ -650,7 +651,9 @@ struct QmlPlayerBridge::Impl {
         saved.remove(QStringLiteral("fdSignalAdviceUndo"));
         const auto bytes = QJsonDocument(saved).toJson(QJsonDocument::Indented);
         if (file.write(bytes) != bytes.size()) return false;
-        return file.commit();
+        if (!file.commit()) return false;
+        if (preferenceSaveTimer) preferenceSaveTimer->stop();
+        return true;
     }
     void rememberAppliedPreset(const std::wstring& name) {
         lastAppliedPresetName=name;
