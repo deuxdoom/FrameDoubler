@@ -408,10 +408,6 @@ void QmlPlayerBridge::updateRunStatus() {
     QString action, hint;
     bool secondaryFgWarning = false;
     if (s.failed) { status = tr("错误"); level = QStringLiteral("err"); }
-    // Paused to buffer a network source (#48): no pictures are due, so the output rate is not judged.
-    else if (s.running && s.network.active && (s.network.holding() || s.network.state == media::NetworkStats::State::Reconnecting)) {
-        status = tr("缓冲中"); level = QStringLiteral("warn");
-    }
     else if (active && !s.applying && f.rateWindowReady) {
         // Judged on the engine's own words, shown in the interface language.
         const std::wstring rateStatus = i.history.rateStatus(s);
@@ -493,7 +489,6 @@ void QmlPlayerBridge::updateRunStatus() {
         else options<<tr("英伟达低延迟 · 开");
     }
     else if(i.presentation.enabled)options<<(s.running&&!s.presentationEffective.enabled?tr("低延迟队列 · 当前未生效"):tr("低延迟队列"));
-    if(!s.capture&&std::abs(s.playbackRate-1.0)>.001)options<<tr("播放速度 %1×").arg(s.playbackRate,0,'f',2);
     if(i.compareMode!=0)options<<tr("画面对比 · 补帧暂停");
     // Ported from PushFPS: frame pacing repair and Live HUD Lock state.
     if(s.running&&!s.image&&s.applied.multiplier>1&&s.applied.pacingRepair){

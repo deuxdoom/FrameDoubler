@@ -433,9 +433,8 @@ QString QmlPlayerBridge::exportSizeEstimate() const {
 QVariantMap QmlPlayerBridge::lastSource() const {
     auto saved = impl_->prefs.value(QStringLiteral("lastSource")).toMap();
     const QString kind = saved.value(QStringLiteral("kind")).toString();
-    if (kind == QLatin1String("file")) {
-        saved[QStringLiteral("summary")]=QFileInfo(saved.value(QStringLiteral("label")).toString()).fileName();
-    } else if (kind == QLatin1String("capture")) {
+    if (kind == QLatin1String("file")) return {};
+    if (kind == QLatin1String("capture")) {
         if (!hasCaptureSession()) return {};
         saved[QStringLiteral("summary")] = captureSessionSummary();
     } else if (hasCaptureSession()) {
@@ -445,7 +444,8 @@ QVariantMap QmlPlayerBridge::lastSource() const {
     return saved;
 }
 void QmlPlayerBridge::rememberSource(const QString& kind, const QString& label) {
-    if(kind!=QLatin1String("file")){impl_->liveKind = kind;impl_->liveLabel = label;}
+    impl_->liveKind = kind;
+    impl_->liveLabel = label;
     QVariantMap value{{"kind", kind}, {"label", label}};
     if (impl_->prefs.value(QStringLiteral("lastSource")).toMap() == value) return;
     impl_->prefs[QStringLiteral("lastSource")] = value;
@@ -479,11 +479,6 @@ void QmlPlayerBridge::resumeLastSource() {
     const auto last = lastSource();
     const QString kind = last.value(QStringLiteral("kind")).toString();
     framedoubler::log::info("ui-resume-source", "kind=" + kind.toStdString());
-    if(kind==QLatin1String("file")){
-        const QString path=last.value(QStringLiteral("label")).toString();
-        if(!QFileInfo(path).isFile()){emit notice(tr("上次的视频文件不存在：%1").arg(path),true);return;}
-        openPath(path);return;
-    }
     if (kind == QLatin1String("capture")) { resumeCaptureSession(); return; }
     emit notice(tr("还没有可以继续的片源"), true);
 }

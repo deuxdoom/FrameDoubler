@@ -29,24 +29,11 @@ std::wstring wide(const std::string& s) {
     if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), r.data(), n);
     return r;
 }
-// Network buffering keeps the playback position frozen, so its own numbers have
-// to count as a change. Rounded to what the panel prints so the 100 ms stat
-// refresh does not repaint on every poll.
-bool sameNetwork(const framedoubler::media::NetworkStats& a, const framedoubler::media::NetworkStats& b) {
-    return a.active == b.active && a.live == b.live && a.state == b.state && a.bandwidthLow == b.bandwidthLow &&
-        a.reconnects == b.reconnects && a.reconnectAttempt == b.reconnectAttempt && a.stalls == b.stalls &&
-        a.corruptPackets == b.corruptPackets && a.corruptFrames == b.corruptFrames && a.skippedFrames == b.skippedFrames &&
-        a.message == b.message &&
-        std::llround(a.bufferedSeconds * 10) == std::llround(b.bufferedSeconds * 10) &&
-        std::llround(a.targetSeconds * 10) == std::llround(b.targetSeconds * 10) &&
-        std::llround(a.downloadBytesPerSecond / 1.0e5) == std::llround(b.downloadBytesPerSecond / 1.0e5);
-}
 // Only the fields the UI can show are compared. Comparing the whole struct is
 // fine too, but calling it out keeps the intent visible: a change here is what
 // makes the UI repaint.
 bool samePlayerState(const framedoubler::engine::PlayerSnapshot& a, const framedoubler::engine::PlayerSnapshot& b) {
-    return sameNetwork(a.network, b.network) &&
-        a.displayVrrMinimumHz==b.displayVrrMinimumHz&&a.displayCompositionMode==b.displayCompositionMode&&
+    return a.displayVrrMinimumHz==b.displayVrrMinimumHz&&a.displayCompositionMode==b.displayCompositionMode&&
         a.presentationStatus==b.presentationStatus&&a.presentationEffective==b.presentationEffective&&
         a.presentationRevision==b.presentationRevision&&
         a.transport == b.transport && a.sessionId == b.sessionId && a.duration == b.duration &&
@@ -249,33 +236,6 @@ bool PlayerUiFacade::importLegacyStores() {
     return true;
 }
 
-void PlayerUiFacade::noteRecentFile(const std::wstring& path) {
-    if (path.empty()) return;
-    recent_.erase(std::remove_if(recent_.begin(), recent_.end(),
-        [&](const RecentEntry& e) { return e.path == path; }), recent_.end());
-    RecentEntry entry;
-    entry.path = path;
-    const auto slash = path.find_last_of(L"\\/");
-    entry.label = slash == std::wstring::npos ? path : path.substr(slash + 1);
-    entry.exists = true;
-    recent_.insert(recent_.begin(), std::move(entry));
-    if (recent_.size() > 8) recent_.resize(8);
-    savePreferences();
-}
-
-void PlayerUiFacade::refreshRecentFiles() {
-    for (auto& entry : recent_) entry.exists = std::filesystem::exists(entry.path);
-}
-
-bool PlayerUiFacade::clearRecentFiles() {
-    if (recent_.empty()) return true;
-    std::vector<RecentEntry> previous;
-    recent_.swap(previous);
-    if (savePreferences()) return true;
-    recent_.swap(previous);
-    return false;
-}
-
 void PlayerUiFacade::noteCaptureSession(const CaptureSession& session) {
     captureSession_ = session;
     captureSession_.valid = !session.devicePath.empty();
@@ -290,8 +250,7 @@ bool PlayerUiFacade::savePreferencesLocked() {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << "VEYRA_UI_SESSION 1\n";
-    out << recent_.size() << '\n';
-    for (const auto& entry : recent_) out << std::quoted(utf8(entry.path)) << ' ' << std::quoted(utf8(entry.label)) << '\n';
+    out << 0 << '\n'; // v1 recent file count
     out << (captureSession_.valid ? 1 : 0) << ' ' << std::quoted(utf8(captureSession_.devicePath)) << ' '
         << std::quoted(utf8(captureSession_.formatKey)) << ' ' << std::quoted(utf8(captureSession_.presetName)) << ' '
         << captureSession_.fps << '\n';
@@ -329,16 +288,10 @@ bool PlayerUiFacade::loadPreferences() {
     size_t count = 0;
     if (!(in >> magic >> version) || magic != "VEYRA_UI_SESSION" || version != 1) { error_ = L"界面状态版本不支持"; return false; }
     if (!(in >> count) || count > 32) { error_ = L"界面状态条目数非法"; return false; }
-    std::vector<RecentEntry> recent;
+    // Consume legacy file entries without opening or retaining their paths.
     for (size_t i = 0; i < count; ++i) {
         std::string path, label;
         if (!(in >> std::quoted(path) >> std::quoted(label))) { error_ = L"界面状态条目损坏"; return false; }
-        RecentEntry entry;
-        entry.path = wide(path);
-        entry.label = wide(label);
-        if (entry.path.empty()) continue;
-        entry.exists = std::filesystem::exists(entry.path);
-        recent.push_back(std::move(entry));
     }
     CaptureSession session;
     int valid = 0;
@@ -348,7 +301,6 @@ bool PlayerUiFacade::loadPreferences() {
     session.formatKey = wide(format);
     session.presetName = wide(preset);
     session.valid = valid != 0 && !session.devicePath.empty();
-    recent_ = std::move(recent);
     captureSession_ = std::move(session);
     // The shell preferences were appended after the capture session. A file from a
     // build that predates them simply has no tail, and that is not an error: the

@@ -162,7 +162,7 @@ std::wstring launchTarget(std::span<const std::wstring> arguments) {
     std::wstring target;
     for (size_t i = 0; i < arguments.size(); ++i) {
         const auto& option = arguments[i];
-        if (option == L"--data-dir" || option == L"--import-1.4.4-data") {
+        if (option == L"--data-dir") {
             ++i;
             continue;
         }

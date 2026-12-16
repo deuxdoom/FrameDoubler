@@ -386,7 +386,7 @@ VPage {
             VButton {
                 id: sourceBtn
                 objectName: "pro-source-button"
-                iconName: framedoubler.sourceKind === "file" ? "film" : "video"
+                iconName: "video"
                 text: framedoubler.sourceTitle.length > 0 ? framedoubler.sourceTitle : qsTr("片源")
                 tip: text
                 maxTextWidth: Math.max(32, Math.min(260, sourceInfo.sourceNameSpace))
@@ -854,22 +854,19 @@ VPage {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            readonly property bool compact: fileTransport && width < 520
-            readonly property bool fileTransport: framedoubler.hasSource && !framedoubler.isCapture
-            readonly property bool captureActive: !fileTransport && (framedoubler.captureState === "live" || framedoubler.captureState === "black")
+            readonly property bool captureActive: framedoubler.captureState === "live" || framedoubler.captureState === "black"
             readonly property real captureRoom: Math.max(0, width - playbackActions.width - 10)
-            readonly property bool timeShown: !fileTransport && framedoubler.hasSource && framedoubler.isCapture
+            readonly property bool timeShown: framedoubler.hasSource && framedoubler.isCapture
             // Reserved for h:mm:ss so the row count, and with it the picture, stays put as the clock grows.
             readonly property real timeRoom: timeShown ? 8 + Math.ceil(Math.max(captureTime.implicitWidth, captureTimeReserve.advanceWidth)) : 0
             readonly property real trendStart: Math.min(Math.round((width - latencyTrend.width) / 2), captureRoom - latencyTrend.width)
             readonly property bool twoCaptureRows: captureActive && trendStart < captureStatus.implicitWidth + timeRoom + 12
-            height: compact || twoCaptureRows ? 68 : 34
+            height: twoCaptureRows ? 68 : 34
             anchors.leftMargin: 10
             anchors.rightMargin: 10
             VTag {
                 id: captureStatus
                 objectName: "pro-capture-status"
-                visible: !transport.fileTransport
                 width: Math.min(implicitWidth, Math.max(0, transport.captureRoom - transport.timeRoom))
                 y: Math.round((34 - height) / 2)
                 live: framedoubler.captureState === "live"
@@ -909,126 +906,11 @@ VPage {
                 y: (transport.twoCaptureRows ? 34 : 0) + Math.round((34 - height) / 2)
             }
             RowLayout {
-                visible: transport.fileTransport
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.rightMargin: transport.compact ? 0 : playbackActions.width + 10
-                height: 34
-                spacing: 10
-                Item {
-                    objectName: "pro-play"
-                    visible: transport.fileTransport
-                    implicitWidth: 28; implicitHeight: 28
-                    VIcon {
-                        anchors.centerIn: parent
-                        name: (framedoubler.running && !framedoubler.paused) ? "pause" : "play"
-                        color: Theme.t2
-                    }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: framedoubler.togglePlayPause() }
-                }
-                Text {
-                    visible: transport.fileTransport
-                    text: framedoubler.positionText
-                    color: Theme.t2
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fsSmall
-                }
-                Item {
-                    id: proSeekArea
-                    objectName: "pro-seek"
-                    visible: transport.fileTransport
-                    Layout.fillWidth: true
-                    implicitHeight: 14
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: 3
-                        radius: 9
-                        color: Qt.rgba(1, 1, 1, 0.14)
-                        // White; the sunset gradient along the rail in the dusk palette.
-                        Rectangle {
-                            width: parent.width * proSeekArea.frac
-                            height: parent.height
-                            radius: 9
-                            color: "#FFFFFF"
-                            visible: !Theme.accentGradient
-                        }
-                        VAccentFill {
-                            width: parent.width * proSeekArea.frac
-                            height: parent.height
-                            radius: 9
-                            farEnd: true
-                            span: parent.width
-                            visible: Theme.accentGradient
-                        }
-                    }
-                    // Press or drag anywhere on the rail: the picture follows the
-                    // pointer (a seek every 120 ms) and lands on release.
-                    property bool scrubbing: false
-                    property real scrubFrac: 0
-                    readonly property real frac: scrubbing ? scrubFrac : Math.max(0, Math.min(1, framedoubler.progress))
-                    Rectangle {
-                        width: 11; height: 11; radius: 5.5
-                        color: "#FFFFFF"
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: proSeekArea.frac * proSeekArea.width - width / 2
-                        visible: proSeekMouse.containsMouse || proSeekArea.scrubbing
-                    }
-                    Timer {
-                        id: proScrubSeek
-                        // Restarted on every move, so it fires only once the drag settles
-                        // (see CineBar.qml for why overlapping seeks break playback).
-                        interval: 250
-                        onTriggered: if (proSeekArea.scrubbing) framedoubler.seekTo(framedoubler.timelineSeconds(proSeekArea.scrubFrac))
-                    }
-                    MouseArea {
-                        id: proSeekMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        enabled: framedoubler.timelineSeekable
-                        cursorShape: Qt.PointingHandCursor
-                        preventStealing: true
-                        function fracAt(x) { return Math.max(0, Math.min(1, x / Math.max(1, proSeekArea.width))) }
-                        onPressed: mouse => { proSeekArea.scrubFrac = fracAt(mouse.x); proSeekArea.scrubbing = true }
-                        onPositionChanged: mouse => {
-                            if (!proSeekArea.scrubbing) return
-                            proSeekArea.scrubFrac = fracAt(mouse.x)
-                            proScrubSeek.restart()
-                        }
-                        onReleased: mouse => {
-                            proScrubSeek.stop()
-                            const target = framedoubler.timelineSeconds(fracAt(mouse.x))
-                            proSeekArea.scrubbing = false
-                            framedoubler.seekTo(target)
-                        }
-                        onCanceled: { proScrubSeek.stop(); proSeekArea.scrubbing = false }
-                    }
-                }
-                Text {
-                    text: framedoubler.durationText
-                    visible: transport.fileTransport && !framedoubler.liveTimeshift.available
-                    color: Theme.t2
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fsSmall
-                }
-                VButton {
-                    objectName: "pro-return-live"
-                    visible: framedoubler.liveTimeshift.available
-                    ghost: true
-                    text: qsTr("回到直播")
-                    onClicked: framedoubler.returnToLive()
-                }
-            }
-            RowLayout {
                 id: playbackActions
                 objectName: "pro-transport-actions"
                 anchors.right: parent.right
-                y: transport.compact ? 34 : 0
                 height: 34
                 spacing: 10
-                PlaybackRateButton { objectName: "pro-playback-rate" }
-                RotateButton { objectName: "pro-rotate"; visible: transport.fileTransport }
                 VTag {
                     objectName: "pro-fg-tag"
                     visible: framedoubler.hasSource
@@ -1228,20 +1110,6 @@ VPage {
                         text: framedoubler.vrrSummary + (framedoubler.displayRefreshHz > 0 ? " · " + framedoubler.displayRefreshHz.toFixed(0) + " Hz" : "")
                         color: framedoubler.vrrState >= 4 ? Theme.ok : Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
-                        elide: Text.ElideRight
-                    }
-                    // Network / server playback (#48): buffer, download speed, reconnects.
-                    Text { visible: framedoubler.networkActive; text: qsTr("网络"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }
-                    Text {
-                        objectName: "pro-network-summary"
-                        visible: framedoubler.networkActive
-                        Layout.fillWidth: true
-                        text: framedoubler.networkSummary
-                        color: framedoubler.networkHolding ? Theme.warn : Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
-                        horizontalAlignment: Text.AlignRight
-                        // The card is narrow: the three figures wrap instead of losing the last one.
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 3
                         elide: Text.ElideRight
                     }
                 }

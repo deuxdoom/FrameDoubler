@@ -561,7 +561,7 @@ void QmlPlayerBridge::finishApplicationExit() {
     }
     if (action == ExitAction::RuntimeUpdate || action == ExitAction::RuntimeReload)
         qApp->setProperty("frameDoublerRestartPage", QStringLiteral("home"));
-    rememberPosition(true);
+    impl_->savePrefs();
     qApp->setProperty("frameDoublerOverlayCompatRestart", action == ExitAction::OverlayRestart);
     framedoubler::log::info("qml", action == ExitAction::Quit ? "closing: quitting the application loop" : "closing: restarting the application");
     framedoubler::Logger::instance().flush();

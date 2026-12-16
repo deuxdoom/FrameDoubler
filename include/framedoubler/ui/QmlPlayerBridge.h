@@ -247,21 +247,14 @@ class QmlPlayerBridge : public QObject {
     // --- playback ----------------------------------------------------------
     Q_PROPERTY(bool deinterlaceAvailable READ deinterlaceAvailable CONSTANT)
     Q_PROPERTY(QString statusText READ statusText NOTIFY playerStateChanged)
-    Q_PROPERTY(bool timelineSeekable READ timelineSeekable NOTIFY snapshotChanged)
-    Q_PROPERTY(QVariantMap liveTimeshift READ liveTimeshift NOTIFY snapshotChanged)
     Q_PROPERTY(bool openingSource READ openingSource NOTIFY playerStateChanged)
     Q_PROPERTY(bool captureEnhancementLoading READ captureEnhancementLoading NOTIFY playerStateChanged)
     Q_PROPERTY(bool running READ running NOTIFY playerStateChanged)
     Q_PROPERTY(bool paused READ paused NOTIFY playerStateChanged)
     Q_PROPERTY(bool failed READ failed NOTIFY playerStateChanged)
-    Q_PROPERTY(bool isImage READ isImage NOTIFY playerStateChanged)
     Q_PROPERTY(bool isCapture READ isCapture NOTIFY playerStateChanged)
     Q_PROPERTY(bool hasSource READ hasSource NOTIFY playerStateChanged)
-    Q_PROPERTY(double position READ position NOTIFY snapshotChanged)
-    Q_PROPERTY(double duration READ duration NOTIFY snapshotChanged)
-    Q_PROPERTY(double progress READ progress NOTIFY snapshotChanged)
     Q_PROPERTY(QString positionText READ positionText NOTIFY snapshotChanged)
-    Q_PROPERTY(QString durationText READ durationText NOTIFY snapshotChanged)
 
     // --- source ------------------------------------------------------------
     Q_PROPERTY(int thumbnailGeneration READ thumbnailGeneration NOTIFY thumbnailGenerationChanged)
@@ -504,7 +497,6 @@ class QmlPlayerBridge : public QObject {
     // 继续上次: {kind: capture|ps5|screen, label, summary}; empty when none.
     Q_PROPERTY(QVariantMap lastSource READ lastSource NOTIFY preferencesChanged)
     // P5 (2026-09-29): what is playing, for the page headers.
-    // sourceKind: "" | file | image | capture.
     Q_PROPERTY(QString sourceKind READ sourceKind NOTIFY playerStateChanged)
     Q_PROPERTY(QString sourceTitle READ sourceTitle NOTIFY playerStateChanged)
     // "1080p60 · YUY2 · SDR": reported values only.
@@ -543,22 +535,12 @@ class QmlPlayerBridge : public QObject {
     // A live source (PS5 / capture) that is still opening: what the picture area
     // says meanwhile ("" once it plays or when nothing is opening).
     Q_PROPERTY(QString liveOpeningText READ liveOpeningText NOTIFY snapshotChanged)
-    // Network / server playback (#48): the signal-panel line ("缓冲 18.2 s · 下载 12.4 MB/s · 重连 0"),
-    // whether playback is paused to buffer, and the reason text shown while it is.
-    Q_PROPERTY(bool networkActive READ networkActive NOTIFY snapshotChanged)
-    Q_PROPERTY(bool networkHolding READ networkHolding NOTIFY snapshotChanged)
-    Q_PROPERTY(QString networkSummary READ networkSummary NOTIFY snapshotChanged)
-    Q_PROPERTY(QString networkNotice READ networkNotice NOTIFY snapshotChanged)
     // Protection regions as the engine holds them: [{left,top,right,bottom,ellipse}].
     Q_PROPERTY(QVariantList protectionRegions READ protectionRegions NOTIFY protectionChanged)
     Q_PROPERTY(QString protectionDrawShape READ protectionDrawShape NOTIFY protectionDrawChanged)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY playerStateChanged)
     Q_PROPERTY(double maximumVolume READ maximumVolume CONSTANT)
     Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY playerStateChanged)
-    Q_PROPERTY(double playbackSpeed READ playbackSpeed NOTIFY playerStateChanged)
-    Q_PROPERTY(double playbackRate READ playbackRate WRITE setPlaybackRate NOTIFY playerStateChanged)
-    Q_PROPERTY(double minimumPlaybackRate READ minimumPlaybackRate CONSTANT)
-    Q_PROPERTY(double maximumPlaybackRate READ maximumPlaybackRate CONSTANT)
     // True while the engine has not yet applied what the UI asked for. The UI
     // shows the pending value and marks it, rather than lying about the state.
     Q_PROPERTY(bool applying READ applying NOTIFY playerStateChanged)
@@ -575,7 +557,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int nodeMode READ nodeMode WRITE setNodeMode NOTIFY chainChanged)
 
     // --- dialogs the UI opens ----------------------------------------------
-    Q_PROPERTY(QVariantList recentFiles READ recentFiles NOTIFY recentFilesChanged)
     Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
     // The name of the preset currently in effect, or "自定义" when the
     // settings no longer match any stored preset. Derived, never guessed.
@@ -873,23 +854,14 @@ public:
     // which values the UI can command and which it can only display.
     bool deinterlaceAvailable() const;
     QString statusText() const;
-    bool timelineSeekable() const;
-    QVariantMap liveTimeshift() const;
-    Q_INVOKABLE double timelineSeconds(double fraction) const;
-    Q_INVOKABLE void returnToLive();
     bool running() const;
     bool paused() const;
     bool failed() const;
-    bool isImage() const;
     bool isCapture() const;
     bool hasSource() const;
     bool openingSource() const;
     bool captureEnhancementLoading() const;
-    double position() const;
-    double duration() const;
-    double progress() const;
     QString positionText() const;
-    QString durationText() const;
 
     QString sourceName() const;
     int thumbnailGeneration() const;
@@ -933,11 +905,6 @@ public:
     void setVolume(double value);
     bool muted() const;
     void setMuted(bool value);
-    double playbackSpeed() const;
-    double playbackRate() const;
-    double minimumPlaybackRate() const;
-    double maximumPlaybackRate() const;
-    void setPlaybackRate(double rate);
 
     bool nrEnabled() const;
     int selectedNrLayer() const;
@@ -1229,10 +1196,6 @@ public:
     QString captureStateHint() const;
     QString captureRecoveryAction() const;
     QString liveOpeningText() const;
-    bool networkActive() const;
-    bool networkHolding() const;
-    QString networkSummary() const;
-    QString networkNotice() const;
     Q_INVOKABLE void importPresetDialog();
     Q_INVOKABLE bool importPreset(const QString& path);
     Q_INVOKABLE void exportPresetDialog(int index);
@@ -1265,7 +1228,6 @@ public:
     int nodeMode() const;
     void setNodeMode(int mode);
 
-    QVariantList recentFiles() const;
     QVariantList presets() const;
     QString currentPresetName() const;
     QObject* gameCover() const { return gameCover_; }
@@ -1369,10 +1331,7 @@ public:
     // Reopens the last capture session with the same device and format.
     Q_INVOKABLE void resumeCaptureSession();
     Q_INVOKABLE void openAudioDialog();
-    Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void stopPlayback();
-    Q_INVOKABLE void seekTo(double seconds);
-    Q_INVOKABLE void seekBy(double seconds);
     // V held down: the engine shows the unprocessed frame until release
     // (AppShell holdOriginal -> engine.comparison(1, false)).
     Q_INVOKABLE void holdOriginal(bool held);
@@ -1381,7 +1340,6 @@ public:
     // Limits a window's pointer input to a rectangle (QWindow::setMask); the
     // fullscreen bar window uses it so only its pill takes the pointer.
     Q_INVOKABLE void setWindowMask(QObject* window, const QRectF& rect);
-    Q_INVOKABLE void stepFrame(int direction);
     Q_INVOKABLE void takeScreenshot();
     // Recording: the 3 second countdown lives in the interface, the engine
     // only opens the file when the request reaches it.
@@ -1480,8 +1438,6 @@ public:
     Q_INVOKABLE bool duplicatePreset(int index);
     Q_INVOKABLE bool setDefaultPreset(int index);
 
-    Q_INVOKABLE void refreshRecentFiles();
-    Q_INVOKABLE void clearRecentFiles();
     Q_INVOKABLE QString formatTime(double seconds) const;
     Q_INVOKABLE QString formatMarkdown(const QString& markdown, const QFont& font) const;
 
@@ -1547,7 +1503,6 @@ signals:
     void presentationChanged();
     void compareChanged();
     void thumbnailGenerationChanged();
-    void thumbnailSourceChanged(const QString& path);
     void settingsChanged();
     void currentPageChanged();
     void fgChoicesChanged();
@@ -1563,7 +1518,6 @@ signals:
     void colourParamsChanged();
     void protectionChanged();
     void nrStabilizerChanged();
-    void recentFilesChanged();
     void presetsChanged();
     void currentPresetNameChanged();
     void exportChanged();
@@ -1648,13 +1602,10 @@ private:
     void scheduleEnhancementPrewarm();
     // Hold-to-compare key (press/release), handled for the whole application.
     bool eventFilter(QObject* watched, QEvent* event) override;
-    void rememberPosition(bool flush);
     void pollScreenshot();
     void tickCapture();
     void tickCaptureAudioProbe();
-    void openPath(const QString& path);
     void queryCapture(int kind, std::wstring device);
-    // Opens a device/stream URI (capture, screen) the way openPath opens a file.
     void openSourceUri(const std::wstring& uri, const std::wstring& label);
 
     struct Impl;

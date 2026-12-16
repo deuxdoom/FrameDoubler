@@ -296,14 +296,6 @@ bool EngineController::setReplay(bool enabled,const RecordingSettings& options,s
 bool EngineController::saveReplay(const std::wstring& directory,std::wstring& error){return replay_->saveReplay(directory,error);}
 void EngineController::setReplayGameTag(std::wstring gameTag){replay_->setReplayGameTag(std::move(gameTag));}
 RecordingStatus EngineController::replaySnapshot()const{return replay_->status();}
-void EngineController::startExport(const std::wstring& input,const std::wstring& output,PlayerOptions opts,bool hevc){
-    if(opts.nodeOrder){
-        framedoubler::log::warn("node-order","export has no runtime node-order transport; request rejected before posting");
-        status(L"节点链尚未接入导出执行器，请切换列表模式后导出",false);return;
-    }
-    const auto frozen=opts.snapshot();const int audioStream=opts.audioStreamIndex;
-    post([this,input,output,frozen,audioStream,hevc]{prewarmed_.reset();CoInitializeEx(nullptr,COINIT_MULTITHREADED);auto options=PlayerOptions::from(frozen);options.audioStreamIndex=audioStream;bool ok=exportVideo(input,output,options,hevc,stop_,[this](double p,const std::wstring& s){std::lock_guard lock(mutex_);snapshot_.status=s;snapshot_.position=p;snapshot_.duration=1;snapshot_.running=true;});{std::lock_guard lock(mutex_);snapshot_.running=false;snapshot_.failed=!ok&&!stop_;}CoUninitialize();});
-}
 void EngineController::requestPresentation(PresentationSettings settings){
     if(!settings.valid())return;
     std::lock_guard lock(mutex_);if(presentation_==settings)return;

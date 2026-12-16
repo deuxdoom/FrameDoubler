@@ -89,13 +89,12 @@ Window {
     visible: shown || fade > 0.01
     onVisibleChanged: framedoubler.logUi("ui-fullscreen", "control window visible=" + visible)
 
-    // The seek preview rises above the pill, so its window region must include it.
     // With the menu open, the whole window takes input to allow outside-click close.
     // The pill's hover tips open above its buttons; while the pointer is on the pill
     // a band above it stays in the region, or the mask would cut the tip off and the
     // picture would show through it (field report 2026-10-02).
     readonly property int tipRoom: 56
-    readonly property int extraHitHeight: !captureDock && controls.item?.seekPreviewOpen ? 122 : hovered ? tipRoom : 0
+    readonly property int extraHitHeight: hovered ? tipRoom : 0
     readonly property rect hitRect: menuOpen ? Qt.rect(0, 0, width, height)
         : Qt.rect(0, menuRoom - extraHitHeight, width, barHeight + extraHitHeight)
     onHitRectChanged: framedoubler.setWindowMask(win, hitRect)

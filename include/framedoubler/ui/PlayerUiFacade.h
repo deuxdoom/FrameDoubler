@@ -15,7 +15,7 @@ namespace framedoubler::ui {
 //   * exposes one snapshot per change, tagged with a counter the UI compares
 //     (so a binding updates only what moved);
 //   * turns commands into queued actions and never blocks the UI thread;
-//   * owns the user-facing services: preset library, recent files, the last
+//   * owns the user-facing services: preset library, the last
 //     capture session.
 //
 // It is deliberately free of Win32 and Qt so the same code serves both the
@@ -65,20 +65,6 @@ public:
     // existing name.
     bool importLegacyStores();
 
-    // --- recent files ------------------------------------------------------
-    struct RecentEntry {
-        std::wstring path;
-        std::wstring label;
-        bool exists = false;
-        bool operator==(const RecentEntry&) const = default;
-    };
-    void noteRecentFile(const std::wstring& path);
-    const std::vector<RecentEntry>& recentFiles() const { return recent_; }
-    // Drops entries whose file no longer exists (checked lazily, not on every
-    // poll: the list is short and the check is a filesystem call).
-    void refreshRecentFiles();
-    // Persists the empty list, keeping existing entries if saving fails.
-    bool clearRecentFiles();
 
     // --- shell preferences --------------------------------------------------
     // Reduced motion turns off the springs and transitions. Default page is what
@@ -129,7 +115,6 @@ private:
     uint32_t requestedVfgQuality_=1;
     uint64_t revision_ = 0;
     bool haveLast_ = false;
-    std::vector<RecentEntry> recent_;
     CaptureSession captureSession_{};
     bool reducedMotion_ = false;
     // FrameDoubler: opens on 홈 (user decision 2026-11-27); the other pages are choices in 설정.

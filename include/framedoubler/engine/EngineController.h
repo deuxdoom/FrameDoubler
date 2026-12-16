@@ -252,7 +252,6 @@ public:
     void seek(double seconds){if(!std::isfinite(seconds)||seconds<0)return;std::lock_guard lock(mutex_);snapshot_.seekTarget=seconds;++snapshot_.seekRequested;seekSeconds_.store(seconds);}
     // pair: a live capture also saves the source reference of the same real frame and both side by side.
     void saveFrame(const std::wstring& path, bool pair = false);
-    void startExport(const std::wstring& input,const std::wstring& output,PlayerOptions,bool hevc);
     PlayerSnapshot snapshot()const;
     // Live recording of the processed picture and the played sound
     // (LiveRecorder.h). Any thread; the file opens with the next presented

@@ -275,18 +275,6 @@ void QmlPlayerBridge::setNodeMode(int mode) {
     emit settingsChanged();
 }
 
-QVariantList QmlPlayerBridge::recentFiles() const {
-    QVariantList out;
-    for (const auto& entry : impl_->facade.recentFiles()) {
-        QVariantMap item;
-        item["path"] = utf8Of(entry.path);
-        item["label"] = utf8Of(entry.label);
-        item["exists"] = entry.exists;
-        out << item;
-    }
-    return out;
-}
-
 QVariantList QmlPlayerBridge::presets() const {
     QVariantList out;
     const auto& entries = impl_->facade.presets().entries();
@@ -1189,18 +1177,6 @@ bool QmlPlayerBridge::duplicatePreset(int index) {
     const bool ok = impl_->facade.presets().duplicate(size_t(index));
     if (ok) emit presetsChanged();
     return ok;
-}
-
-void QmlPlayerBridge::refreshRecentFiles() {
-    impl_->facade.refreshRecentFiles();
-    emit recentFilesChanged();
-}
-void QmlPlayerBridge::clearRecentFiles() {
-    if (!impl_->facade.clearRecentFiles()) {
-        emit notice(uiText(impl_->facade.error()), true);
-        return;
-    }
-    emit recentFilesChanged();
 }
 
 

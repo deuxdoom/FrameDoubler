@@ -585,7 +585,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         LocalFree(args);
     }
     const auto downloadDirectory = framedoubler::runtime::downloadDirectory();
-    auto legacyDirectory = downloadDirectory;
     auto dataDirectory = framedoubler::runtime::userDataDirectory();
     bool explicitDataDirectory = false, obsGameCaptureArg = false, overlayCompatRestart = false;
     for (size_t i = 0; i < launchArgs.size(); ++i) {
@@ -593,8 +592,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         if (arg == L"--data-dir" && i + 1 < launchArgs.size()) {
             dataDirectory = launchArgs.at(++i);
             explicitDataDirectory = true;
-        } else if (arg == L"--import-1.4.4-data" && i + 1 < launchArgs.size()) {
-            legacyDirectory = launchArgs.at(++i);
         } else if (arg == L"--obs-game-capture") {
             obsGameCaptureArg = true;
         } else if (arg == L"--overlay-compat-restart") {
@@ -890,7 +887,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         framedoubler::log::info("app", "test data directory " + QString::fromStdWString(dataDirectory.wstring()).toStdString());
     } else {
         if (!portableMigration.ok) framedoubler::log::warn("app", portableMigration.error);
-        const auto migration = ui::prepareQmlDataDirectory(legacyDirectory, dataDirectory);
+        const auto migration = ui::prepareQmlDataDirectory(downloadDirectory, dataDirectory);
         if (!migration.ok) {
             framedoubler::log::error("app", "preferences migration failed: " + migration.error);
             return 2;
@@ -946,8 +943,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     engine.rootContext()->setContextProperty(QStringLiteral("vySoftwareUi"), softwareUi);
     auto* thumbnails = new ui::ThumbnailProvider;
     engine.addImageProvider(QStringLiteral("framedoubler-thumb"), thumbnails);
-    QObject::connect(&bridge, &ui::QmlPlayerBridge::thumbnailSourceChanged, &app,
-                     [thumbnails](const QString& path) { thumbnails->setSource(path); });
     engine.addImportPath(qmlDirectory());
     ui::registerFilePreviewTypes();
     engine.rootContext()->setContextProperty(QStringLiteral("framedoubler"), &bridge);
@@ -974,7 +969,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     //   --full-bar <shown|hidden>  fullscreen with the control window held shown / hidden
     //   --full-debug            log every pointer movement the fullscreen controls see
     //   --data-dir <path>       presets and session history from that folder (read before the bridge exists)
-    //   --import-1.4.4-data <path>  read-only legacy settings source for first 2.0.0 launch
     //   --motion-probe <name>   dock | page | switch | seg | menu: start that motion, log its value per frame
     //   --exit-after <ms>       quit the app by itself after N ms, so a test run ends
     //                           through the engine's own teardown instead of a kill
@@ -1034,8 +1028,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         } else if (a == QLatin1String("--full-debug")) {
             testOptions.insert(QStringLiteral("fullDebug"), true);
         } else if (a == QLatin1String("--data-dir") && hasValue) {
-            ++i;  // handled before the bridge was created
-        } else if (a == QLatin1String("--import-1.4.4-data") && hasValue) {
             ++i;  // handled before the bridge was created
         } else if (a == QLatin1String("--dock-pinned")) {
             testOptions.insert(QStringLiteral("dockPinned"), true);

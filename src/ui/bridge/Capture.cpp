@@ -739,12 +739,11 @@ bool QmlPlayerBridge::startCaptureSession() {
     return true;
 }
 void QmlPlayerBridge::openSourceUri(const std::wstring& uri, const std::wstring& label) {
-    rememberPosition(true);
+    impl_->savePrefs();
     emit mediaOpenRequested();
     impl_->openingSource = true;
     impl_->openingSessionId = 0;
     impl_->sourceLabel = label;
-    impl_->resumeSession = 0;
     framedoubler::log::info("capture-ui", "open uri " + QString::fromStdWString(uri).toStdString());
     openAfterLivePage(tr("正在打开采集设备 · %1").arg(utf8Of(label)), [this, uri] {
         if (impl_->preOpen) impl_->preOpen();

@@ -515,9 +515,6 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         if(captureBlackmagicDevice())impl_->prefs[source::decklink::isPath(impl_->captureDevice)?"blackmagicNativeLastDevice":"blackmagicDirectShowLastDevice"]=utf8Of(impl_->captureDevice);
     }
     static const QHash<QString, std::pair<int, int>> ranges{
-        {"subtitleSize", {16, 56}}, {"subtitleFont", {0, 5}}, {"subtitleOutline", {0, 3}},
-        {"subtitleMargin", {0, 240}}, {"subtitleLines", {0, 8}},
-        {"liveSubtitleSize", {0, 56}}, {"liveSubtitleShadow", {-1, 8}}, {"liveSubtitleLines", {0, 3}},
         {"gameSubPoliceSize", {-1, Impl::maxGameSubSize}}, {"gameSubRadioSize", {-1, Impl::maxGameSubSize}},
         {"gameSubMusicSize", {-1, Impl::maxGameSubSize}}, {"gameSubNpcSize", {-1, Impl::maxGameSubSize}},
         {"gameSubSize", {0, Impl::maxGameSubSize}}, {"captionBackgroundOpacity", {0, 100}},
@@ -525,9 +522,6 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"gameSubOffset", {-5000, 5000}}, {"gameSpeechModel", {0, 1}},
         // 列表模式 parameter panel width (ProPage splitter); QML clamps it to the window.
         {"listInspectorWidth", {440, 4000}},
-        // Network sources (#48): seconds to collect before the first picture; -1 follows the buffer level.
-        {"networkPrebuffer", {-1, 60}},
-        {"networkTimeshift", {0, 600}},
         // Live recording: the target bitrate for the file, and the frame rate
         // cap (0 keeps the presented rate).
         {"recordBitrateMbps", {0, 400}},
@@ -546,11 +540,11 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"soundPreset", {0, 6}}, {"micGainDb", {-60, 20}}, {"micGateDb", {-80, -10}},
         {"fdShapeShadows", {0, 200}}, {"fdShapeMidtones", {0, 200}}, {"fdShapeHighlights", {0, 200}},
         {"fdShapeHue", {0, 200}}, {"fdShapeMaxBrighten", {0, 100}}, {"fdShapeMaxDarken", {0, 100}}};
-    static const QStringList flags{"recordHevc", "recordCfr", "recordAudio", "recordMic", "recordMicTrack", "replayEnabled", "subtitleEnabled", "subtitleBackground", "subtitleFit",
-                                   "subtitleSecondLanguage", "audioForceStereo", "captureAudioMonitor", "captureHdmiPassthrough", "holdCompare",
-                                   "magewellLowLatency", "blackmagicNativeCapture", "captureShowAllFrameRates", "cinePillHidden", "exportStopsPlayback", "obsGameCapture", "autoResume", "fullscreenMemoryProtection", "autoWindowsHdr", "prewarmEnhancement", "hdrFgCompatibility", "computeOnMonitorGpu", "deinterlace", "networkAutoReconnect",
+    static const QStringList flags{"recordHevc", "recordCfr", "recordAudio", "recordMic", "recordMicTrack", "replayEnabled",
+                                   "audioForceStereo", "captureAudioMonitor", "captureHdmiPassthrough", "holdCompare",
+                                   "magewellLowLatency", "blackmagicNativeCapture", "captureShowAllFrameRates", "cinePillHidden", "exportStopsPlayback", "obsGameCapture", "autoResume", "fullscreenMemoryProtection", "autoWindowsHdr", "prewarmEnhancement", "hdrFgCompatibility", "computeOnMonitorGpu", "deinterlace",
                                    // 设置 → 外观 → 启动动画 / 启动音乐 / 剔除遮罩（2.1.9）
-                                   "introAnimation", "introMusic", "exclusionOverlay", "fullscreenFrameStats",
+                                   "introMusic", "exclusionOverlay", "fullscreenFrameStats",
                                    "fdHudStill", "fdCrosshairHold", "fdLatencyOverlay", "fdAutoFullscreen",
                                    "recordAsk", "recordVertical", "recordVerticalFill", "recordVerticalCopy", "captureCrop", "fdAmbientFill",
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
@@ -565,15 +559,9 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const auto [low, high] = ranges.value(key);
         if (!ok || n < low || n > high) return false;
         if (key == u"virtualCameraFps" && n != 0 && n != 30 && n != 60 && n != 120) return false;
-        if (key == QLatin1String("liveSubtitleSize") && n != 0 && n < 16) return false;
         stored = n;
     } else if (flags.contains(key)) {
         stored = value.toBool();
-    } else if (key == QLatin1String("liveSubtitleColor")) {
-        const auto valueText = value.toString().trimmed();
-        const auto color = QColor::fromString(valueText);
-        if (!color.isValid() || valueText.size() != 7 || !valueText.startsWith(u'#')) return false;
-        stored = color.name(QColor::HexRgb);
     } else if (key == u"captionFont") {
         const auto id = value.toString();
         if (!captionFonts().contains(id)) return false;
@@ -687,17 +675,6 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const QString v = value.toString();
         if (v != QLatin1String("auto") && v != QLatin1String("software") && v != QLatin1String("hardware")) return false;
         stored = v;
-    } else if (key == QLatin1String("networkBuffer")) {
-        // Network buffer level (#48): the ids of media::NetworkBufferLevel.
-        const QString v = value.toString();
-        static const QStringList levels{"auto", "off", "small", "medium", "large"};
-        if (!levels.contains(v)) return false;
-        stored = v;
-    } else if (key == QLatin1String("networkCorrupt")) {
-        // What to do with pictures damaged by packet loss (network sources only).
-        const QString v = value.toString();
-        if (v != QLatin1String("conceal") && v != QLatin1String("keyframe")) return false;
-        stored = v;
     } else if (key == QLatin1String("captureDockMode")) {
         const QString mode = value.toString();
         if (mode != u"monitor" && mode != u"minimal") return false;
@@ -707,7 +684,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const int transparency = value.toInt(&ok);
         if (!ok || transparency < 0 || transparency > 55) return false;
         stored = transparency;
-    } else if (key == QLatin1String("rememberPosition") || key == QLatin1String("dockPinned")) {
+    } else if (key == QLatin1String("dockPinned")) {
         stored = value.toBool();
     } else if (key == QLatin1String("updateSkippedVersion") || key == QLatin1String("lastRunVersion")) {
         const QString v = value.toString();
@@ -1210,25 +1187,6 @@ bool QmlPlayerBridge::eventFilter(QObject* watched, QEvent* event) {
     }
     return QObject::eventFilter(watched, event);
 }
-// Remembered playback positions: files only, the last 40, saved on switch/stop/exit.
-void QmlPlayerBridge::rememberPosition(bool flush) {
-    const auto& s = impl_->snapshot;
-    const QString file = QString::fromStdWString(impl_->sourceLabel);
-    if (s.running && !s.image && !s.capture && s.duration > 0 && !file.isEmpty() && QFileInfo(file).isFile()) {
-        auto positions = impl_->prefs.value("positions").toMap();
-        const double at = s.position;
-        if (at >= 0.5 && at < s.duration - 0.5) positions[file] = QVariantMap{{"at", at}, {"t", QDateTime::currentSecsSinceEpoch()}};
-        else positions.remove(file);   // finished or barely started: next time from the top
-        while (positions.size() > 40) {
-            auto oldest = positions.begin();
-            for (auto it = positions.begin(); it != positions.end(); ++it)
-                if (it.value().toMap().value("t").toLongLong() < oldest.value().toMap().value("t").toLongLong()) oldest = it;
-            positions.erase(oldest);
-        }
-        impl_->prefs["positions"] = positions;
-    }
-    if (flush) impl_->savePrefs();
-}
 
 QString QmlPlayerBridge::screenshotDirectory() const {
     const QString chosen = impl_->prefString("screenshotDir");
@@ -1260,28 +1218,17 @@ void QmlPlayerBridge::openDataFolder() {
 
 // --- P5 (2026-09-29): headers, colour history, export rows, presets -------
 QString QmlPlayerBridge::sourceKind() const {
-    const auto& s = impl_->snapshot;
-    if (!hasSource()) return {};
-    if (s.image) return QStringLiteral("image");
-    if (!impl_->liveKind.isEmpty()) return impl_->liveKind;
-    if (s.capture) return QStringLiteral("capture");
-    return QStringLiteral("file");
+    return hasSource() ? QStringLiteral("capture") : QString{};
 }
 QString QmlPlayerBridge::sourceTitle() const {
-    const QString kind = sourceKind();
-    if (kind.isEmpty()) return {};
-    if (kind == QLatin1String("file") || kind == QLatin1String("image")) return sourceName();
-    if (kind == QLatin1String("capture")) {
-        const QString name = impl_->prefString("captureDeviceName");
-        return tr("采集卡 · %1").arg(name.isEmpty() ? impl_->liveLabel : name);
-    }
-    return sourceName();
+    if (!hasSource()) return {};
+    const QString name = impl_->prefString("captureDeviceName");
+    return tr("采集卡 · %1").arg(name.isEmpty() ? impl_->liveLabel : name);
 }
 // "1080p60" / "1080p59.94": the reported height and nominal rate only.
 QString QmlPlayerBridge::sourceRateText() const {
     const auto& s = impl_->snapshot;
     if (!s.sourceHeight) return {};
-    if (s.image) return QStringLiteral("%1×%2").arg(s.sourceWidth).arg(s.sourceHeight);
     const double fps = s.nominalSourceFps;
     if (fps <= 0.0) return QStringLiteral("%1p").arg(s.sourceHeight);
     const bool whole = std::abs(fps - std::round(fps)) < 0.01;
@@ -1600,8 +1547,6 @@ QString QmlPlayerBridge::liveOpeningText() const {
     const auto& s = impl_->snapshot;
     if (!s.running && s.captureDriverWaitMs) return statusText();
     if (s.running || s.failed || s.transport != engine::TransportState::Opening) return {};
-    const QString status = framedoubler::ui::i18n::text(s.status);
-    if (impl_->liveKind == QLatin1String("screen")) return tr("正在开始屏幕捕获…");
     if (s.capture) return tr("正在打开采集设备…");
     return {};
 }

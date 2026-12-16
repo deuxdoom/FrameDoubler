@@ -4,7 +4,6 @@
 #include <QString>
 
 #include <cstdint>
-#include <mutex>
 
 namespace framedoubler::ui {
 
@@ -13,14 +12,10 @@ namespace framedoubler::ui {
 class ThumbnailProvider final : public QQuickImageProvider {
 public:
     ThumbnailProvider();
-    void setSource(const QString& path);
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
 
 private:
     static QImage frameAt(const QString& path, int64_t milliseconds);
-    static QImage coverArt(const QString& path);
-    std::mutex mutex_;
-    QString source_;
 };
 
 } // namespace framedoubler::ui

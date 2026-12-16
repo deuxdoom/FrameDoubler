@@ -8,7 +8,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Effects
 
 Rectangle {
     id: bar
@@ -25,7 +24,7 @@ Rectangle {
     // Set by FullscreenBar so upward menus stop above the playback pill.
     property real menuBottomLimit: -1
     // Any popover needs the owner window's full mask, not just the preset menu.
-    readonly property bool menuOpen: presetMenu.visible || audioMenu.visible || loadMenu.visible || playbackRate.menuOpen
+    readonly property bool menuOpen: presetMenu.visible || audioMenu.visible || loadMenu.visible
     // The pointer is over the pill.
     readonly property bool hovered: barHover.hovered
     readonly property bool compact: width < 820
@@ -35,22 +34,16 @@ Rectangle {
     }
     readonly property string coverPreset: framedoubler.hasSource && framedoubler.isCapture ? savedPreset : ""
     onCoverPresetChanged: framedoubler.gameCover.select(coverPreset)
-    readonly property bool seekPreviewOpen: seekMouse.enabled && (seekMouse.containsMouse || seekArea.scrubbing)
     readonly property bool editing: volumeSlider.editing
-    // Keep the control window active until a seek releases its mouse grab, too.
-    // Returning focus to the owner during scrubbing cancels the MouseArea press.
-    readonly property bool interacting: seekArea.scrubbing || volumeSlider.pressed || editing
+    readonly property bool interacting: volumeSlider.pressed || editing
     function finishEditing() { volumeSlider.closeEditor(true) }
     HoverHandler { id: barHover }
-    // Buttons, the seek rail and the volume slider take their own presses first; only
+    // Buttons and the volume slider take their own presses first; only
     // a drag that starts on empty pill reaches this one.
     DragHandler {
         objectName: "cine-move"
         target: null
         enabled: !bar.fullscreen && !bar.interacting
-        // Never take a drag over from a control: by default a DragHandler steals the grab
-        // from an item once the pointer passes the drag threshold, so scrubbing the seek
-        // rail moved the window instead (field report 2026-10-02).
         grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
         onActiveChanged: if (active) bar.requestMove()
     }
@@ -87,26 +80,13 @@ Rectangle {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: false
-                    source: !framedoubler.hasSource ? ""
-                          : framedoubler.isCapture ? framedoubler.gameCover.source
-                          : "image://framedoubler-thumb/cover/" + framedoubler.thumbnailGeneration
+                    source: framedoubler.hasSource ? framedoubler.gameCover.source : ""
                 }
                 VIcon {
                     anchors.centerIn: parent
                     name: "video"
                     visible: framedoubler.isCapture && coverArt.status !== Image.Ready
                 }
-                // A sibling MultiEffect, not layer.effect: Qt recreates a layer's effect item on
-                // a screen DPI change while it walks the parent's children, and the walk then touched
-                // the deleted item (crash moving the window to a 200 % monitor, field 2026-10-01).
-                MultiEffect {
-                    source: coverArt
-                    anchors.fill: coverArt
-                    visible: !framedoubler.isCapture && coverArt.status === Image.Ready
-                    maskEnabled: true
-                    maskSource: coverMask
-                }
-                Rectangle { id: coverMask; anchors.fill: coverArt; radius: 11; visible: false; layer.enabled: true }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -132,7 +112,7 @@ Rectangle {
             }
         }
 
-        // --- middle: transport + seek --------------------------------
+        // --- middle: controls --------------------------------
         ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: transport.implicitWidth
@@ -176,31 +156,6 @@ Rectangle {
 
                 // 载入 (field request 2026-10-02): the home page's sources without leaving 极简.
                 CBtn { objectName: "cine-load"; glyph: "folder"; tip: qsTr("载入片源"); onTapped: loadMenu.openAt(this, "up") }
-                CBtn { glyph: "back10"; visible: !framedoubler.isCapture; onTapped: framedoubler.seekBy(-10) }
-
-                // .play: 40px white circle with the play/pause glyph.
-                Item {
-                    objectName: "cine-play"
-                    visible: !framedoubler.isCapture
-                    implicitWidth: 40
-                    implicitHeight: 40
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 20
-                        color: "#FFFFFF"
-                    }
-                    VIcon {
-                        anchors.centerIn: parent
-                        name: (framedoubler.running && !framedoubler.paused) ? "pausefill" : "playfill"
-                        color: "#0A0A0C"
-                    }
-                    scale: playTap.pressed ? 0.88 : (playHover.hovered ? 1.06 : 1.0)
-                    Behavior on scale { NumberAnimation { duration: Theme.d(450); easing.bezierCurve: Theme.spring } }
-                    HoverHandler { id: playHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { id: playTap; gesturePolicy: TapHandler.WithinBounds; onTapped: framedoubler.togglePlayPause() }
-                }
-
-                CBtn { glyph: "fwd10"; visible: !framedoubler.isCapture; onTapped: framedoubler.seekBy(10) }
                 CBtn {
                     objectName: "cine-audio-tracks"
                     glyph: audioMenu.captureSource ? "vol" : "music"
@@ -208,10 +163,8 @@ Rectangle {
                     highlighted: audioMenu.monitorOff
                     onTapped: audioMenu.openAt(this, "up")
                 }
-                PlaybackRateButton { id: playbackRate; objectName: "cine-playback-rate"; menuBottomLimit: bar.menuBottomLimit }
             }
 
-            // .seekrow: mono times either side of the rail.
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
@@ -220,216 +173,6 @@ Rectangle {
                     color: Theme.t3
                     font.family: Theme.fontUi
                     font.pixelSize: 10
-                }
-                Item {
-                    id: seekArea
-                    objectName: "cine-seek"
-                    visible: !framedoubler.isCapture
-                    Layout.fillWidth: true
-                    implicitHeight: 14
-                    property bool scrubbing: false
-                    property real scrubFrac: 0
-                    // .seek:hover .thumb { left: 44% } - the thumb tracks the real
-                    // progress, not the design's hard-coded 44%.
-                    readonly property real frac: scrubbing ? scrubFrac : Math.max(0, Math.min(1, shownProgress))
-                    // Twice a second, not every snapshot: the pill is its own window and a rail
-                    // that moved every tick made it present ~50 times a second, more often than
-                    // a film plays, so OBS game capture could lock onto the pill.
-                    property real shownProgress: framedoubler.progress
-                    // Where the last scrub seek was sent, so a release that lands on
-                    // the same spot does not interrupt it with a duplicate.
-                    property real lastSeekTarget: -1
-                    Timer {
-                        interval: 500; repeat: true; running: bar.visible && seekArea.visible
-                        onTriggered: seekArea.shownProgress = framedoubler.progress
-                    }
-                    readonly property real hoverFrac: scrubbing ? scrubFrac
-                                                      : seekMouse.containsMouse && seekArea.width > 0
-                                                        ? Math.max(0, Math.min(1, seekMouse.mouseX / seekArea.width))
-                                                        : frac
-                    property int thumbnailBucket: -1
-                    function fractionAt(x) {
-                        return seekArea.width > 0 ? Math.max(0, Math.min(1, x / seekArea.width)) : 0
-                    }
-                    Timer {
-                        id: scrubSeek
-                        // Restarted on every pointer move (see the MouseArea below), so it
-                        // fires only once the drag settles. Seeking mid-drag makes two
-                        // seeks overlap and they interrupt each other: a network source
-                        // re-opens its read on each one, which is what made a drag look
-                        // like a freeze. newBV defers the same way (1 s there).
-                        interval: 250
-                        onTriggered: {
-                            if (!seekArea.scrubbing) return
-                            const target = framedoubler.timelineSeconds(seekArea.scrubFrac)
-                            seekArea.lastSeekTarget = target
-                            framedoubler.seekTo(target)
-                        }
-                    }
-                    Timer {
-                        id: thumbnailDelay
-                        interval: 120
-                        onTriggered: if (!framedoubler.liveTimeshift.enabled) seekArea.thumbnailBucket = Math.floor(seekArea.hoverFrac * framedoubler.duration / 2)
-                    }
-                    Rectangle {
-                        id: rail
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: seekMouse.containsMouse ? 6 : 3
-                        radius: 9
-                        color: Qt.rgba(1, 1, 1, 0.14)
-                        Behavior on height { NumberAnimation { duration: Theme.d(300); easing.bezierCurve: Theme.spring } }
-                        // White; the sunset gradient along the rail in the dusk palette.
-                        Rectangle {
-                            width: parent.width * seekArea.frac
-                            height: parent.height
-                            radius: 9
-                            color: "#FFFFFF"
-                            visible: !Theme.accentGradient
-                        }
-                        VAccentFill {
-                            width: parent.width * seekArea.frac
-                            height: parent.height
-                            radius: 9
-                            farEnd: true
-                            span: parent.width
-                            visible: Theme.accentGradient
-                        }
-                    }
-                    // .seek .thumb: 11px dot, scale 0 -> 1 over .4s --spring on hover.
-                    Rectangle {
-                        width: 11; height: 11; radius: 5.5
-                        color: "#FFFFFF"
-                        x: seekArea.frac * seekArea.width - width / 2
-                        anchors.verticalCenter: parent.verticalCenter
-                        scale: seekMouse.containsMouse || seekArea.scrubbing ? 1 : 0
-                        Behavior on scale { NumberAnimation { duration: Theme.d(400); easing.bezierCurve: Theme.spring } }
-                    }
-                    // .seek .peek: 144x104 above the rail, opacity .15s, scale .85 -> 1
-                    // over .4s --spring from its bottom centre.
-                    Rectangle {
-                        visible: opacity > 0.01
-                        width: framedoubler.liveTimeshift.available ? 84 : 144
-                        height: framedoubler.liveTimeshift.available ? 26 : 104
-                        radius: 8
-                        color: "#000000"
-                        border.width: 1
-                        border.color: Theme.stroke2
-                        x: Math.max(0, Math.min(parent.width - width,
-                                                seekArea.hoverFrac * seekArea.width - width / 2))
-                        y: -height - 18
-                        opacity: seekMouse.containsMouse || seekArea.scrubbing ? 1 : 0
-                        scale: seekMouse.containsMouse || seekArea.scrubbing ? 1 : 0.85
-                        transformOrigin: Item.Bottom
-                        Behavior on opacity { NumberAnimation { duration: Theme.d(150) } }
-                        Behavior on scale { NumberAnimation { duration: Theme.d(400); easing.bezierCurve: Theme.spring } }
-                        Image {
-                            id: previewFrame
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            height: 81
-                            asynchronous: true
-                            cache: true
-                            fillMode: Image.PreserveAspectFit
-                            source: !framedoubler.liveTimeshift.enabled &&
-                                    (seekMouse.containsMouse || seekArea.scrubbing) && seekArea.thumbnailBucket >= 0
-                                    ? "image://framedoubler-thumb/" + framedoubler.thumbnailGeneration + "/" + (seekArea.thumbnailBucket * 2000)
-                                    : ""
-                        }
-                        Text {
-                            anchors.centerIn: previewFrame
-                            visible: previewFrame.status === Image.Loading || previewFrame.status === Image.Error
-                            text: previewFrame.status === Image.Loading ? qsTr("加载中") : qsTr("预览不可用")
-                            color: Theme.t3
-                            font.family: Theme.fontUi
-                            font.pixelSize: 11
-                        }
-                        Text {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            height: 23
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: framedoubler.liveTimeshift.enabled
-                                  ? "−" + framedoubler.formatTime(framedoubler.liveTimeshift.end - framedoubler.timelineSeconds(seekArea.hoverFrac))
-                                  : framedoubler.formatTime(framedoubler.timelineSeconds(seekArea.hoverFrac))
-                            color: Theme.t1
-                            font.family: Theme.fontUi
-                            font.pixelSize: 11
-                            font.weight: Font.Medium; font.variableAxes: Theme.axesMedium
-                            Rectangle {
-                                anchors.fill: parent
-                                z: -1
-                                color: "#111111"
-                            }
-                        }
-                    }
-                    MouseArea {
-                        id: seekMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        preventStealing: true
-                        enabled: framedoubler.timelineSeekable
-                        onEnabledChanged: if (!enabled && seekArea.scrubbing) {
-                            scrubSeek.stop()
-                            seekArea.scrubbing = false
-                        }
-                        cursorShape: Qt.PointingHandCursor
-                        onEntered: thumbnailDelay.restart()
-                        onExited: {
-                            thumbnailDelay.stop()
-                            seekArea.thumbnailBucket = -1
-                        }
-                        onPressed: mouse => {
-                            seekArea.lastSeekTarget = -1
-                            seekArea.scrubFrac = seekArea.fractionAt(mouse.x)
-                            seekArea.scrubbing = true
-                        }
-                        onPositionChanged: mouse => {
-                            if (seekArea.scrubbing) {
-                                seekArea.scrubFrac = seekArea.fractionAt(mouse.x)
-                                // restart(), not start(): each move pushes the deadline
-                                // back, so the seek waits for the pointer to settle.
-                                scrubSeek.restart()
-                            }
-                            thumbnailDelay.restart()
-                        }
-                        onReleased: mouse => {
-                            const target = framedoubler.timelineSeconds(seekArea.fractionAt(mouse.x))
-                            scrubSeek.stop()
-                            seekArea.shownProgress = seekArea.fractionAt(mouse.x)
-                            seekArea.scrubbing = false
-                            framedoubler.logUi("ui-seek", "targetSeconds=" + target.toFixed(3))
-                            // The timer may have fired on the last move and already
-                            // started a seek to (very nearly) this position. A second
-                            // request would interrupt that one and cost another full
-                            // re-position, so a near-identical target is dropped.
-                            if (Math.abs(target - seekArea.lastSeekTarget) > 0.5) {
-                                seekArea.lastSeekTarget = target
-                                framedoubler.seekTo(target)
-                            }
-                        }
-                        onCanceled: {
-                            scrubSeek.stop()
-                            seekArea.scrubbing = false
-                        }
-                    }
-                }
-                Text {
-                    text: framedoubler.durationText
-                    visible: !framedoubler.isCapture && !framedoubler.liveTimeshift.available
-                    color: Theme.t3
-                    font.family: Theme.fontUi
-                    font.pixelSize: 10
-                }
-                VButton {
-                    objectName: "cine-return-live"
-                    visible: framedoubler.liveTimeshift.available
-                    ghost: true
-                    text: qsTr("回到直播")
-                    onClicked: framedoubler.returnToLive()
                 }
             }
         }
@@ -478,7 +221,6 @@ Rectangle {
                 }
             }
 
-            RotateButton { objectName: "cine-rotate"; visible: !framedoubler.isCapture }
 
             Item {
                 implicitWidth: 32; implicitHeight: 32

@@ -905,28 +905,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             impl_->aspectSession = impl_->snapshot.sessionId;
             applyAspect(fresh);
         }
-        {
-            const auto& s = impl_->snapshot;
-            if (impl_->resumeSession && s.sessionId == impl_->resumeSession && s.running && s.duration > 0) {
-                const double at = impl_->resumeAt;
-                impl_->resumeSession = 0;
-                if (at >= 0.5 && at < s.duration - 0.5) {
-                    seekTo(at);
-                    framedoubler::log::info("ui-resume", std::format("resumed at {:.1f}s", at));
-                    emit notice(tr("已从上次位置 %1 继续").arg(formatTime(at)), false);
-                }
-            }
-            if (++impl_->positionTicks >= 120) {
-                impl_->positionTicks = 0; rememberPosition(false);
-                if(s.running&&!s.capture&&!s.image&&s.sourceWidth>=64&&s.sourceHeight>=64&&s.sourceWidth<=3840&&s.sourceHeight<=2160){
-                    const QVariantMap extent{{"width",s.sourceWidth},{"height",s.sourceHeight}};
-                    if(impl_->prefs.value(QStringLiteral("lastSourceExtent")).toMap()!=extent){
-                        impl_->prefs[QStringLiteral("lastSourceExtent")]=extent;
-                        if(!impl_->savePrefs())framedoubler::log::warn("ui-prefs","last source extent not saved");
-                    }
-                }
-            }
-        }
         // Status light: 1.4.4 sampled its dashboard history every 250 ms.
         if (++impl_->historyTicks >= 16) {
             impl_->historyTicks = 0;
@@ -998,28 +976,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             // Engine watchdog (field logs(15)): a frozen picture says why, once.
             if (had && !wasCaptureDriverWaiting && s.captureDriverWaitMs) emit notice(statusText(), true);
             if (had && !wasEngineHung && s.status == engine::kEngineHangStatus) emit notice(uiText(s.status), true);
-            // Network sources (#48): a recovered connection and now-and-then loss summaries.
-            if (s.sessionId != impl_->netNoticeSession) {
-                impl_->netNoticeSession = s.sessionId;
-                impl_->netLossReported = 0;
-                impl_->netReconnectsReported = 0;
-                impl_->netLossNoticeAt = {};
-            }
-            if (s.network.active) {
-                const auto now = std::chrono::steady_clock::now();
-                if (s.network.reconnects > impl_->netReconnectsReported) {
-                    impl_->netReconnectsReported = s.network.reconnects;
-                    emit notice(tr("网络已重新连接，继续播放"), false);
-                }
-                const uint64_t lost = std::max(s.network.corruptPackets, s.network.corruptFrames);
-                if (lost > impl_->netLossReported &&
-                    (impl_->netLossNoticeAt == std::chrono::steady_clock::time_point{} ||
-                     now - impl_->netLossNoticeAt >= std::chrono::seconds(20))) {
-                    emit notice(tr("检测到网络丢包，已自动跳过 %1 处").arg(qulonglong(lost - impl_->netLossReported)), false);
-                    impl_->netLossReported = lost;
-                    impl_->netLossNoticeAt = now;
-                }
-            }
             maybeApplyFgAutoMultiplier();
             if (impl_->stateChanged || !s.capture || !s.running) {
                 emit playerStateChanged();
@@ -1186,19 +1142,17 @@ QmlPlayerBridge::~QmlPlayerBridge() {
     impl_->captureClipPreviewPool.clear();
     impl_->captureClipPreviewPool.waitForDone();
     saveExportQueue();
-    // Before anything is torn down: this reads the playback position.
     // The overlay is a child window: it has to go before the video window does.
     flushHdrMemory();
     if (qApp) qApp->removeEventFilter(this);
     if (qApp) qApp->removeNativeEventFilter(&impl_->displayEventFilter);
-    // rememberPosition(true) writes every preference, a pending volume included.
     if (impl_->volumeSaveTimer) impl_->volumeSaveTimer->stop();
     if (!impl_->lastAppliedPresetName.empty()) {
         impl_->prefs["presetCompareMode"] = impl_->compareMode;
         impl_->prefs["presetCompareBase"] = impl_->compareBase;
         impl_->prefs["presetCompareSplit"] = impl_->compareSplit;
     }
-    rememberPosition(true);
+    impl_->savePrefs();
     if (impl_->sessionSaveTimer) impl_->sessionSaveTimer->stop();
     if (!impl_->persistSession())
         framedoubler::log::error("ui-session", utf8Of(impl_->facade.error()).toStdString());

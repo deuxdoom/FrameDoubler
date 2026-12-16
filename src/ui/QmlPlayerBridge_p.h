@@ -71,7 +71,6 @@
 #include "framedoubler/gfx/GpuSchedulingPriority.h"
 #include "framedoubler/engine/ColorLookStore.h"
 #include "framedoubler/engine/ColorLut.h"
-#include "framedoubler/engine/PlaybackRate.h"
 #include "framedoubler/sink/WasapiAudioSink.h"
 #include "framedoubler/source/CaptureFormatSelection.h"
 #include "framedoubler/source/CaptureCapabilityRange.h"
@@ -394,10 +393,6 @@ struct QmlPlayerBridge::Impl {
         qint64 atMs = 0;
         QString window;
     } lastShortcutKey;
-    int positionTicks = 0;
-    // A reopened file resumes here once its session is running.
-    uint64_t resumeSession = 0;
-    double resumeAt = 0;
     std::vector<sink::RenderEndpoint> audioEndpoints;
     // --- capture connection (P4-e) ---
     struct CaptureQuery { int kind = 0; std::wstring device,requestedResolution; std::vector<source::CaptureDevice> video, audio; std::vector<source::CaptureFormat> formats;source::CaptureFormatQueryInfo info; bool virtualAudioInstalled=false; };
@@ -426,11 +421,6 @@ struct QmlPlayerBridge::Impl {
     // ran smoothly again. A second GPU failure within ten minutes is left to the user.
     uint64_t gpuReconnectSession = 0;
     std::chrono::steady_clock::time_point gpuReconnectDue{}, gpuReconnectLast{};
-    // Network sources (#48): damaged data is concealed or skipped without a word per packet;
-    // the user hears about it once in a while, and about a successful reconnect.
-    uint64_t netNoticeSession = 0, netLossReported = 0;
-    uint32_t netReconnectsReported = 0;
-    std::chrono::steady_clock::time_point netLossNoticeAt{};
     struct CaptureListCache { bool valid = false; uint64_t generation = 0; QString language; std::wstring a, b; QVariantList list; };
     CaptureListCache captureFormatsCache, captureResolutionCache, captureRateCache, capturePixelCache;
     CaptureListCache captureSharperCache;   // FrameDoubler (from PushFPS, todo P3-5): source/FdCaptureSharper.h
