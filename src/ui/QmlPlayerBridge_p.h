@@ -214,6 +214,7 @@ struct QmlPlayerBridge::Impl {
     // revisions, so an unchanged snapshot costs one comparison per tick.
     engine::PlayerSnapshot snapshot;
     uint64_t publishedRevision = 0;
+    bool stateChanged = false;
     bool haveSnapshot = false;
     bool openingSource = false;
     uint64_t openingSessionId = 0;
@@ -907,6 +908,7 @@ struct QmlPlayerBridge::Impl {
         if (!frame.changed && haveSnapshot) return fgRollback||nrRollback;
         snapshot = frame.snapshot;
         publishedRevision = frame.revision;
+        stateChanged = frame.stateChanged;
         haveSnapshot = true;
         if (openingSource && openingSessionId != 0 && snapshot.sessionId == openingSessionId &&
             (snapshot.running || snapshot.image || snapshot.failed ||

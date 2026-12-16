@@ -44,13 +44,13 @@ bool sameNetwork(const framedoubler::media::NetworkStats& a, const framedoubler:
 // Only the fields the UI can show are compared. Comparing the whole struct is
 // fine too, but calling it out keeps the intent visible: a change here is what
 // makes the UI repaint.
-bool sameSnapshot(const framedoubler::engine::PlayerSnapshot& a, const framedoubler::engine::PlayerSnapshot& b) {
+bool samePlayerState(const framedoubler::engine::PlayerSnapshot& a, const framedoubler::engine::PlayerSnapshot& b) {
     return sameNetwork(a.network, b.network) &&
         a.displayVrrMinimumHz==b.displayVrrMinimumHz&&a.displayCompositionMode==b.displayCompositionMode&&
         a.presentationStatus==b.presentationStatus&&a.presentationEffective==b.presentationEffective&&
         a.presentationRevision==b.presentationRevision&&
-        a.transport == b.transport && a.sessionId == b.sessionId && a.position == b.position &&
-        a.duration == b.duration && a.frames == b.frames && a.generated == b.generated &&
+        a.transport == b.transport && a.sessionId == b.sessionId && a.duration == b.duration &&
+        a.captureStaticPreview == b.captureStaticPreview && (a.frames == 0) == (b.frames == 0) &&
         a.captureHalfRateSuggested == b.captureHalfRateSuggested &&
         a.status == b.status && a.savedFramePath == b.savedFramePath && a.backendWarning == b.backendWarning && a.sourceNotice == b.sourceNotice &&
         a.applying == b.applying && a.captureEnhancementLoading == b.captureEnhancementLoading &&
@@ -146,7 +146,9 @@ PlayerUiFacade::Frame PlayerUiFacade::poll() {
     }
     Frame frame;
     frame.snapshot = snapshot;
-    frame.changed = !haveLast_ || !sameSnapshot(snapshot, last_);
+    frame.stateChanged = !haveLast_ || !samePlayerState(snapshot, last_);
+    frame.changed = frame.stateChanged || snapshot.position != last_.position ||
+                    snapshot.frames != last_.frames || snapshot.generated != last_.generated;
     if (frame.changed) {
         last_ = snapshot;
         haveLast_ = true;

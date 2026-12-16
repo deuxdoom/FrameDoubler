@@ -735,7 +735,7 @@ bool QmlPlayerBridge::startCaptureSession() {
     i.prefs["captureFormatLabel"] = utf8Of(format->label);
     i.savePrefs();
     openSourceUri(path, i.captureVideo[size_t(device)].name);
-    emit snapshotChanged();
+    emit playerStateChanged();
     return true;
 }
 void QmlPlayerBridge::openSourceUri(const std::wstring& uri, const std::wstring& label) {
@@ -764,7 +764,7 @@ void QmlPlayerBridge::openAfterLivePage(const QString& pending, std::function<vo
     // Open after the destination has laid out its video viewport. Cinema also
     // needs this delay for its window-height animation.
     impl_->pendingLiveText = pending;
-    emit snapshotChanged();
+    emit playerStateChanged();
     const int delay = reducedMotion() ? 0 : 820;
     framedoubler::log::info("ui-live-open", std::format("deferred ms={} gen={}", delay, gen));
     QTimer::singleShot(delay, this, [this, gen, open = std::move(open)] {
@@ -772,7 +772,7 @@ void QmlPlayerBridge::openAfterLivePage(const QString& pending, std::function<vo
         impl_->pendingLiveText.clear();
         framedoubler::log::info("ui-live-open", std::format("open gen={}", gen));
         open();
-        emit snapshotChanged();
+        emit playerStateChanged();
     });
 }
 

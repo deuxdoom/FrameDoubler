@@ -351,7 +351,7 @@ QVariantMap QmlPlayerBridge::hdrCurveCoverage() const {
           {"lift",snap.hdrInLiftPercent}};
 }
 
-void QmlPlayerBridge::observeHdrCoverage(bool on){if(impl_->hdrCoverageObserved==on)return;impl_->hdrCoverageObserved=on;impl_->engine.observeHdrCoverage(on);emit snapshotChanged();}
+void QmlPlayerBridge::observeHdrCoverage(bool on){if(impl_->hdrCoverageObserved==on)return;impl_->hdrCoverageObserved=on;impl_->engine.observeHdrCoverage(on);emit playerStateChanged();}
 QVariantMap QmlPlayerBridge::hdrCurveGraph() const {
   auto base=settings().hdrCurve;if(!base.displayPeakNits)base.displayPeakNits=effectiveHdrDisplayPeakNits();
   engine::HdrCurveSettings c;engine::HdrMetadataSettings metadata;
@@ -1328,7 +1328,7 @@ void QmlPlayerBridge::setVolume(double value) {
     impl_->engine.setVolume(float(volume), impl_->snapshot.muted);
     impl_->snapshot.volume=float(volume);
     emit currentPresetNameChanged();
-    emit snapshotChanged();
+    emit playerStateChanged();
     // Kept for the next launch (user 2026-11-08). A slider drag calls this for
     // every move, so the file is written 0.5 s after the last change and on exit.
     const QString key = QStringLiteral("volume");
@@ -1344,7 +1344,7 @@ void QmlPlayerBridge::setMuted(bool value) {
     emit currentPresetNameChanged();
     impl_->prefs[QStringLiteral("audioMuted")]=value;
     if(impl_->volumeSaveTimer)impl_->volumeSaveTimer->start();
-    emit snapshotChanged();
+    emit playerStateChanged();
 }
 double QmlPlayerBridge::playbackSpeed() const { return impl_->snapshot.playbackSpeed; }
 double QmlPlayerBridge::playbackRate() const { return impl_->snapshot.playbackRate; }
@@ -1352,7 +1352,7 @@ double QmlPlayerBridge::minimumPlaybackRate() const { return engine::kMinPlaybac
 double QmlPlayerBridge::maximumPlaybackRate() const { return engine::kMaxPlaybackRate; }
 void QmlPlayerBridge::setPlaybackRate(double rate) {
     if(!impl_->engine.setPlaybackRate(rate))return;
-    impl_->snapshot.playbackRate=rate;emit snapshotChanged();
+    impl_->snapshot.playbackRate=rate;emit playerStateChanged();
 }
 
 

@@ -57,7 +57,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString outputSummary READ outputSummary NOTIFY snapshotChanged)
     Q_PROPERTY(QString srStageSummary READ srStageSummary NOTIFY snapshotChanged)
     Q_PROPERTY(QString srStageNote READ srStageNote NOTIFY snapshotChanged)
-    Q_PROPERTY(bool fullscreenMemorySafe READ fullscreenMemorySafe NOTIFY snapshotChanged)
+    Q_PROPERTY(bool fullscreenMemorySafe READ fullscreenMemorySafe NOTIFY playerStateChanged)
     Q_PROPERTY(double queuedFrames READ queuedFrames NOTIFY snapshotChanged)
     Q_PROPERTY(bool queuedFramesKnown READ queuedFramesKnown NOTIFY snapshotChanged)
     Q_PROPERTY(int skippedFrames READ skippedFrames NOTIFY snapshotChanged)
@@ -84,7 +84,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int fgMaxMultiplier READ fgMaxMultiplier NOTIFY snapshotChanged)
     Q_PROPERTY(bool fgEnabled READ fgEnabled WRITE setFgEnabled NOTIFY chainChanged)
     Q_PROPERTY(QString submitFpsLabel READ submitFpsLabel NOTIFY snapshotChanged)
-    Q_PROPERTY(bool captureHalfRateSuggested READ captureHalfRateSuggested NOTIFY snapshotChanged)
+    Q_PROPERTY(bool captureHalfRateSuggested READ captureHalfRateSuggested NOTIFY playerStateChanged)
     Q_PROPERTY(QVariantList fgMultiplierChoices READ fgMultiplierChoices NOTIFY fgChoicesChanged)
     Q_PROPERTY(bool fgStrict READ fgStrict WRITE setFgStrict NOTIFY settingsChanged)
     Q_PROPERTY(bool fgLowQueue READ fgLowQueue WRITE setFgLowQueue NOTIFY settingsChanged)
@@ -160,7 +160,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantList captureAudioLayouts READ captureAudioLayouts NOTIFY captureChanged)
     Q_PROPERTY(int captureAudioChannels READ captureAudioChannels WRITE setCaptureAudioChannels NOTIFY captureChanged)
     Q_PROPERTY(bool captureVirtualAudioInstalled READ captureVirtualAudioInstalled NOTIFY captureChanged)
-    Q_PROPERTY(bool captureVirtualAudioRemovalBlocked READ captureVirtualAudioRemovalBlocked NOTIFY snapshotChanged)
+    Q_PROPERTY(bool captureVirtualAudioRemovalBlocked READ captureVirtualAudioRemovalBlocked NOTIFY playerStateChanged)
     Q_PROPERTY(bool captureVirtualAudioBusy READ captureVirtualAudioBusy NOTIFY captureChanged)
     Q_PROPERTY(int captureColorSpace READ captureColorSpace WRITE setCaptureColorSpace NOTIFY captureChanged)
     Q_PROPERTY(int captureColorRange READ captureColorRange WRITE setCaptureColorRange NOTIFY captureChanged)
@@ -176,7 +176,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString captureMagewellStatus READ captureMagewellStatus NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureBitstreamHint READ captureBitstreamHint NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureAudioFormatText READ captureAudioFormatText NOTIFY snapshotChanged)
-    Q_PROPERTY(QVariantMap captureAudioMeters READ captureAudioMeters NOTIFY snapshotChanged)
+    Q_PROPERTY(QVariantMap captureAudioMeters READ captureAudioMeters NOTIFY audioMetersChanged)
 
     // Shell preferences that are not enhancement settings: screenshot folder,
     // audio output. Stored in <data>/qml-preferences.v1.json and
@@ -246,17 +246,17 @@ class QmlPlayerBridge : public QObject {
 
     // --- playback ----------------------------------------------------------
     Q_PROPERTY(bool deinterlaceAvailable READ deinterlaceAvailable CONSTANT)
-    Q_PROPERTY(QString statusText READ statusText NOTIFY snapshotChanged)
+    Q_PROPERTY(QString statusText READ statusText NOTIFY playerStateChanged)
     Q_PROPERTY(bool timelineSeekable READ timelineSeekable NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantMap liveTimeshift READ liveTimeshift NOTIFY snapshotChanged)
-    Q_PROPERTY(bool openingSource READ openingSource NOTIFY snapshotChanged)
-    Q_PROPERTY(bool captureEnhancementLoading READ captureEnhancementLoading NOTIFY snapshotChanged)
-    Q_PROPERTY(bool running READ running NOTIFY snapshotChanged)
-    Q_PROPERTY(bool paused READ paused NOTIFY snapshotChanged)
-    Q_PROPERTY(bool failed READ failed NOTIFY snapshotChanged)
-    Q_PROPERTY(bool isImage READ isImage NOTIFY snapshotChanged)
-    Q_PROPERTY(bool isCapture READ isCapture NOTIFY snapshotChanged)
-    Q_PROPERTY(bool hasSource READ hasSource NOTIFY snapshotChanged)
+    Q_PROPERTY(bool openingSource READ openingSource NOTIFY playerStateChanged)
+    Q_PROPERTY(bool captureEnhancementLoading READ captureEnhancementLoading NOTIFY playerStateChanged)
+    Q_PROPERTY(bool running READ running NOTIFY playerStateChanged)
+    Q_PROPERTY(bool paused READ paused NOTIFY playerStateChanged)
+    Q_PROPERTY(bool failed READ failed NOTIFY playerStateChanged)
+    Q_PROPERTY(bool isImage READ isImage NOTIFY playerStateChanged)
+    Q_PROPERTY(bool isCapture READ isCapture NOTIFY playerStateChanged)
+    Q_PROPERTY(bool hasSource READ hasSource NOTIFY playerStateChanged)
     Q_PROPERTY(double position READ position NOTIFY snapshotChanged)
     Q_PROPERTY(double duration READ duration NOTIFY snapshotChanged)
     Q_PROPERTY(double progress READ progress NOTIFY snapshotChanged)
@@ -265,17 +265,17 @@ class QmlPlayerBridge : public QObject {
 
     // --- source ------------------------------------------------------------
     Q_PROPERTY(int thumbnailGeneration READ thumbnailGeneration NOTIFY thumbnailGenerationChanged)
-    Q_PROPERTY(QString sourceName READ sourceName NOTIFY snapshotChanged)
+    Q_PROPERTY(QString sourceName READ sourceName NOTIFY playerStateChanged)
     Q_PROPERTY(QString sourceSummary READ sourceSummary NOTIFY snapshotChanged)
-    Q_PROPERTY(QSize subtitleOutputSize READ subtitleOutputSize NOTIFY snapshotChanged)
-    Q_PROPERTY(int sourceWidth READ sourceWidth NOTIFY snapshotChanged)
-    Q_PROPERTY(int sourceHeight READ sourceHeight NOTIFY snapshotChanged)
+    Q_PROPERTY(QSize subtitleOutputSize READ subtitleOutputSize NOTIFY playerStateChanged)
+    Q_PROPERTY(int sourceWidth READ sourceWidth NOTIFY playerStateChanged)
+    Q_PROPERTY(int sourceHeight READ sourceHeight NOTIFY playerStateChanged)
     Q_PROPERTY(double sourceFps READ sourceFps NOTIFY snapshotChanged)
-    Q_PROPERTY(int sourceRotation READ sourceRotation NOTIFY snapshotChanged)
+    Q_PROPERTY(int sourceRotation READ sourceRotation NOTIFY playerStateChanged)
     Q_PROPERTY(int previewRotation READ previewRotation NOTIFY compareChanged)
     // The film's display aspect, so the window can snap to it in cinema mode
     // exactly as the prototype's fitAspect() does. 0 when nothing is open.
-    Q_PROPERTY(double sourceAspect READ sourceAspect NOTIFY snapshotChanged)
+    Q_PROPERTY(double sourceAspect READ sourceAspect NOTIFY playerStateChanged)
     Q_PROPERTY(double previewAspect READ previewAspect NOTIFY compareChanged)
 
     // --- live performance --------------------------------------------------
@@ -290,13 +290,13 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(double lateMs READ lateMs NOTIFY snapshotChanged)
     Q_PROPERTY(double lateP95Ms READ lateP95Ms NOTIFY snapshotChanged)
     Q_PROPERTY(QString metricsSummary READ metricsSummary NOTIFY snapshotChanged)
-    Q_PROPERTY(bool nrActive READ nrActive NOTIFY snapshotChanged)
+    Q_PROPERTY(bool nrActive READ nrActive NOTIFY playerStateChanged)
     Q_PROPERTY(bool nrAutoActive READ nrAutoActive NOTIFY snapshotChanged)
     Q_PROPERTY(int nrAutoPercent READ nrAutoPercent NOTIFY snapshotChanged)
     Q_PROPERTY(QString nrAutoStatus READ nrAutoStatus NOTIFY snapshotChanged)
-    Q_PROPERTY(bool srActive READ srActive NOTIFY snapshotChanged)
+    Q_PROPERTY(bool srActive READ srActive NOTIFY playerStateChanged)
     Q_PROPERTY(bool srEnlarging READ srEnlarging NOTIFY snapshotChanged)
-    Q_PROPERTY(bool fgActive READ fgActive NOTIFY snapshotChanged)
+    Q_PROPERTY(bool fgActive READ fgActive NOTIFY playerStateChanged)
     // FrameDoubler "프레임 사이" strip (FdFrameStrip.qml): the session's frame flow counters - real and generated
     // frames presented, generated frames dropped as late - so the strip draws what was really shown.
     Q_PROPERTY(QVariantMap frameFlow READ frameFlow NOTIFY snapshotChanged)
@@ -305,10 +305,10 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int hudStillState READ hudStillState NOTIFY snapshotChanged)
     Q_PROPERTY(int crosshairHoldState READ crosshairHoldState NOTIFY snapshotChanged)
     Q_PROPERTY(int crosshairHoldPixels READ crosshairHoldPixels NOTIFY snapshotChanged)
-    Q_PROPERTY(bool captureRecovering READ captureRecovering NOTIFY snapshotChanged)
+    Q_PROPERTY(bool captureRecovering READ captureRecovering NOTIFY playerStateChanged)
     Q_PROPERTY(double captureFps READ captureFps NOTIFY snapshotChanged)
     Q_PROPERTY(double captureDropped READ captureDropped NOTIFY snapshotChanged)
-    Q_PROPERTY(QString backendWarning READ backendWarning NOTIFY snapshotChanged)
+    Q_PROPERTY(QString backendWarning READ backendWarning NOTIFY playerStateChanged)
 
     // --- settings (what the UI shows) --------------------------------------
     Q_PROPERTY(bool nrEnabled READ nrEnabled WRITE setNrEnabled NOTIFY settingsChanged)
@@ -505,8 +505,8 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantMap lastSource READ lastSource NOTIFY preferencesChanged)
     // P5 (2026-09-29): what is playing, for the page headers.
     // sourceKind: "" | file | image | capture.
-    Q_PROPERTY(QString sourceKind READ sourceKind NOTIFY snapshotChanged)
-    Q_PROPERTY(QString sourceTitle READ sourceTitle NOTIFY snapshotChanged)
+    Q_PROPERTY(QString sourceKind READ sourceKind NOTIFY playerStateChanged)
+    Q_PROPERTY(QString sourceTitle READ sourceTitle NOTIFY playerStateChanged)
     // "1080p60 · YUY2 · SDR": reported values only.
     Q_PROPERTY(QString sourceFormatText READ sourceFormatText NOTIFY snapshotChanged)
     Q_PROPERTY(QString sourceRateText READ sourceRateText NOTIFY snapshotChanged)
@@ -552,16 +552,16 @@ class QmlPlayerBridge : public QObject {
     // Protection regions as the engine holds them: [{left,top,right,bottom,ellipse}].
     Q_PROPERTY(QVariantList protectionRegions READ protectionRegions NOTIFY protectionChanged)
     Q_PROPERTY(QString protectionDrawShape READ protectionDrawShape NOTIFY protectionDrawChanged)
-    Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY snapshotChanged)
+    Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY playerStateChanged)
     Q_PROPERTY(double maximumVolume READ maximumVolume CONSTANT)
-    Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY snapshotChanged)
-    Q_PROPERTY(double playbackSpeed READ playbackSpeed NOTIFY snapshotChanged)
-    Q_PROPERTY(double playbackRate READ playbackRate WRITE setPlaybackRate NOTIFY snapshotChanged)
+    Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY playerStateChanged)
+    Q_PROPERTY(double playbackSpeed READ playbackSpeed NOTIFY playerStateChanged)
+    Q_PROPERTY(double playbackRate READ playbackRate WRITE setPlaybackRate NOTIFY playerStateChanged)
     Q_PROPERTY(double minimumPlaybackRate READ minimumPlaybackRate CONSTANT)
     Q_PROPERTY(double maximumPlaybackRate READ maximumPlaybackRate CONSTANT)
     // True while the engine has not yet applied what the UI asked for. The UI
     // shows the pending value and marks it, rather than lying about the state.
-    Q_PROPERTY(bool applying READ applying NOTIFY snapshotChanged)
+    Q_PROPERTY(bool applying READ applying NOTIFY playerStateChanged)
 
     // --- effect chain ------------------------------------------------------
     // The chain as data. List mode renders it; node mode renders the same
@@ -585,14 +585,14 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QObject* gameSubAssets READ gameSubAssets CONSTANT)
     Q_PROPERTY(QObject* gameSub READ gameSub CONSTANT)
     Q_PROPERTY(QObject* liveGameCaptions READ liveGameCaptions CONSTANT)
-    Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY snapshotChanged)
-    Q_PROPERTY(int selectedAudioTrack READ selectedAudioTrack WRITE setSelectedAudioTrack NOTIFY snapshotChanged)
+    Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY playerStateChanged)
+    Q_PROPERTY(int selectedAudioTrack READ selectedAudioTrack WRITE setSelectedAudioTrack NOTIFY playerStateChanged)
     // The last capture session the user actually ran, for the home page's
     // "continue" row. Absent until one exists: nothing is invented.
-    Q_PROPERTY(bool hasCaptureSession READ hasCaptureSession NOTIFY snapshotChanged)
+    Q_PROPERTY(bool hasCaptureSession READ hasCaptureSession NOTIFY playerStateChanged)
     Q_PROPERTY(QString captureSessionSummary READ captureSessionSummary NOTIFY snapshotChanged)
-    Q_PROPERTY(QString colorStatus READ colorStatus NOTIFY snapshotChanged)
-    Q_PROPERTY(QString captureColorHint READ captureColorHint NOTIFY snapshotChanged)
+    Q_PROPERTY(QString colorStatus READ colorStatus NOTIFY playerStateChanged)
+    Q_PROPERTY(QString captureColorHint READ captureColorHint NOTIFY playerStateChanged)
     Q_PROPERTY(QString videoHdrStatus READ videoHdrStatus NOTIFY snapshotChanged)
 
     // --- export ------------------------------------------------------------
@@ -1538,6 +1538,8 @@ signals:
     // Emitted only when the underlying snapshot actually changed, so QML
     // bindings do not re-evaluate 60 times a second for nothing.
     void snapshotChanged();
+    void playerStateChanged();
+    void audioMetersChanged();
     void componentListChanged();
     void runtimeInstallChanged();
     void perfChanged();

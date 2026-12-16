@@ -126,7 +126,7 @@ void QmlPlayerBridge::restoreProOptions(const engine::PresetEntry& entry, const 
         if (p.audioTrack >= 0 && p.audioTrack != selectedAudioTrack() &&
             std::ranges::any_of(i.snapshot.audioTracks, [&](const auto& t) { return t.streamIndex == p.audioTrack; }))
             setSelectedAudioTrack(p.audioTrack);
-        emit snapshotChanged();
+        emit playerStateChanged();
     }
     if (entry.contents & presetContentMask(PresetContent::VideoOutput)) {
         const bool aspectChanged = i.aspectMode != p.aspect;
@@ -888,7 +888,7 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
     }
     if(key==QLatin1String("overlayCompat"))updateLiveCompanionCompat();
     if(key==QLatin1String("autoWindowsHdr"))syncAutoWindowsHdr(true);
-    if(key==QLatin1String("fullscreenMemoryProtection")){impl_->engine.setFullscreenMemoryProtection(impl_->prefBool("fullscreenMemoryProtection",false));emit snapshotChanged();}
+    if(key==QLatin1String("fullscreenMemoryProtection")){impl_->engine.setFullscreenMemoryProtection(impl_->prefBool("fullscreenMemoryProtection",false));emit playerStateChanged();}
     if(key==QLatin1String("fullscreenFrameStats")||key==QLatin1String("fullscreenFrameStatsCorner")){
         const auto corner=impl_->prefs.value(QStringLiteral("fullscreenFrameStatsCorner"),1).toInt();
         impl_->engine.setFullscreenFrameStats(impl_->prefBool("fullscreenFrameStats",false)?std::clamp(corner,0,3):-1);

@@ -27,6 +27,7 @@ public:
         framedoubler::engine::PlayerSnapshot snapshot;
         uint64_t revision = 0;      // increments whenever `snapshot` changed
         bool changed = false;
+        bool stateChanged = false;
     };
 
     explicit PlayerUiFacade(framedoubler::engine::EngineController& engine,
