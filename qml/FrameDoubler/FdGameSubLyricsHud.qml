@@ -60,8 +60,9 @@ Item {
     }
     readonly property real targetScrollIndex: currentCueIndex >= 0 ? currentCueIndex
         : !contextCues.length ? -1 : pastContextIndex >= 0 ? pastContextIndex+.5 : Number(contextCues[0].index)-.5
-    readonly property int mainFontPx: Sizes.lyricPx(sizePreset)
-    readonly property int englishSecondaryPx: Math.round(.8 * mainFontPx)
+    readonly property var preset: Sizes.preset(sizePreset)
+    readonly property int mainFontPx: Math.round(preset.lyricPx)
+    readonly property int englishSecondaryPx: Math.round(.8 * preset.lyricPx)
     property string uiFont: Qt.application.font.family
     readonly property string englishFont: uiFont
     function usesUiFont(text) {
@@ -77,8 +78,8 @@ Item {
     readonly property real minBody: sideBilingual ? 112 : 84
     readonly property real metadataRoom: designZone.height - (currentText.trim() || hasContext ? minBody : 0)
     readonly property bool compactMetadata: hasZone && metadataRoom < 2 * mainFontPx + 24
-    readonly property real metadataFontPx: compactMetadata
-        ? Math.min(mainFontPx, Math.max(16, (metadataRoom - 10) / 1.8)) : mainFontPx
+    readonly property real metadataScale: compactMetadata
+        ? Math.min(1, Math.max(16, (metadataRoom - 10) / 1.8) / preset.lyricPx) : 1
     readonly property real metadataGap: compactMetadata ? 3 : 8
     readonly property real metadataHeight: metaColumn.height * metaColumn.scale
     readonly property real metadataY: {
@@ -602,7 +603,7 @@ Item {
                     Item {
                         id: equalizer
                         objectName:"songEqualizer"
-                        width:21; height:root.metadataFontPx*.5
+                        width:21; height:root.mainFontPx*root.metadataScale*.5
                         x: root.position === "left" ? songTitle.width + 12 : songTitle.x - songHeader.iconSpace
                         y:Math.max(0,songTitle.baselineOffset-height*.9)
                         readonly property bool animating: visible && root.hasTrack && !root.reducedMotion
@@ -636,7 +637,7 @@ Item {
                         font.family:root.usesUiFont(text)
                             ? root.uiFont
                             : root.englishFont
-                        font.pixelSize:root.metadataFontPx*.75; font.weight:Font.Medium
+                        font.pixelSize:Math.round(root.preset.titlePx * root.metadataScale); font.weight:Font.Medium
                         renderTypeQuality: Text.VeryHighRenderTypeQuality
                         color: "#A8F0A6"; style: Text.Outline; outlineColor: "#101820"
                         horizontalAlignment:root.textAlignment
@@ -648,7 +649,7 @@ Item {
                     id: songArtist
                     y: songHeader.height + metaColumn.spacing
                     objectName:"songArtist"; width:parent.width; text:root.hasTrack ? String(root.music.artist || "") : ""
-                    textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:root.metadataFontPx*.5625; font.weight:Font.Medium
+                    textFormat:Text.PlainText; font.family:root.lyricFont(text); font.pixelSize:Math.round(root.preset.artistPx * root.metadataScale); font.weight:Font.Medium
                     renderTypeQuality: Text.VeryHighRenderTypeQuality
                     color: "#A6DEFF"; style: Text.Outline; outlineColor: "#101820"
                     horizontalAlignment:root.textAlignment

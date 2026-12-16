@@ -52,20 +52,22 @@ Item {
     }
     readonly property var preset: Sizes.preset(captionSize)
     readonly property real captionFont: gameSub ? Math.max(preset.minimum, height * preset.px / 1080)
-        : Math.max(15, height * 0.048) * preset.speech
+        : Math.max(preset.speechMinimum, height * preset.speechPx / 1080)
     readonly property var channelSizes: ({
         police: Sizes.selected(framedoubler.preferences.gameSubPoliceSize, captionSize),
         radio: Sizes.selected(framedoubler.preferences.gameSubRadioSize, captionSize),
         music: Sizes.selected(framedoubler.preferences.gameSubMusicSize, captionSize),
         npc: Sizes.selected(framedoubler.preferences.gameSubNpcSize, captionSize)
     })
-    function channelFont(channel) {
+    function scaledFont(px, minimum) {
+        return Math.round(Math.max(minimum, height * px / 1080))
+    }
+    function channelFont(channel, secondary = false) {
         if (!gameSub) return Math.round(captionFont)
         const size = channelSizes[channel] ?? channelSizes.npc
         const p = Sizes.preset(size)
-        const px = channel === "music" ? Sizes.lyricPx(size)
-            : channel === "police" ? Sizes.dispatchPx * Sizes.scale(size) : p.px
-        return Math.round(Math.max(p.minimum, height * px / 1080))
+        const px = channel === "music" ? p.lyricPx : channel === "police" ? p.policePx : p.px
+        return secondary ? scaledFont(px * 0.82, p.secondaryMinimum) : scaledFont(px, p.minimum)
     }
     readonly property real margin: Math.max(8, height * 0.045)
     readonly property real bottomMargin: bottomSpace < 0 && captionPosition === "bottom"
@@ -103,10 +105,16 @@ Item {
     readonly property int lyricSize: channelFont("music")
     readonly property var lyricPanelLines: {
         if (!music.audio_id) return []
-        const lines = songTitle || songArtist ? [{ title: songTitle, text: songArtist, muted: true, pixelSize: lyricSize, lyric: true }] : []
+        const lines = []
+        if (songTitle || songArtist) {
+            const p = Sizes.preset(channelSizes.music)
+            lines.push({ title: songTitle, text: songArtist, muted: true, lyric: true,
+                         titleSize: scaledFont(p.titlePx, p.secondaryMinimum), pixelSize: scaledFont(p.artistPx, p.secondaryMinimum) })
+        }
         for (const cue of music.cues || []) {
             const text = format(cue.original, cue.translation, musicDisplay)
-            if (text) lines.push({ text: text, muted: cue.index !== music.current_index, pixelSize: lyricSize, lyric: true })
+            const muted = cue.index !== music.current_index
+            if (text) lines.push({ text: text, muted: muted, pixelSize: channelFont("music", muted), lyric: true })
         }
         return lines
     }
@@ -121,7 +129,7 @@ Item {
     readonly property var dialoguePanelLines: dialogueLines.map(root.panelLine)
     readonly property var broadcastPanelLines: broadcastLines.map(root.panelLine)
     readonly property var podcastPanelLines: podcastLines.map(root.panelLine)
-    readonly property var policePanelLines: (policeFacts.length ? [{ text: policeFacts.join("\n"), muted: true, pixelSize: channelFont("police") }] : [])
+    readonly property var policePanelLines: (policeFacts.length ? [{ text: policeFacts.join("\n"), muted: true, pixelSize: channelFont("police", true) }] : [])
         .concat(policeLines.map(root.panelLine))
     readonly property string overlayKey: JSON.stringify([dialoguePanelLines, broadcastPanelLines, podcastPanelLines,
         policePanelLines, lyricPanelLines,
@@ -347,7 +355,7 @@ Item {
                         width: parent.width
                         wrapMode: Text.Wrap
                         horizontalAlignment: panel.centered ? Text.AlignHCenter : panel.rightAligned ? Text.AlignRight : Text.AlignLeft
-                        font.pixelSize: Math.max(10, Math.round(parent.lineSize * 0.76))
+                        font.pixelSize: parent.modelData.titleSize ?? parent.lineSize
                         font.weight: Font.Medium; color: "white"
                     }
                     CaptionText {
@@ -358,7 +366,7 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: parent.modelData.lyric ? 2147483647 : 3
                         elide: parent.modelData.lyric ? Text.ElideNone : Text.ElideRight
-                        font.pixelSize: parent.modelData.muted ? Math.max(10, Math.round(parent.lineSize * 0.82)) : parent.lineSize
+                        font.pixelSize: parent.lineSize
                         font.weight: parent.modelData.muted ? Font.Medium : Font.DemiBold
                         color: parent.modelData.muted ? "#d6dae4" : "white"
                     }
@@ -371,7 +379,7 @@ Item {
         const speaker = line.kind === "podcast" && line.speaker ? line.speaker : label(line.kind, line.speakerRole)
         const text = dialogueText(line)
         const entry = { text: speaker ? "[" + speaker + "] " + text : text }
-        if (gameSub) entry.pixelSize = channelFont(line.kind === "podcast" ? "radio" : line.kind)
+        entry.pixelSize = channelFont(line.kind === "podcast" ? "radio" : line.kind)
         if (line.kind === "police" && channelHud) {
             entry.speaker = speaker
             entry.body = text

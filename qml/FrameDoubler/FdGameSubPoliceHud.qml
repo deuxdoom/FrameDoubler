@@ -34,7 +34,7 @@ Item {
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real zoneOffset: 0
     property int sizePreset: Sizes.defaultSize
-    readonly property real sizeScale: Sizes.scale(sizePreset)
+    readonly property real sizeScale: Math.round(Sizes.preset(sizePreset).policePx) / pxCaption
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
     property real bottomInset: 0    // Optional extra inset (e.g., transport bar)
     property bool reducedMotion: false
@@ -266,7 +266,7 @@ Item {
     readonly property int pxHeadline: 17
     readonly property int pxBody: 14
     readonly property int pxMeta: 12
-    readonly property int pxCaption: Sizes.dispatchPx
+    readonly property int pxCaption: 16
     readonly property int pxSource: 14
     readonly property int rowHeight: 26
     readonly property int maxRows: 3

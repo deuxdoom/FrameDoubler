@@ -10,11 +10,11 @@ VGroup {
     readonly property var captions: framedoubler.gameSub
     readonly property bool grouped: framedoubler.preferences.gameSubLayout === "center"
     readonly property int commonSize: Sizes.selected(framedoubler.preferences.gameSubSize, Sizes.defaultSize)
-    readonly property var sizeLabels: [qsTr("작게"), qsTr("中"), qsTr("크게"), qsTr("TV 모드")]
-    readonly property var sizeOptions: [
-        { id: String(Sizes.inheritSize), label: qsTr("全局") + " (" + sizeLabels[commonSize] + ")" },
-        ...sizeLabels.map((label, index) => ({ id: String(index), label: label }))
-    ]
+    readonly property var sizeOptions: {
+        const choices = Sizes.options()
+        const common = choices.find(option => option.id === String(commonSize))
+        return [{ id: String(Sizes.inheritSize), label: qsTr("全局") + " (" + common.label + ")" }, ...choices]
+    }
     VRow {
         label: qsTr("GTA 6 게임 자막")
         hint: group.captions.status || (group.captions.available
@@ -116,7 +116,10 @@ VGroup {
                     objectName: toggle.objectName + "-size"
                     title: channel.label + " · " + qsTr("자막 크기")
                     options: group.sizeOptions
-                    value: options[Sizes.selected(framedoubler.preferences[channel.sizeKey]) + 1].label
+                    value: {
+                        const selected = Sizes.selected(framedoubler.preferences[channel.sizeKey])
+                        return options.find(option => option.id === String(selected)).label
+                    }
                     implicitWidth: 144
                     onPicked: id => framedoubler.setPreference(channel.sizeKey, Number(id))
                 }

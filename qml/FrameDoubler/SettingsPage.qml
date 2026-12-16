@@ -1637,9 +1637,7 @@ VPage {
                             hint: qsTr("TV에서 1.5~2m 떨어져 볼 때는 TV 모드를 사용해 보세요.")
                             VSeg {
                                 objectName: "caption-size"
-                                options: [{ id: "0", label: qsTr("작게") },
-                                    { id: "1", label: qsTr("中") }, { id: "2", label: qsTr("크게") },
-                                    { id: "3", label: qsTr("TV 모드") }]
+                                options: Sizes.options()
                                 current: String(framedoubler.preferences.gameSubSize ?? Sizes.defaultSize)
                                 onPicked: id => framedoubler.setPreference("gameSubSize", Number(id))
                             }

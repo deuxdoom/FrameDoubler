@@ -2,28 +2,40 @@
 .pragma library
 
 var defaultFont = "suite"
-var dispatchPx = 16
 var defaultSize = 1
 var inheritSize = -1
 
-// Keep Small (0) as the 1080p reference for the channel ratios.
-var presets = [
-    { px: 26, minimum: 11, speech: 0.84, preview: 20 },
-    { px: 32, minimum: 13, speech: 1.00, preview: 24 },
-    { px: 40, minimum: 15, speech: 1.16, preview: 30 },
-    { px: 48, minimum: 18, speech: 1.40, preview: 36 }
-]
+// Saved IDs are Small, Medium, Large, TV and Extra Small.
+// Keep fractional 1080p sizes until the final pixel conversion.
+var presets = [80, 100, 120, 140, 60].map(percent => {
+    const factor = percent / 100
+    return {
+        percent: percent,
+        px: 32 * factor,
+        policePx: 20 * factor,
+        lyricPx: 26 * factor,
+        titlePx: 20 * factor,
+        artistPx: 15 * factor,
+        speechPx: 52 * factor,
+        speechMinimum: 15 * factor,
+        minimum: 13 * factor,
+        secondaryMinimum: 10 * factor,
+        preview: Math.round(24 * factor)
+    }
+})
+
+function options() {
+    return [
+        { id: "4", label: qsTr("아주 작게") },
+        { id: "0", label: qsTr("작게") },
+        { id: "1", label: qsTr("中") },
+        { id: "2", label: qsTr("크게") },
+        { id: "3", label: qsTr("TV 모드") }
+    ]
+}
 
 function preset(size) {
-    return presets[Math.max(0, Math.min(3, size))] || presets[defaultSize]
-}
-
-function scale(size) {
-    return preset(size).px / preset(0).px
-}
-
-function lyricPx(size) {
-    return Math.round((dispatchPx + preset(0).px) * .5 * scale(size))
+    return presets[Math.max(0, size)] || presets[defaultSize]
 }
 
 function selected(value, fallback = inheritSize) {

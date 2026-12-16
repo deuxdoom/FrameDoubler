@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "FdCaptionSizes.js" as Sizes
 
 QtObject {
     signal requested(string topicId)
@@ -15,6 +16,16 @@ QtObject {
         const path = [qsTr("설정 → 자막 강화"), group, title]
         return entry(id, title, en, path.filter(Boolean).join(" → "), body, group === gta ? "GTA VI GameSub" : "", related,
                      { page: "set", section: "gamesub", target: target, fallback: fallback })
+    }
+
+    function captionSizeHelp() {
+        const options = Sizes.options()
+        const sizes = options.map(option => Sizes.preset(Number(option.id)))
+        const steps = options.map((option, i) => option.label + " (" + sizes[i].percent + "%)").join(" · ")
+        const pixels = key => sizes.map(size => Math.round(size[key])).join(" / ")
+        return qsTr("기본값은 ‘보통’입니다. 글자 크기는 아래 순서로 표시하며 소수점은 반올림합니다.\n\n%1\n\n1920×1080 영상 기준 글자 크기(px)\n• 주변 인물·라디오·팟캐스트   %2\n• 경찰 무전 대사   %3\n• 현재 가사   %4\n• 곡 제목   %5\n• 아티스트   %6\n• 일반 게임 음성 자막   %7\n• 설정 미리보기   %8\n\n영상 해상도에 따라 자막 크기가 달라집니다. 긴 문장은 구역에 맞게 줄을 바꾸거나 글자를 줄입니다. TV에서 1.5~2m 떨어져 볼 때는 TV 모드를 사용해 보세요.\n\nGTA 6에서는 언어 옆에서 채널별 크기를 고르세요. ‘공통’은 위에서 정한 크기를 따릅니다. ‘한곳에 모아 보기’에서도 채널별 크기가 유지됩니다.")
+            .arg(steps).arg(pixels("px")).arg(pixels("policePx")).arg(pixels("lyricPx"))
+            .arg(pixels("titlePx")).arg(pixels("artistPx")).arg(pixels("speechPx")).arg(pixels("preview"))
     }
 
     readonly property var chapters: [
@@ -73,16 +84,16 @@ QtObject {
                      ["sub-lyrics","capture-audio"]),
             subtitle("sub-police", gta, qsTr("경찰 무전과 상황 카드"), "Police calls and status cards",
                      qsTr("‘경찰 무전’을 켜면 인식한 무전을 자막으로 표시합니다. 위치·이동 수단·인상착의처럼 확인된 정보가 있으면 상황 카드에 함께 표시합니다. 정보의 종류와 양은 무전 내용에 따라 달라집니다.\n\n채널별 배치에서 무전의 기본 구역은 왼쪽 상단입니다. 미리보기에서 경찰 무전 위치를 바꾸면 상황 카드도 따라갑니다. 왼쪽 구역에서는 카드와 무전 대사의 왼쪽 끝이, 오른쪽 구역에서는 오른쪽 끝이 맞춰집니다."),
-                     ["sub-zones","sub-offset"]),
+                     ["sub-zones","sub-offset","sub-size"]),
             subtitle("sub-radio", gta, qsTr("온디맨드(팟캐스트)"), "On demand (podcasts)",
                      qsTr("‘온디맨드(팟캐스트)’를 켜면 라디오 진행 멘트와 팟캐스트 대사를 같은 구역에 표시합니다. 화자 정보가 있으면 화자도 표시합니다.\n\n‘노래 가사’는 별도 스위치입니다. 방송 대사를 끄고 노래 가사만 볼 수도 있습니다."),
-                     ["sub-lyrics","sub-zones"]),
+                     ["sub-lyrics","sub-zones","sub-size"]),
             subtitle("sub-lyrics", gta, qsTr("노래 인식·곡 정보·가사"), "Song recognition, track info and lyrics",
                      qsTr("‘노래 가사’를 켜면 GTA 6에서 인식한 곡의 제목과 아티스트, 가사가 표시됩니다. 끄면 곡 정보와 가사가 함께 사라집니다. 라디오와 팟캐스트 대사는 그대로입니다.\n\n대사와 별도로 ‘한국어’와 ‘원어’ 중 하나를 고르세요. 원어는 곡에 담긴 가사로, 영어 이외의 언어일 수도 있습니다. 연주곡은 원어 가사가 없습니다.\n\n‘채널별 → 자막 위치 → 노래 가사’에서 구역을 선택합니다. 현재 가사를 강조하며 공간이 있으면 앞뒤 줄도 표시합니다. 한곳에 모아 보기에도 같은 언어와 켜기 설정이 적용됩니다."),
-                     ["sub-radio","sub-display","sub-zones","sub-offset"], "settings-gamesub-music"),
+                     ["sub-radio","sub-display","sub-zones","sub-offset","sub-size"], "settings-gamesub-music"),
             subtitle("sub-npc", gta, qsTr("주변 인물 대사"), "Ambient NPC dialogue",
                      qsTr("거리의 행인 등 주변 인물의 음성이 자료와 일치할 때 대사를 표시합니다. 끄면 이 채널의 대사만 숨깁니다. 기본 위치는 왼쪽 하단이며 ‘자막 위치 → 주변 인물 대사’에서 바꿀 수 있습니다.\n\n여러 사람이 이어 말하는 장면에서 줄이 자주 빠지면 ‘주변 인물 대사 보완’을 확인하세요."),
-                     ["sub-completion","sub-zones"]),
+                     ["sub-completion","sub-zones","sub-size"]),
             subtitle("sub-completion", gta, qsTr("주변 인물 대사 보완과 Shift+F8"), "Ambient dialogue completion and Shift+F8",
                      qsTr("기본 인식은 지금 들리는 소리와 대사가 맞는지 엄격하게 확인합니다. 보완을 켜면 인식한 대화의 흐름도 이용해 이어지는 대사를 찾습니다. 대화 중 놓치는 줄이 많으면 켜고, 주변 소리와 맞지 않는 대사가 잦으면 꺼서 비교하세요.\n\nGTA 6 자막을 켜고 캡처 중일 때 Shift+F8로 바꿀 수 있습니다. 대사를 화면에서 보려면 ‘주변 인물 대사’도 켜 두세요."),
                      ["sub-npc","gamesub"]),
@@ -114,7 +125,7 @@ QtObject {
                      qsTr("‘검은 배경에 흰 글씨’를 고르면 나타나는 슬라이더입니다. 0%는 배경이 투명하고 100%는 검게 채웁니다. 글자가 잘 읽힐 만큼 올리고 게임 화면이 많이 가려지면 낮추세요. 기본값은 50%입니다."),
                      ["sub-style","sub-size"], "sub-opacity", "sub-style"),
             subtitle("sub-size", common, qsTr("자막 글자 크기"), "Subtitle text size",
-                     qsTr("작게, 보통, 크게, TV 모드 중에서 고르세요. 기본값은 보통입니다. TV에서 1.5~2m 떨어져 볼 때는 TV 모드를 사용해 보세요.\n\nGTA 6의 경찰 상황 카드와 무전 대사, 라디오·팟캐스트, 주변 인물 대사, 가사와 일반 게임 음성 자막에 함께 적용됩니다. GTA 6에서 채널마다 다른 크기를 쓰려면 언어 선택 옆의 ‘자막 크기’를 바꾸세요. ‘공통’을 고르면 위에서 정한 크기를 따릅니다. 같은 단계에서 현재 가사는 무전보다 크고 주변 인물 대사보다 작습니다. 긴 자막은 구역에 맞춰 줄을 바꾸거나 글자를 줄입니다.\n\n한곳에 모아 보기도 채널별 크기를 유지합니다. 이전 버전에서 ‘아주 작게’를 선택했다면 ‘작게’로 표시됩니다."),
+                     captionSizeHelp(),
                      ["sub-font","sub-style","sub-lyrics"]),
             subtitle("sub-save", common, qsTr("녹화와 스크린샷에 자막 포함"), "Include subtitles in recordings and screenshots",
                      qsTr("이 옵션은 기본으로 켜져 있습니다. 녹화 영상과 스크린샷, 가상 카메라에 화면 자막을 함께 표시합니다.\n\n이 옵션을 끄면 프리뷰에서 자막을 계속 보면서 자막 없는 영상을 저장할 수 있습니다. 이미 저장한 파일에는 설정 변경이 적용되지 않습니다.\n\nOBS에서 영상만 보이면 프로 모드나 간단 모드로 돌아가 자막이 보이는지 확인하세요. 홈이나 설정을 열면 가상 카메라로 영상은 계속 전달되지만 자막은 잠시 사라집니다."),

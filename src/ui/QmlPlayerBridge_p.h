@@ -593,6 +593,7 @@ struct QmlPlayerBridge::Impl {
     // The file exists but was not read (locked by antivirus/OneDrive, or damaged):
     // saving the in-memory defaults would replace every saved setting with them.
     bool prefsUnreadable = false;
+    static constexpr int maxGameSubSize = 4;
     void loadPrefs() {
         QFile file(QString::fromStdWString(prefsFile().wstring()));
         if (!file.exists()) return;
@@ -610,7 +611,7 @@ struct QmlPlayerBridge::Impl {
         }
         prefs = doc.object().toVariantMap();
         if (auto size = prefs.find(QStringLiteral("gameSubSize")); size != prefs.end())
-            size.value() = qBound(0, size.value().toInt(), 3);
+            size.value() = qBound(0, size.value().toInt(), maxGameSubSize);
         if (auto pos = prefs.find(QStringLiteral("captionBottomSpace")); pos != prefs.end())
             pos.value() = qBound(-8, pos.value().toInt(), 15);
         const auto legacyLanguage = prefs.take(QStringLiteral("gameSubDisplay"));
