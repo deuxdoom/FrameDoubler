@@ -293,6 +293,12 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
             installer_.setAssets({});
             pendingAssets_.clear();
             const bool updated = std::exchange(updating_, false);
+            if (!updated && installer_.sizeMismatch() && !retriedCatalog_) {
+                retriedCatalog_ = true;
+                log::info("gamesub-assets", "refreshing catalog after archive size mismatch");
+                requestCatalog(false);
+                return;
+            }
             if (updated && installer_.succeeded()) {
                 catalog_ = std::move(update_->catalog);
                 version_ = update_->version;
@@ -521,7 +527,9 @@ void GameSubAssets::updateTranslations() {
 }
 
 void GameSubAssets::download() {
-    if (!busy() && !ready()) requestCatalog(false);
+    if (busy() || ready()) return;
+    retriedCatalog_ = false;
+    requestCatalog(false);
 }
 
 void GameSubAssets::requestCatalog(bool translations, bool legacy) {
@@ -572,6 +580,11 @@ void GameSubAssets::finishCatalog() {
         if (checkingTranslations_) {
             status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
             offerTranslations(json, std::move(*catalog));
+            emit operationChanged();
+            return;
+        }
+        if (retriedCatalog_ && json == pendingCatalog_) {
+            status_ = tr("下载文件的大小与预期不符");
             emit operationChanged();
             return;
         }

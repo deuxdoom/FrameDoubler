@@ -111,6 +111,7 @@ private:
     QFileSystemWatcher watcher_;
     QTimer localScan_;
     bool installing_ = false;
+    bool retriedCatalog_ = false;
     bool localAttempted_ = false;
     bool localInstallPending_ = false;
     QString status_;

@@ -59,6 +59,7 @@ public:
     using CheckStaged = std::function<bool(const QString&)>;
     bool setAssets(std::span<const ModelAsset> assets, CheckStaged check = {});
     bool succeeded() const { return succeeded_; }
+    bool sizeMismatch() const { return sizeMismatch_; }
     bool replacementFailed() const { return replacementFailed_; }
     bool installed() const { return installed_; }
     void refreshInstalled();
@@ -82,6 +83,10 @@ private:
     void next();
     void startSource();
     void startFile();
+    void requestFile();
+    bool rewindFile();
+    void retryNetwork();
+    void verifyRewrittenArchive();
     const ModelSource* fallback() const;
     bool downloadsMembers() const;
     void retry(QString reason);
@@ -111,7 +116,10 @@ private:
     std::unique_ptr<QTemporaryDir> stage_, transfer_;
     std::unique_ptr<QSaveFile> file_;
     std::unique_ptr<QFile> localFile_;
-    QTimer localPump_;
+    QTimer localPump_, retryTimer_;
+    QUrl downloadUrl_;
+    int retries_ = 0;
+    bool checkHeaders_ = false, rewrittenArchive_ = false, sizeMismatch_ = false;
     QCryptographicHash hash_{QCryptographicHash::Sha256};
     QCryptographicHash archiveHash_{QCryptographicHash::Sha256};
     bool installed_ = false, cancelled_ = false, preparing_ = false;

@@ -212,6 +212,9 @@ EntryTransfer replaceEntries(const QString& source, const QString& target, const
 ModelAssets::ModelAssets(QString root, std::span<const ModelAsset> assets, QString importDirectory, QString stagingDirectory)
     : root_(std::move(root)), stagingDirectory_(stagingDirectory.isEmpty() ? root_ : std::move(stagingDirectory)),
       assets_(assets), importDirectory_(std::move(importDirectory)) {
+    retryTimer_.setSingleShot(true);
+    retryTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&retryTimer_, &QTimer::timeout, this, &ModelAssets::requestFile);
     localPump_.setSingleShot(true);
     connect(&localPump_, &QTimer::timeout, this, &ModelAssets::readLocal);
     extract_.setStandardOutputFile(QProcess::nullDevice());
@@ -319,7 +322,7 @@ qint64 ModelAssets::totalBytes() const {
 
 void ModelAssets::download(bool replaceExisting, bool localOnly) {
     if (downloading() || extract_.state() != QProcess::NotRunning) return;
-    succeeded_ = replacementFailed_ = false;
+    sizeMismatch_ = succeeded_ = replacementFailed_ = false;
     const QDir root(root_);
     if (!root.mkpath(QStringLiteral(".")) ||
         (std::ranges::any_of(assets_, &ModelAsset::ownedDirectory) && !regularPath(root_, true))) {
@@ -400,6 +403,7 @@ void ModelAssets::startSource() {
     member_ = 0;
     volume_ = 0;
     archiveHash_.reset();
+    rewrittenArchive_ = false;
     verifiedBytes_ = 0;
     sourceBytes_ = alternate && alternate->bytes >= 0 ? alternate->bytes : asset.bytes;
     if (downloadsMembers()) {
@@ -460,7 +464,17 @@ void ModelAssets::startFile() {
         finish(tr("로컬 자막 ZIP이 없거나 크기가 맞지 않습니다."));
         return;
     }
-    QNetworkRequest request{QUrl(url)};
+    downloadUrl_ = QUrl(url);
+    retries_ = 0;
+    requestFile();
+}
+
+void ModelAssets::requestFile() {
+    if (!downloading() || !file_) return;
+    const auto& asset = assets_[asset_];
+    QNetworkRequest request(downloadUrl_);
+    if (bytes_) request.setRawHeader("Range", "bytes=" + QByteArray::number(bytes_) + "-");
+    checkHeaders_ = true;
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setMaximumRedirectsAllowed(8);
     request.setTransferTimeout(asset.fallbacks.empty() ? 45000 : 25000);
@@ -473,15 +487,61 @@ void ModelAssets::startFile() {
     emit changed();
 }
 
+void ModelAssets::retryNetwork() {
+    static constexpr int delayMs[]{2000, 5000, 15000};
+    if (retries_ >= std::size(delayMs)) {
+        retry(tr("模型下载失败，请检查网络后重试"));
+        return;
+    }
+    clearReply();
+    const auto delay = delayMs[retries_++];
+    log::info("model-assets", std::format("retry={} delayMs={} part={} offset={}", retries_, delay, volume_ + 1, bytes_));
+    retryTimer_.start(delay);
+}
+
+bool ModelAssets::rewindFile() {
+    // A server without Range support replaces just the current part.
+    const bool split = !fallback() && !assets_[asset_].volumes.empty();
+    if (!file_->seek(split ? verifiedBytes_ : 0)) {
+        finish(tr("无法保存模型下载文件"));
+        return false;
+    }
+    if (split) rewrittenArchive_ = true;
+    hash_.reset();
+    bytes_ = 0;
+    return true;
+}
+
 void ModelAssets::readFile() {
     if (!reply_ || !file_) return;
+    const int code = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (code != 200 && code != 206) {
+        reply_->readAll();
+        return;
+    }
+    if (checkHeaders_) {
+        checkHeaders_ = false;
+        if (code == 206) {
+            const auto range = "bytes " + QByteArray::number(bytes_) + "-" + QByteArray::number(expectedBytes_ - 1)
+                             + "/" + QByteArray::number(expectedBytes_);
+            if (!bytes_ || reply_->rawHeader("Content-Range").trimmed() != range) {
+                clearReply();
+                if (!bytes_) retry(tr("下载文件校验失败，请重新下载"));
+                else if (rewindFile()) requestFile();
+                return;
+            }
+        } else if (bytes_ && !rewindFile()) return;
+    }
     writeBlock(reply_->readAll());
 }
 
 bool ModelAssets::writeBlock(const QByteArray& data) {
     if (data.size() > expectedBytes_ - bytes_) {
         if (localFile_) rejectLocal();
-        else retry(tr("下载文件的大小与预期不符"));
+        else {
+            sizeMismatch_ = true;
+            retry(tr("下载文件的大小与预期不符"));
+        }
         return false;
     }
     if (file_->write(data) != data.size()) {
@@ -489,7 +549,7 @@ bool ModelAssets::writeBlock(const QByteArray& data) {
         return false;
     }
     hash_.addData(data);
-    if (!fallback() && !assets_[asset_].volumes.empty()) archiveHash_.addData(data);
+    if (!rewrittenArchive_ && !fallback() && !assets_[asset_].volumes.empty()) archiveHash_.addData(data);
     bytes_ += data.size();
     const auto copied = verifiedBytes_ + bytes_;
     const auto assetBytes = assets_[asset_].bytes;
@@ -551,14 +611,21 @@ void ModelAssets::finishFile() {
     auto* completed = reply_;
     readFile();
     if (!completed || reply_ != completed) return;
-    if (completed->error() != QNetworkReply::NoError) {
-        log::warn("model-assets", std::format("download failed host={} http={} network={}",
-            completed->request().url().host().toStdString(),
-            completed->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), int(completed->error())));
-        retry(tr("模型下载失败，请检查网络后重试"));
+    const int code = completed->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (code == 416 && bytes_) {
+        clearReply();
+        if (rewindFile()) requestFile();
         return;
     }
-    if (bytes_ != expectedBytes_ || hash_.result().toHex() != expectedSha_) {
+    if (completed->error() != QNetworkReply::NoError || (code != 200 && code != 206) || bytes_ < expectedBytes_) {
+        log::warn("model-assets", std::format("download failed host={} http={} network={}",
+            completed->request().url().host().toStdString(), code, int(completed->error())));
+        if ((code == 0 || code == 200 || code == 206 || code == 408 || code == 429 || code >= 500)
+            && bytes_ < expectedBytes_) retryNetwork();
+        else retry(tr("模型下载失败，请检查网络后重试"));
+        return;
+    }
+    if (hash_.result().toHex() != expectedSha_) {
         retry(tr("下载文件校验失败，请重新下载"));
         return;
     }
@@ -573,7 +640,7 @@ void ModelAssets::completeFile() {
         startFile();
         return;
     }
-    if (!fallback() && !asset.volumes.empty() && archiveHash_.result().toHex() != asset.sha256) {
+    if (!rewrittenArchive_ && !fallback() && !asset.volumes.empty() && archiveHash_.result().toHex() != asset.sha256) {
         retry(tr("다운로드 파일 검증에 실패했습니다."));
         return;
     }
@@ -590,9 +657,28 @@ void ModelAssets::completeFile() {
         transfer_.reset();
         complete_ += assets_[asset_++].bytes;
         next();
+    } else if (rewrittenArchive_) {
+        verifyRewrittenArchive();
     } else {
         extractArchive();
     }
+}
+
+void ModelAssets::verifyRewrittenArchive() {
+    // Replacing a partial volume invalidates the streaming hash of the entire archive.
+    const auto archive = transfer_->filePath(QStringLiteral("archive"));
+    verification_.reset(QThread::create([this, archive] {
+        const auto& asset = assets_[asset_];
+        const bool valid = verifyFile(archive, asset.bytes, asset.sha256, true);
+        QMetaObject::invokeMethod(this, [this, valid] {
+            verification_->wait();
+            verification_.reset();
+            if (cancelled_) finish(tr("模型下载已取消"));
+            else if (!valid) retry(tr("다운로드 파일 검증에 실패했습니다."));
+            else extractArchive();
+        }, Qt::QueuedConnection);
+    }));
+    verification_->start();
 }
 
 void ModelAssets::retry(QString reason) {
@@ -777,6 +863,7 @@ void ModelAssets::clearReply() {
 
 void ModelAssets::finish(QString status) {
     clearReply();
+    retryTimer_.stop();
     localPump_.stop();
     localFile_.reset();
     local_.clear();
