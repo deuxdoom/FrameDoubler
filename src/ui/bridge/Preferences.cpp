@@ -36,10 +36,6 @@ void updateHanFontFallback(const QString& language) {
     }
 }
 
-constexpr const char* shapeKeys[] = {"fdShapeShadows", "fdShapeMidtones", "fdShapeHighlights",
-                                     "fdShapeHue", "fdShapeMaxBrighten", "fdShapeMaxDarken"};
-constexpr const char* cropKeys[] = {"captureCropLeft", "captureCropTop", "captureCropRight", "captureCropBottom"};
-
 std::array<float,5> eqValues(const QString& text) {
     std::array<float,5> values{};
     const auto fields = text.split(u',');
@@ -54,95 +50,72 @@ engine::PresetProOptions QmlPlayerBridge::captureProOptions(uint32_t contents) c
     const auto& i = *impl_;
     const auto& s = i.facade.pendingSettings();
     engine::PresetProOptions p;
-    if (contents & presetContentMask(PresetContent::Flow)) p.dedupMode = lastDedupMode();
-    if (contents & presetContentMask(PresetContent::FrameGeneration)) {
-        p.hudStill = i.prefBool("fdHudStill", false);
-        p.crosshairHold = i.prefBool("fdCrosshairHold", false);
+    const auto pref = [&]<class T>(const char* key, T initial) {
+        return i.prefs.value(key, initial).template value<T>();
+    };
+    const auto web = [&](const char* key) {
+        return i.prefs.contains(key) ? i.prefString(key) == u"web" : i.prefBool("nrWebEditor", false);
+    };
+#define FD_PRO(group, name, member, read, store) \
+    if (contents & presetContentMask(PresetContent::group)) { \
+        [[maybe_unused]] const char* key = name; \
+        auto& value = p.member; \
+        value = read; \
     }
-    if (contents & presetContentMask(PresetContent::Chain)) {
-        const auto web = [&](const char* key) {
-            return i.prefs.contains(key) ? i.prefString(key) == u"web" : i.prefBool("nrWebEditor", false);
-        };
-        p.residualWeb = web("nrResidualView");
-        p.correctionWeb = web("nrCorrectionView");
-        p.exclusionOverlay = exclusionOverlayVisible();
-        for (size_t n = 0; n < p.shape.size(); ++n) p.shape[n] = i.prefInt(shapeKeys[n], p.shape[n]);
-        p.nrReuse = int(s.nrReuse);
-        p.holdStrength = s.nrHoldStrength;
-        p.holdTolerance = s.nrHoldTolerance;
-    }
-    if (contents & presetContentMask(PresetContent::Audio)) {
-        p.volume = i.snapshot.volume;
-        p.muted = i.snapshot.muted;
-        p.monitor = i.prefBool("captureAudioMonitor", true);
-        p.recordMic = recordingMicrophone();
-        p.micMuted = i.prefBool("micMuted", false);
-        p.micGainDb = i.prefInt("micGainDb", 0);
-        p.soundPreset = i.prefInt("soundPreset", 0);
-        p.eq = eqValues(i.prefString("soundEq"));
-        p.audioTrack = selectedAudioTrack();
-    }
-    if (contents & presetContentMask(PresetContent::VideoOutput)) {
-        p.aspect = i.aspectMode;
-        p.compareMode = i.compareMode;
-        p.compareBase = i.compareBase;
-        p.compareSplit = float(i.compareSplit);
-        p.holdCompare = i.prefBool("holdCompare", true);
-        p.forceSdr = s.forceSdrPreview;
-        p.ambientFill = i.prefBool("fdAmbientFill", false);
-        p.crop = i.prefBool("captureCrop", false);
-        for (size_t n = 0; n < p.cropEdges.size(); ++n) p.cropEdges[n] = i.prefInt(cropKeys[n], 0);
-        p.hdrAxesMode = hdrPresetMode() == u"axes";
-        p.hdrFromAxes = hdrAppliedFrom() == u"axes";
-        const auto axes = hdrAxes();
-        p.hdrContent = axes.value("content").toString().toStdString();
-        p.hdrEnvironment = axes.value("environment").toString().toStdString();
-        p.hdrTitleMemory = hdrTitleMemory();
-        p.hdrAutoRecommend = hdrAutoRecommend();
-        p.doviFollow = s.doviFollow;
-        p.doviAverage = s.doviFollowAverage;
-        p.doviP7 = s.doviP7Compose;
-    }
+#include "framedoubler/engine/PresetProFields.inc"
+#undef FD_PRO
     return p;
 }
 
-void QmlPlayerBridge::restoreProOptions(const engine::PresetEntry& entry) {
-    if (!entry.pro) return;
+void QmlPlayerBridge::restoreProOptions(const engine::PresetEntry& entry, const engine::EnhancementSettings& settings) {
     using engine::PresetContent;
-    const auto& p = *entry.pro;
     auto& i = *impl_;
     auto& prefs = i.prefs;
-    if (entry.contents & presetContentMask(PresetContent::Flow)) prefs["lastDedupMode"] = p.dedupMode;
-    if (entry.contents & presetContentMask(PresetContent::FrameGeneration)) {
-        prefs["fdHudStill"] = p.hudStill;
-        prefs["fdCrosshairHold"] = p.crosshairHold;
-        applyPreference(QStringLiteral("fdCrosshairHold"));
+    // Older presets also carry these engine settings.
+    if (entry.contents & engine::presetContentMask(engine::PresetContent::Audio)) {
+        prefs[QStringLiteral("audioSync")] = int(settings.audioSync);
+        prefs[QStringLiteral("audioOffsetMs")] = settings.audioOffsetMs;
     }
+    if (entry.flow && (entry.contents & engine::presetContentMask(engine::PresetContent::Flow)))
+        prefs[QStringLiteral("contentRate")] = int(settings.content);
+    if (entry.fgOptions && (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration))) {
+        prefs[QStringLiteral("edgeAegis")] = settings.fgMotionRefine;
+        prefs[QStringLiteral("dlssgPerformance")] = settings.dlssgLite;
+        prefs[QStringLiteral("vfgAutoRegulate")] = settings.vfgAutoRegulate;
+        prefs[QStringLiteral("vfgDirectMl")] = settings.vfgDirectMl;
+        prefs[QStringLiteral("vfgFlowResolution")] = int(settings.vfgFlowResolution);
+        prefs[QStringLiteral("fgAntiFlicker")] = settings.fgAntiFlicker;
+        prefs[QStringLiteral("fgAdaptive")] = settings.fgAdaptive;
+        prefs[QStringLiteral("pacingRepair")] = settings.pacingRepair;
+        prefs[QStringLiteral("hudLock")] = settings.hudLock;
+    }
+    if (entry.contents & presetContentMask(PresetContent::HudProtection)) storeHudProtectPreferences(settings);
+    if (!entry.pro) return;
+    const auto& p = *entry.pro;
+    const bool micChanged = recordingMicrophone() != p.recordMic;
+    const bool monitorChanged = i.prefBool("captureAudioMonitor", true) != p.monitor;
+    const auto store = [&](const char* key, const auto& value) { prefs[key] = value; };
+    const auto storeWeb = [&](const char* key, bool value) { prefs[key] = value ? "web" : "list"; };
+    const auto storeAxes = [&](const char* key, bool value) { prefs[key] = value ? "axes" : "legacy"; };
+    const auto storeString = [&](const char* key, const auto& value) { prefs[key] = QString::fromStdString(value); };
+    const auto storeEq = [&](const char* key, const auto& values) {
+        QStringList gains;
+        for (float gain : values) gains << QString::number(gain, 'g', std::numeric_limits<float>::max_digits10);
+        prefs[key] = gains.join(u',');
+    };
+    const auto liveOnly = [](const char*, auto) {};
+#define FD_PRO(group, key, member, read, write) \
+    if (entry.contents & presetContentMask(PresetContent::group)) write(key, p.member);
+#include "framedoubler/engine/PresetProFields.inc"
+#undef FD_PRO
+    if (entry.contents & presetContentMask(PresetContent::FrameGeneration))
+        applyPreference(QStringLiteral("fdCrosshairHold"));
     if (entry.contents & presetContentMask(PresetContent::Chain)) {
-        prefs["nrResidualView"] = p.residualWeb ? "web" : "list";
-        prefs["nrCorrectionView"] = p.correctionWeb ? "web" : "list";
-        prefs["exclusionOverlay"] = p.exclusionOverlay;
         i.maskOverlayGeometry.clear();
         updateMaskOverlay();
-        for (size_t n = 0; n < p.shape.size(); ++n) prefs[shapeKeys[n]] = p.shape[n];
-        prefs["nrReuse"] = p.nrReuse;
-        prefs["nrHoldStrength"] = p.holdStrength;
-        prefs["nrHoldTolerance"] = p.holdTolerance;
         applyPreference(QStringLiteral("fdShapeShadows"));
     }
     if (entry.contents & presetContentMask(PresetContent::Audio)) {
-        const bool micChanged = recordingMicrophone() != p.recordMic;
-        const bool monitorChanged = i.prefBool("captureAudioMonitor", true) != p.monitor;
-        prefs["volume"] = p.volume;
-        prefs["audioMuted"] = p.muted;
-        prefs["captureAudioMonitor"] = p.monitor;
-        prefs["recordMic"] = p.recordMic;
-        prefs["micMuted"] = p.micMuted;
-        prefs["micGainDb"] = p.micGainDb;
-        prefs["soundPreset"] = p.soundPreset;
-        QStringList gains;
-        for (float gain : p.eq) gains << QString::number(gain, 'g', std::numeric_limits<float>::max_digits10);
-        prefs["soundEq"] = gains.join(u',');
         i.engine.setVolume(p.volume, p.muted);
         i.snapshot.volume = p.volume;
         i.snapshot.muted = p.muted;
@@ -161,21 +134,6 @@ void QmlPlayerBridge::restoreProOptions(const engine::PresetEntry& entry) {
         i.compareMode = p.compareMode;
         i.compareBase = p.compareBase;
         i.compareSplit = p.compareSplit;
-        prefs["aspect"] = p.aspect;
-        prefs["holdCompare"] = p.holdCompare;
-        prefs["captureForceSdr"] = p.forceSdr;
-        prefs["fdAmbientFill"] = p.ambientFill;
-        prefs["captureCrop"] = p.crop;
-        for (size_t n = 0; n < p.cropEdges.size(); ++n) prefs[cropKeys[n]] = p.cropEdges[n];
-        prefs["hdrPresetMode"] = p.hdrAxesMode ? "axes" : "legacy";
-        prefs["hdrAppliedFrom"] = p.hdrFromAxes ? "axes" : "legacy";
-        prefs["hdrAxesContent"] = QString::fromStdString(p.hdrContent);
-        prefs["hdrAxesEnvironment"] = QString::fromStdString(p.hdrEnvironment);
-        prefs["hdrTitleMemory"] = p.hdrTitleMemory;
-        prefs["hdrAutoRecommend"] = p.hdrAutoRecommend;
-        prefs["doviFollow"] = p.doviFollow;
-        prefs["doviFollowAverage"] = p.doviAverage;
-        prefs["doviP7Compose"] = p.doviP7;
         applyPreference(QStringLiteral("fdAmbientFill"));
         applyAspect(aspectChanged);
         if (!i.holdKeyDown) i.engine.comparison(p.compareMode, p.compareBase, p.compareSplit);

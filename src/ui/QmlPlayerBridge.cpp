@@ -613,10 +613,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 impl_->options = engine::PlayerOptions::from(settings, engine::runtimeOrder(impl_->activeRuntime()),&impl_->options);
                 defaultFlowApplied = entry.flow.has_value() &&
                     (entry.contents & engine::presetContentMask(engine::PresetContent::Flow));
-                impl_->storePresetPreferences(entry, settings);
-                restoreProOptions(entry);
-                if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
-                    storeHudProtectPreferences(settings);
+                restoreProOptions(entry, settings);
                 if (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))
                     defaultVideoOutput = entry.videoOutput;
                 impl_->rememberAppliedPreset(entry.name);

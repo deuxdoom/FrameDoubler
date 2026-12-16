@@ -1641,7 +1641,7 @@ private:
     void capturePreset(engine::PresetEntry& entry, uint32_t contents) const;
     void resetPartialPresetBaseline();
     engine::PresetProOptions captureProOptions(uint32_t contents) const;
-    void restoreProOptions(const engine::PresetEntry& entry);
+    void restoreProOptions(const engine::PresetEntry& entry, const engine::EnhancementSettings& settings);
     void scheduleEnhancementPrewarm();
     // Hold-to-compare key (press/release), handled for the whole application.
     bool eventFilter(QObject* watched, QEvent* event) override;

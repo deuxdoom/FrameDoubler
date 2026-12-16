@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <type_traits>
 
 namespace framedoubler::engine {
 namespace {
@@ -146,42 +147,38 @@ static bool hasNrFlickerMode(const ChainConfiguration& c) {
 }
 
 static void writeProOptions(std::ostream& out, const PresetProOptions& p) {
-    out << ' ' << p.hudStill << ' ' << p.crosshairHold << ' ' << p.residualWeb << ' ' << p.correctionWeb
-        << ' ' << p.exclusionOverlay;
-    for (int value : p.shape) out << ' ' << value;
-    out << ' ' << p.nrReuse << ' ' << p.holdStrength << ' ' << p.holdTolerance
-        << ' ' << p.volume << ' ' << p.muted << ' ' << p.monitor << ' ' << p.recordMic << ' ' << p.micMuted
-        << ' ' << p.micGainDb << ' ' << p.soundPreset << ' ' << p.audioTrack;
-    for (float gain : p.eq) out << ' ' << gain;
-    out << ' ' << p.aspect << ' ' << p.compareMode << ' ' << p.compareSplit << ' ' << p.compareBase
-        << ' ' << p.holdCompare << ' ' << p.forceSdr << ' ' << p.ambientFill << ' ' << p.crop;
-    for (int value : p.cropEdges) out << ' ' << value;
-    out << ' ' << p.hdrAxesMode << ' ' << p.hdrFromAxes << ' ' << p.hdrTitleMemory << ' ' << p.hdrAutoRecommend
-        << ' ' << std::quoted(p.hdrContent) << ' ' << std::quoted(p.hdrEnvironment)
-        << ' ' << p.doviFollow << ' ' << p.doviAverage << ' ' << p.doviP7 << ' ' << p.dedupMode;
+    const auto write = [&]<class T>(const T& field) {
+        if constexpr (std::is_same_v<T, std::string>) out << ' ' << std::quoted(field);
+        else if constexpr (std::is_arithmetic_v<T>) out << ' ' << field;
+        else for (auto value : field) out << ' ' << value;
+    };
+#define FD_PRO(group, key, member, read, store) write(p.member);
+#include "framedoubler/engine/PresetProFields.inc"
+#undef FD_PRO
 }
 
 static bool readProOptions(std::istream& in, PresetProOptions& p) {
-    if (!(in >> p.hudStill >> p.crosshairHold >> p.residualWeb >> p.correctionWeb >> p.exclusionOverlay)) return false;
+    const auto readField = [&]<class T>(T& field) {
+        if constexpr (std::is_same_v<T, std::string>) in >> std::quoted(field);
+        else if constexpr (std::is_arithmetic_v<T>) in >> field;
+        else for (auto& value : field) in >> value;
+    };
+#define FD_PRO(group, key, member, read, store) readField(p.member);
+#include "framedoubler/engine/PresetProFields.inc"
+#undef FD_PRO
+    if (!in) return false;
     for (size_t i = 0; i < p.shape.size(); ++i)
-        if (!(in >> p.shape[i]) || p.shape[i] < 0 || p.shape[i] > (i < 4 ? 200 : 100)) return false;
-    if (!(in >> p.nrReuse >> p.holdStrength >> p.holdTolerance >> p.volume >> p.muted >> p.monitor >>
-          p.recordMic >> p.micMuted >> p.micGainDb >> p.soundPreset >> p.audioTrack)) return false;
+        if (p.shape[i] < 0 || p.shape[i] > (i < 4 ? 200 : 100)) return false;
     const auto unit = [](float f) { return f >= 0 && f <= 1; };
     if (p.nrReuse < 0 || p.nrReuse > int(NrReuseMode::Quarter) || !unit(p.holdStrength) || !unit(p.holdTolerance) ||
         !(p.volume >= 0 && p.volume <= sink::kMaxAudioGain) || p.micGainDb < -60 || p.micGainDb > 20 ||
         p.soundPreset < 0 || p.soundPreset > 6 || p.audioTrack < -1) return false;
-    for (float& gain : p.eq)
-        if (!(in >> gain) || !(gain >= -12 && gain <= 12)) return false;
-    if (!(in >> p.aspect >> p.compareMode >> p.compareSplit >> p.compareBase >> p.holdCompare >>
-          p.forceSdr >> p.ambientFill >> p.crop) || p.aspect < 0 || p.aspect > 6 ||
-        p.compareMode < 0 || p.compareMode > 2 || !unit(p.compareSplit)) return false;
-    for (int& value : p.cropEdges)
-        if (!(in >> value) || value < 0 || value > 450) return false;
-    if (!(in >> p.hdrAxesMode >> p.hdrFromAxes >> p.hdrTitleMemory >> p.hdrAutoRecommend >>
-          std::quoted(p.hdrContent) >> std::quoted(p.hdrEnvironment) >> p.doviFollow >> p.doviAverage >> p.doviP7
-          >> p.dedupMode) || (p.dedupMode != int(ContentRate::Auto) && !isCaptureHalfRate(ContentRate(p.dedupMode))))
-        return false;
+    for (float gain : p.eq)
+        if (!(gain >= -12 && gain <= 12)) return false;
+    if (p.aspect < 0 || p.aspect > 6 || p.compareMode < 0 || p.compareMode > 2 || !unit(p.compareSplit)) return false;
+    for (int value : p.cropEdges)
+        if (value < 0 || value > 450) return false;
+    if (p.dedupMode != int(ContentRate::Auto) && !isCaptureHalfRate(ContentRate(p.dedupMode))) return false;
     return (p.hdrContent.empty() || std::ranges::any_of(kHdrContentPresets, [&](const auto& c) { return c.id == p.hdrContent; })) &&
            (p.hdrEnvironment.empty() || std::ranges::find(kHdrEnvironmentIds, p.hdrEnvironment) != std::end(kHdrEnvironmentIds));
 }

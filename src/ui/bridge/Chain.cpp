@@ -993,10 +993,7 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
         impl_->fgAutoSession = 0;
     impl_->selectedNr = selectedNr;
     impl_->selectedColour = selectedColour;
-    impl_->storePresetPreferences(entry, this->settings());
-    restoreProOptions(entry);
-    if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
-        storeHudProtectPreferences(this->settings());
+    restoreProOptions(entry, this->settings());
     impl_->rememberAppliedPreset(entry.name);
     if (entry.videoOutput && (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))) {
         entry.videoOutput->apply(impl_->presentation);
