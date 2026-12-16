@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
 // FrameDoubler: ported on 2026-11-27 from PushFPS 4.5.5 (shaders/FdOverlay.hlsl) for todo P3-2.
-// PushFPS Crosshair Hold, the steps of one real frame (pipeline/FdOverlay.h is the same rule without
-// graphics, statement for statement: change both together). One shader, the step chosen by `stage`; the
+// FdOverlay.h mirrors the bar tracker. Small centre dots use CenterDot.hlsli.
+// One shader, the step chosen by `stage`; the
 // textures in t0..t2 and u0..u1 are what that step needs:
 //   0 blocks   t0 this real frame, t1 the one before          u0 per block of 16 x 16: 1 when its picture moves
-//   1 decide   t0 the blocks                                  u0 one texel: 1 when the zone moves
+//   1 decide   t0 blocks, t1 current frame                   u0 zone motion and dot radius
 //   2 count    t0 this real frame, t1 that texel, t2 blocks   u0 the counts, four kinds a pixel (read and written)
 //   3 judge    t0 the counts, t1 the memory before            u0 1 where a bar is accepted, u1 the memory after
-//   4 mask     t0 the accepted bars                           u0 the mask: the bars, a few pixels round them, and the inside of a small closed shape
+//   4 mask     t0 bars, t1 decision                          u0 mask (1 bar, 2 centre dot)
 // Everything but the two frames is the size of the zone and addressed in the zone's own pixels. (The fill is
 // FdOverlayFill.hlsl: it writes a frame, and a texture of a frame's format is only ever written here, never read
 // back through the same view.)
+#include "CenterDot.hlsli"
 Texture2D<float4> texA : register(t0);
 Texture2D<float4> texB : register(t1);
 Texture2D<float4> texC : register(t2);
@@ -24,7 +25,7 @@ cbuffer Constants : register(b0) {
     uint grow, reach, blocks, hole;
     // PushFPS Subtitle Hold: a zone may be a rectangle. zoneSize and blocks are its width, these its height
     // (for the crosshair's square, zoneHeight = zoneSize and blocksY = blocks).
-    uint zoneHeight, blocksY, pad0, pad1;
+    uint zoneHeight, blocksY, frameWidth, frameHeight;
 };
 static const float kContrast = 0.10;
 static const float kMoveRatio = 2.0;
@@ -123,7 +124,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         int moving = 0;
         [loop] for (uint y = 0; y < blocksY; ++y)
             [loop] for (uint x = 0; x < blocks; ++x) moving += texA[int2(x, y)].x > 0.5 ? 1 : 0;
-        outA[int2(0, 0)] = float4((reset == 0 && moving * kMoveShareDivisor >= int(blocks * blocksY)) ? 1 : 0, 0, 0, 0);
+        const uint radius = centerDotRadius(texB, uint2(frameWidth, frameHeight), outputMode);
+        outA[int2(0, 0)] = float4((reset == 0 && moving * kMoveShareDivisor >= int(blocks * blocksY)) ? 1 : 0, radius, 0, 0);
         return;
     }
     if (id.x >= zoneSize || id.y >= zoneHeight) return;
@@ -155,6 +157,12 @@ void main(uint3 id : SV_DispatchThreadID) {
         return;
     }
     {                                       // stage 4, the mask: the accepted bars and a few pixels round them
+        const float radius = texB[int2(0, 0)].y;
+        const float2 delta = p + int2(zoneX, zoneY) + 0.5 - float2(frameWidth, frameHeight) * 0.5;
+        if (radius > 0 && dot(delta, delta) <= radius * radius) {
+            outA[p] = float4(2, 0, 0, 0);
+            return;
+        }
         bool any = false;
         const int g = min(int(grow), kMaxGrow);
         [loop] for (int j = -g; j <= g; ++j)

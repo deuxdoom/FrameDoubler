@@ -29,6 +29,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     const int2 p = int2(id.xy);
     if (!masked(p)) return;
     const int2 zone = int2(zoneX, zoneY);
+    if (max(maskA[p].x, maskB[p].x) > 1.5) {
+        const float3 held = t <= 0.5 ? realA[p + zone].rgb : realB[p + zone].rgb;
+        outTex[p + zone] = float4(held, genTex[p].a);
+        return;
+    }
     float num = 0, den = 0;
     [loop] for (int j = -2; j <= 2; ++j)
         [loop] for (int i = -2; i <= 2; ++i) {

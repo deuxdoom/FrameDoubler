@@ -10,7 +10,7 @@ namespace framedoubler::pipeline {
 namespace {
 constexpr char kLogTag[] = "crosshair-hold";
 constexpr DXGI_FORMAT kCountFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;   // four counts, or four memories, a pixel
-constexpr DXGI_FORMAT kFlagFormat = DXGI_FORMAT_R16_FLOAT;             // 0 or 1
+constexpr DXGI_FORMAT kFlagFormat = DXGI_FORMAT_R16_FLOAT;
 // The track shader (FdOverlay.hlsl) has five steps a real frame; each has its own set of views per parity:
 // { t0, t1, t2, u0, u1 }. A view a step does not read is given a texture that is in the right state anyway
 // (the mask of the frame before as a texture to read; the accepted bars or this frame's memory to write).
@@ -56,7 +56,7 @@ bool FdOverlayPass::initialize(ID3D12Device* device, uint32_t width, uint32_t he
     accept_ = makeTexture(device, zone_.w, zone_.h, kFlagFormat, true);
     for (auto& texture : mask_) texture = makeTexture(device, zone_.w, zone_.h, kFlagFormat, true);
     blockMoves_ = makeTexture(device, blocks_, blocksY_, kFlagFormat, true);
-    moving_ = makeTexture(device, 1, 1, kFlagFormat, true);
+    moving_ = makeTexture(device, 1, 1, kCountFormat, true);
     zoneCopy_ = makeTexture(device, zone_.w, zone_.h, format_, false);
     if (!input_[0] || !input_[1] || !state_ || !memory_[0] || !memory_[1] || !accept_ || !mask_[0] || !mask_[1] || !blockMoves_ || !moving_ || !zoneCopy_) return false;
     std::vector<uint8_t> cs;
@@ -94,7 +94,7 @@ void FdOverlayPass::harvest() {
         for (uint32_t x = 0; x < zone_.w; ++x) {
             uint16_t half = 0;
             std::memcpy(&half, row + size_t(x) * 2u, 2u);
-            masked += (half & 0x7FFFu) ? 1u : 0u;   // a mask pixel is 0 or 1 (R16_FLOAT)
+            masked += (half & 0x7FFFu) ? 1u : 0u;   // nonzero mask (R16_FLOAT)
         }
     }
     masked_ = masked; ++samples_;
@@ -108,21 +108,21 @@ void FdOverlayPass::harvest() {
 }
 
 void FdOverlayPass::createViews(ID3D12Device* device, DescriptorStager& stager, ID3D12Resource* const real[2],
-                                  ID3D12Resource* const base[2],
+                                  ID3D12Resource* const inputs[2],
                                   ID3D12Resource* const* generated, unsigned generatedCount) {
     real_[0] = real[0]; real_[1] = real[1];
-    base_[0] = base[0]; base_[1] = base[1];
+    base_[0] = inputs[0]; base_[1] = inputs[1];
     generatedCount_ = std::min<unsigned>(generatedCount, kMaxGenerated);
     for (unsigned i = 0; i < generatedCount_; ++i) generated_[i] = generated[i];
     for (unsigned parity = 0; parity < 2; ++parity) {
         ID3D12Resource* const spareRead = mask_[1 - parity].Get();      // the mask of the frame before: no step of this parity writes it
         // step:                             0 blocks           1 decide           2 count        3 judge                    4 mask
         ID3D12Resource* const t0[kStages] = {real_[parity], blockMoves_.Get(), real_[parity], state_.Get(), accept_.Get()};
-        ID3D12Resource* const t1[kStages] = {real_[1 - parity], spareRead, moving_.Get(), memory_[1 - parity].Get(), spareRead};
+        ID3D12Resource* const t1[kStages] = {real_[1 - parity], real_[parity], moving_.Get(), memory_[1 - parity].Get(), moving_.Get()};
         ID3D12Resource* const t2[kStages] = {spareRead, spareRead, blockMoves_.Get(), spareRead, spareRead};
         ID3D12Resource* const u0[kStages] = {blockMoves_.Get(), moving_.Get(), state_.Get(), accept_.Get(), mask_[parity].Get()};
         ID3D12Resource* const u1[kStages] = {accept_.Get(), accept_.Get(), accept_.Get(), memory_[parity].Get(), memory_[parity].Get()};
-        const DXGI_FORMAT f0[kStages] = {kFlagFormat, kFlagFormat, kCountFormat, kFlagFormat, kFlagFormat};
+        const DXGI_FORMAT f0[kStages] = {kFlagFormat, kCountFormat, kCountFormat, kFlagFormat, kFlagFormat};
         const DXGI_FORMAT f1[kStages] = {kFlagFormat, kFlagFormat, kFlagFormat, kCountFormat, kCountFormat};
         for (UINT stage = 0; stage < kStages; ++stage) {
             const UINT base = (parity * kStages + stage) * kTrackStride;
@@ -162,7 +162,7 @@ void FdOverlayPass::constants(float* c, unsigned stage, bool reset) const {
     const uint32_t values[kConstants] = {zone_.x, zone_.y, zone_.w, stage, outputMode_, reset ? 1u : 0u, uint32_t(rule_.flank), uint32_t(rule_.stand),
                                          uint32_t(rule_.longest), uint32_t(rule_.shortest), uint32_t(rule_.fresh), uint32_t(rule_.memory),
                                          uint32_t(rule_.grow), uint32_t(rule_.reach), blocks_, uint32_t(rule_.hole),
-                                         zone_.h, blocksY_, 0u, 0u};
+                                         zone_.h, blocksY_, width_, height_};
     for (UINT i = 0; i < kConstants; ++i) c[i] = std::bit_cast<float>(values[i]);
 }
 

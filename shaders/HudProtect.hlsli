@@ -21,6 +21,7 @@ static const uint HudMarkLifetime = 8u;
 static const uint HudMarkAgeMask = 15u;
 static const uint HudFreshMark = 16u;
 static const uint HudDotMark = 32u;
+static const uint HudRadiusShift = 8u; // Upper bits are valid for this frame only.
 uint2 hudCounter(uint region,uint field) {
     return uint2(region*HudCounterCount+field,0);
 }

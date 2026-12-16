@@ -149,7 +149,7 @@ void main(uint3 id : SV_DispatchThreadID,uint3 group : SV_GroupID,uint3 thread :
     const int2 tileOrigin=int2(group.xy)*tileSide-halo;
     [loop] for(uint i=lane;i<cacheSide*cacheSide;i+=tileSide*tileSide) {
         const int2 p=tileOrigin+int2(i%cacheSide,i/cacheSide);
-        const uint state=resetHistory?0:maskAt(p);
+        const uint state=maskAt(p);
         localMask[i]=state;
         if(state!=0)InterlockedOr(tileHasMask,1);
     }
@@ -161,6 +161,22 @@ void main(uint3 id : SV_DispatchThreadID,uint3 group : SV_GroupID,uint3 thread :
     const int region=hudRegion(pixel);
     if(region<0)return;
 
+    if(region==0) {
+        const uint shape=counts[hudCounter(0,HudCentredMark)];
+        const uint radius=shape>>HudRadiusShift;
+        const float2 delta=float2(pixel)+0.5-float2(frameSize)*0.5;
+        if(radius&&dot(delta,delta)<=float(radius*radius)) {
+            float4 bg;
+            // Sample outside the entire disk, including its rim.
+            if(spatialBackground(pixel,2*int(radius),bg)) {
+                cleanedTex[pixel]=float4(bg.rgb,currentTex.Load(int3(pixel,0)).a);
+                maskTex[id.xy]=float4(1,1,0,0);
+                InterlockedAdd(counts[hudCounter(0,HudRepaired)],1);
+            } else maskTex[id.xy]=float4(1,0,0,0);
+            return;
+        }
+        if(radius&&(shape&HudDotMark)!=0)return;
+    }
     const uint count=counts[hudCounter(region,HudDensity)];
     if(count==0||float(count)>allowedDensity(region))return;
     const uint state=localMask[(thread.y+halo)*cacheSide+thread.x+halo];

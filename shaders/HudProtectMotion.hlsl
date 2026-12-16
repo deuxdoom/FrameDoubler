@@ -1,6 +1,7 @@
 // Match background in current -> previous work pixels. Candidates are
 // compared on the surrounding image, away from the covered HUD.
 #include "HudProtect.hlsli"
+#include "CenterDot.hlsli"
 
 Texture2D<float4> currentTex : register(t0);
 Texture2D<float4> previousTex : register(t1);
@@ -97,14 +98,14 @@ bool strokeInk(int2 p,int2 normal,int radius,out float3 color) {
     // Test both sides of the mark. A single background edge is insufficient.
     return min(colorError(lo,color),colorError(hi,color))>0.10;
 }
-uint centredMark(float4 box) {
+uint centredMark(float4 box,uint radius) {
     const int2 center=int2((box.xy+box.zw)*0.5);
     const int step=clamp(int(round(float(frameSize.y)/1080.0)),1,4);
     const int side=clamp(int(round(float(frameSize.y)/540.0)),2,8);
     uint pairedHorizontal=0,pairedVertical=0;
     uint singleHorizontal=0,singleVertical=0;
     const int2 horizontal=int2(1,0),vertical=int2(0,1);
-    [loop] for(int i=3;i<=18;++i) {
+    [loop] for(int i=max(3,int(radius)/step+2);i<=18;++i) {
         const int d=i*step;
         const int2 l=center-horizontal*d,r=center+horizontal*d;
         const int2 t=center-vertical*d,b=center+vertical*d;
@@ -119,6 +120,7 @@ uint centredMark(float4 box) {
            (pairedHorizontal>=4&&singleVertical>=4)||(pairedVertical>=4&&singleHorizontal>=4))return HudFreshMark;
     }
 
+    if(radius)return HudFreshMark|HudDotMark;
     // A small isolated centre dot also works without opposing arms. Use
     // several directions to distinguish it from an ordinary textured edge.
     const float3 dotColor=colorAt(currentTex,center);
@@ -152,13 +154,17 @@ void main(uint3 group : SV_GroupID,uint lane : SV_GroupIndex) {
     if(lane<HudCounterCount&&lane!=HudTrusted&&lane!=HudCentredMark)counts[hudCounter(region,lane)]=0;
     if(lane==0) {
         uint shape=0;
-        if(!resetHistory&&region==0&&all(box.zw>box.xy)) {
-            const uint last=previousCounts.Load(int3(hudCounter(region,HudCentredMark),0));
-            // Preserve a learned outline over a brief occlusion or drop in
-            // contrast. Appearance must still match before a pixel is used.
-            const uint age=last&HudMarkAgeMask;
-            const uint fresh=centredMark(box);
-            shape=fresh?(HudMarkLifetime|fresh):(age>1?((age-1)|(last&HudDotMark)):0);
+        if(region==0&&all(box.zw>box.xy)) {
+            const uint radius=centerDotRadius(currentTex,frameSize,outputMode);
+            if(radius) {
+                // Keep tracking detached strokes outside the centre disk.
+                shape=centredMark(box,radius)|(radius<<HudRadiusShift);
+            } else if(!resetHistory) {
+                const uint last=previousCounts.Load(int3(hudCounter(region,HudCentredMark),0));
+                const uint age=last&HudMarkAgeMask;
+                const uint fresh=centredMark(box,0);
+                shape=fresh?(HudMarkLifetime|fresh):(age>1?((age-1)|(last&HudDotMark)):0);
+            }
         }
         counts[hudCounter(region,HudCentredMark)]=shape;
     }

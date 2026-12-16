@@ -135,6 +135,21 @@ void main(uint3 id : SV_DispatchThreadID) {
     const int region=hudRegion(p);
     const float4 centerBox=regionBox(0);
     const float2 centerDistance=abs(float2(p)+0.5-(centerBox.xy+centerBox.zw)*0.5);
+    const uint shape=region>=0?counts[hudCounter(region,HudCentredMark)]:0;
+    const uint radius=shape>>HudRadiusShift;
+    if(radius) {
+        const bool disk=dot(centerDistance,centerDistance)<=float(radius*radius);
+        if(disk||(shape&HudDotMark)!=0) {
+            // 1.0 participates in repair but never seeds the next stroke history.
+            confidenceTex[id.xy]=disk?1:0;
+            appearanceTex[id.xy]=0;
+            if(disk) {
+                InterlockedAdd(counts[hudCounter(0,HudDensity)],1);
+                InterlockedAdd(counts[hudCounter(0,HudCore)],1);
+            }
+            return;
+        }
+    }
     const float centerReach=max(27.0,float(frameSize.y)/36.0);
     const bool axial=min(centerDistance.x,centerDistance.y)<=max(2.0,float(frameSize.y)/300.0);
     const float dotReach=hudDotProbeRadius()+1;
@@ -151,7 +166,6 @@ void main(uint3 id : SV_DispatchThreadID) {
         const int step=clamp(int(round(float(frameSize.y)/180)),3,14);
         const float prior=previousConfidence.Load(int3(id.xy,0));
         const bool confirmed=prior>=0.61&&prior<0.998;
-        const uint shape=counts[hudCounter(region,HudCentredMark)];
         const bool dotMark=region==0&&(shape&HudDotMark)!=0;
         const bool visible=region>0||shape!=0;
         const bool learn=region>0||(shape&HudFreshMark)!=0;
