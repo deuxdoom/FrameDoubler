@@ -305,8 +305,6 @@ GitHub에 공개되기 전에 받은 새 ZIP이 있다면 **수동 업데이트*
 
 </details>
 
-[**번역 오류 제보하기**](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report)　자막 종류와 문구 한 줄 또는 스크린샷을 보내 주시면 앞뒤 대사를 확인해 수정하겠습니다.
-
 <a id="requirements"></a>
 
 ## 💻 시스템 요구 사항
@@ -470,9 +468,9 @@ FrameDoubler 앱을 3.2.7 이상으로 업데이트하세요. RTX Video HDR로 �
 
 ## 🤝 문의 및 지원
 
-[디스코드 커뮤니티](https://discord.gg/G6PteTNTqg) · [버그 제보와 기능 제안](https://github.com/deuxdoom/FrameDoubler/issues) · [GTA 6 번역 제보](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) · [변경 내역](CHANGELOG.md) · [공식 홈페이지](https://deuxdoom.github.io/FrameDoubler/)
+[디스코드 커뮤니티](https://discord.gg/G6PteTNTqg) · [버그 제보와 기능 제안](https://github.com/deuxdoom/FrameDoubler/issues) · [변경 내역](CHANGELOG.md) · [공식 홈페이지](https://deuxdoom.github.io/FrameDoubler/)
 
-앱에서도 **설정 → 정보 → Discord**를 눌러 커뮤니티에 참여할 수 있습니다. 증상이 나타난 상황과 함께 앱 버전, GPU, 캡처 카드 모델과 입력 형식을 알려 주시면 원인을 찾는 데 도움이 됩니다.
+자막 관련 문의와 제보는 디스코드의 **질문과-제보** 포럼에서 받습니다. 앱에서도 **설정 → 정보 → Discord**를 눌러 커뮤니티에 참여할 수 있습니다. 증상이 나타난 상황과 함께 앱 버전, GPU, 캡처 카드 모델과 입력 형식을 알려 주시면 원인을 찾는 데 도움이 됩니다.
 
 <a id="license"></a>
 

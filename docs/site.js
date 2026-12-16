@@ -227,7 +227,6 @@ const accessibleNames = [...document.querySelectorAll("[data-label]")].map(eleme
 const localizedLinks = [...document.querySelectorAll("[data-href-en]")].map(element => ({
   element, ko: element.getAttribute("href"), en: element.dataset.hrefEn
 }));
-const koreanOnly = document.querySelectorAll("[data-ko-only]");
 const languageButtons = [...document.querySelectorAll("[data-lang]")];
 const tiles = [...document.querySelectorAll(".tile")];
 const viewer = document.querySelector("#viewer");
@@ -339,29 +338,6 @@ viewer.addEventListener("keydown", event => {
 });
 viewer.addEventListener("close", () => viewerOpener?.focus({preventScroll: true}));
 
-const report = document.querySelector(".report-form");
-report.addEventListener("submit", event => {
-  event.preventDefault();
-  if (language !== "ko") return;
-  const fields = new FormData(report);
-  const channel = fields.get("channel");
-  const kind = fields.get("kind");
-  const line = fields.get("body").trim();
-  const scene = fields.get("scene").trim();
-  const screenshot = "스크린샷";
-  const excerpt = Array.from(line.replace(/\s+/g, " ")).slice(0, 36).join("");
-  const title = "[GTA 6] " + channel + " · " + kind + " — " + (excerpt || screenshot);
-  const body = [
-    "### " + channel + " · " + kind,
-    line && "### 화면에 나온 자막\n" + line,
-    scene && "### 상황이나 개선 의견\n" + scene,
-    !line && "### " + screenshot + "\n\n"
-  ].filter(Boolean).join("\n\n");
-  const url = new URL(report.action);
-  url.search = new URLSearchParams({title, body});
-  window.open(url.href, "_blank", "noopener,noreferrer");
-});
-
 function updatePlaybackLabel() {
   const playing = !video.paused;
   playback.classList.toggle("is-playing", playing);
@@ -374,7 +350,6 @@ function updatePlaybackLabel() {
 function setLanguage(value) {
   language = value;
   document.documentElement.lang = value;
-  for (const element of koreanOnly) element.hidden = value !== "ko";
   document.title = value === "ko"
     ? "FrameDoubler · 콘솔 게임을 위한 실시간 프레임 생성"
     : "FrameDoubler · Real-time frame generation for console play";
@@ -406,7 +381,6 @@ for (const button of languageButtons) {
     setLanguage(button.dataset.lang);
     const url = new URL(location.href);
     url.searchParams.delete("lang");
-    if (language === "en" && url.hash === "#report") url.hash = "";
     if (url.href !== location.href) history.replaceState(history.state, "", url);
     scheduleNavigationUpdate();
     try { localStorage.setItem("fd-lang", language); } catch {}
