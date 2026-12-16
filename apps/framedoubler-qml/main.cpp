@@ -1476,7 +1476,8 @@ int main(int argc, char** argv) {
     if (result != 42 || program.isEmpty()) return result;
     // Player, QML engine and QApplication have all been destroyed.
     if (QProcess::startDetached(program, arguments)) return 0;
-    MessageBoxW(nullptr, L"设置已保存，但自动重启失败。请重新打开软件。\nSettings saved. Automatic restart failed; please reopen FrameDoubler.",
+    const auto message = ui::i18n::text(QStringLiteral("설정을 저장했지만 자동으로 다시 시작할 수 없습니다. FrameDoubler를 다시 열어 주세요."));
+    MessageBoxW(nullptr, message.toStdWString().c_str(),
                 brand::kProductNameW, MB_OK | MB_ICONERROR);
     return 1;
 }

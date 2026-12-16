@@ -2,6 +2,7 @@
 #include "framedoubler/Log.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QJsonArray>
@@ -56,6 +57,14 @@ bool hasHan(const QString& s) {
     return false;
 }
 
+bool hasSourceText(const QString& s) {
+    for (const QChar c : s) {
+        const auto u = c.unicode();
+        if ((u >= 0x3400 && u <= 0x9fff) || (u >= 0xac00 && u <= 0xd7a3)) return true;
+    }
+    return false;
+}
+
 // "主机搜索发生错误（{}），详情见日志" -> ^主机搜索发生错误（(.+?)），详情见日志$
 // std::format specs ({:.1f}, {:08X}) are slots too.
 QRegularExpression patternOf(const QString& source, int& slotCount) {
@@ -70,8 +79,8 @@ QRegularExpression patternOf(const QString& source, int& slotCount) {
         at = m.capturedEnd();
         ++slotCount;
     }
-    rx += QRegularExpression::escape(source.mid(at)) + QStringLiteral("$");
-    return QRegularExpression(rx, QRegularExpression::DotMatchesEverythingOption);
+    rx += QRegularExpression::escape(source.mid(at)) + QStringLiteral("\\z");
+    return QRegularExpression(rx);
 }
 
 QStringList piecesOf(const QString& translation) {
@@ -87,6 +96,7 @@ std::unique_ptr<CatalogTranslator> load(const QString& code) {
     }
     const auto doc = QJsonDocument::fromJson(file.readAll());
     auto t = std::make_unique<CatalogTranslator>();
+    QHash<QString, QString> fragments;
     for (const auto value : doc.object().value(QStringLiteral("entries")).toArray()) {
         const auto e = value.toObject();
         const QString source = e.value(QStringLiteral("zh")).toString();
@@ -100,6 +110,14 @@ std::unique_ptr<CatalogTranslator> load(const QString& code) {
         const QString context = e.value(QStringLiteral("ctx")).toString();
         if (!context.isEmpty()) { t->exact.insert(source + QChar(0x4) + context, translated); continue; }
         t->exact.insert(source, translated);
+        // Some capture flags are also used alone after splitting the status line.
+        if (source.startsWith(u" · ") || source.startsWith(u"；")) {
+            const auto plain = source.mid(source.startsWith(u"；") ? 1 : 3);
+            auto label = translated.trimmed();
+            if (!label.isEmpty() && QStringLiteral("·；;؛.。").contains(label.front()))
+                label = label.mid(1).trimmed();
+            if (!label.isEmpty()) fragments.insert(plain, label);
+        }
         const bool formatted = source.contains(QLatin1Char('{')) && source.contains(QLatin1Char('}'));
         // A message that ends in a colon is usually followed by a path or a reason.
         const bool prefix = source.endsWith(QStringLiteral("：")) || source.endsWith(QStringLiteral(": "));
@@ -112,6 +130,8 @@ std::unique_ptr<CatalogTranslator> load(const QString& code) {
             if (slotCount > 0 && pieces.size() == slotCount + 1 && rx.isValid()) t->patterns.push_back({std::move(rx), std::move(pieces)});
         }
     }
+    for (auto it = fragments.cbegin(); it != fragments.cend(); ++it)
+        if (!t->exact.contains(it.key())) t->exact.insert(it.key(), it.value());
     // Longer patterns first: a short "…：{}" must not swallow a longer specific message.
     std::stable_sort(t->patterns.begin(), t->patterns.end(), [](const Pattern& a, const Pattern& b) {
         return a.match.pattern().size() > b.match.pattern().size();
@@ -120,43 +140,40 @@ std::unique_ptr<CatalogTranslator> load(const QString& code) {
     return t->exact.isEmpty() ? nullptr : std::move(t);
 }
 
-QString translateWhole(const CatalogTranslator& t, const QString& s) {
+QString translatePieces(const CatalogTranslator& t, const QString& s, int depth) {
+    if (depth > 8 || !hasSourceText(s) || QDir::isAbsolutePath(s)) return s;
     if (const auto it = t.exact.constFind(s); it != t.exact.constEnd()) return *it;
+
     for (const auto& p : t.patterns) {
         const auto m = p.match.match(s);
         if (!m.hasMatch()) continue;
         QString out = p.pieces.front();
         for (int i = 1; i < p.pieces.size(); ++i) {
-            const QString filled = m.captured(i);
-            // A slot holding Chinese text of its own (a nested message) is translated too.
-            const QString translated = filled != s && hasHan(filled) ? translateWhole(t, filled) : QString();
-            out += translated.isEmpty() ? filled : translated;
+            out += translatePieces(t, m.captured(i), depth + 1);
             out += p.pieces[i];
         }
         return out;
     }
-    return {};
-}
 
-QString translatePieces(const CatalogTranslator& t, const QString& s, int depth) {
-    if (const QString whole = translateWhole(t, s); !whole.isEmpty()) return whole;
-    if (depth > 2) return s;
-    // A technical tag after the words ("低延迟 [format 16]") stays as it is.
-    static const QRegularExpression tagged(QStringLiteral("^(.*?)(\\s*\\[[^\\[\\]]*\\])$"));
-    if (const auto m = tagged.match(s); m.hasMatch() && hasHan(m.captured(1)))
+    // A line may itself contain a formatted message with a translated reason.
+    if (s.contains(u'\n')) {
+        QStringList lines = s.split(u'\n');
+        for (auto& line : lines) line = translatePieces(t, line, depth + 1);
+        return lines.join(u'\n');
+    }
+
+    // Keep capture format identifiers outside the label being translated.
+    static const QRegularExpression tagged(QStringLiteral("^(.*?)(\\s*\\[format [^\\[\\]]+\\])$"));
+    if (const auto m = tagged.match(s); m.hasMatch())
         return translatePieces(t, m.captured(1), depth + 1) + m.captured(2);
-    static const QString separators[] = {QStringLiteral("\n"), QStringLiteral("；"), QStringLiteral(" · ")};
+
+    static const QString separators[] = {QStringLiteral("；"), QStringLiteral(" · "), QStringLiteral(" @ ")};
     for (const auto& sep : separators) {
         if (!s.contains(sep)) continue;
         QStringList parts = s.split(sep);
-        for (auto& part : parts) {
-            const QString trimmed = part.trimmed();
-            if (!hasHan(trimmed)) continue;
-            const QString done = translatePieces(t, trimmed, depth + 1);
-            part.replace(trimmed, done);
-        }
-        // Full-width separators read oddly between Latin sentences.
-        const QString glue = sep == QStringLiteral("；") && (currentCode != QStringLiteral("ja") && !currentCode.startsWith(QStringLiteral("zh"))) ? QStringLiteral("; ") : sep;
+        for (auto& part : parts) part = translatePieces(t, part, depth + 1);
+        const bool wide = currentCode == u"ja" || currentCode.startsWith(u"zh");
+        const auto glue = sep == u"；" && !wide ? (currentCode == u"ar" ? QStringLiteral("؛ ") : QStringLiteral("; ")) : sep;
         return parts.join(glue);
     }
     return s;
@@ -221,7 +238,7 @@ QString current() {
 
 QString text(const QString& source) {
     std::lock_guard guard(lock);
-    if (!active || source.isEmpty() || !hasHan(source)) return source;
+    if (!active || source.isEmpty() || !hasSourceText(source)) return source;
     if (const auto it = cache.constFind(source); it != cache.constEnd()) return *it;
     const QString out = translatePieces(*active, source, 0);
     if (cache.size() > 4096) cache.clear();

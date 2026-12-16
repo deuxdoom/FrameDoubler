@@ -141,7 +141,7 @@ bool ExportStreams::prepare(const std::wstring& path,AVFormatContext* output,con
                 auto& report=all?p.info.skipped:error;
                 if(!report.empty())report+=L"\n";
                 report+=std::format(L"轨道 {}（{}）：{}",i,wide(t.codec.c_str()),t.action);
-                if(all){t.action+=L"（已跳过）";anySkipped=true;skippedAudio+=audio;}
+                if(all){t.action=std::format(L"{}（已跳过）",t.action);anySkipped=true;skippedAudio+=audio;}
             }
         }
         p.info.tracks.push_back(t);
@@ -185,8 +185,8 @@ bool ExportStreams::prepare(const std::wstring& path,AVFormatContext* output,con
     }
     if(!error.empty())return false;
     if(anySkipped){
-        p.info.skipped=std::wstring(L"以下轨道当前封装无法保留，导出时跳过")+(mkv?L"":L"（改用 MKV 可保留更多）")+L"：\n"+p.info.skipped;
-        if(skippedAudio&&!keptAudio)p.info.skipped+=L"\n注意：导出的视频将没有声音";
+        p.info.skipped=(mkv?L"此封装无法保留以下轨道，导出时跳过：":L"此封装无法保留以下轨道，导出时跳过（改用 MKV 可保留更多）：")+std::wstring(L"\n")+p.info.skipped;
+        if(skippedAudio&&!keptAudio)p.info.skipped+=std::wstring(L"\n")+L"注意：导出的视频将没有声音";
         log::warn("export-streams",utf8(p.info.skipped));
     }
     if(mkv&&hasSubtitles)for(unsigned i=0;i<p.input->nb_streams;++i){

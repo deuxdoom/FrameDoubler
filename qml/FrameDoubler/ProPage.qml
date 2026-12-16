@@ -1199,12 +1199,14 @@ VPage {
                     Text { text: qsTr("色彩"); color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 12 }
                     Text {
                         Layout.fillWidth: true
-                        text: framedoubler.colorStatus.length > 0 ? framedoubler.colorStatus : "—"
-                        color: framedoubler.captureColorHint ? Theme.warn : Theme.t1
+                        readonly property string statusText: framedoubler.colorStatus
+                        readonly property bool hasWarning: statusText.includes("\n")
+                        text: statusText.length > 0 ? statusText.replace(/\n/g, " · ") : "—"
+                        color: framedoubler.captureColorHint || hasWarning ? Theme.warn : Theme.t1
                         font.family: Theme.fontUi; font.pixelSize: 12
                         HoverHandler { id: colorHover }
-                        ToolTip.visible: colorHover.hovered && (truncated || !!framedoubler.captureColorHint)
-                        ToolTip.text: framedoubler.captureColorHint || text
+                        ToolTip.visible: colorHover.hovered && (truncated || hasWarning || !!framedoubler.captureColorHint)
+                        ToolTip.text: [statusText, framedoubler.captureColorHint].filter(Boolean).join("\n")
                         horizontalAlignment: Text.AlignRight
                         fontSizeMode: Text.HorizontalFit
                         minimumPixelSize: 10

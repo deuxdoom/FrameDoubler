@@ -449,7 +449,8 @@ bool EnhanceGraph::createAdditionalColorResources(){
             engine::ColorLutData lut;
             const engine::ColorLutStore store(runtime::userDataDirectory());
             if(mismatch||!store.resolve(settings.lutNameString(),lut)||!lut.valid()||!instance->setLut(context_.device(),lut.rgb.data(),unsigned(lut.size))){
-                colorLutNotice_+=std::format(L" 调色实例 {} LUT 未加载：{}；其他调色继续。",i+2,mismatch?L"输入空间不匹配":L"资源不可用");
+                if(!colorLutNotice_.empty())colorLutNotice_+=L"\n";
+                colorLutNotice_+=std::format(L"调色实例 {} LUT 未加载：{}；其他调色继续。",i+2,mismatch?L"输入空间不匹配":L"资源不可用");
                 framedoubler::log::warn("color-grade",std::format("instance={} lut rejected mismatch={} name={}",i+1,mismatch,utf8Of(settings.lutNameString())));
             }else{
                 framedoubler::log::info("color-grade",std::format("instance={} independent LUT size={} name={}",i+1,lut.size,utf8Of(settings.lutNameString())));
@@ -488,7 +489,8 @@ bool EnhanceGraph::createNodeColorResources(){
                 engine::ColorLutData lut;
                 const engine::ColorLutStore store(runtime::userDataDirectory());
                 if(mismatch||!store.resolve(settings.lutNameString(),lut)||!lut.valid()||!instance->setLut(context_.device(),lut.rgb.data(),unsigned(lut.size))){
-                    colorLutNotice_+=std::format(L" 调色实例 {} LUT 未加载：{}；其他调色继续。",parameter+1,mismatch?L"输入空间不匹配":L"资源不可用");
+                    if(!colorLutNotice_.empty())colorLutNotice_+=L"\n";
+                    colorLutNotice_+=std::format(L"调色实例 {} LUT 未加载：{}；其他调色继续。",parameter+1,mismatch?L"输入空间不匹配":L"资源不可用");
                     framedoubler::log::warn("color-grade",std::format("node instance={} lut rejected mismatch={} name={}",parameter,mismatch,utf8Of(settings.lutNameString())));
                 }
             }
@@ -576,7 +578,11 @@ bool EnhanceGraph::createAntiAlias(uint32_t parameter,uint32_t width,uint32_t he
         // passes the picture through, and the status says why.
         const wchar_t* why=desc_.stillImage?L"图片不支持 DLAA":!context_.adapter().isNvidia?L"需要 NVIDIA RTX 显卡":
             (desc_.noFeatures||desc_.noNgx)?L"增强功能已关闭":nullptr;
-        if(why){d.copy=true;antiAliasNotice_+=std::format(L"抗锯齿实例 {} DLAA 未运行（{}），画面原样通过。",parameter+1,why);}
+        if(why){
+            d.copy=true;
+            if(!antiAliasNotice_.empty())antiAliasNotice_+=L"\n";
+            antiAliasNotice_+=std::format(L"抗锯齿实例 {} DLAA 未运行（{}），画面原样通过。",parameter+1,why);
+        }
         bool created=antiAliasOutputs_[parameter]!=nullptr;
         if(created&&!d.copy){
             d.zeroMotion=makeTexture(context_.device(),width,height,DXGI_FORMAT_R16G16_FLOAT,false);
@@ -2190,6 +2196,7 @@ bool EnhanceGraph::initNgxFeatures()
         if(!ring_->submitAndSignal(0)||!ring_->waitIdle())return false;
         if(!created){
             d.backend.reset();d.copy=true;st=Status::Ok;
+            if(!antiAliasNotice_.empty())antiAliasNotice_+=L"\n";
             antiAliasNotice_+=std::format(L"抗锯齿实例 {} DLAA 创建失败，画面原样通过。",i+1);
             framedoubler::log::error("anti-alias",std::format("instance={} DLAA create failed; the instance passes the picture through",i));
             continue;

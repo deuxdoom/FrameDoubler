@@ -135,7 +135,7 @@
     "zh-TW": "HDR 螢幕擷取會轉換為 SDR 後儲存。",
     "en": "HDR screenshots are tone-mapped to SDR before saving.",
     "ja": "HDR スクリーンショットは SDR に変換して保存します。",
-    "ko": "HDR 스크린샷은 SDR로 변환해 저장합니다.",
+    "ko": "HDR 스크린샷은 SDR로 톤 매핑해 저장합니다.",
     "nl": "HDR-schermafbeeldingen worden vóór het opslaan omgezet naar SDR.",
     "de": "HDR-Screenshots werden vor dem Speichern in SDR umgewandelt.",
     "es": "Las capturas HDR se convierten a SDR antes de guardarse.",

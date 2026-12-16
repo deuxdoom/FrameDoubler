@@ -14,7 +14,7 @@ Item {
     objectName: "vhelp"
     property string text: ""
     property string topicId: ""
-    readonly property string tipText: text || (topicId.length > 0 ? FdHelpCatalog.local("상세 도움말 열기", "Open detailed help") : "")
+    readonly property string tipText: text || (topicId.length > 0 ? qsTr("상세 도움말 열기") : "")
     function activate() {
         if (topicId.length > 0) FdHelpCatalog.requested(topicId)
         else pinned = !pinned

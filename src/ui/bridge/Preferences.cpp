@@ -808,6 +808,7 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
         if (!i18n::apply(code)) emit notice(tr("这个语言的翻译没有找到，界面保持简体中文"), true);
         const QString language = i18n::current();
         updateHanFontFallback(language);
+        updateRunStatus();
         if (impl_->qmlEngine) {
             impl_->qmlEngine->setUiLanguage(language);
             impl_->qmlEngine->retranslate();
@@ -935,7 +936,7 @@ QString QmlPlayerBridge::audioOutputStatus() const {
     }
     const auto& a = impl_->audioActive;
     if (!a.valid) return tr("尚未打开音频输出");
-    QString text = QString::fromStdWString(a.name.empty() ? L"(未命名设备)" : a.name) + tr(" · %1 声道").arg(a.channels);
+    QString text = (a.name.empty() ? tr("(未命名设备)") : QString::fromStdWString(a.name)) + tr(" · %1 声道").arg(a.channels);
     if (a.downmix) text += tr(" · 下混");
     if (a.fallback) text = tr("所选设备不可用，已回落到系统默认：") + text;
     return text;

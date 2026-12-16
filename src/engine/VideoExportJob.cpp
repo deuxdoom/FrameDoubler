@@ -177,7 +177,8 @@ bool exportVideo(const std::wstring& input,const std::wstring& output,PlayerOpti
             if(graph.failedBackend()==FailedBackend::VideoHdr||(gd.convertVideoHdr()&&!gd.enableNr&&!gd.enableSr&&!gd.enableFg&&graph.failedBackend()==FailedBackend::NgxCore)){
                 graph.shutdown();
                 gd.videoHdr.enabled=false;gd.hdrOutput=gd.hdrInput;
-                fgNote+=L"；RTX Video HDR 初始化失败，本次保留 SDR（错误码见日志）";
+                if(!fgNote.empty())fgNote+=L"；";
+                fgNote+=L"RTX Video HDR 初始化失败，本次保留 SDR（错误码见日志）";
                 if(graph.initialize(gd)&&graph.createViews()){graphReady=true;return;}
             }
             fgFailure=graph.failedBackend()==FailedBackend::Fg;
@@ -589,7 +590,8 @@ bool exportVideo(const std::wstring& input,const std::wstring& output,PlayerOpti
         ok=!cancel&&joinExportSegments(parts,joined,options.exportMedia.container==ExportContainer::Matroska,joinError);
         if(ok){
             finished=joined;
-            fgNote+=std::format(L"{}显卡重置 {} 次，已分 {} 段导出并无损拼接",fgNote.empty()?L"":L"；",priorSegments.size(),parts.size());
+            if(!fgNote.empty())fgNote+=L"；";
+            fgNote+=std::format(L"显卡重置 {} 次，已分 {} 段导出并无损拼接",priorSegments.size(),parts.size());
         } else {
             std::error_code ec;std::filesystem::remove(joined,ec);
             std::wstring kept;for(const auto& part:parts)kept+=L"\n"+part.first;
@@ -614,7 +616,7 @@ bool exportVideo(const std::wstring& input,const std::wstring& output,PlayerOpti
     }
     if(ok){
         std::wstring done=encoderName.empty()?L"视频导出完成":std::format(L"视频导出完成（{}）",encoderName);
-        if(repairedTimestamps>0)done+=std::format(L"（已修复 {} 帧缺失或倒退的时间戳）",repairedTimestamps);
+        if(repairedTimestamps>0)done=std::format(L"{}（已修复 {} 帧缺失或倒退的时间戳）",done,repairedTimestamps);
         progress(1,fgNote.empty()?done:fgNote+L"；"+done);
     }
     else {

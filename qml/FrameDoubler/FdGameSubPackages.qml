@@ -155,7 +155,7 @@ VGroup {
         Layout.minimumWidth: 0
         Layout.topMargin: 3
         textFormat: Text.StyledText
-        text: qsTr("제작") + ' <a href="author">송그릴 (SongGrylls)</a>  ·  '
+        text: qsTr("제작") + ' <a href="author">' + qsTr("송그릴 (SongGrylls)") + '</a>  ·  '
             + qsTr("출처") + ' <a href="source">GitHub</a>'
         color: Theme.t2
         linkColor: Theme.accent

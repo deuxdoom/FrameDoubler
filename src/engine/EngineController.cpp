@@ -603,8 +603,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                  if(posterSource&&makePosterFrame(posterSource,320,180,poster,pw,ph)){
                      snapshot_.posterRgba=std::move(poster);snapshot_.posterWidth=pw;snapshot_.posterHeight=ph;
                  }else{snapshot_.posterRgba.clear();snapshot_.posterWidth=snapshot_.posterHeight=0;}}
-                {std::lock_guard lock(mutex_);snapshot_.sourceNotice=activeSource->info().dolbyVision.description();
-                 const auto& si=activeSource->info();if(si.deinterlaced)snapshot_.sourceNotice+=std::format(L"{}去隔行：{} · {:.3f}i → {:.3f}p",snapshot_.sourceNotice.empty()?L"":L" · ",si.deinterlacePath=="d3d12-video-processor"?L"GPU":L"兼容软解",si.averageFps*0.5,si.averageFps);}
+                {
+                    const auto& si=activeSource->info();
+                    auto notice=si.dolbyVision.description();
+                    if(si.deinterlaced){
+                        if(!notice.empty())notice+=L"\n";
+                        notice+=std::format(L"去隔行：{} · {:.3f}i → {:.3f}p",
+                            si.deinterlacePath=="d3d12-video-processor"?L"GPU":L"兼容软解",si.averageFps*0.5,si.averageFps);
+                    }
+                    std::lock_guard lock(mutex_);
+                    snapshot_.sourceNotice=std::move(notice);
+                }
             }
             if(!pipeline::Extent{width,height}.valid()){status(L"图像尺寸超出单张GPU纹理能力，需要分块处理",true);break;}
             HdrDisplayState displayHdrState;
@@ -823,9 +832,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     else if(selected.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&failure==FailedBackend::Fg)
                         backendRecoveryWarning+=L"NVIDIA VFG 未能启用（需要 Ada / Blackwell 显卡、VFG 运行组件和支持的输出格式），已关闭补帧；原因见日志";
                     else if((ngxResult&0xFFF00000u)==0xBAD00000u)
-                        backendRecoveryWarning+=std::wstring(backendFailureName(failure))+L"："+ngxFailureHint(ngxResult)+std::format(L"（NGX 0x{:08X}，驱动 {}），已关闭依赖效果",ngxResult,ctx.adapter().driverVersion);
+                        backendRecoveryWarning+=std::format(L"{}：{}（NGX 0x{:08X}，驱动 {}），已关闭依赖效果",
+                            backendFailureName(failure),ngxFailureHint(ngxResult),ngxResult,ctx.adapter().driverVersion);
                     else if(!clampedOverCapability)
-                        backendRecoveryWarning+=std::wstring(backendFailureName(failure))+L" 初始化失败，已关闭依赖效果；原因见诊断日志";
+                        backendRecoveryWarning+=std::format(L"{} 初始化失败，已关闭依赖效果；原因见诊断日志",backendFailureName(failure));
                     if(!graph->driverRequirementNotice().empty())backendRecoveryWarning+=L"；"+graph->driverRequirementNotice();
                     if(failure==FailedBackend::Fg&&(ngx::AmpereMfgUnlock::applied()||(ngx::DlssgTransfusion::applied()&&ngx::DlssgTransfusion::snapshot().target==ngx::DlssgTransfusion::Target::Ampere)))backendRecoveryWarning+=L"；当前 RTX 30 驱动与运行库组合无法启动 DLSS 补帧";
 
@@ -3485,7 +3495,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             advice=L"；详细原因见日志";
                             break;
                         }
-                        status(std::wstring(backendFailureName(failedComponent))+L"执行失败"+advice,true);
+                        status(std::format(L"{}执行失败{}",backendFailureName(failedComponent),advice),true);
                         break;
                     }
                 }
@@ -4113,8 +4123,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // over ~1s windows (1.0 = normal speed), resampled on seek.
                     // A rejected LUT input space must be visible, not only logged
                     // (plan v5.2: never apply a mismatched LUT silently).
-                    if(!graph->colorLutNotice().empty())snapshot_.colorStatus+=L"；"+graph->colorLutNotice();
-                    if(!graph->antiAliasNotice().empty())snapshot_.colorStatus+=L"；"+graph->antiAliasNotice();
+                    if(!graph->colorLutNotice().empty())snapshot_.colorStatus+=L"\n"+graph->colorLutNotice();
+                    if(!graph->antiAliasNotice().empty())snapshot_.colorStatus+=L"\n"+graph->antiAliasNotice();
                     const auto speedNow=Clock::now();
                     if(playbackSpeedLastWall==Clock::time_point()||pts+0.5<playbackSpeedLastPts){playbackSpeedLastPts=pts;playbackSpeedLastWall=speedNow;}
                     else if(std::chrono::duration<double>(speedNow-playbackSpeedLastWall).count()>=0.9){

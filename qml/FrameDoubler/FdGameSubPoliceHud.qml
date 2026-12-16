@@ -282,8 +282,8 @@ Item {
     readonly property real chipHeight: Math.ceil(metaMetrics.height) + 6
     readonly property real smallBadgeHeight: Math.ceil(smallMetaMetrics.height) + 4
     // Reserve the full seconds/minutes range before the first clock tick.
-    readonly property real ageColumnWidth: Math.ceil(ageMetrics.advanceWidth("999분 전"))
-    readonly property real chipAgeColumnWidth: Math.ceil(Math.max(ageMetrics.advanceWidth("59초 전"), ageMetrics.advanceWidth("1분 전")))
+    readonly property real ageColumnWidth: Math.ceil(ageMetrics.advanceWidth(qsTr("%1분 전").arg(999)))
+    readonly property real chipAgeColumnWidth: Math.ceil(Math.max(ageMetrics.advanceWidth(qsTr("%1초 전").arg(59)), ageMetrics.advanceWidth(qsTr("%1분 전").arg(1))))
     FontMetrics { id: metaMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
     FontMetrics { id: smallMetaMetrics; font.family: root.uiFont; font.pixelSize: Math.max(11,root.pxMeta-1); font.weight: Font.Medium }
     FontMetrics { id: ageMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
@@ -872,9 +872,9 @@ Item {
         const a = ageSec(updatedAt)
         if (a < 0) return ""
         const s = Math.floor(a)
-        if (s < 1) return "방금"
-        if (s >= 60) return Math.floor(s / 60) + "분 전"
-        return s + "초 전"
+        if (s < 1) return qsTr("방금")
+        if (s >= 60) return qsTr("%1분 전").arg(Math.floor(s / 60))
+        return qsTr("%1초 전").arg(s)
     }
 
     function ageInk(updatedAt) {
@@ -904,20 +904,20 @@ Item {
 
     function sourceLabel(src) {
         switch (src) {
-        case "officer": return "경찰이 목격"
-        case "witness": return "목격 신고"
-        case "cctv":    return "CCTV 영상"
-        case "tracker": return "추적기"
+        case "officer": return qsTr("경찰이 목격")
+        case "witness": return qsTr("목격 신고")
+        case "cctv":    return qsTr("CCTV 영상")
+        case "tracker": return qsTr("추적기")
         default:        return ""
         }
     }
 
     function sourceShortLabel(src) {
         switch (src) {
-        case "officer": return "현장 경찰"
-        case "witness": return "신고"
+        case "officer": return qsTr("현장 경찰")
+        case "witness": return qsTr("신고")
         case "cctv":    return "CCTV"
-        case "tracker": return "추적"
+        case "tracker": return qsTr("추적")
         default:        return ""
         }
     }
@@ -940,22 +940,22 @@ Item {
     readonly property string visualIconState: wantedHeat ? "reported" : visualState
     readonly property string visualStateLabel: {
         switch (visualState) {
-        case "visual": return "용의자 목격"
-        case "regained": return "용의자 재확인"
-        case "lost": return "용의자 놓침"
-        case "reported": return "신고 접수"
-        case "suspected": return "용의자 추정"
-        default: return PoliceText.label(visualObj?.detail) || (searchObj ? (isStandDown ? "각 팀 철수" : "수색 상황") : "")
+        case "visual": return qsTr("용의자 목격")
+        case "regained": return qsTr("용의자 재확인")
+        case "lost": return qsTr("용의자 놓침")
+        case "reported": return qsTr("신고 접수")
+        case "suspected": return qsTr("용의자 추정")
+        default: return PoliceText.label(visualObj?.detail) || (searchObj ? (isStandDown ? qsTr("각 팀 철수") : qsTr("수색 상황")) : "")
         }
     }
-    readonly property string visualHeadline: visualStale ? "마지막 보고 · " + visualStateLabel : visualStateLabel
+    readonly property string visualHeadline: visualStale ? qsTr("마지막 보고") + " · " + visualStateLabel : visualStateLabel
     readonly property string searchLabel: {
         if (!searchObj) return ""
         switch (searchObj.state) {
-        case "active": return "수색 계속"
-        case "ordered": return "수색 지시"
-        case "standdown": return "철수 지시"
-        default: return PoliceText.label(searchObj.label) || "수색 상황"
+        case "active": return qsTr("수색 계속")
+        case "ordered": return qsTr("수색 지시")
+        case "standdown": return qsTr("철수 지시")
+        default: return PoliceText.label(searchObj.label) || qsTr("수색 상황")
         }
     }
     // Merge compatible simultaneous reports, preserving distinct clocks when
@@ -966,9 +966,9 @@ Item {
     readonly property real primaryStatusUpdatedAt: wantedStyleObj && (wantedHeat || !visualObj)
         ? wantedStyleObj.updatedAt : visualObj ? visualObj.updatedAt : -1
     readonly property string headerLabel: wantedHeat
-        ? (wantedDisplayState === "heat_known" ? "구역 경계 · 인상착의 확인" : "구역 경계 · 인상착의 미확인")
+        ? (wantedDisplayState === "heat_known" ? qsTr("구역 경계 · 인상착의 확인") : qsTr("구역 경계 · 인상착의 미확인"))
         : visualHeadline + (mergeSearch ? " · " + searchLabel : "") || (wantedStyleObj
-            ? wantedDisplayState === "reported" ? "신고 접수" : wantedDisplayState === "inactive" ? "수배 해제" : "출동 중" : "")
+            ? wantedDisplayState === "reported" ? qsTr("신고 접수") : wantedDisplayState === "inactive" ? qsTr("수배 해제") : qsTr("출동 중") : "")
 
     readonly property var trackerObj: displayedStatus && displayedStatus.tracker && displayedStatus.tracker.state
                                        ? reportedFact(displayedStatus.tracker) : null
@@ -977,9 +977,9 @@ Item {
     readonly property bool trackerMuted: trackerLost || trackerStale
     readonly property bool trackerHasNewLoc: trackerObj !== null && trackerObj.hasNewLocation === true
     readonly property string trackerLabel: trackerStale
-        ? (trackerLost ? "신호 끊김 (이전 보고)" : trackerObj.state === "restored" ? "신호 복구 (이전 보고)" : "추적 신호 (이전 보고)")
+        ? (trackerLost ? qsTr("신호 끊김 (이전 보고)") : trackerObj.state === "restored" ? qsTr("신호 복구 (이전 보고)") : qsTr("추적 신호 (이전 보고)"))
         : trackerObj ? PoliceText.label(trackerObj.label) ||
-        (trackerLost ? "추적 신호 끊김" : trackerObj.state === "restored" ? "추적 신호 복구" : "추적 신호 정상") : ""
+        (trackerLost ? qsTr("추적 신호 끊김") : trackerObj.state === "restored" ? qsTr("추적 신호 복구") : qsTr("추적 신호 정상")) : ""
     function locationForDisplay(value) {
         if (!value) return null
         const fact = value.displayLocation !== undefined ? value.displayLocation : value.location
@@ -1025,7 +1025,7 @@ Item {
     // Kept for existing single-report callers; all rendering uses the list.
     readonly property var appearanceObj: appearanceItems.length > 0 ? appearanceItems[0] : null
     readonly property var clothingRows: {
-        const rows = [], labels = {top: "상의", bottom: "하의", fullBody: "복장", headgear: "머리"}
+        const rows = [], labels = {top: qsTr("상의"), bottom: qsTr("하의"), fullBody: qsTr("복장"), headgear: qsTr("머리")}
         for (const person of (displayedStatus && displayedStatus.clothing || [])) {
             const parts = person.parts || {}
             // A full outfit occupies the torso/legs region. A newer separate
@@ -1082,25 +1082,25 @@ Item {
         const name = PoliceText.label(item.name)
         if (item.identityConfirmed === true && name) return name
         switch (item.subjectId) {
-        case "suspect_a": return "용의자 A"
-        case "suspect_b": return "용의자 B"
-        case "suspect_single": return "용의자"
-        default: return "용의자"
+        case "suspect_a": return qsTr("용의자 A")
+        case "suspect_b": return qsTr("용의자 B")
+        case "suspect_single": return qsTr("용의자")
+        default: return qsTr("용의자")
         }
     }
     function appearanceText(item) {
         const parts = [PoliceText.appearance(item.description), PoliceText.appearance(item.marking)]
             .filter((text,index,array) => text && array.indexOf(text) === index)
-        return parts.join(" · ") || (item.known === true ? "인상착의 확인" : "")
+        return parts.join(" · ") || (item.known === true ? qsTr("인상착의 확인") : "")
     }
     readonly property var threatObj: displayedStatus && displayedStatus.threat && displayedStatus.threat.label
                                       ? reportedFact(displayedStatus.threat) : null
     function threatText(fact) {
         if (!fact) return ""
-        if (fact.certainty === "suspected" || fact.label === "可能携带武器") return "무기 소지 가능"
-        if (fact.label === "重武装嫌犯") return "중무장 확인"
-        if (fact.certainty === "confirmed" || fact.label === "武装嫌犯") return "무기 소지 확인"
-        return PoliceText.label(fact.label) || "위험 정보 확인"
+        if (fact.certainty === "suspected" || fact.label === "可能携带武器") return qsTr("무기 소지 가능")
+        if (fact.label === "重武装嫌犯") return qsTr("중무장 확인")
+        if (fact.certainty === "confirmed" || fact.label === "武装嫌犯") return qsTr("무기 소지 확인")
+        return PoliceText.label(fact.label) || qsTr("위험 정보 확인")
     }
     readonly property var suspectsObj: displayedStatus && displayedStatus.suspects
         && ["identified", "multiple", "split"].indexOf(displayedStatus.suspects.state) >= 0
@@ -1109,7 +1109,7 @@ Item {
         : ["destination", "departure_location", "passed", "incident"].indexOf(locationObj.role) >= 0 ? locationObj.role
         : locationObj.source === "tracker" ? "tracker"
         : locationObj.source === "cctv" ? "cctv" : isVisualLost ? "last" : "reported"
-    readonly property string locationLabel: locationObj && locationObj.kind === "deployment" ? "경찰 배치 지점" : "확인된 위치"
+    readonly property string locationLabel: locationObj && locationObj.kind === "deployment" ? qsTr("경찰 배치 지점") : qsTr("확인된 위치")
     readonly property bool locationIsLastSeen: locationKind === "last"
     readonly property bool freshSensorLocation: locationObj !== null && isFreshEnough(locationObj.updatedAt)
         && (locationKind === "tracker" || locationKind === "cctv")
@@ -1163,25 +1163,25 @@ Item {
         }
     }
     function stageLabel(item) {
-        const unit = PoliceText.label(item.unit) || "지원 병력"
+        const unit = PoliceText.label(item.unit) || qsTr("지원 병력")
         const phase = supportPhase(item.stage, item.unit, item.direction)
         if (item.unit === "路障") {
-            if (phase === "pending") return "차단선 설치 대기"
-            if (phase === "on_scene") return "차단선 설치"
+            if (phase === "pending") return qsTr("차단선 설치 대기")
+            if (phase === "on_scene") return qsTr("차단선 설치")
         }
         switch (phase) {
         case "outbound_order": {
-            const action = item.action === "stand_down" ? "철수" : "복귀"
-            const order = item.stage === "authorized" ? "승인" : item.stage === "requested" ? "요청" : "명령"
+            const action = item.action === "stand_down" ? qsTr("철수") : qsTr("복귀")
+            const order = item.stage === "authorized" ? qsTr("승인") : item.stage === "requested" ? qsTr("요청") : qsTr("명령")
             return unit + " " + action + " " + order
         }
-        case "pending": return unit + " 대기"
-        case "incoming": return unit + " 이동 중"
-        case "on_scene": return unit + " 도착"
-        case "leaving": return unit + " 철수 중"
-        case "withdrawn": return unit + " 철수 완료"
-        case "unavailable": return unit + " 투입 불가"
-        case "deploying": return unit + " 배치 중"
+        case "pending": return qsTr("%1 대기").arg(unit)
+        case "incoming": return qsTr("%1 이동 중").arg(unit)
+        case "on_scene": return qsTr("%1 도착").arg(unit)
+        case "leaving": return qsTr("%1 철수 중").arg(unit)
+        case "withdrawn": return qsTr("%1 철수 완료").arg(unit)
+        case "unavailable": return qsTr("%1 투입 불가").arg(unit)
+        case "deploying": return qsTr("%1 배치 중").arg(unit)
         case "reported": return ""
         default: return PoliceText.label(item.label) || unit
         }
@@ -1478,8 +1478,8 @@ Item {
                                                   ? (captionStable + captionDraft) : captionFallback
     readonly property string captionSourceText: (caption && caption.sourceText) ? String(caption.sourceText) : ""
     readonly property string captionSpeakerRole: captionRole(caption)
-    readonly property string captionSpeakerLabel: captionSpeakerRole === "dispatcher" ? "상황실"
-        : captionSpeakerRole === "officer" ? "현장 경찰" : captionSpeakerRole === "air_dispatch" ? "항공 지원" : "경찰 무전"
+    readonly property string captionSpeakerLabel: captionSpeakerRole === "dispatcher" ? qsTr("상황실")
+        : captionSpeakerRole === "officer" ? qsTr("현장 경찰") : captionSpeakerRole === "air_dispatch" ? qsTr("항공 지원") : qsTr("경찰 무전")
     readonly property bool captionShowEnglish: (showSourceText || caption && caption.showEnglish === true) && captionSourceText.length > 0
     readonly property string captionIdentity: caption ? String(caption.identity || "") + "|" + captionDisplayPlain : ""
 
@@ -1824,7 +1824,7 @@ Item {
                                     }
                                     HudText {
                                         Layout.fillWidth: true
-                                        text: root.mergeSearch ? "수색 상황" : root.searchLabel
+                                        text: root.mergeSearch ? qsTr("수색 상황") : root.searchLabel
                                             horizontalAlignment: Text.AlignHCenter
                                         color: root.searchObj ? root.factValueInk(root.searchObj.updatedAt, false) : root.cInkSecondary
                                         font.pixelSize: root.pxMeta
@@ -1887,7 +1887,7 @@ Item {
                                         HudText {
                                             objectName: "policeMobilityLabel"
                                             Layout.alignment: Qt.AlignVCenter
-                                            text: (mobilityBlock.presented && mobilityBlock.presented.mode === "foot") ? "이동" : "차량"
+                                            text: (mobilityBlock.presented && mobilityBlock.presented.mode === "foot") ? qsTr("이동") : qsTr("차량")
                                             horizontalAlignment: Text.AlignHCenter
                                             color: root.cInkMuted
                                             font.pixelSize: root.pxMeta
@@ -1991,7 +1991,7 @@ Item {
                                         HudText {
                                             objectName: "policeLocationLabel"
                                             Layout.alignment: Qt.AlignVCenter
-                                            text: locationBlock.presented ? (locationBlock.presented.kind === "deployment" ? "경찰 배치 지점" : "확인된 위치") : ""
+                                            text: locationBlock.presented ? (locationBlock.presented.kind === "deployment" ? qsTr("경찰 배치 지점") : qsTr("확인된 위치")) : ""
                                             horizontalAlignment: Text.AlignHCenter
                                             color: root.locationAccent
                                             font.pixelSize: root.pxMeta
@@ -2105,7 +2105,7 @@ Item {
                                             anchors.rightMargin: appearanceHeader.gap + (badgesBeside ? 0 : appearanceIcon.width)
                                             y: (appearanceHeader.titleHeight - height) / 2
                                             elide: Text.ElideRight
-                                            text: "파악된 인상착의"
+                                            text: qsTr("파악된 인상착의")
                                             horizontalAlignment: Text.AlignHCenter
                                             color: root.cInkMuted
                                             font.pixelSize: root.pxMeta
@@ -2157,8 +2157,8 @@ Item {
                                                     id: identityText
                                                     objectName: "policeIdentityLabel"
                                                     anchors.centerIn: parent
-                                                    text: root.suspectsObj ? (PoliceText.label(root.suspectsObj.label) || "신원 확인")
-                                                        : "신원 확인"
+                                                    text: root.suspectsObj ? (PoliceText.label(root.suspectsObj.label) || qsTr("신원 확인"))
+                                                        : qsTr("신원 확인")
                                                     color: root.cInkSecondary
                                                     font.pixelSize: Math.max(11, root.pxMeta - 1)
                                                 }
@@ -2338,9 +2338,9 @@ Item {
                                                 const label = PoliceText.label(root.suspectsObj.label)
                                                 if (label) return label
                                                 switch (root.suspectsObj.state) {
-                                                case "split":      return "⑂ 용의자 분산"
-                                                case "multiple":   return "◈ 용의자 여러 명"
-                                                case "identified": return "◈ 신원 확인"
+                                                case "split":      return "⑂ " + qsTr("용의자 분산")
+                                                case "multiple":   return "◈ " + qsTr("용의자 여러 명")
+                                                case "identified": return "◈ " + qsTr("신원 확인")
                                                 default:           return ""
                                                 }
                                             }
@@ -2642,7 +2642,7 @@ Item {
 
                             HudText {
                                 visible: true
-                                text: majorPresence.content && majorPresence.content.unit === "路障" ? "차단선" : "지원"
+                                text: majorPresence.content && majorPresence.content.unit === "路障" ? qsTr("차단선") : qsTr("지원")
                                 color: majorEventCard.isCritical ? root.cInkSecondary : root.cInkSecondary
                                 font.pixelSize: Math.max(11, root.pxMeta - 1)
                             }
@@ -2801,8 +2801,8 @@ Item {
         }
         readonly property string badgeText: presented.label || ""
         readonly property int horizontalPadding: 12
-        readonly property real badgeReserve: Math.ceil(Math.max(speakerMetrics.advanceWidth("현장 경찰"),
-            speakerMetrics.advanceWidth("항공 지원"), speakerMetrics.advanceWidth("경찰 무전")))+24
+        readonly property real badgeReserve: Math.ceil(Math.max(speakerMetrics.advanceWidth(qsTr("현장 경찰")),
+            speakerMetrics.advanceWidth(qsTr("항공 지원")), speakerMetrics.advanceWidth(qsTr("경찰 무전"))))+24
         readonly property color channelInk: presented.role === "dispatcher" ? "#E9E0C6"
             : presented.role === "officer" ? "#91B6DF" : presented.role === "air_dispatch" ? "#7FC7D0" : "#BEC4CA"
         FontMetrics { id: speakerMetrics; font.family: root.uiFont; font.pixelSize: Math.max(11,root.pxMeta-1); font.weight: Font.Medium }
@@ -2810,7 +2810,7 @@ Item {
 
         function snapshot() {
             const c = inputCaption || {}, text = root.captionPlain(c), role = root.captionRole(c)
-            const label = role === "dispatcher" ? "상황실" : role === "officer" ? "현장 경찰" : role === "air_dispatch" ? "항공 지원" : "경찰 무전"
+            const label = role === "dispatcher" ? qsTr("상황실") : role === "officer" ? qsTr("현장 경찰") : role === "air_dispatch" ? qsTr("항공 지원") : qsTr("경찰 무전")
             const provisional = c.provisional === true
             let richHtml = root.escapeHtml(text)
             if (provisional) richHtml = c.stableText || c.provisionalText
@@ -3058,9 +3058,9 @@ Item {
                         objectName: "policeCaptionPrimaryTicker"
                         layoutSettled: true
                         width: parent.width
-                        text: (plate.presented.provisional ? "미확인 · " : "") + plate.singleLine(plate.presented.text)
+                        text: (plate.presented.provisional ? qsTr("미확인") + " · " : "") + plate.singleLine(plate.presented.text)
                         richText: plate.presented.provisional
-                            ? "미확인 · " + plate.singleLine(plate.presented.richHtml) : root.escapeHtml(text)
+                            ? qsTr("미확인") + " · " + plate.singleLine(plate.presented.richHtml) : root.escapeHtml(text)
                         textObjectName: "policeCaptionPrimaryLine"
                         color: root.cInkPrimary
                         font.family: root.captionFont(text)

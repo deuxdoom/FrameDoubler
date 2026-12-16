@@ -41,9 +41,9 @@ Item {
         if (!caption) return ""
         const speaker = String(caption.speaker || "").trim()
         if (speaker) return speaker + " · "
-        if (caption.source === "radio") return "라디오 · "
-        if (caption.source === "podcast") return "팟캐스트 · "
-        if (caption.source === "npc") return "주변 인물 · "
+        if (caption.source === "radio") return qsTr("라디오") + " · "
+        if (caption.source === "podcast") return qsTr("팟캐스트") + " · "
+        if (caption.source === "npc") return qsTr("주변 인물") + " · "
         return ""
     }
     readonly property rect baseBand: {

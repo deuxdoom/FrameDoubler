@@ -155,7 +155,7 @@ struct CaptureAudioSession::Impl : AudioPcmSource {
             state.outputRecovering=true;
             state.error=error==HRESULT_FROM_WIN32(ERROR_CIRCULAR_DEPENDENCY)
                 ? L"虚拟扬声器回录需要将音频输出设为真实耳机或音箱"
-                : L"音频输出断开，正在重连（"+std::to_wstring(unsigned(error))+L"）";queueChanged();return true;
+                : std::format(L"音频输出断开，正在重连（{}）", unsigned(error));queueChanged();return true;
         };
         while(!stop){
             if(tapOnly&&renderEndpointGeneration()!=tapGeneration){

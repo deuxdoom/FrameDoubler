@@ -118,14 +118,14 @@ DialogLayer {
             VButton {
                 objectName: "fd-help-back"
                 icon: true; iconName: "left"; ghost: true
-                tip: catalog.local("뒤로 (Alt+←)", "Back (Alt+Left)")
+                tip: qsTr("뒤로 (Alt+←)")
                 enabled: help.historyIndex > 0
                 onClicked: help.stepHistory(-1)
             }
             VButton {
                 objectName: "fd-help-forward"
                 icon: true; iconName: "right"; ghost: true
-                tip: catalog.local("앞으로 (Alt+→)", "Forward (Alt+Right)")
+                tip: qsTr("앞으로 (Alt+→)")
                 enabled: help.historyIndex + 1 < help.history.length
                 onClicked: help.stepHistory(1)
             }
@@ -136,7 +136,7 @@ DialogLayer {
                 Layout.preferredHeight: 34
                 leftPadding: 10
                 verticalAlignment: TextInput.AlignVCenter
-                placeholderText: catalog.local("기능 또는 본문 검색", "Search features or article text") + "  (Ctrl+F)"
+                placeholderText: qsTr("기능 또는 본문 검색") + "  (Ctrl+F)"
                 Accessible.name: placeholderText
                 selectByMouse: true
                 color: Theme.t1
@@ -167,7 +167,7 @@ DialogLayer {
             VButton {
                 icon: true; iconName: "x"; ghost: true
                 visible: search.text.length > 0
-                tip: catalog.local("검색 지우기", "Clear search")
+                tip: qsTr("검색 지우기")
                 onClicked: { search.clear(); help.focusSearch() }
             }
         }
@@ -195,8 +195,8 @@ DialogLayer {
                         Layout.leftMargin: 6
                         Layout.topMargin: 4
                         text: help.searching
-                            ? catalog.local("검색 결과 %1개", "Search results (%1)").arg(help.resultRows.length)
-                            : catalog.local("목차", "Contents")
+                            ? qsTr("검색 결과 %1개").arg(help.resultRows.length)
+                            : qsTr("목차")
                         color: Theme.t2
                         font.pixelSize: 12
                         elide: Text.ElideRight
@@ -205,7 +205,7 @@ DialogLayer {
                         visible: help.searching && help.resultRows.length === 0
                         Layout.fillWidth: true
                         Layout.leftMargin: 6
-                        text: catalog.local("일치하는 항목이 없습니다.", "No matching topics.")
+                        text: qsTr("일치하는 항목이 없습니다.")
                         color: Theme.t2
                         font.pixelSize: 13
                         wrapMode: Text.Wrap
@@ -352,7 +352,7 @@ DialogLayer {
                     VButton {
                         objectName: "fd-help-open-feature"
                         visible: !!(help.article?.destination.page || help.article?.destination.dialog)
-                        text: catalog.local("기능 위치 열기", "Open this feature")
+                        text: qsTr("기능 위치 열기")
                         trailingIcon: "right"
                         onClicked: help.dialogHost.openHelpFeature(help.article.destination)
                     }
@@ -363,7 +363,7 @@ DialogLayer {
                         color: Theme.stroke2
                     }
                     Text {
-                        text: catalog.local("관련 도움말", "Related topics")
+                        text: qsTr("관련 도움말")
                         color: Theme.t2
                         font.pixelSize: 12
                     }

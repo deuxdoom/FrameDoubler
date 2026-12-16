@@ -48,7 +48,7 @@ def unescape(body):
 
 def qml_strings(text):
     """Yield (source, disambiguation) for every qsTr("...") / qsTr("...", "...")."""
-    for m in re.finditer(r'qsTr\(\s*(["\'])', text):
+    for m in re.finditer(r'(?:qsTr\(|qsTranslate\(\s*"[^"]+"\s*,)\s*(["\'])', text):
         q = m.group(1)
         i = j = m.end()
         while j < len(text) and text[j] != q:
@@ -73,6 +73,9 @@ def cpp_literal_runs(text):
         if text.startswith('/*', i):
             j = text.find('*/', i + 2)
             i = n if j < 0 else j + 2
+            continue
+        if text[i] == "'" and i and text[i - 1].isdigit() and text[i + 1:i + 2].isdigit():
+            i += 1  # digit separator in 1'000
             continue
         if text[i] == "'":
             j = i + 1
@@ -112,14 +115,25 @@ def cpp_literal_runs(text):
 LOG_CALL = re.compile(r'(log::(info|warn|error|debug)|logUi|framedoubler::log::\w+)\(\s*"[^"]*",\s*(std::format\()?\s*$')
 
 
+# Game identifiers, validation patterns and model instructions never appear as UI labels.
+NON_UI = {
+    'src/ui/GameCover.cpp': {'만자천홍', '파엠만자천홍', '파이어엠블렘만자천홍'},
+    'src/ui/GameSubController.cpp': {'[가-힣]'},
+    'src/ui/LiveGameCaptions.cpp': {'[가-힣]', ' 한국어 번역문만 출력하세요.'},
+}
+NATIVE_NAMES = {'日本語', '简', '简体中文', '繁', '繁體中文'}
+
+
 def collect():
     found = {}
 
     def add(s, where, ctx=''):
-        if s and (HAN.search(s) or HANGUL.search(s)):
+        if s and s not in NON_UI.get(where, ()) and (HAN.search(s) or HANGUL.search(s)):
             found.setdefault((s, ctx), where)
 
-    for f in sorted((ROOT / 'qml/FrameDoubler').glob('*.qml')):
+    for f in sorted((ROOT / 'qml/FrameDoubler').rglob('*')):
+        if f.suffix not in ('.qml', '.js'):
+            continue
         for s, ctx in qml_strings(f.read_text(encoding='utf-8')):
             add(s, 'qml/' + f.name, ctx)
     cpp = list((ROOT / 'src/ui').rglob('*.cpp')) + list((ROOT / 'apps/framedoubler-qml').glob('*.cpp'))
@@ -143,6 +157,10 @@ def collect():
             if LOG_CALL.search(before):
                 continue
             add(value, rel)
+    # These labels also occur after a separator or a signal name.
+    for key in ('已导出的部分保留在：', '各段文件已保留：', '临时文件已保留：', '日志：',
+                '{} → SDR色调映射', '{} → scRGB / 浮点'):
+        add(key, 'src/ui/UiLanguage.cpp')
     return found
 
 
@@ -176,18 +194,27 @@ def main():
         for lang in LANGS:
             t = e[lang]
             if not t:
-                if not (lang.startswith('zh') and HAN.search(source)) and not e['en']:
+                if lang != 'zh-CN' or not HAN.search(source):
                     missing[lang] += 1
+                    print(f'missing [{lang}] {e["src"]} {source[:72]!r}')
                 continue
+            if ((lang not in ('zh-CN', 'zh-TW', 'ja') and HAN.search(t) and source not in NATIVE_NAMES)
+                    or (lang != 'ko' and HANGUL.search(t))):
+                problems += 1
+                print(f'unexpected script [{lang}] {source[:72]!r} -> {t[:72]!r}')
             translated_braces, translated_args = placeholders(t)
             if lang == 'tr':
                 translated_args -= {'%' + n for n in PERCENT_VALUE.findall(source)} - args
+            if (';;' in source and (t.count(';;') != source.count(';;')
+                                    or re.findall(r'\(\*[^)]+\)', t) != re.findall(r'\(\*[^)]+\)', source))):
+                problems += 1
+                print(f'file filter mismatch [{lang}] {source!r} -> {t!r}')
             if translated_braces != braces or translated_args != args:
                 problems += 1
                 print(f'placeholder mismatch [{lang}] {e["zh"]!r} -> {t!r}')
-    print(f'entries={len(entries)} dropped={sorted(set(old) - set(found))[:8]} missing={missing} placeholder problems={problems}')
+    print(f'entries={len(entries)} dropped={sorted(set(old) - set(found))[:8]} missing={missing} translation problems={problems}')
     if '--check' in sys.argv:
-        sys.exit(1 if problems else 0)
+        sys.exit(1 if problems or any(missing.values()) else 0)
     CATALOG.parent.mkdir(exist_ok=True)
     CATALOG.write_text(json.dumps({'entries': entries}, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
 

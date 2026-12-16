@@ -218,7 +218,7 @@ bool LowLatencyVideo::start(const VideoRequest& request, Deliver deliver, std::w
 bool LowLatencyVideo::startImpl(const VideoRequest& request, Deliver deliver, std::wstring& error) {
 #ifdef FRAMEDOUBLER_HAS_MAGEWELL
     auto& a = api();
-    if (!a.ready) { error = L"没有可用的美乐威运行库（" + a.where + L"）"; return false; }
+    if (!a.ready) { error = std::format(L"没有可用的美乐威运行库（{}）", a.where); return false; }
     if (!request.width || !request.height || !request.stride || !request.frameBytes ||
         request.frameBytes > (std::numeric_limits<DWORD>::max)() || !deliver) {
         error = L"采集格式无效";
