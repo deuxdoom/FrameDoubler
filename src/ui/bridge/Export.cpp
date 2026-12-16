@@ -314,7 +314,8 @@ QString QmlPlayerBridge::diagnosticsReport() const {
                      .arg(s.captureReceived).arg(s.captureDropped).arg(s.captureFps, 0, 'f', 2);
     }
     if (!s.backendWarning.empty()) lines << tr("后端告警: %1").arg(uiText(s.backendWarning));
-    if (!s.colorStatus.empty()) lines << tr("色彩: %1").arg(uiText(s.colorStatus));
+    if (!s.colorStatus.empty()) lines << tr("色彩: %1").arg(colorStatus());
+    if (!captureColorHint().isEmpty()) lines << captureColorHint();
     if (!s.videoHdrStatus.empty()) lines << tr("Video HDR: %1").arg(uiText(s.videoHdrStatus));
     return QString::fromStdString(redactDiagnostics(lines.join(QLatin1Char('\n')).toStdString()));
 }

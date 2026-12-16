@@ -46,6 +46,13 @@ float3 HdrRestoreNr(float3 base,float3 proxy,float3 enhanced,bool protectHighlig
     return base + HdrTo709(select(d < 0.0, dark, bright) - wideBase);
 }
 
+// Quantize once in 10-bit code space. P010 reserves the low six bits.
+float3 PackP010(float3 pq, float dither) {
+    float y=dot(pq,float3(.2627,.6780,.0593));
+    float3 codes=float3(64+876*y,512+896*(pq.b-y)/1.8814,512+896*(pq.r-y)/1.4746);
+    return round(clamp(codes+dither*1023.0,64.0,float3(940,960,960)))*64.0/65535.0;
+}
+
 // Triangular (TPDF) output dither keyed by the destination pixel. Two
 // independent uniform hashes give a triangular distribution instead of a
 // visible ordered pattern, so the quantisation error of an 8/10-bit write

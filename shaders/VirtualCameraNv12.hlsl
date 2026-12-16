@@ -1,7 +1,7 @@
 // Clean full-resolution compatibility output, independent of the window.
-// SDR follows RgbToNv12. HDR uses the existing fixed 203-nit proxy shoulder
-// and one sRGB encoding at this SDR output boundary, rather than clipping PQ.
+// Match SDR screenshots when the processed frame has no mastering metadata.
 #include "HdrColor.hlsli"
+#include "HdrToSdr.hlsli"
 Texture2D<float4> rgb : register(t0);
 RWTexture2D<float> yPlane : register(u0);
 RWTexture2D<float2> uvPlane : register(u1);
@@ -29,7 +29,7 @@ float3 inputColor(uint2 p){
     float3 c=sampleFrame(p);
     if(hdrMode){
         if(hdrMode==2)c=HdrDecodePq(c);
-        c=srgb(HdrProxy(c));
+        c=srgb(HdrToSdr(c*80.0,1000.0,203.0));
     }
     return saturate(c);
 }

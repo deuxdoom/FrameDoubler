@@ -44,7 +44,7 @@ QVariantMap QmlPlayerBridge::fdLiveStats() const {
         {"gpuUtilization", gpuUtilizationKnown() ? QVariant(gpuUtilization()) : QVariant()},
         {"sourceWidth", s.sourceWidth}, {"sourceHeight", s.sourceHeight},
         {"outputWidth", s.metrics.resolution.output.width}, {"outputHeight", s.metrics.resolution.output.height},
-        {"hdr", s.sourceHdr}
+        {"hdr", s.sourceHdr}, {"captureColorAssumed", s.captureColorAssumed}
     };
 }
 

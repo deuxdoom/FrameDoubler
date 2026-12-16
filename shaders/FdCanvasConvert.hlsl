@@ -15,13 +15,10 @@ cbuffer Constants : register(b0) {
     float srcX, srcY, srcW, srcH;           // the part of the presented picture it shows (pixels)
     uint texW, texH, tapsXY, background;    // presented size; taps x | taps y << 8; 0xRRGGBB sRGB
 };
-float3 convert(float3 c) {
-    if (hdrMode) {
-        float y = dot(c, float3(.2627, .6780, .0593));
-        return round(float3(64 + 876 * y, 512 + 896 * (c.b - y) / 1.8814, 512 + 896 * (c.r - y) / 1.4746)) * 64.0 / 65535.0;
-    }
+float3 convert(float3 c, float dither) {
+    if (hdrMode) return PackP010(c, dither);
     float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-    return float3((16 + 219 * y) / 255.0, (128 + 224 * (c.b - y) / 1.8556) / 255.0, (128 + 224 * (c.r - y) / 1.5748) / 255.0);
+    return float3((16 + 219 * y) / 255.0, (128 + 224 * (c.b - y) / 1.8556) / 255.0, (128 + 224 * (c.r - y) / 1.5748) / 255.0) + dither;
 }
 // Bilinear sample of the presented picture at pixel position p (centres at .5), in its own encoding.
 float3 tap(float2 p) {
@@ -64,9 +61,9 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= outW || id.y >= outH) return;
     const float ditherStep = asfloat(ditherBits);
     const float3 c00 = colorAt(id.xy);
-    yPlane[id.xy] = convert(c00).x + OutputDither(id.xy, ditherStep);
+    yPlane[id.xy] = convert(c00, OutputDither(id.xy, ditherStep)).x;
     if ((id.x & 1) == 0 && (id.y & 1) == 0) {
         const float3 c = (c00 + colorAt(id.xy + uint2(1, 0)) + colorAt(id.xy + uint2(0, 1)) + colorAt(id.xy + uint2(1, 1))) * 0.25;
-        uvPlane[id.xy / 2] = convert(saturate(c)).yz + OutputDither(id.xy / 2, ditherStep);
+        uvPlane[id.xy / 2] = convert(saturate(c), OutputDither(id.xy / 2, ditherStep)).yz;
     }
 }

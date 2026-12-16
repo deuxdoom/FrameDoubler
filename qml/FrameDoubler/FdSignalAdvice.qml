@@ -102,7 +102,7 @@ Rectangle {
     }
 
     readonly property string pictureText: Number(advice.last.sourceWidth || 0) > 0
-        ? Number(advice.last.sourceWidth) + "×" + Number(advice.last.sourceHeight) + " · " + Math.round(Number(advice.last.captureFps || 0)) + " Hz · " + (advice.last.hdr === true ? "HDR" : "SDR")
+        ? Number(advice.last.sourceWidth) + "×" + Number(advice.last.sourceHeight) + " · " + Math.round(Number(advice.last.captureFps || 0)) + " Hz · " + (advice.last.hdr === true ? "HDR" : advice.last.captureColorAssumed ? qsTr("SDR 추정") : "SDR")
         : qsTr("측정 중")
     readonly property string gameText: !advice.dedupOn ? qsTr("중복 제거를 켜면 측정")
         : advice.reading.state === "ready" ? advice.reading.gameFps + " FPS" : qsTr("측정 중")
