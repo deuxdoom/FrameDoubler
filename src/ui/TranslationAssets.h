@@ -66,6 +66,7 @@ public:
     qint64 totalBytes() const;
     qint64 received() const { return received_; }
     bool downloading() const { return bool(lock_); }
+    bool waitingToRetry() const { return retryTimer_.isActive(); }
     QString status() const { return status_; }
     void download(bool replaceExisting = false, bool localOnly = false);
     void cancel();
@@ -119,6 +120,7 @@ private:
     QTimer localPump_, retryTimer_;
     QUrl downloadUrl_;
     int retries_ = 0;
+    qint64 retryHighWater_ = 0;
     bool checkHeaders_ = false, rewrittenArchive_ = false, sizeMismatch_ = false;
     QCryptographicHash hash_{QCryptographicHash::Sha256};
     QCryptographicHash archiveHash_{QCryptographicHash::Sha256};

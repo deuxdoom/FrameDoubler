@@ -286,7 +286,7 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
     }
     connect(&installer_, &ModelAssets::changed, this, [this] {
         if (!installing_) return;
-        status_ = updating_ && installer_.downloading()
+        status_ = updating_ && installer_.downloading() && !installer_.waitingToRetry()
             ? tr("번역 파일을 내려받아 검증하고 있습니다…") : installer_.status();
         if (!installer_.downloading()) {
             installing_ = false;

@@ -466,6 +466,7 @@ void ModelAssets::startFile() {
     }
     downloadUrl_ = QUrl(url);
     retries_ = 0;
+    retryHighWater_ = 0;
     requestFile();
 }
 
@@ -489,6 +490,11 @@ void ModelAssets::requestFile() {
 
 void ModelAssets::retryNetwork() {
     static constexpr int delayMs[]{2000, 5000, 15000};
+    // Re-reading the same prefix after a server ignores Range is not progress.
+    if (bytes_ > retryHighWater_) {
+        retryHighWater_ = bytes_;
+        retries_ = 0;
+    }
     if (retries_ >= std::size(delayMs)) {
         retry(tr("模型下载失败，请检查网络后重试"));
         return;
@@ -497,6 +503,8 @@ void ModelAssets::retryNetwork() {
     const auto delay = delayMs[retries_++];
     log::info("model-assets", std::format("retry={} delayMs={} part={} offset={}", retries_, delay, volume_ + 1, bytes_));
     retryTimer_.start(delay);
+    status_ = tr("연결이 끊겨 %1초 뒤 다시 받습니다 (%2/%3)").arg(delay / 1000).arg(retries_).arg(std::size(delayMs));
+    emit changed();
 }
 
 bool ModelAssets::rewindFile() {

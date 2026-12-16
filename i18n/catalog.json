@@ -70357,6 +70357,25 @@
    "ar": "إزالة التشابك: {} · {:.3f}i → {:.3f}p",
    "pl": "Usuwanie przeplotu: {} · {:.3f}i → {:.3f}p",
    "ru": "Деинтерлейсинг: {} · {:.3f}i → {:.3f}p"
+  },
+  {
+   "zh": "연결이 끊겨 %1초 뒤 다시 받습니다 (%2/%3)",
+   "src": "src/ui/TranslationAssets.cpp",
+   "zh-CN": "连接中断，%1 秒后重试下载 (%2/%3)",
+   "zh-TW": "連線中斷，%1 秒後重試下載 (%2/%3)",
+   "en": "Connection lost. Retrying the download in %1 seconds (%2/%3)",
+   "ja": "接続が切れました。%1 秒後にダウンロードを再試行します (%2/%3)",
+   "ko": "연결이 끊겨 %1초 뒤 다시 받습니다 (%2/%3)",
+   "nl": "Verbinding verbroken. Download wordt over %1 seconden opnieuw geprobeerd (%2/%3)",
+   "de": "Verbindung unterbrochen. Neuer Downloadversuch in %1 Sekunden (%2/%3)",
+   "es": "Se perdió la conexión. Se reintentará la descarga en %1 segundos (%2/%3)",
+   "fr": "Connexion interrompue. Nouvelle tentative de téléchargement dans %1 secondes (%2/%3)",
+   "it": "Connessione interrotta. Nuovo tentativo di download tra %1 secondi (%2/%3)",
+   "pt-BR": "Conexão interrompida. Nova tentativa de download em %1 segundos (%2/%3)",
+   "tr": "Bağlantı kesildi. İndirme %1 saniye sonra yeniden denenecek (%2/%3)",
+   "ar": "انقطع الاتصال. ستتم إعادة محاولة التنزيل بعد %1 ثوانٍ (%2/%3)",
+   "pl": "Utracono połączenie. Ponowna próba pobrania za %1 s (%2/%3)",
+   "ru": "Соединение прервано. Повторная попытка загрузки через %1 с (%2/%3)"
   }
  ]
 }
