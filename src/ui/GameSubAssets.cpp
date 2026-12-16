@@ -32,6 +32,54 @@ constexpr std::array translationEntries{"radio/subtitles.ko.sqlite", "music/subt
 constexpr qint64 catalogLimit = 8 * 1024 * 1024;
 constexpr qint64 maxMemberBytes = qint64(1) << 40;
 
+const QRegularExpression legacyPackName(QStringLiteral("^songgrylls-([vV]?[0-9]{1,6}(?:\\.[0-9]{1,6}){1,3})\\z"));
+
+void clearLegacySelection(const QString& directory) {
+    const QFileInfo state(directory);
+    QFile choice(QDir(directory).filePath(QStringLiteral("translation-source")));
+    const QFileInfo file(choice);
+    if (!state.isDir() || state.isSymLink() || state.isJunction() || !file.isFile() || file.isSymLink()
+        || file.size() > 64 || !choice.open(QIODevice::ReadOnly)) return;
+    const auto value = QString::fromLatin1(choice.readAll());
+    if ((value == u"framedoubler" || legacyPackName.match(value).hasMatch()) && !choice.remove())
+        log::warn("gamesub-assets", "could not clear obsolete translation selection");
+}
+
+// Keep the optional databases until the user deletes the GTA 6 installation.
+bool removeLegacyPacks(const QDir& root, ModelAssets& installer) {
+    static constexpr std::array entries{"npc/subtitles.zh-Hans.sqlite", "police/unified.subtitles.zh-Hans.sqlite",
+                                        "radio/subtitles.zh-Hans.sqlite", "installation.json"};
+    for (const auto& folder : root.entryInfoList({QStringLiteral("songgrylls-*")}, QDir::Dirs | QDir::NoSymLinks)) {
+        const auto tag = legacyPackName.match(folder.fileName()).captured(1);
+        if (tag.isEmpty() || folder.isJunction()) continue;
+        const QDir dir(folder.filePath());
+        QFile receipt(dir.filePath(QLatin1String(entries.back())));
+        // The first 1.2 installer had no receipt.
+        std::array<qint64, 3> sizes{41959424, 382636032, 7131136};
+        if (receipt.exists()) {
+            const QFileInfo info(receipt);
+            if (!info.isFile() || info.isSymLink() || info.size() > 1024 * 1024 || !receipt.open(QIODevice::ReadOnly)) continue;
+            const auto data = QJsonDocument::fromJson(receipt.readAll()).object();
+            receipt.close();
+            if (data.value("tag").toString() != tag) continue;
+            const auto files = data.value("sizes").toObject();
+            for (size_t i = 0; i < sizes.size(); ++i) sizes[i] = files.value(QLatin1String(entries[i])).toInteger();
+            if (std::ranges::any_of(sizes, [](qint64 size) { return size <= 0; })) continue;
+        } else if (tag != u"1.2") continue;
+
+        const auto path = folder.fileName().toLatin1();
+        std::array<ModelFile, 3> files{};
+        for (size_t i = 0; i < files.size(); ++i) files[i] = {entries[i], "", sizes[i]};
+        ModelAsset pack{.destination = path.constData(), .members = files, .allowAdditionalFiles = true,
+                        .ownedDirectory = true, .ownedEntries = entries};
+        if (!ModelAssets::verify(root.path(), pack, false)) continue;
+        if (!installer.remove(pack)) return false;
+        for (const auto* channel : {"npc", "police", "radio"}) dir.rmdir(QLatin1String(channel));
+        root.rmdir(folder.fileName());
+    }
+    return true;
+}
+
 QString revision(const QJsonObject& manifest) {
     static const QRegularExpression pattern(QStringLiteral("^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[0-9]{1,6}\\z"));
     const auto value = manifest.value(QStringLiteral("translation_version")).toString();
@@ -206,9 +254,7 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
     : QObject(parent), root_(QDir(libraryDirectory).filePath(QStringLiteral("gamesub"))),
       stateDirectory_(dataDirectory.isEmpty() ? root_ : QDir(dataDirectory).filePath(QStringLiteral("gamesub"))),
       importDirectory_(QDir(importRoot).filePath(QStringLiteral("gamesub"))), catalogUrl_(catalogUrl),
-      installer_(root_, {}, importDirectory_, importRoot),
-      song_(root_, stateDirectory_, QDir(importRoot).filePath(QStringLiteral("songgrylls")),
-            [this] { return !checking() && !installing_ && !archiveCleanup_; }) {
+      installer_(root_, {}, importDirectory_, importRoot) {
     const QDir old(QDir(importRoot).filePath(QStringLiteral("user-data-2.0.0/gamesub")));
     const QDir installed(root_);
     const auto adoptWorker = [&](const QDir& from) {
@@ -228,6 +274,7 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
         }
         if (QDir().rmdir(old.absolutePath())) QDir().rmdir(QFileInfo(old.absolutePath()).absolutePath());
     }
+    clearLegacySelection(stateDirectory_);
     const bool cached = loadLocalCatalog(false);
     if (cached) refresh();
     // A patched DB can have a different hash from the matching offline installer.
@@ -237,8 +284,6 @@ GameSubAssets::GameSubAssets(const QString& libraryDirectory, const QString& imp
     } else if (!cached) {
         refresh();
     }
-    connect(&song_, &SongGrylls::changed, this, &GameSubAssets::operationChanged);
-    connect(&song_, &SongGrylls::applied, this, &GameSubAssets::packagesChanged);
     connect(&installer_, &ModelAssets::changed, this, [this] {
         if (!installing_) return;
         status_ = updating_ && installer_.downloading()
@@ -347,7 +392,6 @@ void GameSubAssets::refresh(bool verifyTranslations) {
             const QFileInfo file(QDir(root_).filePath(QLatin1String(path)));
             return file.isFile() && !file.isSymLink() && file.size() > 0;
         });
-    song_.refresh(ready());
     emit packagesChanged();
 }
 
@@ -356,7 +400,7 @@ bool GameSubAssets::ready() const {
 }
 
 bool GameSubAssets::hasFiles() const {
-    return song_.installed() || std::ranges::any_of(present_, [](bool present) { return present; });
+    return std::ranges::any_of(present_, [](bool present) { return present; });
 }
 
 bool GameSubAssets::installed(const QString& id) const {
@@ -373,7 +417,6 @@ void GameSubAssets::openDirectory() {
 }
 
 double GameSubAssets::progress() const {
-    if (song_.busy()) return song_.progress();
     return installing_ ? double(installer_.received()) / double(installer_.totalBytes()) : 0.0;
 }
 
@@ -649,29 +692,7 @@ void GameSubAssets::respondToLocalInstall(bool install) {
     }
 }
 
-void GameSubAssets::checkSongGrylls() {
-    if (!busy() && ready()) song_.checkAndApply();
-}
-
-void GameSubAssets::useSongGrylls() {
-    if (busy() || !ready()) return;
-    if (song_.installed()) song_.select(true);
-    else song_.checkAndApply();
-}
-
-void GameSubAssets::openSongGryllsFolder() {
-    song_.openFolder();
-}
-
-void GameSubAssets::restoreTranslations() {
-    if (!busy() && song_.active()) song_.select(false);
-}
-
 void GameSubAssets::cancel() {
-    if (song_.busy()) {
-        song_.cancel();
-        return;
-    }
     setLocalInstallPending(false);
     localAttempted_ = true;
     if (checking()) {
@@ -688,6 +709,11 @@ void GameSubAssets::remove() {
     setLocalInstallPending(false);
     localAttempted_ = true;
     update_.reset();
+    if (!removeLegacyPacks(QDir(root_), installer_)) {
+        status_ = tr("게임 자막 자료를 완전히 삭제하지 못했습니다.");
+        emit operationChanged();
+        return;
+    }
     bool removed = true;
     for (size_t i = 0; i < present_.size(); ++i) {
         if (!present_[i]) continue;
@@ -697,7 +723,6 @@ void GameSubAssets::remove() {
         if (i == 0) asset.ownedEntries = workerEntries;
         if (!installer_.remove(asset)) removed = false;
     }
-    if (!song_.remove()) removed = false;
     if (removed) {
         QFile::remove(cachePath(root_));
         version_.clear();

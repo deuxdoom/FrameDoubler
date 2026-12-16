@@ -2,7 +2,6 @@
 #pragma once
 
 #include "TranslationAssets.h"
-#include "SongGrylls.h"
 
 #include <QFileSystemWatcher>
 #include <QUrl>
@@ -28,13 +27,6 @@ class GameSubAssets final : public QObject {
     Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY operationChanged)
     Q_PROPERTY(qint64 updateBytes READ updateBytes NOTIFY operationChanged)
     Q_PROPERTY(QUrl mirrorUrl READ mirrorUrl CONSTANT)
-    Q_PROPERTY(QUrl songGryllsSource READ songGryllsSource CONSTANT)
-    Q_PROPERTY(QString songGryllsVersion READ songGryllsVersion NOTIFY packagesChanged)
-    Q_PROPERTY(QUrl songGryllsAuthor READ songGryllsAuthor CONSTANT)
-    Q_PROPERTY(bool songGryllsInstalled READ songGryllsInstalled NOTIFY packagesChanged)
-    Q_PROPERTY(bool songGryllsActive READ songGryllsActive NOTIFY packagesChanged)
-    Q_PROPERTY(bool migrationBusy READ migrationBusy NOTIFY operationChanged)
-    Q_PROPERTY(QString migrationStatus READ migrationStatus NOTIFY operationChanged)
 
 public:
     GameSubAssets(const QString& libraryDirectory, const QString& importRoot, const QUrl& catalogUrl,
@@ -47,7 +39,7 @@ public:
     bool ready() const;
     bool hasFiles() const;
     bool checking() const { return reply_ != nullptr; }
-    bool busy() const { return checking() || installing_ || song_.busy() || bool(archiveCleanup_); }
+    bool busy() const { return checking() || installing_ || bool(archiveCleanup_); }
     bool localInstallPending() const { return localInstallPending_; }
     double progress() const;
     QString status() const { return status_; }
@@ -61,19 +53,6 @@ public:
     bool updating() const { return updating_; }
     bool translationBusy() const { return updating_ || (checking() && checkingTranslations_); }
 
-    QUrl songGryllsSource() const { return song_.source(); }
-    QUrl songGryllsAuthor() const { return song_.author(); }
-    QString songGryllsVersion() const { return song_.version(); }
-    bool songGryllsInstalled() const { return song_.installed(); }
-    bool songGryllsActive() const { return song_.active(); }
-    bool migrationBusy() const { return song_.busy(); }
-    QString migrationStatus() const { return song_.status(); }
-    QString subtitleOverride(const QString& engineId) const { return song_.subtitle(engineId); }
-
-    Q_INVOKABLE void useSongGrylls();
-    Q_INVOKABLE void checkSongGrylls();
-    Q_INVOKABLE void openSongGryllsFolder();
-    Q_INVOKABLE void restoreTranslations();
     Q_INVOKABLE void checkTranslations();
     Q_INVOKABLE void updateTranslations();
     Q_INVOKABLE void download();
@@ -128,7 +107,6 @@ private:
     QNetworkReply* reply_ = nullptr;
     QByteArray response_;
     ModelAssets installer_;
-    SongGrylls song_;
     std::unique_ptr<QThread> archiveCleanup_;
     QFileSystemWatcher watcher_;
     QTimer localScan_;

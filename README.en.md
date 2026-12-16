@@ -287,22 +287,9 @@ Try **Outline** against bright backgrounds. **Shadow** places an 80% opaque shad
 
 ### Update translations
 
-To get the latest reviewed subtitles, go to **Settings → Enhanced Sub → GTA 6** and select **GitHub**, even if you first installed from Google Drive. Under **Base subtitle update**, check for a new version and select **Update translation**. The app updates Korean and original text for all four channels without downloading the recognition data or shared runtime again. If the new version list is unavailable (HTTP 404), the app checks the previous list.
+If you used an alternate Korean translation, FrameDoubler 3.2.8 and later automatically switch back to the installed default subtitles at startup. No reinstall is needed. Your language choices and display settings stay the same.
 
-<details>
-<summary><b>Migrate SongGrylls subtitles</b> · Switch Korean translations or restore the default</summary>
-
-This option uses [GTA6-Veyra-Korean-Patch](https://github.com/sogngrylls/GTA6-Veyra-Korean-Patch) by [SongGrylls](https://www.youtube.com/@SongGrylls) for **police radio, ambient dialogue, radio shows and podcasts**. Song lyrics and display settings stay the same.
-
-1. Install the GTA 6 pack, then open **Settings → Enhanced Sub → GTA 6** or **Settings → Components and licenses**.
-2. Select **Migrate SongGrylls subtitles → Download and apply**. FrameDoubler downloads the latest stable release from the author's GitHub repository, verifies it and applies it.
-3. For subsequent releases, choose **Check and apply update**. The app downloads only newer stable releases. If you cancel or verification fails, it keeps the current translation.
-
-If you received a newer ZIP before it appeared on GitHub, click **Manual update**. Place the ZIP in the `runtime_local\songgrylls` folder that opens. Leave it compressed. FrameDoubler checks the version inside the archive, verifies newer releases and applies them. It then removes the installed ZIP and identical copies.
-
-Choose **Restore default** or **Use SongGrylls** to switch without downloading again. Update each translation separately. The **GitHub** source link always opens the original repository.
-
-</details>
+To get the latest corrections, go to **Settings → Enhanced Sub → GTA 6** and select **GitHub**, even if you installed the pack from Google Drive. Next to **Translation version**, select **Check for updates** (**Base subtitle update** if your pack lacks original text). If a new version is available, select **Update translation**. This updates the Korean and original text for all four channels while keeping your recognition data and shared runtime.
 
 [Report a Korean translation issue](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) using the Korean form. Include the channel and a line of text or a screenshot so we can check the surrounding dialogue.
 
