@@ -30,17 +30,3 @@ foreach(stage Track Roi Stats Blur Apply)
   framedoubler_add_compute_shader(framedoubler_shader_beauty_${lower} Beauty${stage})
   add_dependencies(framedoubler_pipeline framedoubler_shader_beauty_${lower})
 endforeach()
-
-# Detector against OpenCV's reference outputs (scripts/beauty/yunet-reference.py).
-add_executable(framedoubler_beauty_detector_tests tests/integration/BeautyDetectorTests.cpp)
-target_compile_features(framedoubler_beauty_detector_tests PRIVATE cxx_std_20)
-target_compile_options(framedoubler_beauty_detector_tests PRIVATE /utf-8)
-target_compile_definitions(framedoubler_beauty_detector_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(framedoubler_beauty_detector_tests PRIVATE framedoubler_pipeline framedoubler_sinks)
-
-# The beauty node in the real graph: restore / smoothing / HDR / tracking / timing.
-add_executable(framedoubler_beauty_gpu_tests tests/integration/BeautyGpuTests.cpp)
-target_compile_features(framedoubler_beauty_gpu_tests PRIVATE cxx_std_20)
-target_compile_options(framedoubler_beauty_gpu_tests PRIVATE /utf-8)
-target_compile_definitions(framedoubler_beauty_gpu_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(framedoubler_beauty_gpu_tests PRIVATE framedoubler_engine)

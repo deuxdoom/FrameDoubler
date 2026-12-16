@@ -84,6 +84,8 @@ UpdateChecker::~UpdateChecker() {
 void UpdateChecker::startAutomaticCheck() {
     if (automaticScheduled_) return;
     automaticScheduled_ = true;
+    if (qEnvironmentVariableIsSet("FRAMEDOUBLER_TEST_INSTANCE_ROOT") &&
+        qEnvironmentVariableIntValue("FRAMEDOUBLER_TEST_OFFLINE") == 1) return;
     // FrameDoubler test (update popup and updater): FRAMEDOUBLER_TEST_UPDATE_PACKAGE offers a local package ZIP as
     // version 9.9.9, so the whole update (download, SHA-256 check, unpack, replace, restart) runs without a release.
     if (const QString package = qEnvironmentVariable("FRAMEDOUBLER_TEST_UPDATE_PACKAGE"); !package.isEmpty()) {
