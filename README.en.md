@@ -66,7 +66,7 @@ HDMI capture · RTX frame generation · Recording
 
 You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture card. [Check compatibility](#requirements)
 
-1. Download `FrameDoubler_v326.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
+1. Download `FrameDoubler_v327.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
 2. Connect your console's HDMI output to the capture card. On the PC connected to the card, go to **Home → Connect automatically**. If you get no picture or sound, open **Capture card settings** and select the video and audio inputs manually.
 3. In **Pro mode → ⭐ Favorites**, turn on **Frame Gen**. For a 30 fps game, start with **NVIDIA VFG** at **2X**. Turn on **Remove duplicate frames** and choose **Automatic removal**. New profiles start with both features off.
 4. Pan the camera slowly. Hold `V` to see the original picture and release it to compare. Press `F12` for full screen.
@@ -82,7 +82,7 @@ You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture 
 </tr>
 </table>
 
-Upgrading from **3.1.0 through 3.2.5**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
+Upgrading from **3.1.0 through 3.2.6**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
 
 <a id="how-it-works"></a>
 
@@ -159,7 +159,7 @@ In full screen, choose **Monitor dock** to see the input format and audio levels
 
 - Use **NR enhancement** to reduce video noise. Under **Super resolution**, choose AI deblur, DLSS SR, RTX Video SR or NIS. You can also use RTX Video HDR, color correction and anti-aliasing.
 - **AI deblur** sharpens soft edges while keeping the original resolution. Start at a low setting because it can use a lot of GPU resources and oversharpen edges.
-- If the crosshair or scoreboard jitters, open **Crosshair and HUD protection**. Draw up to four rectangles or ellipses and save them in a game preset. In the **Quality** tab, you can separately mark areas to exclude from all image effects.
+- If a small center dot jitters when you turn the camera, open **Crosshair and HUD protection** and select **Auto · Screen center**. For scoreboards and other HUD elements, draw up to four rectangles or ellipses and save them in a game preset. Set areas to exclude from image effects separately under **Quality**.
 - Under **Settings → Playback**, you can have FrameDoubler turn on Windows HDR automatically when viewing HDR footage or using RTX Video HDR in full screen.
 
 </details>
@@ -257,7 +257,7 @@ The examples below show the Korean translation.
 <td><a href="docs/img/gta6/lyrics.webp?raw=true"><img src="docs/img/gta6/lyrics.webp" alt="The current line of Mr. Cool by Kenya Grace highlighted between the previous and next lines"></a></td>
 </tr>
 <tr>
-<td>The status card keeps the vehicle and last known location visible above the latest dispatch. Both boxes align to the outer edge of the selected side, so the text stays in place as messages change length.</td>
+<td>The status card shows the vehicle and last known location. Dispatch and field officers keep their own message boxes with all three caption styles. Longer messages keep the same font size and box width.</td>
 <td>The song title appears in green and the artist in light blue. The current line stands out between the previous and next lines.</td>
 </tr>
 </table>
@@ -287,7 +287,7 @@ Try **Outline** against bright backgrounds. **Shadow** places an 80% opaque shad
 
 ### Update translations
 
-You can update the base subtitles independently of the app. Select **GitHub** under **Settings → Enhanced Sub → GTA 6**. Check for a new version under **Base subtitle update**, then select **Update translation**. This updates Korean and original text for all four channels while keeping the audio recognition data and shared runtime.
+To get the latest reviewed subtitles, go to **Settings → Enhanced Sub → GTA 6** and select **GitHub**, even if you first installed from Google Drive. Under **Base subtitle update**, check for a new version and select **Update translation**. The app updates Korean and original text for all four channels without downloading the recognition data or shared runtime again. If the new version list is unavailable (HTTP 404), the app checks the previous list.
 
 <details>
 <summary><b>Migrate SongGrylls subtitles</b> · Switch Korean translations or restore the default</summary>
@@ -323,27 +323,27 @@ FrameDoubler doesn't support AMD or Intel GPUs. The app shows the effects and mu
 
 ## 📊 4K60 capture performance
 
-FrameDoubler 3.2.0 averaged **25.5 ms** of processing latency with noise reduction (NR) off and **30.9 ms** with it on. The average frame submission rate was **59.9 fps** in both cases. The table shows results for the versions listed. Parentheses show the minimum and maximum across five runs.
+**All three apps used CUDA** for this comparison. FrameDoubler 3.2.7 averaged **25.5 ms** of PC latency with NR off and **30.7 ms** with NR on. Average submission rates were 59.9 and 59.9 fps, respectively. Parentheses show the range of run means.
 
-| Metric | FrameDoubler 3.2.0 | Veyra 2.2.5 | PushFPS 4.8.0 |
+| Metric | FrameDoubler 3.2.7 | Veyra 2.2.5 | PushFPS 4.8.0 |
 | --- | ---: | ---: | ---: |
-| Average latency · NR off (ms) | 25.5 (25.2–25.8) | 24.8 (23.9–25.4) | 37.6 (34.3–38.6) |
-| Average latency · NR on (ms) | 30.9 (29.8–31.6) | 32.8 (30.9–34.6) | 32.1 (30.8–32.9) |
+| Average latency · NR off (ms) | 25.5 (25.4–25.6) | 42.0 (41.9–42.1) | 38.7 (38.4–39.1) |
+| Average latency · NR on (ms) | 30.7 (30.5–31.0) | 33.2 (31.4–35.5) | 31.4 (30.9–31.8) |
 | Average submission rate · NR off (fps) | 59.9 | 59.8 | 59.9 |
-| Average submission rate · NR on (fps) | 59.9 | 59.6 | 59.9 |
+| Average submission rate · NR on (fps) | 59.9 | 59.7 | 59.9 |
 
 <details>
 <summary><b>Test setup and how to read the results</b></summary>
 
-All three apps processed the GTA VI character selection screen with Lucia selected, using the same RTX 4080 SUPER and 144 Hz monitor. The input was 4K60 NV12 with VFG High at 2X and automatic duplicate removal. FrameDoubler and PushFPS used CUDA. Veyra used its default DirectML + HLSL engine. Each app ran five times with NR off and five times with NR on.
+All three apps processed the GTA VI character selection screen with Lucia selected on an RTX 4080 SUPER and a 144 Hz display. Each app ran five times with NR off and five times with NR on. Each run lasted 50 seconds with 4K60 NV12 input, NVIDIA VFG High at 2× and automatic duplicate removal.
 
 Measurements exclude the first 10 seconds. Timing starts when the app receives a captured frame and ends when `Present` returns. It excludes latency inside the capture card and the monitor.
 
-With NR on, the 1.9 ms difference between FrameDoubler and Veyra was comparable to the variation between runs. Median GPU core clocks ranged from 1,275 to 1,320 MHz across the five PushFPS runs with NR off.
+**GPU clocks differed with NR off.** Run medians were 2,820 MHz for FrameDoubler, 1,200–1,215 MHz for Veyra and 1,260–1,275 MHz for PushFPS. With NR on, all three ranged from 2,805 to 2,820 MHz. Latency differences reflect these operating conditions. See the reports for timing and uncertainty.
 
 </details>
 
-The [English report](docs/benchmark/FrameDoubler-3.2.0-4K60-benchmark-en.pdf) and [Korean report](docs/benchmark/FrameDoubler-3.2.0-4K60-benchmark-ko.pdf) cover the method, uncertainty, GPU clocks and 10 additional Veyra CUDA runs. [Download the raw data and calculation scripts (ZIP, 11.8 MB)](docs/benchmark/FrameDoubler-3.2.0-4K60-benchmark-data.zip) to reproduce the results.
+The [English report](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-en.pdf) and [Korean report](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-ko.pdf) cover the 30 CUDA runs, with **20 separate DirectML runs for FrameDoubler and Veyra** in the appendix. [Download the raw data and calculation scripts (ZIP, 14.7 MB)](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-data.zip) to reproduce the results.
 
 <a id="shortcuts"></a>
 
@@ -427,6 +427,13 @@ Copy the ZIP and all split files into `runtime_local/gamesub` with their origina
 <summary><b>What if captions still overlap the game's subtitles after I move them down?</b></summary>
 
 FrameDoubler doesn't detect the game's subtitle position automatically. It limits downward movement to keep text on screen. If a caption wraps onto two or more lines, reduce **Caption size**. For GTA 6, you can also choose a different zone under **By channel → Caption position**.
+
+</details>
+
+<details>
+<summary><b>Why do captions stop after the first few lines?</b></summary>
+
+Update FrameDoubler to 3.2.7 or later. This release fixes caption interruptions during RTX Video HDR startup and when a capture card delivers audio in bursts or very small chunks. If speech recognition stops responding, the app restarts it automatically. If it fails again within a minute, check the error shown in the app. **Base subtitle update** only updates subtitle text.
 
 </details>
 
