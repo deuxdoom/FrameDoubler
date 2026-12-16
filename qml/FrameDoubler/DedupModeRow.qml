@@ -6,7 +6,7 @@ VRow {
     required property var backend
     property string namePrefix: "list"
     property bool showHelp: true
-    property int lastMode: 1
+    readonly property int lastMode: backend?.lastDedupMode ?? 1
     readonly property var modes: [
         {id:"6",label:"60→30"},
         {id:"5",label:qsTr("60→30（兼容自动去重）")},
@@ -17,8 +17,6 @@ VRow {
         if (modes.some(option => Number(option.id) === saved)) return saved
         return saved >= 2 && saved <= 4 ? 1 : 0
     }
-    onCurrentModeChanged: if(currentMode!==0)lastMode=currentMode
-    Component.onCompleted: if(currentMode!==0)lastMode=currentMode
     label: qsTr("去除重复帧")
     helpTopic: showHelp ? "dedup" : ""
     // One fixed line per mode: a hint that followed live detection kept changing during play.

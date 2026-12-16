@@ -506,7 +506,10 @@ bool QmlPlayerBridge::doviFollowAverage()const{return settings().doviFollowAvera
 
 void QmlPlayerBridge::setDoviFollowAverage(bool on){
     auto s=settings();if(s.doviFollowAverage==on)return;s.doviFollowAverage=on;
-    commitHdrTuning(std::move(s));}
+    impl_->prefs[QStringLiteral("doviFollowAverage")]=on;
+    impl_->savePrefs();
+    commitHdrTuning(std::move(s));
+}
 // Danmaku rides the same per-frame tick as the subtitle overlay: it reads the
 // engine's own position, so pause, seek and speed changes need no extra wiring.
 

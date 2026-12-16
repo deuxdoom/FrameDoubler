@@ -37,7 +37,7 @@ DialogLayer {
     function resetForOpen() {
         const current = framedoubler.presetSaveParts
         const selected = {}
-        for (const part of current) selected[part.id] = part.meaningful === true
+        for (const part of current) selected[part.id] = true
         parts = current
         chosen = selected
         presetNameField.text = ""
@@ -152,8 +152,6 @@ DialogLayer {
                 hint: modelData.summary
                 VSwitch {
                     objectName: "preset-part-" + modelData.id
-                    // A part at its default is still offered, but starts off: a
-                    // preset that stored nothing would be a surprise.
                     checked: saveDialog.chosen[modelData.id] === true
                     onToggled: checked => {
                         const c = Object.assign({}, saveDialog.chosen)

@@ -282,15 +282,22 @@ QString QmlPlayerBridge::dlssgLiteHint() const {
     return tr("NVIDIA 新增的性能模式（测试版）：补帧更省 GPU，高倍率更稳，画质可能略降；导出仍用标准模式");
 }
 int QmlPlayerBridge::contentRate() const { return int(engine::currentContentRate(settings().content)); }
+int QmlPlayerBridge::lastDedupMode() const {
+    if (const int active = contentRate()) return active;
+    const int saved = impl_->prefInt("lastDedupMode", int(engine::ContentRate::Auto));
+    return engine::isCaptureHalfRate(engine::ContentRate(saved)) ? saved : int(engine::ContentRate::Auto);
+}
 void QmlPlayerBridge::setContentRate(int value) {
     if (!engine::validContentRate(static_cast<engine::ContentRate>(value))) return;
     value=int(engine::currentContentRate(static_cast<engine::ContentRate>(value)));
     auto s = settings();
     if (int(s.content) == value) return;
+    const int last = value ? value : lastDedupMode();
     s.content = static_cast<engine::ContentRate>(value);
     if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受去除重复帧设置，原设置保留"), true); return; }
     // Shared cadence stays in shell preferences and can be included in presets.
     impl_->prefs[QStringLiteral("contentRate")] = value;
+    impl_->prefs[QStringLiteral("lastDedupMode")] = last;
     if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "content cadence not saved");
     emit settingsChanged();
 }

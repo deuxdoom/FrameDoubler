@@ -460,6 +460,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantList manualHudRegions READ fdHudProtectRegions NOTIFY settingsChanged)
     Q_PROPERTY(bool dlssgLiteAvailable READ dlssgLiteAvailable CONSTANT)
     Q_PROPERTY(QString dlssgLiteHint READ dlssgLiteHint NOTIFY snapshotChanged)
+    Q_PROPERTY(int lastDedupMode READ lastDedupMode NOTIFY settingsChanged)
     Q_PROPERTY(int contentRate READ contentRate WRITE setContentRate NOTIFY settingsChanged)
     Q_PROPERTY(int hdrOutputMode READ hdrOutputMode WRITE setHdrOutputMode NOTIFY settingsChanged)
     Q_PROPERTY(int fgMotionSource READ fgMotionSource WRITE setFgMotionSource NOTIFY settingsChanged)
@@ -1156,6 +1157,7 @@ public:
     bool dlssgLiteAvailable() const;
     QString dlssgLiteHint() const;
     int contentRate() const;
+    int lastDedupMode() const;
     void setContentRate(int value);
     int displaySync() const;
     void setDisplaySync(int value);
@@ -1636,6 +1638,10 @@ private:
     // Pushes a stored preference to whatever consumes it (
     // audio endpoint). Called after load and after every accepted change.
     void applyPreference(const QString& key);
+    void capturePreset(engine::PresetEntry& entry, uint32_t contents) const;
+    void resetPartialPresetBaseline();
+    engine::PresetProOptions captureProOptions(uint32_t contents) const;
+    void restoreProOptions(const engine::PresetEntry& entry);
     void scheduleEnhancementPrewarm();
     // Hold-to-compare key (press/release), handled for the whole application.
     bool eventFilter(QObject* watched, QEvent* event) override;

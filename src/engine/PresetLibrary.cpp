@@ -2,6 +2,8 @@
 #include "framedoubler/engine/NrCorrectionCodec.h"
 #include "framedoubler/engine/ProtectionCodec.h"
 
+#include "framedoubler/sink/AudioGain.h"
+
 #include <windows.h>
 
 #include <algorithm>
@@ -52,7 +54,16 @@ bool readRendering(std::istream& in,ChainGlobalSettings& g,bool vfg=false,bool t
 void applyRenderingPreset(const PresetEntry& e,EnhancementSettings& s){
     if(!e.globals)return;
     const auto fg=s.frameGenerationBackend;const auto fgMotion=s.fgMotion;const auto quality=s.vfgQuality;
+    const auto display = s.hdrOutputMode;
+    const auto curve = s.hdrCurve;
+    const auto metadata = s.hdrMetadata;
     if(e.contents&presetContentMask(PresetContent::Chain))e.globals->apply(s);
+    if (e.pro) {
+        const bool video = e.contents & presetContentMask(PresetContent::VideoOutput);
+        s.hdrOutputMode = video ? e.globals->hdrOutputMode : display;
+        s.hdrCurve = video ? e.globals->hdrCurve : curve;
+        s.hdrMetadata = video ? e.globals->hdrMetadata : metadata;
+    }
     if(e.contents&presetContentMask(PresetContent::FrameGeneration))s.fgMotion=e.globals->fgMotion;
     else{s.frameGenerationBackend=fg;s.fgMotion=fgMotion;s.vfgQuality=quality;}
 }
@@ -124,10 +135,62 @@ static bool hasHdrHighlightProtection(const ChainConfiguration& config) {
     return hasHdrHighlightProtection(config.chain) || (config.editor && hasHdrHighlightProtection(config.editor->nodes));
 }
 
+static bool hasNrFlickerMode(const EffectChain& chain) {
+    return std::any_of(chain.nodes.begin(), chain.nodes.begin() + chain.nodeCount, [](const auto& n) {
+        return n.type == EffectType::NrEnhance && n.nr.antiFlicker != NrAntiFlicker::Flow;
+    });
+}
+
+static bool hasNrFlickerMode(const ChainConfiguration& c) {
+    return hasNrFlickerMode(c.chain) || (c.editor && hasNrFlickerMode(c.editor->nodes));
+}
+
+static void writeProOptions(std::ostream& out, const PresetProOptions& p) {
+    out << ' ' << p.hudStill << ' ' << p.crosshairHold << ' ' << p.residualWeb << ' ' << p.correctionWeb
+        << ' ' << p.exclusionOverlay;
+    for (int value : p.shape) out << ' ' << value;
+    out << ' ' << p.nrReuse << ' ' << p.holdStrength << ' ' << p.holdTolerance
+        << ' ' << p.volume << ' ' << p.muted << ' ' << p.monitor << ' ' << p.recordMic << ' ' << p.micMuted
+        << ' ' << p.micGainDb << ' ' << p.soundPreset << ' ' << p.audioTrack;
+    for (float gain : p.eq) out << ' ' << gain;
+    out << ' ' << p.aspect << ' ' << p.compareMode << ' ' << p.compareSplit << ' ' << p.compareBase
+        << ' ' << p.holdCompare << ' ' << p.forceSdr << ' ' << p.ambientFill << ' ' << p.crop;
+    for (int value : p.cropEdges) out << ' ' << value;
+    out << ' ' << p.hdrAxesMode << ' ' << p.hdrFromAxes << ' ' << p.hdrTitleMemory << ' ' << p.hdrAutoRecommend
+        << ' ' << std::quoted(p.hdrContent) << ' ' << std::quoted(p.hdrEnvironment)
+        << ' ' << p.doviFollow << ' ' << p.doviAverage << ' ' << p.doviP7 << ' ' << p.dedupMode;
+}
+
+static bool readProOptions(std::istream& in, PresetProOptions& p) {
+    if (!(in >> p.hudStill >> p.crosshairHold >> p.residualWeb >> p.correctionWeb >> p.exclusionOverlay)) return false;
+    for (size_t i = 0; i < p.shape.size(); ++i)
+        if (!(in >> p.shape[i]) || p.shape[i] < 0 || p.shape[i] > (i < 4 ? 200 : 100)) return false;
+    if (!(in >> p.nrReuse >> p.holdStrength >> p.holdTolerance >> p.volume >> p.muted >> p.monitor >>
+          p.recordMic >> p.micMuted >> p.micGainDb >> p.soundPreset >> p.audioTrack)) return false;
+    const auto unit = [](float f) { return f >= 0 && f <= 1; };
+    if (p.nrReuse < 0 || p.nrReuse > int(NrReuseMode::Quarter) || !unit(p.holdStrength) || !unit(p.holdTolerance) ||
+        !(p.volume >= 0 && p.volume <= sink::kMaxAudioGain) || p.micGainDb < -60 || p.micGainDb > 20 ||
+        p.soundPreset < 0 || p.soundPreset > 6 || p.audioTrack < -1) return false;
+    for (float& gain : p.eq)
+        if (!(in >> gain) || !(gain >= -12 && gain <= 12)) return false;
+    if (!(in >> p.aspect >> p.compareMode >> p.compareSplit >> p.compareBase >> p.holdCompare >>
+          p.forceSdr >> p.ambientFill >> p.crop) || p.aspect < 0 || p.aspect > 6 ||
+        p.compareMode < 0 || p.compareMode > 2 || !unit(p.compareSplit)) return false;
+    for (int& value : p.cropEdges)
+        if (!(in >> value) || value < 0 || value > 450) return false;
+    if (!(in >> p.hdrAxesMode >> p.hdrFromAxes >> p.hdrTitleMemory >> p.hdrAutoRecommend >>
+          std::quoted(p.hdrContent) >> std::quoted(p.hdrEnvironment) >> p.doviFollow >> p.doviAverage >> p.doviP7
+          >> p.dedupMode) || (p.dedupMode != int(ContentRate::Auto) && !isCaptureHalfRate(ContentRate(p.dedupMode))))
+        return false;
+    return (p.hdrContent.empty() || std::ranges::any_of(kHdrContentPresets, [&](const auto& c) { return c.id == p.hdrContent; })) &&
+           (p.hdrEnvironment.empty() || std::ranges::find(kHdrEnvironmentIds, p.hdrEnvironment) != std::end(kHdrEnvironmentIds));
+}
+
 bool PresetLibrary::load() {
     error_.clear();
     addBuiltins();
     const auto directVideoOutput=std::filesystem::path(path_).concat(L".video-output");
+    const auto directPro=std::filesystem::path(path_).concat(L".pro");
     const auto directHud=std::filesystem::path(path_).concat(L".hud");
     const auto directHdrHighlight=std::filesystem::path(path_).concat(L".hdr-highlight");
     const auto directSrControls=std::filesystem::path(path_).concat(L".sr-controls");
@@ -225,6 +288,9 @@ bool PresetLibrary::load() {
     const auto hudPath=std::filesystem::path(path_).concat(L".hud");
     if(std::filesystem::exists(directHud))path_=directHud;
     else if(std::filesystem::exists(hudPath))path_=hudPath;
+    const auto proPath=std::filesystem::path(path_).concat(L".pro");
+    if(std::filesystem::exists(directPro))path_=directPro;
+    else if(std::filesystem::exists(proPath))path_=proPath;
     if (!std::filesystem::exists(path_)) return true;
     std::error_code ec;
     const auto size = std::filesystem::file_size(path_, ec);
@@ -317,7 +383,9 @@ bool PresetLibrary::save() {
     // v14 (anti-aliasing nodes, chains past 16 nodes) and v15 (beauty nodes) get their own files too.
     // v16 (three-step SR) as well.
     // v22 (「自动」倍率标记, local) gets its own file; v21 is upstream's output-controls.
-    const bool hudSidecar=path_.wstring().ends_with(L".hud");
+    const bool proSidecar=path_.wstring().ends_with(L".pro");
+    const bool upgradePro=!proSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 31\n");
+    const bool hudSidecar=proSidecar||path_.wstring().ends_with(L".hud");
     const bool upgradeHud=!hudSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 30\n");
     const bool videoOutputSidecar=hudSidecar||path_.wstring().ends_with(L".video-output");
     const bool upgradeVideoOutput=!videoOutputSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 29\n");
@@ -329,7 +397,7 @@ bool PresetLibrary::save() {
     const bool upgradeDenoise=!srControlsSidecar&&!denoiseSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 26\n");
     const bool separate=srControlsSidecar||denoiseSidecar||path_.wstring().ends_with(L".fg-options");
     const bool upgrade=!separate && data.starts_with("VEYRA_PRESET_LIBRARY 25\n");
-    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!upgradeVideoOutput&&!upgradeHud&&!path_.wstring().ends_with(L".exclusion-modes")&&
+    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!upgradeVideoOutput&&!upgradeHud&&!upgradePro&&!path_.wstring().ends_with(L".exclusion-modes")&&
        !path_.wstring().ends_with(L".half-rate-variants")){
     if(data.starts_with("VEYRA_PRESET_LIBRARY 22")&&!path_.wstring().ends_with(L".auto-fg"))path_=std::filesystem::path(path_).concat(L".auto-fg");
     if(data.starts_with("VEYRA_PRESET_LIBRARY 21")&&!path_.wstring().ends_with(L".output-controls"))path_=std::filesystem::path(path_).concat(L".output-controls");
@@ -379,7 +447,8 @@ bool PresetLibrary::save() {
     } // .auto-fg / .output-controls own subsequent edits.
     }
     auto destination=path_;
-    if(upgradeHud)destination+=L".hud";
+    if(upgradePro)destination+=L".pro";
+    else if(upgradeHud)destination+=L".hud";
     else if(upgradeVideoOutput)destination+=L".video-output";
     else if(upgradeHdr)destination+=L".hdr-highlight";
     else if(upgradeSrControls)destination+=L".sr-controls";
@@ -496,6 +565,20 @@ void PresetLibrary::apply(const PresetEntry& entry, EnhancementSettings& setting
     const auto keepBackend = settings.frameGenerationBackend;
     const auto keepQuality = settings.vfgQuality;
     applyRenderingPreset(entry,settings);
+    if (entry.pro) {
+        const auto& p = *entry.pro;
+        if (entry.contents & presetContentMask(PresetContent::Chain)) {
+            settings.nrReuse = NrReuseMode(p.nrReuse);
+            settings.nrHoldStrength = p.holdStrength;
+            settings.nrHoldTolerance = p.holdTolerance;
+        }
+        if (entry.contents & presetContentMask(PresetContent::VideoOutput)) {
+            settings.forceSdrPreview = p.forceSdr;
+            settings.doviFollow = p.doviFollow;
+            settings.doviFollowAverage = p.doviAverage;
+            settings.doviP7Compose = p.doviP7;
+        }
+    }
     const auto keepAudioSync = settings.audioSync;
     const auto keepAudioOffset = settings.audioOffsetMs;
     if (entry.contents & presetContentMask(PresetContent::Chain)) fromChain(entry.chain, settings);
@@ -574,6 +657,10 @@ bool PresetLibrary::matches(const PresetEntry& entry, const EffectChain& chain, 
         PresetFlowSettings::capture(projected) == PresetFlowSettings::capture(settings) &&
         PresetFgOptions::capture(projected) == PresetFgOptions::capture(settings) &&
         PresetHudProtection::capture(projected) == PresetHudProtection::capture(settings) &&
+        projected.nrReuse == settings.nrReuse && projected.nrHoldStrength == settings.nrHoldStrength &&
+        projected.nrHoldTolerance == settings.nrHoldTolerance && projected.forceSdrPreview == settings.forceSdrPreview &&
+        projected.doviFollow == settings.doviFollow && projected.doviFollowAverage == settings.doviFollowAverage &&
+        projected.doviP7Compose == settings.doviP7Compose &&
         projected.multiplier == settings.multiplier && projected.color == settings.color &&
         projected.additionalColors == settings.additionalColors && projected.additionalColorCount == settings.additionalColorCount &&
         projected.audioSync == settings.audioSync && projected.audioOffsetMs == settings.audioOffsetMs;
@@ -639,9 +726,12 @@ ChainValidation PresetLibrary::applyToChain(const PresetEntry& entry, EffectChai
         if (hasFg) {
             next.fgAutoMultiplier = entry.chain.fgAutoMultiplier;
             next.fgStrictAdmission = entry.chain.fgStrictAdmission;
+        } else if (entry.pro) {
+            next.fgAutoMultiplier = chain.fgAutoMultiplier;
+            next.fgStrictAdmission = chain.fgStrictAdmission;
         }
         auto* fg = next.firstOf(EffectType::FrameGeneration);
-        if (hasFg || !fg || fg->enabled) {
+        if (hasFg || entry.pro || !fg || fg->enabled) {
             if (!hasFg) next.fgMultiplier = chain.fgMultiplier;
             if (!fg && nextSettings.multiplier > 1) {
                 if (next.nodeCount == kMaxChainNodes) return {false, "合并后无法添加补帧节点"};
@@ -958,7 +1048,10 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
     const bool hudOptions = std::any_of(entries_.begin(), entries_.end(), [](const auto& e) {
         return e.contents & presetContentMask(PresetContent::HudProtection);
     });
-    const int version=std::max(minimumVersion, hudOptions?30:extendedOptions?29:hdrProtection?28:extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
+    const bool pro = std::any_of(entries_.begin(), entries_.end(), [](const auto& e) {
+        return e.pro || hasNrFlickerMode(e.chain) || (e.nodeConfiguration && hasNrFlickerMode(*e.nodeConfiguration));
+    });
+    const int version=std::max(minimumVersion, pro?31:hudOptions?30:extendedOptions?29:hdrProtection?28:extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
     o << "VEYRA_PRESET_LIBRARY " << version << '\n' << std::quoted(utf8(defaultName_)) << ' ' << entries_.size() << '\n';
     for (const auto& e : entries_) {
         o << std::quoted(utf8(e.name)) << ' ' << std::quoted(utf8(e.note)) << ' '
@@ -988,6 +1081,7 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
             if(version>=8){writeNrCorrection(o,n.nr.residual.correction,version>=9);o<<' ';}
             if(version>=13)o<<n.nr.model.performance<<' ';
             if(version>=28)o<<n.nr.model.hdrHighlightProtection<<' ';
+            if (version>=31 && n.type==EffectType::NrEnhance) o<<int(n.nr.antiFlicker)<<' ';
             if (version>=2 && n.type == EffectType::Color) {
                 writeColorSettings(o, n.color, utf8(n.color.lutNameString()));
                 o << ' ';
@@ -1050,6 +1144,10 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
                     o << ' ' << r.left << ' ' << r.top << ' ' << r.right << ' ' << r.bottom << ' ' << r.ellipse;
             }
         }
+        if (version >= 31) {
+            o << ' ' << e.pro.has_value();
+            if (e.pro) writeProOptions(o, *e.pro);
+        }
         o << '\n';
     }
     return o.str();
@@ -1066,7 +1164,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
     size_t count = 0;
     // v23 adds region modes and the standalone v24 adds cadence value 6.
     // v25 combines both layouts and adds RIFE as a provider.
-    const int allowedVersion=maxVersion>0?std::min(maxVersion,30):30;
+    const int allowedVersion=maxVersion>0?std::min(maxVersion,31):31;
     if (!(in >> magic >> version) || magic != "VEYRA_PRESET_LIBRARY" || version < 1 || version > allowedVersion) {
         error = L"预设库格式或版本不支持"; return false;
     }
@@ -1142,6 +1240,11 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
             if(version>=28){int protect=0;
                 if(!(in>>protect)||protect<0||protect>1){error=L"预设库 HDR 高光保护字段损坏";return false;}
                 node.nr.model.hdrHighlightProtection=protect!=0;}
+            if (version >= 31 && node.type == EffectType::NrEnhance) {
+                int mode;
+                if (!(in >> mode) || mode < 0 || mode > int(NrAntiFlicker::LowFrequency)) return false;
+                node.nr.antiFlicker = NrAntiFlicker(mode);
+            }
             if (version >= 2 && node.type == EffectType::Color) {
                 std::string lut;
                 if (!readColorSettings(in, node.color, lut, 19) ||
@@ -1260,6 +1363,10 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
                 e.hudProtection = h;
             }
         }
+        if (version >= 31) {
+            bool present;
+            if (!(in >> present) || (present && !readProOptions(in, e.pro.emplace()))) return false;
+        }
         out.push_back(std::move(e));
     }
     in >> std::ws;
@@ -1329,7 +1436,8 @@ std::string ChainSessionStore::encode(const ChainSession& session) {
     });
     const bool hdrProtection=std::any_of(session.configurations.begin(),session.configurations.end(),
         [](const auto& c){return hasHdrHighlightProtection(c);});
-    const int version = hdrProtection?23:extendedSr?22:denoise?21:(individualModes||session.originalHalfRate)?20:autoFg?17:outputControls?16:dlaa?15:anySr?14:videoAi?13:dual?12:srStage?11:beauty?10:effects?9:nrModel?8:dlss?7:tuning?6:vfg?5:rendering?4:editor ? (editor->globals ? 3 : 2) : 1;
+    const bool nrFlicker = std::ranges::any_of(session.configurations, [](const auto& c) { return hasNrFlickerMode(c); });
+    const int version = nrFlicker?24:hdrProtection?23:extendedSr?22:denoise?21:(individualModes||session.originalHalfRate)?20:autoFg?17:outputControls?16:dlaa?15:anySr?14:videoAi?13:dual?12:srStage?11:beauty?10:effects?9:nrModel?8:dlss?7:tuning?6:vfg?5:rendering?4:editor ? (editor->globals ? 3 : 2) : 1;
     out << "VEYRA_CHAIN_SESSION " << version << '\n' << int(session.active) << ' ' << session.initialized[0] << ' ' << session.initialized[1];
     if(version>=4)out<<' '<<bool(editor);
     if(version>=20)out<<' '<<session.originalHalfRate;
@@ -1385,14 +1493,14 @@ bool ChainSessionStore::decode(const std::string& data, ChainSession& session, b
     std::istringstream in(data); in.imbue(std::locale::classic());
     std::string magic, body; int version = 0, active = 0, list = 0, node = 0;
     if (!(in >> magic >> version >> active >> list >> node) || magic != "VEYRA_CHAIN_SESSION" ||
-        (version < 1 || version > 23) || active < 0 || active > 1 || list != 1 || node < 0 || node > 1) return false;
+        (version < 1 || version > 24) || active < 0 || active > 1 || list != 1 || node < 0 || node > 1) return false;
     int hasEditor=version>=2?1:0;
     if(version>=4&&(!(in>>hasEditor)||hasEditor<0||hasEditor>1))return false;
     ChainSession parsed; parsed.active = ChainMode(active); parsed.initialized = {true, node != 0};
     int original=version==19;
     if(version>=20&&(!(in>>original)||original<0||original>1))return false;
     parsed.originalHalfRate=original!=0;
-    const int presetVersion=version>=23?28:version>=22?27:version>=21?26:version>=20?25:version==18?23:version>=17?22:
+    const int presetVersion=version>=24?31:version>=23?28:version>=22?27:version>=21?26:version>=20?25:version==18?23:version>=17?22:
         version>=16?21:version>=15?20:version>=13?18:version>=10?15:version>=9?14:version>=8?13:11;
     for (auto& c : parsed.configurations) {
         int target, backend, flow, optical, half, policy;
@@ -1455,6 +1563,7 @@ bool ChainSessionStore::decode(const std::string& data, ChainSession& session, b
 }
 
 bool ChainSessionStore::load(ChainSession& session, bool* restored) {
+    const auto directFlicker=std::filesystem::path(path_).concat(L".nr-flicker");
     if (restored) *restored = false;
     const auto directHdrHighlight=std::filesystem::path(path_).concat(L".hdr-highlight");
     const auto directSrControls=std::filesystem::path(path_).concat(L".sr-controls");
@@ -1544,6 +1653,9 @@ bool ChainSessionStore::load(ChainSession& session, bool* restored) {
     const auto hdrHighlightPath=std::filesystem::path(path_).concat(L".hdr-highlight");
     if(std::filesystem::exists(directHdrHighlight,ec))path_=directHdrHighlight;
     else if(std::filesystem::exists(hdrHighlightPath,ec))path_=hdrHighlightPath;
+    const auto flickerPath=std::filesystem::path(path_).concat(L".nr-flicker");
+    if(std::filesystem::exists(directFlicker,ec))path_=directFlicker;
+    else if(std::filesystem::exists(flickerPath,ec))path_=flickerPath;
     const bool exists = std::filesystem::exists(path_, ec);
     if (!exists && !ec) return true;
     const auto size = std::filesystem::file_size(path_, ec);
@@ -1569,7 +1681,9 @@ bool ChainSessionStore::save(const ChainSession& session) {
     const auto data = encode(session);
     ChainSession checked;
     if (!decode(data, checked)) { error_ = L"模式会话编码校验失败，未保存"; return false; }
-    const bool hdrSidecar=path_.wstring().ends_with(L".hdr-highlight");
+    const bool nrSidecar=path_.wstring().ends_with(L".nr-flicker");
+    const bool upgradeNr=!nrSidecar&&data.starts_with("VEYRA_CHAIN_SESSION 24\n");
+    const bool hdrSidecar=nrSidecar||path_.wstring().ends_with(L".hdr-highlight");
     const bool upgradeHdr=!hdrSidecar&&data.starts_with("VEYRA_CHAIN_SESSION 23\n");
     const bool srControlsSidecar=hdrSidecar||path_.wstring().ends_with(L".sr-controls");
     const bool upgradeSrControls=!srControlsSidecar&&data.starts_with("VEYRA_CHAIN_SESSION 22\n");
@@ -1577,7 +1691,7 @@ bool ChainSessionStore::save(const ChainSession& session) {
     const bool upgradeDenoise=!srControlsSidecar&&!denoiseSidecar&&data.starts_with("VEYRA_CHAIN_SESSION 21\n");
     const bool separate=srControlsSidecar||denoiseSidecar||path_.wstring().ends_with(L".fg-options");
     const bool upgrade=!separate && data.starts_with("VEYRA_CHAIN_SESSION 20\n");
-    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!path_.wstring().ends_with(L".exclusion-modes")&&
+    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!upgradeNr&&!path_.wstring().ends_with(L".exclusion-modes")&&
        !path_.wstring().ends_with(L".half-rate-variants")){
     if(data.starts_with("VEYRA_CHAIN_SESSION 16")&&!path_.wstring().ends_with(L".output-controls"))path_=std::filesystem::path(path_).concat(L".output-controls");
     if(!path_.wstring().ends_with(L".output-controls")){
@@ -1628,7 +1742,8 @@ bool ChainSessionStore::save(const ChainSession& session) {
     }
 
     auto destination=path_;
-    if(upgradeHdr)destination+=L".hdr-highlight";
+    if(upgradeNr)destination+=L".nr-flicker";
+    else if(upgradeHdr)destination+=L".hdr-highlight";
     else if(upgradeSrControls)destination+=L".sr-controls";
     else if(upgradeDenoise)destination+=L".video-denoise";
     else if(upgrade)destination+=L".fg-options";

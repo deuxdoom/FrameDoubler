@@ -309,6 +309,15 @@ QString QmlPlayerBridge::currentPresetName() const {
     const auto current = settings();
     const auto match = [&](const engine::PresetEntry& entry) {
         if (entry.kind != impl_->chain.mode) return false;
+        if (entry.pro) {
+            auto options = captureProOptions(entry.contents);
+            // Track numbers only have meaning when the source offers the saved track.
+            const int track = entry.pro->audioTrack;
+            if (track < 0 || !std::ranges::any_of(impl_->snapshot.audioTracks,
+                    [track](const auto& t) { return t.streamIndex == track; }))
+                options.audioTrack = track;
+            if (options != *entry.pro) return false;
+        }
         if (entry.kind == engine::ChainMode::List)
             return engine::PresetLibrary::matches(entry, impl_->chain, current, impl_->presentation);
         if (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration)) {
@@ -325,7 +334,10 @@ QString QmlPlayerBridge::currentPresetName() const {
     const auto preferred = std::find_if(entries.begin(), entries.end(), [&](const auto& e) {
         return e.name == impl_->lastAppliedPresetName && e.kind == impl_->chain.mode;
     });
-    if (preferred != entries.end()) return match(*preferred) ? utf8Of(preferred->name) : QString{};
+    if (preferred != entries.end()) {
+        if (impl_->partialPresetBaseline && !match(*impl_->partialPresetBaseline)) return {};
+        return match(*preferred) ? utf8Of(preferred->name) : QString{};
+    }
     const auto exact=std::find_if(entries.rbegin(),entries.rend(),[&](const auto& e){
         const auto& chain=e.nodeConfiguration&&e.nodeConfiguration->editor?e.nodeConfiguration->editor->nodes:e.chain;
         return chain==impl_->chain&&match(e);
@@ -973,9 +985,16 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
         impl_->facade.setPending(previous); impl_->revalidate();
         emit notice(uiText(error), true); return false;
     }
+    if (mode == engine::ChainMode::List)
+        impl_->draftGlobals = engine::ChainGlobalSettings::capture(impl_->facade.pendingSettings());
+    if (entry.contents & engine::presetContentMask(engine::PresetContent::Chain))
+        impl_->srDefaultPending = false;
+    if ((entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration)) && candidate.fgAutoMultiplier)
+        impl_->fgAutoSession = 0;
     impl_->selectedNr = selectedNr;
     impl_->selectedColour = selectedColour;
     impl_->storePresetPreferences(entry, this->settings());
+    restoreProOptions(entry);
     if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
         storeHudProtectPreferences(this->settings());
     impl_->rememberAppliedPreset(entry.name);
@@ -984,6 +1003,7 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
         engine::syncNvidiaLowLatencyQueue(impl_->presentation, nvidiaLowLatencyAvailable());
         applyPresentation();
     }
+    resetPartialPresetBaseline();
     emit settingsChanged();
     emitChainChanged();
     return true;
@@ -1024,8 +1044,22 @@ bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask, bool n
     }
     engine::PresetEntry entry;
     entry.name = wideOf(name);
-    entry.kind = nodeMode ? engine::ChainMode::Node : engine::ChainMode::List;
-    entry.contents = uint32_t(contentsMask);
+    capturePreset(entry, uint32_t(contentsMask));
+    const bool ok = impl_->facade.savePreset(entry, false);
+    if (ok) {
+        impl_->rememberAppliedPreset(entry.name);
+        resetPartialPresetBaseline();
+        emit presetsChanged();
+        emit settingsChanged();
+    }
+    else emit notice(tr("保存预设失败: %1").arg(uiText(impl_->facade.error())), true);
+    return ok;
+}
+
+void QmlPlayerBridge::capturePreset(engine::PresetEntry& entry, uint32_t contents) const {
+    entry.kind = impl_->chain.mode;
+    const bool nodeMode = entry.kind == engine::ChainMode::Node;
+    entry.contents = contents;
     entry.chain = impl_->chain;
     entry.globals=engine::ChainGlobalSettings::capture(impl_->facade.pendingSettings());
     entry.color = impl_->facade.pendingSettings().color;
@@ -1052,15 +1086,18 @@ bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask, bool n
         entry.videoOutput = engine::PresetVideoOutput::capture(impl_->presentation);
     if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
         entry.hudProtection = engine::PresetHudProtection::capture(settings());
-    const auto savedName = entry.name;
-    const bool ok = impl_->facade.savePreset(entry, false);
-    if (ok) {
-        impl_->rememberAppliedPreset(savedName);
-        emit presetsChanged();
-        emit settingsChanged();
-    }
-    else emit notice(tr("保存预设失败: %1").arg(uiText(impl_->facade.error())), true);
-    return ok;
+    if (!nodeMode) entry.pro = captureProOptions(entry.contents);
+}
+
+void QmlPlayerBridge::resetPartialPresetBaseline() {
+    impl_->partialPresetBaseline.reset();
+    if (impl_->lastAppliedPresetName.empty() || impl_->chain.mode != engine::ChainMode::List) return;
+    const auto& entries = impl_->facade.presets().entries();
+    const auto it = std::ranges::find(entries, impl_->lastAppliedPresetName, &engine::PresetEntry::name);
+    if (it == entries.end() || (it->pro && it->contents == engine::kPresetAllContent)) return;
+    // Detect edits to omitted fields without writing guessed values into old or partial presets.
+    impl_->partialPresetBaseline = std::make_unique<engine::PresetEntry>();
+    capturePreset(*impl_->partialPresetBaseline, engine::kPresetAllContent);
 }
 
 bool QmlPlayerBridge::deletePreset(int index) {
@@ -1071,7 +1108,10 @@ bool QmlPlayerBridge::deletePreset(int index) {
     const bool applied = impl_->lastAppliedPresetName == entry.name;
     const bool ok = impl_->facade.presets().erase(size_t(index));
     if (ok) {
-        if (applied) impl_->rememberAppliedPreset({});
+        if (applied) {
+            impl_->rememberAppliedPreset({});
+            impl_->partialPresetBaseline.reset();
+        }
         if (selected) { impl_->exportPresetName.clear(); emit exportChanged(); }
         emit presetsChanged();
     }
@@ -1092,32 +1132,28 @@ bool QmlPlayerBridge::renamePreset(int index, const QString& name) {
 }
 
 QVariantList QmlPlayerBridge::presetSaveParts() const {
-    // What a preset would contain right now, part by part, so the save dialog can
-    // list it before the user names anything. `meaningful` marks the parts that are
-    // not at defaults, which is what makes "will be saved" honest.
     const auto s = settings();
     QVariantList out;
-    auto add = [&](const char* id, const QString& label, const QString& summary, bool meaningful) {
+    auto add = [&](const char* id, const QString& label, const QString& summary) {
         QVariantMap item;
         item["id"] = QString::fromUtf8(id);
         item["label"] = label;
         item["summary"] = summary;
-        item["meaningful"] = meaningful;
         out << item;
     };
     QStringList chainParts;
     for (uint32_t i = 0; i < impl_->chain.nodeCount; ++i)
         chainParts << uiText(engine::effectInfo(impl_->chain.nodes[i].type).label);
     add("chain", tr("效果链"),
-        chainParts.isEmpty() ? tr("空") : chainParts.join(QStringLiteral(" → ")),
-        impl_->chain.nodeCount > 0);
-    add("color", tr("色彩"), s.color.enabled ? tr("已启用") : tr("未启用"), s.color.enabled);
+        chainParts.isEmpty() ? tr("空") : chainParts.join(QStringLiteral(" → ")));
+    add("color", tr("色彩"), s.color.enabled ? tr("已启用") : tr("未启用"));
     add("fg", tr("补帧"),
-        s.multiplier > 1 ? QStringLiteral("%1X").arg(s.multiplier) : tr("关闭", "off"),
-        s.multiplier > 1);
+        (s.multiplier > 1 ? QStringLiteral("%1X").arg(s.multiplier) : tr("关闭", "off")) +
+        QStringLiteral(" · ") + tr("准星保持") + QStringLiteral(" ") +
+        (impl_->prefBool("fdCrosshairHold", false) ? tr("已启用") : tr("未启用")));
     add("audio", tr("声音"),
-        s.audioOffsetMs != 0 ? tr("偏移 %1 ms").arg(s.audioOffsetMs) : tr("默认"),
-        s.audioOffsetMs != 0);
+        (muted() ? tr("静音") : QStringLiteral("%1%").arg(qRound(volume() * 100))) +
+        QStringLiteral(" · ") + tr("偏移 %1 ms").arg(s.audioOffsetMs));
     const QStringList flowNames{QStringLiteral("NVIDIA NVOF"), QString(), QStringLiteral("GPU DIS")};
     const QStringList qualityNames{tr("性能"), tr("平衡"), tr("质量")};
     const auto content=engine::currentContentRate(s.content);
@@ -1126,15 +1162,14 @@ QVariantList QmlPlayerBridge::presetSaveParts() const {
         engine::isCaptureHalfRate(content)?QStringLiteral("60→30"):tr("自动去除");
     QString flowSummary = flowNames.value(int(s.opticalFlowBackend)) + QStringLiteral(" · ") +
         qualityNames.value(int(s.flow)) + QStringLiteral(" · ") + cadenceName;
-    add("flow", tr("光流与去除重复帧"), flowSummary,
-        engine::PresetFlowSettings::capture(s) != engine::PresetFlowSettings{});
+    add("flow", tr("光流与去除重复帧"), flowSummary);
     add("video", tr("화면 출력"), tr("英伟达低延迟") + QStringLiteral(" · ") + tr("显示同步") +
-        QStringLiteral(" · ") + tr("输出上限"), true);
+        QStringLiteral(" · ") + tr("输出上限"));
     const bool hudEnabled = s.hudProtect != engine::HudProtectMode::Off;
     const auto hudSummary = !hudEnabled ? tr("关闭", "off") :
         s.hudProtect == engine::HudProtectMode::Center ? tr("自动 · 画面中心") :
         tr("手动指定区域") + QStringLiteral(" · %1 / 4").arg(fdHudProtectRegions().size());
-    add("hud", tr("HUD 保护"), hudSummary, hudEnabled);
+    add("hud", tr("HUD 保护"), hudSummary);
     return out;
 }
 

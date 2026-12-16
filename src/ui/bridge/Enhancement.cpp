@@ -1327,6 +1327,7 @@ void QmlPlayerBridge::setVolume(double value) {
     const double volume = std::clamp(value, 0.0, double(sink::kMaxAudioGain));
     impl_->engine.setVolume(float(volume), impl_->snapshot.muted);
     impl_->snapshot.volume=float(volume);
+    emit currentPresetNameChanged();
     emit snapshotChanged();
     // Kept for the next launch (user 2026-11-08). A slider drag calls this for
     // every move, so the file is written 0.5 s after the last change and on exit.
@@ -1340,6 +1341,7 @@ void QmlPlayerBridge::setMuted(bool value) {
     if(value==impl_->snapshot.muted)return;
     impl_->engine.setVolume(impl_->snapshot.volume, value);
     impl_->snapshot.muted=value;
+    emit currentPresetNameChanged();
     impl_->prefs[QStringLiteral("audioMuted")]=value;
     if(impl_->volumeSaveTimer)impl_->volumeSaveTimer->start();
     emit snapshotChanged();

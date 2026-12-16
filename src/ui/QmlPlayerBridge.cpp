@@ -427,6 +427,12 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     refreshSeason();
     QTimer::singleShot(0, this, [this] { gameSubAssets(); });
     impl_->lastAppliedPresetName=wideOf(impl_->prefString("lastAppliedPresetName"));
+    if (!impl_->lastAppliedPresetName.empty()) {
+        impl_->compareMode = std::clamp(impl_->prefInt("presetCompareMode", 0), 0, 2);
+        impl_->compareBase = impl_->prefBool("presetCompareBase", false);
+        impl_->compareSplit = std::clamp(impl_->prefs.value("presetCompareSplit", 0.5).toDouble(), 0.0, 1.0);
+        impl_->engine.comparison(impl_->compareMode, impl_->compareBase, float(impl_->compareSplit));
+    }
     impl_->engine.setCaptureAudioMonitoring(impl_->prefBool("captureAudioMonitor",true));
     impl_->engine.setCaptureSubtitles(impl_->prefBool("captureSubtitles",true));
     // Keep main's established key; also read the PR's key for users of its build.
@@ -452,6 +458,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     connect(this,&QmlPlayerBridge::settingsChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
     connect(this,&QmlPlayerBridge::chainChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
     connect(this,&QmlPlayerBridge::presetsChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
+    connect(this,&QmlPlayerBridge::preferencesChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
+    connect(this,&QmlPlayerBridge::compareChanged,this,&QmlPlayerBridge::currentPresetNameChanged);
     connect(this,&QmlPlayerBridge::currentPresetNameChanged,this,[this] {
         impl_->engine.setReplayGameTag(captureGameTag().toStdWString());
     });
@@ -493,7 +501,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     if (qApp) qApp->installNativeEventFilter(&impl_->displayEventFilter);
     // Before anything opens: the renderer reads the output choice at start().
     applyPreference(QStringLiteral("language"));
-    applyPreference(QStringLiteral("fdHudStill"));  // FrameDoubler (from PushFPS)
     applyPreference(QStringLiteral("fdCrosshairHold"));
     applyPreference(QStringLiteral("fdAmbientFill"));
     applyPreference(QStringLiteral("soundPreset"));
@@ -607,6 +614,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 defaultFlowApplied = entry.flow.has_value() &&
                     (entry.contents & engine::presetContentMask(engine::PresetContent::Flow));
                 impl_->storePresetPreferences(entry, settings);
+                restoreProOptions(entry);
                 if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
                     storeHudProtectPreferences(settings);
                 if (entry.contents & engine::presetContentMask(engine::PresetContent::VideoOutput))
@@ -677,6 +685,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const bool on = p.value(QStringLiteral("hudLock")).toBool();
             if (s.hudLock != on) { s.hudLock = on; changed = true; }
         }
+        const bool average = impl_->prefBool("doviFollowAverage", false);
+        if (s.doviFollowAverage != average) { s.doviFollowAverage = average; changed = true; }
         if(restoreHudProtectPreferences(s))changed=true;
         if (!defaultFlowApplied && p.contains(QStringLiteral("contentRate"))) {
             const int rate = p.value(QStringLiteral("contentRate")).toInt();
@@ -778,7 +788,9 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         const auto wasTransport = impl_->snapshot.transport;
         const uint64_t wasSession = impl_->snapshot.sessionId;
         const auto oldSourceAspect=sourceAspect();
+        const int previousTrack = selectedAudioTrack();
         if(impl_->poll()){emit settingsChanged();emitChainChanged();}
+        if (previousTrack != selectedAudioTrack()) emit currentPresetNameChanged();
         if(!impl_->fgNotice.isEmpty())emit warningNotice(std::exchange(impl_->fgNotice,QString()));
         if (wasCapture != isCapture() || wasSession != impl_->snapshot.sessionId)
             impl_->engine.setReplayGameTag(captureGameTag().toStdWString());
@@ -1134,8 +1146,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             : tr("上次采集时显卡设备丢失");
         emit notice(head + QStringLiteral("；") + advice, true);
     });
-    // Unsupported saved FG choices were repaired together with both modes
-    // above, using actual provider availability rather than a brand alone.
+    resetPartialPresetBaseline();
 }
 
 QmlPlayerBridge::~QmlPlayerBridge() {
@@ -1155,6 +1166,11 @@ QmlPlayerBridge::~QmlPlayerBridge() {
     if (qApp) qApp->removeNativeEventFilter(&impl_->displayEventFilter);
     // rememberPosition(true) writes every preference, a pending volume included.
     if (impl_->volumeSaveTimer) impl_->volumeSaveTimer->stop();
+    if (!impl_->lastAppliedPresetName.empty()) {
+        impl_->prefs["presetCompareMode"] = impl_->compareMode;
+        impl_->prefs["presetCompareBase"] = impl_->compareBase;
+        impl_->prefs["presetCompareSplit"] = impl_->compareSplit;
+    }
     rememberPosition(true);
     if (impl_->sessionSaveTimer) impl_->sessionSaveTimer->stop();
     if (!impl_->persistSession())

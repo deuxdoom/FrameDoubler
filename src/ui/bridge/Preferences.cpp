@@ -36,6 +36,10 @@ void updateHanFontFallback(const QString& language) {
     }
 }
 
+constexpr const char* shapeKeys[] = {"fdShapeShadows", "fdShapeMidtones", "fdShapeHighlights",
+                                     "fdShapeHue", "fdShapeMaxBrighten", "fdShapeMaxDarken"};
+constexpr const char* cropKeys[] = {"captureCropLeft", "captureCropTop", "captureCropRight", "captureCropBottom"};
+
 std::array<float,5> eqValues(const QString& text) {
     std::array<float,5> values{};
     const auto fields = text.split(u',');
@@ -43,6 +47,141 @@ std::array<float,5> eqValues(const QString& text) {
     for (qsizetype i=0;i<fields.size();++i) values[size_t(i)]=fields[i].toFloat();
     return values;
 }
+}
+
+engine::PresetProOptions QmlPlayerBridge::captureProOptions(uint32_t contents) const {
+    using engine::PresetContent;
+    const auto& i = *impl_;
+    const auto& s = i.facade.pendingSettings();
+    engine::PresetProOptions p;
+    if (contents & presetContentMask(PresetContent::Flow)) p.dedupMode = lastDedupMode();
+    if (contents & presetContentMask(PresetContent::FrameGeneration)) {
+        p.hudStill = i.prefBool("fdHudStill", false);
+        p.crosshairHold = i.prefBool("fdCrosshairHold", false);
+    }
+    if (contents & presetContentMask(PresetContent::Chain)) {
+        const auto web = [&](const char* key) {
+            return i.prefs.contains(key) ? i.prefString(key) == u"web" : i.prefBool("nrWebEditor", false);
+        };
+        p.residualWeb = web("nrResidualView");
+        p.correctionWeb = web("nrCorrectionView");
+        p.exclusionOverlay = exclusionOverlayVisible();
+        for (size_t n = 0; n < p.shape.size(); ++n) p.shape[n] = i.prefInt(shapeKeys[n], p.shape[n]);
+        p.nrReuse = int(s.nrReuse);
+        p.holdStrength = s.nrHoldStrength;
+        p.holdTolerance = s.nrHoldTolerance;
+    }
+    if (contents & presetContentMask(PresetContent::Audio)) {
+        p.volume = i.snapshot.volume;
+        p.muted = i.snapshot.muted;
+        p.monitor = i.prefBool("captureAudioMonitor", true);
+        p.recordMic = recordingMicrophone();
+        p.micMuted = i.prefBool("micMuted", false);
+        p.micGainDb = i.prefInt("micGainDb", 0);
+        p.soundPreset = i.prefInt("soundPreset", 0);
+        p.eq = eqValues(i.prefString("soundEq"));
+        p.audioTrack = selectedAudioTrack();
+    }
+    if (contents & presetContentMask(PresetContent::VideoOutput)) {
+        p.aspect = i.aspectMode;
+        p.compareMode = i.compareMode;
+        p.compareBase = i.compareBase;
+        p.compareSplit = float(i.compareSplit);
+        p.holdCompare = i.prefBool("holdCompare", true);
+        p.forceSdr = s.forceSdrPreview;
+        p.ambientFill = i.prefBool("fdAmbientFill", false);
+        p.crop = i.prefBool("captureCrop", false);
+        for (size_t n = 0; n < p.cropEdges.size(); ++n) p.cropEdges[n] = i.prefInt(cropKeys[n], 0);
+        p.hdrAxesMode = hdrPresetMode() == u"axes";
+        p.hdrFromAxes = hdrAppliedFrom() == u"axes";
+        const auto axes = hdrAxes();
+        p.hdrContent = axes.value("content").toString().toStdString();
+        p.hdrEnvironment = axes.value("environment").toString().toStdString();
+        p.hdrTitleMemory = hdrTitleMemory();
+        p.hdrAutoRecommend = hdrAutoRecommend();
+        p.doviFollow = s.doviFollow;
+        p.doviAverage = s.doviFollowAverage;
+        p.doviP7 = s.doviP7Compose;
+    }
+    return p;
+}
+
+void QmlPlayerBridge::restoreProOptions(const engine::PresetEntry& entry) {
+    if (!entry.pro) return;
+    using engine::PresetContent;
+    const auto& p = *entry.pro;
+    auto& i = *impl_;
+    auto& prefs = i.prefs;
+    if (entry.contents & presetContentMask(PresetContent::Flow)) prefs["lastDedupMode"] = p.dedupMode;
+    if (entry.contents & presetContentMask(PresetContent::FrameGeneration)) {
+        prefs["fdHudStill"] = p.hudStill;
+        prefs["fdCrosshairHold"] = p.crosshairHold;
+        applyPreference(QStringLiteral("fdCrosshairHold"));
+    }
+    if (entry.contents & presetContentMask(PresetContent::Chain)) {
+        prefs["nrResidualView"] = p.residualWeb ? "web" : "list";
+        prefs["nrCorrectionView"] = p.correctionWeb ? "web" : "list";
+        prefs["exclusionOverlay"] = p.exclusionOverlay;
+        i.maskOverlayGeometry.clear();
+        updateMaskOverlay();
+        for (size_t n = 0; n < p.shape.size(); ++n) prefs[shapeKeys[n]] = p.shape[n];
+        prefs["nrReuse"] = p.nrReuse;
+        prefs["nrHoldStrength"] = p.holdStrength;
+        prefs["nrHoldTolerance"] = p.holdTolerance;
+        applyPreference(QStringLiteral("fdShapeShadows"));
+    }
+    if (entry.contents & presetContentMask(PresetContent::Audio)) {
+        const bool micChanged = recordingMicrophone() != p.recordMic;
+        const bool monitorChanged = i.prefBool("captureAudioMonitor", true) != p.monitor;
+        prefs["volume"] = p.volume;
+        prefs["audioMuted"] = p.muted;
+        prefs["captureAudioMonitor"] = p.monitor;
+        prefs["recordMic"] = p.recordMic;
+        prefs["micMuted"] = p.micMuted;
+        prefs["micGainDb"] = p.micGainDb;
+        prefs["soundPreset"] = p.soundPreset;
+        QStringList gains;
+        for (float gain : p.eq) gains << QString::number(gain, 'g', std::numeric_limits<float>::max_digits10);
+        prefs["soundEq"] = gains.join(u',');
+        i.engine.setVolume(p.volume, p.muted);
+        i.snapshot.volume = p.volume;
+        i.snapshot.muted = p.muted;
+        applyPreference(QStringLiteral("soundPreset"));
+        applyPreference(QStringLiteral("micGainDb"));
+        if (micChanged) applyPreference(QStringLiteral("recordMic"));
+        if (monitorChanged) applyPreference(QStringLiteral("captureAudioMonitor"));
+        if (p.audioTrack >= 0 && p.audioTrack != selectedAudioTrack() &&
+            std::ranges::any_of(i.snapshot.audioTracks, [&](const auto& t) { return t.streamIndex == p.audioTrack; }))
+            setSelectedAudioTrack(p.audioTrack);
+        emit snapshotChanged();
+    }
+    if (entry.contents & presetContentMask(PresetContent::VideoOutput)) {
+        const bool aspectChanged = i.aspectMode != p.aspect;
+        i.aspectMode = p.aspect;
+        i.compareMode = p.compareMode;
+        i.compareBase = p.compareBase;
+        i.compareSplit = p.compareSplit;
+        prefs["aspect"] = p.aspect;
+        prefs["holdCompare"] = p.holdCompare;
+        prefs["captureForceSdr"] = p.forceSdr;
+        prefs["fdAmbientFill"] = p.ambientFill;
+        prefs["captureCrop"] = p.crop;
+        for (size_t n = 0; n < p.cropEdges.size(); ++n) prefs[cropKeys[n]] = p.cropEdges[n];
+        prefs["hdrPresetMode"] = p.hdrAxesMode ? "axes" : "legacy";
+        prefs["hdrAppliedFrom"] = p.hdrFromAxes ? "axes" : "legacy";
+        prefs["hdrAxesContent"] = QString::fromStdString(p.hdrContent);
+        prefs["hdrAxesEnvironment"] = QString::fromStdString(p.hdrEnvironment);
+        prefs["hdrTitleMemory"] = p.hdrTitleMemory;
+        prefs["hdrAutoRecommend"] = p.hdrAutoRecommend;
+        prefs["doviFollow"] = p.doviFollow;
+        prefs["doviFollowAverage"] = p.doviAverage;
+        prefs["doviP7Compose"] = p.doviP7;
+        applyPreference(QStringLiteral("fdAmbientFill"));
+        applyAspect(aspectChanged);
+        if (!i.holdKeyDown) i.engine.comparison(p.compareMode, p.compareBase, p.compareSplit);
+        emit compareChanged();
+    }
+    emit preferencesChanged();
 }
 
 double QmlPlayerBridge::soundResponseDb(int preset, const QVariantList& eq, double hz) const {
@@ -747,19 +886,12 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
         applyAspect(false);
         return;
     }
-    if (key == QLatin1String("fdCrosshairHold")) {
-        const bool on = impl_->prefBool("fdCrosshairHold", false);
-        const bool changed = pipeline::overlay::wanted() != on;
-        pipeline::overlay::setWanted(on);
-        if (changed && impl_->snapshot.running && settings().multiplier > 1) impl_->engine.refreshGraph();
-        return;
-    }
-    if (key == QLatin1String("fdHudStill")) {
-        // FrameDoubler (from PushFPS): off unless switched on. Read when the graph is described; while frame
-        // generation plays, the engine is asked to describe the graph again.
-        const bool on = impl_->prefBool("fdHudStill", false);
-        const bool changed = pipeline::hudstill::wanted() != on;
-        pipeline::hudstill::setWanted(on);
+    if (key == u"fdCrosshairHold" || key == u"fdHudStill") {
+        const bool hold = impl_->prefBool("fdCrosshairHold", false);
+        const bool still = impl_->prefBool("fdHudStill", false);
+        const bool changed = pipeline::overlay::wanted() != hold || pipeline::hudstill::wanted() != still;
+        pipeline::overlay::setWanted(hold);
+        pipeline::hudstill::setWanted(still);
         if (changed && impl_->snapshot.running && settings().multiplier > 1) impl_->engine.refreshGraph();
         return;
     }

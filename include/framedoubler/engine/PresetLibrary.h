@@ -109,6 +109,30 @@ struct PresetHudProtection {
     bool operator==(const PresetHudProtection&) const = default;
 };
 
+// Additional controls outside the effect nodes. Older entries leave these untouched.
+struct PresetProOptions {
+    bool hudStill = false, crosshairHold = false;
+    int dedupMode = int(ContentRate::Auto);
+    bool residualWeb = false, correctionWeb = false, exclusionOverlay = false;
+    std::array<int, 6> shape{100, 100, 100, 100, 0, 0};
+    int nrReuse = 0;
+    float holdStrength = 0, holdTolerance = 0.02f;
+
+    float volume = 1;
+    bool muted = false, monitor = true, recordMic = false, micMuted = false;
+    int micGainDb = 0, soundPreset = 0, audioTrack = -1;
+    std::array<float, 5> eq{};
+
+    int aspect = 0, compareMode = 0;
+    float compareSplit = 0.5f;
+    bool compareBase = false, holdCompare = true, forceSdr = false, ambientFill = false, crop = false;
+    std::array<int, 4> cropEdges{};
+    bool hdrAxesMode = false, hdrFromAxes = false, hdrTitleMemory = true, hdrAutoRecommend = false;
+    std::string hdrContent, hdrEnvironment;
+    bool doviFollow = false, doviAverage = false, doviP7 = false;
+    bool operator==(const PresetProOptions&) const = default;
+};
+
 struct PresetEntry {
     std::wstring name;
     std::wstring note;
@@ -132,6 +156,7 @@ struct PresetEntry {
     std::optional<PresetFgOptions> fgOptions;
     std::optional<PresetVideoOutput> videoOutput;
     std::optional<PresetHudProtection> hudProtection;
+    std::optional<PresetProOptions> pro;
     bool operator==(const PresetEntry&) const = default;
 };
 

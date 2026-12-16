@@ -970,12 +970,6 @@ Window {
     }
     // Show the toggle state even when the effect controls are hidden.
     function shortcutToast(name, on) { toast.show(name + " · " + (on ? qsTr("已开启") : qsTr("已关闭")), false) }
-    // The last removal mode in use, so F5 brings back the same one (DedupModeRow's lastMode).
-    property int lastDedupMode: 1
-    Connections {
-        target: framedoubler
-        function onSettingsChanged() { if (framedoubler.contentRate !== 0) root.lastDedupMode = framedoubler.contentRate }
-    }
     function toggleFrameGeneration() {
         const on = !framedoubler.fgEnabled
         if (on && !Support.available(framedoubler, "frame-generation")) {
@@ -987,7 +981,7 @@ Window {
         root.shortcutToast(qsTr("프레임 생성"), framedoubler.fgEnabled)
     }
     function toggleDeduplication() {
-        framedoubler.contentRate = framedoubler.contentRate !== 0 ? 0 : root.lastDedupMode
+        framedoubler.contentRate = framedoubler.contentRate !== 0 ? 0 : framedoubler.lastDedupMode
         framedoubler.logUi("ui-shortcuts", "dedup contentRate=" + framedoubler.contentRate)
         root.shortcutToast(qsTr("去除重复帧"), framedoubler.contentRate !== 0)
     }
@@ -1398,7 +1392,6 @@ Window {
         close.accepted = framedoubler.requestWindowClose()
     }
     Component.onCompleted: {
-        if (framedoubler.contentRate !== 0) root.lastDedupMode = framedoubler.contentRate
         // Acknowledge the helper restart before checking for another update.
         framedoubler.updates.app.confirmStarted()
         if (framedoubler.updates.app.updateResult === "rolled-back")
