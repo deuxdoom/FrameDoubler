@@ -241,6 +241,39 @@ std::vector<std::wstring> candidateEndpoints(const DolbyCard& card) {
     return ids;
 }
 
+size_t pcmEndpointIndex(const DolbyCard& card, std::wstring_view audioPath) {
+    const auto guid = endpointGuid(audioPath);
+    if (!guid.empty()) {
+        for (size_t i = 0; i < card.endpoints.size(); ++i)
+            if (card.endpoints[i].guid == guid) return i;
+    }
+    for (size_t i = 0; i < card.endpoints.size(); ++i) {
+        const auto& input = card.endpoints[i];
+        if (input.enabled && !isIecEndpointName(input.name)) return i;
+    }
+    return 0;
+}
+
+bool CardInputRoute::update(int chipFormat, bool decoding) {
+    if (chipFormat <= 0 || chipFormat == 0xff) return false;
+    const bool nonPcm = chipFormat == kChipFormatNonPcm;
+    if (nonPcm == nonPcm_) return false;
+    nonPcm_ = nonPcm;
+    tried_ = 1;
+    // Keep a proven carrier even if the endpoint names were changed.
+    if (nonPcm && decoding) return false;
+    const auto previous = current_;
+    current_ = nonPcm ? 0 : pcm_;
+    return previous != current_;
+}
+
+bool CardInputRoute::next(size_t count) {
+    if (tried_ >= count) return false;
+    current_ = (current_ + 1) % count;
+    ++tried_;
+    return true;
+}
+
 bool ownsAudioInput(const DolbyCard& card, std::wstring_view audioPath) {
     const auto guid = endpointGuid(audioPath);
     return !guid.empty() && std::any_of(card.endpoints.begin(), card.endpoints.end(), [&](const auto& e) { return e.guid == guid; });
@@ -357,6 +390,9 @@ struct NonPcmArm::Impl {
                 log::info("capture-audio-dolby", std::format("HDMI audio format={} ({})", low, low == kChipFormatNonPcm ? "Dolby/non-PCM" : "PCM"));
                 reported = low;
             }
+            // Opening a different endpoint can clear passthrough. Switch before arming.
+            if (low == kChipFormatNonPcm)
+                update([&](auto& s) { s.chipFormat = low; });
             bool armed = false;
             unsigned flag = 0;
             if (low == kChipFormatNonPcm && sdk({.op = Op::GetNonPcm, .flag = &flag}, rc) && rc == 0) {

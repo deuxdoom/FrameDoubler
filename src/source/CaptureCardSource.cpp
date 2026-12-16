@@ -1949,7 +1949,7 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     if(p.info.color.isHdrPath())log::info("capture-color",std::format("HDR input transfer={} matrix={} assumed={} primaries={} assumed={}",int(p.info.color.transfer),int(p.info.color.matrix),p.info.color.matrixAssumed,int(p.info.color.primaries),p.info.color.primariesAssumed));
     p.nominalDuration100ns=p.layout.duration;
     log::info("capture-color",std::format("format={} stride={} rowBytes={} bytes={} bottomUp={} matrix={} assumed={} range={} assumed={} workingTransfer={} assumed={} (explicit transfer contract)",int(p.layout.format),p.layout.stride,p.layout.rowBytes,p.layout.sampleBytes,p.layout.bottomUp,int(p.info.color.matrix),p.info.color.matrixAssumed,int(p.info.color.range),p.info.color.rangeAssumed,int(p.info.color.transfer),p.info.color.transferAssumed));
-    // AVerMedia multichannel cards: the card's carrier input replaces its own PCM input.
+    // Follow the HDMI format on multichannel cards with separate PCM and IEC inputs.
     std::optional<avermedia::DolbyCard> dolby;const avermedia::RtkApi* rtk=nullptr;
     if(audio!=kCaptureAudioDisabled&&!selection.audioChannels&&p.audioIngressMode!=1&&!GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_NO_CARRIER_INPUT",nullptr,0)){
         dolby=avermedia::findDolbyCard(selection.videoPath);
@@ -1967,13 +1967,13 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         if(!p.dolbyArm->start(*dolby))p.dolbyArm.reset();
         auto* arm=p.dolbyArm.get();
         p.wasapi=std::make_unique<WasapiAudioInput>();
+        const auto pcmIndex=avermedia::pcmEndpointIndex(*dolby,selection.audioPath);
         p.wasapi->configureBitstream(avermedia::candidateEndpoints(*dolby),[arm]{
-            if(!arm)return false;
-            const auto s=arm->status();return s.armed&&s.chipFormat==avermedia::kChipFormatNonPcm;
-        });
+            return arm?arm->status():avermedia::NonPcmArmStatus{};
+        },pcmIndex,p.audioIngressMode==2);
         std::string inputs;
         for(const auto& e:dolby->endpoints)inputs+=std::format("{}\"{}\"{}",inputs.empty()?"":", ",narrowForLog(e.name),e.enabled?"":" (disabled)");
-        log::info("capture-audio-dolby",std::format("binding=wasapi-carrier inputs=[{}] serial={} armMonitor={}",inputs,narrowForLog(dolby->serial),p.dolbyArm?1:0));
+        log::info("capture-audio-dolby",std::format("binding=wasapi-carrier inputs=[{}] serial={} armMonitor={} pcmInput={}",inputs,narrowForLog(dolby->serial),p.dolbyArm?1:0,pcmIndex+1));
     }else if(captureAudioIsWasapi(audio)){
         p.wasapi=std::make_unique<WasapiAudioInput>();
         if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点ID无效；视频继续运行";}

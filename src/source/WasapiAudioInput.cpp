@@ -61,9 +61,9 @@ struct WasapiAudioInput::Impl {
     float gain=1;unsigned mode=0;int offset=0;double videoPts=0;int64_t videoHost=0;bool haveVideo=false;
     std::optional<int64_t> videoArrival;
     WasapiInputMetrics metrics;bool injectedLoss=false,virtualSpeaker=false,bitstream=false;
-    // Bitstream: the card inputs to try, in order, until one carries the IEC stream.
-    std::vector<std::wstring> candidates;std::vector<bool> exclusiveRefused;size_t current=0,tried=1;
-    std::function<bool()> carrierExpected;bool carrierFound=false,disabledSeen=false;std::wstring notice;
+    std::vector<std::wstring> candidates;std::vector<bool> exclusiveRefused;
+    avermedia::CardInputRoute route;std::function<avermedia::NonPcmArmStatus()> monitor;
+    bool disabledSeen=false;std::wstring notice;
     static constexpr HRESULT kNextEndpoint=HRESULT_FROM_WIN32(ERROR_RETRY);
     void setNotice(const wchar_t* text){std::lock_guard lock(mutex);notice=text?text:L"";}
     HRESULT activate(IMMDevice* device,ComPtr<IAudioClient>& client){
@@ -85,12 +85,14 @@ struct WasapiAudioInput::Impl {
         return hr;
     }
     HRESULT nextEndpoint(const char* reason){
-        if(tried>=candidates.size())return S_OK;
-        log::warn("wasapi-input",std::format("{}; trying the next card input ({}/{})",reason,tried+1,candidates.size()));
-        current=(current+1)%candidates.size();++tried;return kNextEndpoint;
+        if(!route.next(candidates.size()))return S_OK;
+        log::warn("wasapi-input",std::format("{}; trying card input {}/{}",reason,route.current()+1,candidates.size()));
+        return kNextEndpoint;
     }
     HRESULT stream(){
         const bool carrierMode=bitstream&&!virtualSpeaker;
+        if(carrierMode&&monitor)route.update(monitor().chipFormat,false);
+        const size_t current=route.current();
         const std::wstring target=carrierMode?candidates[current]:id;
         ComPtr<IMMDeviceEnumerator> enumerator;ComPtr<IMMDevice> device;ComPtr<IMMEndpoint> endpoint;
         ComPtr<IAudioClient> client;ComPtr<IAudioCaptureClient> capture;Handle ready;
@@ -180,10 +182,20 @@ struct WasapiAudioInput::Impl {
         log::info("wasapi-input",std::format("capture started shared={} loopback={} bitstream={} input={}/{} rate={} channels={} bits={} validBits={} capacity={} timestamp=QPC-host-axis",int(!exclusive),int(virtualSpeaker),int(carrier),carrierMode?current+1:1,carrierMode?candidates.size():1,raw->nSamplesPerSec,raw->nChannels,raw->wBitsPerSample,format.validBits,capacity));
         HANDLE events[]={stopEvent.value,ready.value};uint64_t packets=0,estimated=0,gaps=0;double lastPacket=hostMs();
         const bool injectLoss=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_WASAPI_INPUT_LOSS",nullptr,0)>0;
+        bool carrierFound=false;
         while(!stopping){
             const DWORD wait=WaitForMultipleObjects(2,events,FALSE,1000);
             if(wait==WAIT_OBJECT_0)break;
             if(wait==WAIT_FAILED)return HRESULT_FROM_WIN32(GetLastError());
+            bool expected=false;
+            if(carrierMode&&monitor){
+                const auto signal=monitor();
+                if(route.update(signal.chipFormat,router&&router->decoding())){
+                    log::info("wasapi-input",std::format("HDMI format={} switching card input {} -> {}/{}",signal.chipFormat,current+1,route.current()+1,candidates.size()));
+                    return kNextEndpoint;
+                }
+                expected=signal.armed&&signal.chipFormat==avermedia::kChipFormatNonPcm;
+            }
             // Also inspect on timeout: some drivers lose notifications.
             UINT next=0;hr=capture->GetNextPacketSize(&next);if(!checked(hr,"GetNextPacketSize"))return hr;
             if(!virtualSpeaker&&!next&&hostMs()-lastPacket>3000){checked(HRESULT_FROM_WIN32(ERROR_TIMEOUT),"no input packets for 3s");return HRESULT_FROM_WIN32(ERROR_TIMEOUT);}
@@ -222,8 +234,8 @@ struct WasapiAudioInput::Impl {
                 if(router){
                     // The card sends Dolby: confirm that this input carries it, or try the next one.
                     const auto& carried=router->state();
-                    const bool expected=carrierExpected&&carrierExpected();
-                    if(carried.bursts&&!carrierFound){carrierFound=true;log::info("wasapi-input",std::format("carrier confirmed on card input {}/{}",current+1,candidates.size()));}
+                    if(router->decoding()&&!carrierFound)log::info("wasapi-input",std::format("carrier confirmed on card input {}/{}",current+1,candidates.size()));
+                    carrierFound=router->decoding();
                     const wchar_t* text=nullptr;
                     if(expected&&!carrierFound){
                         if(!expectedSince)expectedSince=hostMs();
@@ -253,15 +265,15 @@ struct WasapiAudioInput::Impl {
     void run(){
         ComScope apartment;
         if(!checked(apartment.hr,"capture thread COM")){std::lock_guard lock(mutex);error=L"WASAPI 输入线程初始化失败";return;}
-        for(uint64_t attempt=0;!stopping;++attempt){
+        for(uint64_t attempt=0;!stopping;){
             if(attempt){std::lock_guard lock(mutex);++metrics.retries;}
             const HRESULT hr=stream();
             {std::lock_guard lock(mutex);if(session)session->stop();session.reset();
                 if(FAILED(hr)&&hr!=kNextEndpoint)error=std::format(L"WASAPI 输入失败 0x{:08X}；等待原设备重新连接，视频继续",uint32_t(hr));}
             if(SUCCEEDED(hr)||stopping)break;
-            if(hr==kNextEndpoint){attempt=0;continue;}
-            const DWORD backoff=DWORD(std::min<uint64_t>(attempt+1,5)*1000);
-            log::warn("wasapi-input",std::format("input attempt={} failed hr=0x{:08X} retryInMs={} defaultFallback=0",attempt+1,uint32_t(hr),backoff));
+            if(hr==kNextEndpoint){attempt=0;setNotice(nullptr);continue;}
+            const DWORD backoff=DWORD(std::min<uint64_t>(++attempt,5)*1000);
+            log::warn("wasapi-input",std::format("input attempt={} failed hr=0x{:08X} retryInMs={} defaultFallback=0",attempt,uint32_t(hr),backoff));
             if(WaitForSingleObject(stopEvent.value,backoff)==WAIT_OBJECT_0)break;
         }
     }
@@ -272,10 +284,12 @@ bool WasapiAudioInput::configure(std::wstring id,bool virtualSpeaker){
     if(p_->worker.joinable()||id.empty())return false;
     p_->id=std::move(id);p_->virtualSpeaker=virtualSpeaker;p_->bitstream=false;return true;
 }
-bool WasapiAudioInput::configureBitstream(std::vector<std::wstring> endpoints,std::function<bool()> carrierExpected){
-    if(p_->worker.joinable()||endpoints.empty())return false;
-    auto& p=*p_;p.id=endpoints.front();p.candidates=std::move(endpoints);p.exclusiveRefused.assign(p.candidates.size(),false);
-    p.current=0;p.tried=1;p.carrierFound=false;p.carrierExpected=std::move(carrierExpected);p.virtualSpeaker=false;p.bitstream=true;return true;
+bool WasapiAudioInput::configureBitstream(std::vector<std::wstring> endpoints,std::function<avermedia::NonPcmArmStatus()> monitor,
+                                            size_t pcmIndex,bool preferBitstream){
+    if(p_->worker.joinable()||pcmIndex>=endpoints.size())return false;
+    auto& p=*p_;p.id=endpoints[pcmIndex];p.candidates=std::move(endpoints);p.exclusiveRefused.assign(p.candidates.size(),false);
+    p.route=avermedia::CardInputRoute(pcmIndex,preferBitstream);p.monitor=std::move(monitor);
+    p.disabledSeen=false;p.virtualSpeaker=false;p.bitstream=true;return true;
 }
 bool WasapiAudioInput::start(){
     if(p_->worker.joinable()||p_->id.empty())return false;

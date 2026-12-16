@@ -40,6 +40,21 @@ struct DolbyCard {
 std::optional<DolbyCard> findDolbyCard(std::wstring_view videoPath);
 // Endpoint ids in trial order; disabled ones stay so the user can be told.
 std::vector<std::wstring> candidateEndpoints(const DolbyCard& card);
+size_t pcmEndpointIndex(const DolbyCard& card, std::wstring_view audioPath);
+
+class CardInputRoute {
+public:
+    explicit CardInputRoute(size_t pcmIndex = 0, bool preferBitstream = false)
+        : pcm_(pcmIndex), current_(preferBitstream ? 0 : pcmIndex), nonPcm_(preferBitstream) {}
+    size_t current() const { return current_; }
+    bool update(int chipFormat, bool decoding);
+    bool next(size_t count);
+
+private:
+    size_t pcm_, current_, tried_ = 1;
+    bool nonPcm_;
+};
+
 // DirectShow "...\wave:{guid}" or WASAPI endpoint id of one of the card's inputs.
 bool ownsAudioInput(const DolbyCard& card, std::wstring_view audioPath);
 // Folder with RTICE_SDK_x64.dll and RTK_IO_x64.dll, or empty.

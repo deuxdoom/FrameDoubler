@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace framedoubler::source {
+namespace avermedia { struct NonPcmArmStatus; }
 struct WasapiInputDevice {std::wstring name,id;};
 struct WasapiInputMetrics {uint64_t packets=0,retries=0,timestampErrors=0,discontinuities=0;};
 // SILENT packets may have a null driver pointer; the preallocated zero buffer
@@ -87,9 +88,9 @@ public:
     WasapiAudioInput();~WasapiAudioInput();
     static std::vector<WasapiInputDevice> devices(bool virtualSpeaker=false, bool includeDisabled=false); // enumerate only, never capture
     bool configure(std::wstring endpointId, bool virtualSpeaker=false);
-    // Dolby/DTS carried in 16-bit stereo, decoded. Tries the endpoints in order
-    // while carrierExpected() says the source sends a bitstream that has not arrived.
-    bool configureBitstream(std::vector<std::wstring> endpoints, std::function<bool()> carrierExpected);
+    // The selected PCM input and the first IEC carrier candidate can differ.
+    bool configureBitstream(std::vector<std::wstring> endpoints, std::function<avermedia::NonPcmArmStatus()> monitor,
+                            size_t pcmIndex = 0, bool preferBitstream = false);
     bool start();void stop();
     void setGain(float);void setSync(unsigned,int);
     void videoPresented(double hostAxisPtsMs,int64_t host100ns,std::optional<int64_t> arrival100ns={});
