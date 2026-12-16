@@ -294,8 +294,6 @@ If you used an alternate Korean translation, FrameDoubler 3.2.8 and later automa
 
 To get the latest corrections, go to **Settings → Enhanced Sub → GTA 6** and select **GitHub**, even if you installed the pack from Google Drive. Next to **Translation version**, select **Check for updates** (**Base subtitle update** if your pack lacks original text). If a new version is available, select **Update translation**. This updates the Korean and original text for all four channels while keeping your recognition data and shared runtime.
 
-[Report a Korean translation issue](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) using the Korean form. Include the channel and a line of text or a screenshot so we can check the surrounding dialogue.
-
 <a id="requirements"></a>
 
 ## 💻 System requirements
@@ -459,9 +457,9 @@ Extract the 3.x ZIP to a new folder. FrameDoubler 3.0 introduced a new design fo
 
 ## 🤝 Help and support
 
-[Discord community](https://discord.gg/G6PteTNTqg) · [Bug reports and feature requests](https://github.com/deuxdoom/FrameDoubler/issues) · [GTA 6 translation feedback (Korean)](https://deuxdoom.github.io/FrameDoubler/?lang=ko#report) · [Changelog (Korean)](CHANGELOG.md) · [Website](https://deuxdoom.github.io/FrameDoubler/?lang=en)
+[Discord community](https://discord.gg/G6PteTNTqg) · [Bug reports and feature requests](https://github.com/deuxdoom/FrameDoubler/issues) · [Changelog (Korean)](CHANGELOG.md) · [Website](https://deuxdoom.github.io/FrameDoubler/?lang=en)
 
-You can also join Discord from **Settings → About → Discord**. When reporting a problem, describe what you were doing and include the app version, GPU, capture card model and input format.
+For subtitle questions or corrections, use the **질문과-제보** forum on Discord. You can also join Discord from **Settings → About → Discord**. When reporting a problem, describe what you were doing and include the app version, GPU, capture card model and input format.
 
 <a id="license"></a>
 
