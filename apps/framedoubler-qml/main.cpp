@@ -174,6 +174,12 @@ LRESULT CALLBACK videoProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     // The pointer belongs to the QML layer under the picture (the dock's hot zone
     // at the top edge, the cinema controls): pass hit testing through to it.
     if (m == WM_NCHITTEST) return HTTRANSPARENT;
+    // Keyboard shortcuts are Qt's: never keep activation or focus here.
+    if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (m == WM_SETFOCUS) {
+        if (const HWND parent = GetParent(h)) SetFocus(parent);
+        return 0;
+    }
     if (m == WM_SETCURSOR && LOWORD(l) == HTCLIENT && g_videoCursorHidden && pointerOverVideo()) {
         SetCursor(nullptr);
         return TRUE;
@@ -1380,12 +1386,12 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         // on a later timer tick, is what lets the geometry below take effect.
         if (GetParent(g_video) == nullptr) {
             const HWND parent = reinterpret_cast<HWND>(window->winId());
-            SetParent(g_video, parent);
-            // SetParent alone leaves the popup style in place; a child style is what
-            // makes the window clip to its parent and behave as part of the layout.
+            // Child style before SetParent: reparented with WS_POPUP, Windows kept the
+            // video as the active top-level window and Qt lost the keyboard shortcuts.
             const LONG_PTR style = GetWindowLongPtrW(g_video, GWL_STYLE);
             SetWindowLongPtrW(g_video, GWL_STYLE,
                               (style & ~(WS_POPUP)) | WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
+            SetParent(g_video, parent);
         }
         const bool validHost = host && syncVideoGeometry(window, host);
         if (!validHost) {
