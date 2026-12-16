@@ -475,23 +475,6 @@
   "pl": "Zaimportowane pliki .cube są w user_data/luts.",
   "ru": "Импортированные .cube хранятся в user_data/luts."
  },
- "开启使用 Small 模型；关闭使用原模型。每层独立选择，切换会重建 NR，画面可能有所不同。": {
-  "ko": "켜면 Small, 끄면 Original 모델입니다. 바꾸면 NR을 다시 만듭니다.",
-  "en": "On: Small model. Off: Original. Switching rebuilds NR.",
-  "zh-CN": "开：Small 模型；关：原模型。切换会重建 NR。",
-  "zh-TW": "開：Small 模型；關：原模型。切換會重建 NR。",
-  "ja": "オンで Small、オフで Original モデルです。切り替えると NR を作り直します。",
-  "nl": "Aan: Small-model. Uit: Original. Wisselen bouwt NR opnieuw op.",
-  "de": "An: Small-Modell. Aus: Original. Umschalten baut NR neu auf.",
-  "es": "Activado: modelo Small. Desactivado: Original. Cambiar reconstruye NR.",
-  "fr": "Activé : modèle Small. Désactivé : Original. Changer reconstruit NR.",
-  "it": "Attivo: modello Small. Spento: Original. Cambiare ricostruisce NR.",
-  "pt-BR": "Ligado: modelo Small. Desligado: Original. Trocar reconstrói o NR.",
-  "tr": "Açık: Small model. Kapalı: Original. Değiştirmek NR'yi yeniden kurar.",
-  "ar": "تشغيل: نموذج Small. إيقاف: Original. التبديل يعيد بناء NR.",
-  "pl": "Wł.: model Small. Wył.: Original. Zmiana przebudowuje NR.",
-  "ru": "Вкл.: модель Small. Выкл.: Original. Переключение пересоздаёт NR."
- },
  "开启使用新版模型 B；关闭使用旧版模型 A。切换会重建 NR，画面可能有所不同。": {
   "ko": "켜면 새 모델 B, 끄면 기존 모델 A입니다. 바꾸면 NR을 다시 만듭니다.",
   "en": "On: new model B. Off: model A. Switching rebuilds NR.",
@@ -508,23 +491,6 @@
   "ar": "تشغيل: النموذج الجديد B. إيقاف: النموذج A. التبديل يعيد بناء NR.",
   "pl": "Wł.: nowy model B. Wył.: model A. Zmiana przebudowuje NR.",
   "ru": "Вкл.: новая модель B. Выкл.: модель A. Переключение пересоздаёт NR."
- },
- "手动比例以最高 1080p 预算内的输入为基准；适用于预览与视频导出，输出尺寸不变。": {
-  "ko": "1080p 상당 범위 안에서 입력 크기 비율을 정합니다. 출력 해상도는 그대로입니다.",
-  "en": "Sets the input scale within a 1080p budget; output resolution is unchanged.",
-  "zh-CN": "在 1080p 预算内设定输入比例，输出尺寸不变。",
-  "zh-TW": "在 1080p 預算內設定輸入比例，輸出尺寸不變。",
-  "ja": "1080p 相当の範囲で入力サイズの比率を決めます。出力解像度は変わりません。",
-  "nl": "Bepaalt de invoerschaal binnen een 1080p-budget; de uitvoer blijft gelijk.",
-  "de": "Legt den Eingangsmaßstab im 1080p-Budget fest; Ausgabeauflösung bleibt.",
-  "es": "Fija la escala de entrada dentro de un presupuesto de 1080p; la salida no cambia.",
-  "fr": "Règle l’échelle d’entrée dans un budget 1080p ; la sortie reste inchangée.",
-  "it": "Imposta la scala d’ingresso entro un budget 1080p; l’uscita non cambia.",
-  "pt-BR": "Define a escala de entrada dentro de 1080p; a resolução de saída não muda.",
-  "tr": "Giriş ölçeğini 1080p bütçesi içinde ayarlar; çıkış çözünürlüğü değişmez.",
-  "ar": "يضبط مقياس الإدخال ضمن حدود 1080p، ولا تتغير دقة الإخراج.",
-  "pl": "Ustala skalę wejścia w budżecie 1080p; rozdzielczość wyjścia bez zmian.",
-  "ru": "Задаёт масштаб входа в пределах 1080p; выходное разрешение не меняется."
  },
  "手动比例缩放该层输入的宽高；50% 约为四分之一像素。适用于预览与视频导出，输出尺寸不变。": {
   "ko": "이 레이어의 입력 크기를 줄입니다(50% ≈ 픽셀 1/4). 출력 해상도는 그대로입니다.",
@@ -831,23 +797,6 @@
   "ar": "المستويات الأعلى أوضح لكنها تستغرق وقتًا أطول.",
   "pl": "Wyższe poziomy są ostrzejsze, ale wolniejsze.",
   "ru": "Высокие уровни чётче, но медленнее."
- },
- "超采样：先超到目标尺寸再精确缩回，更自然、略软；显存更高，降噪和补帧按缩回后尺寸运行。": {
-  "ko": "목표 크기로 초해상도 후 줄여 더 자연스럽습니다. VRAM을 더 씁니다.",
-  "en": "Upscales to the target, then shrinks for a more natural look. Uses more VRAM.",
-  "zh-CN": "先超到目标尺寸再缩回，更自然；显存占用更高。",
-  "zh-TW": "先超到目標尺寸再縮回，更自然；顯示記憶體占用更高。",
-  "ja": "目標サイズまで超解像してから縮小し、自然に仕上げます。VRAM を多く使います。",
-  "nl": "Schaalt op naar het doel en dan terug voor een natuurlijker beeld. Meer VRAM.",
-  "de": "Skaliert aufs Ziel und wieder herunter für ein natürlicheres Bild. Mehr VRAM.",
-  "es": "Escala al objetivo y luego reduce para un aspecto más natural. Usa más VRAM.",
-  "fr": "Agrandit jusqu’à la cible puis réduit pour un rendu plus naturel. Plus de VRAM.",
-  "it": "Scala al target e poi riduce per un aspetto più naturale. Più VRAM.",
-  "pt-BR": "Amplia até o alvo e depois reduz para um visual mais natural. Usa mais VRAM.",
-  "tr": "Hedefe büyütüp sonra küçülterek daha doğal görüntü verir. Daha fazla VRAM.",
-  "ar": "يكبّر إلى الحجم الهدف ثم يصغّر لمظهر أكثر طبيعية. يستهلك VRAM أكثر.",
-  "pl": "Skaluje do celu i z powrotem dla naturalniejszego obrazu. Więcej VRAM.",
-  "ru": "Масштабирует до цели и обратно для естественной картинки. Больше VRAM."
  },
  "先完成基础超分，再将结果降低分辨率并执行第二次超分；两次执行独立，会增加耗时和显存。": {
   "ko": "1차 결과를 줄인 뒤 초해상도를 한 번 더 적용합니다. GPU 부하가 늘어납니다.",
@@ -1478,23 +1427,6 @@
   "pl": "Używasz wersji %1. Po aktualizacji DLSS Super Resolution przejdzie na wersję %2. Podczas przechwytywania FrameDoubler najpierw uruchomi się ponownie, a potem zaktualizuje.",
   "ru": "Используется версия %1. После обновления DLSS Super Resolution перейдёт на версию %2. Во время захвата FrameDoubler сначала перезапустится, затем обновится."
  },
- "FrameDoubler 공식 릴리스에서 내려받아 SHA-256을 확인한 NVIDIA 구성 요소입니다.": {
-  "ko": "FrameDoubler 공식 릴리스에서 내려받아 SHA-256을 확인한 NVIDIA 구성 요소입니다.",
-  "en": "NVIDIA components downloaded from FrameDoubler's official release and checked with SHA-256.",
-  "zh-CN": "从 FrameDoubler 官方发布下载并经 SHA-256 校验的 NVIDIA 组件。",
-  "zh-TW": "從 FrameDoubler 官方發行版下載並經 SHA-256 驗證的 NVIDIA 元件。",
-  "ja": "FrameDoubler の公式リリースからダウンロードし、SHA-256 を確認した NVIDIA コンポーネントです。",
-  "nl": "NVIDIA-onderdelen gedownload van de officiële FrameDoubler-release en gecontroleerd met SHA-256.",
-  "de": "NVIDIA-Komponenten aus dem offiziellen FrameDoubler-Release, mit SHA-256 geprüft.",
-  "es": "Componentes de NVIDIA descargados de la versión oficial de FrameDoubler y verificados con SHA-256.",
-  "fr": "Composants NVIDIA téléchargés depuis la version officielle de FrameDoubler et vérifiés par SHA-256.",
-  "it": "Componenti NVIDIA scaricati dalla release ufficiale di FrameDoubler e verificati con SHA-256.",
-  "pt-BR": "Componentes da NVIDIA baixados da versão oficial do FrameDoubler e verificados com SHA-256.",
-  "tr": "FrameDoubler'ın resmî sürümünden indirilen ve SHA-256 ile doğrulanan NVIDIA bileşenleri.",
-  "ar": "مكوّنات NVIDIA مُنزَّلة من الإصدار الرسمي لـ FrameDoubler ومتحقَّق منها بـ SHA-256.",
-  "pl": "Komponenty NVIDIA pobrane z oficjalnego wydania FrameDoubler i sprawdzone sumą SHA-256.",
-  "ru": "Компоненты NVIDIA, загруженные из официального выпуска FrameDoubler и проверенные по SHA-256."
- },
  "설치": {
   "ko": "설치",
   "en": "Install",
@@ -1953,23 +1885,6 @@
   "ar": "جارٍ تحميل المعاينة…",
   "pl": "Wczytywanie podglądu…",
   "ru": "Загрузка предпросмотра…"
- },
- "변환할 때 캡처 화면 닫기": {
-  "ko": "변환할 때 캡처 화면 닫기",
-  "en": "Close the capture while converting",
-  "zh-CN": "转换时关闭采集画面",
-  "zh-TW": "轉換時關閉擷取畫面",
-  "ja": "変換時にキャプチャ画面を閉じる",
-  "nl": "Opname sluiten tijdens conversie",
-  "de": "Aufnahme beim Konvertieren schließen",
-  "es": "Cerrar la captura al convertir",
-  "fr": "Fermer la capture pendant la conversion",
-  "it": "Chiudi l'acquisizione durante la conversione",
-  "pt-BR": "Fechar a captura ao converter",
-  "tr": "Dönüştürürken yakalamayı kapat",
-  "ar": "إغلاق الالتقاط أثناء التحويل",
-  "pl": "Zamknij przechwytywanie podczas konwersji",
-  "ru": "Закрывать захват при конвертации"
  },
  "변환을 시작하면 캡처 화면을 닫고 GPU를 변환에만 씁니다.": {
   "ko": "변환을 시작하면 캡처 화면을 닫고 GPU를 변환에만 씁니다.",

@@ -197,7 +197,10 @@ def main():
     # Preserve manual annotations and order so pruning only removes entries.
     for key in old:
         if key in found:
-            entries.append(old[key])
+            entry = old[key]
+            if found[key]:
+                entry['src'] = found[key]
+            entries.append(entry)
     for key in sorted(found.keys() - old.keys()):
         zh, ctx = key
         e = {'zh': zh}

@@ -278,7 +278,6 @@ OVERRIDES = {
     "캡처 중": ("캡처 중", "Capturing"),
     "캡처 카드": ("캡처 카드", "Capture card"),
     "캡처 카드 연결": ("캡처 카드 연결", "Connect capture card"),
-    "캡처 카드를 찾지 못했습니다. 캡처 카드를 연결한 뒤 '캡처 카드'를 누르세요.": ("캡처 카드를 찾지 못했습니다. 캡처 카드를 연결한 뒤 '캡처 카드 연결'을 누르세요.", "No capture card was found. Connect one, then choose Connect capture card."),
     "장치 조회 시간 초과": ("장치 조회 시간 초과", "Device query timed out", {"zh-CN": "设备查询超时", "zh-TW": "裝置查詢逾時", "ja": "デバイスの照会がタイムアウトしました", "nl": "Apparaatquery verlopen", "de": "Gerätesuche abgelaufen", "es": "Se agotó el tiempo de consulta del dispositivo", "fr": "Délai de détection du périphérique dépassé", "it": "Timeout della ricerca del dispositivo", "pt-BR": "Tempo de consulta do dispositivo esgotado", "tr": "Aygıt sorgusu zaman aşımına uğradı", "ar": "انتهت مهلة الاستعلام عن الجهاز", "pl": "Przekroczono czas wykrywania urządzenia", "ru": "Время опроса устройства истекло"}),
     "연결 대기": ("연결 대기", "Not connected", {"zh-CN": "待连接", "zh-TW": "待連線", "ja": "未接続", "nl": "Niet verbonden", "de": "Nicht verbunden", "es": "Sin conectar", "fr": "Non connecté", "it": "Non connesso", "pt-BR": "Não conectado", "tr": "Bağlı değil", "ar": "غير متصل", "pl": "Nie połączono", "ru": "Не подключено"}),
     "캡처 장치 조회가 끝나지 않습니다. 캡처 카드를 쓰는 다른 프로그램을 닫고, 계속되면 FrameDoubler를 다시 시작하세요.": ("캡처 장치 조회가 끝나지 않습니다. 캡처 카드를 쓰는 다른 프로그램을 닫고, 계속되면 FrameDoubler를 다시 시작하세요.", "The capture device query has not finished. Close other apps using the capture card, and restart FrameDoubler if it continues.", {"zh-CN": "采集设备查询未完成。请关闭占用采集卡的其他软件，如果仍然如此，请重启 FrameDoubler。", "zh-TW": "擷取裝置查詢尚未完成。請關閉占用擷取卡的其他軟體，若持續發生，請重新啟動 FrameDoubler。", "ja": "キャプチャデバイスの照会が終わりません。キャプチャカードを使用している他のアプリを閉じ、続く場合は FrameDoubler を再起動してください。", "nl": "De opnameapparaatquery is niet voltooid. Sluit andere apps die de capturekaart gebruiken en start FrameDoubler opnieuw als dit blijft gebeuren.", "de": "Die Abfrage des Aufnahmegeräts wird nicht beendet. Schließen Sie andere Apps, die die Capture-Karte verwenden, und starten Sie FrameDoubler neu, falls es anhält.", "es": "La consulta del dispositivo de captura no ha terminado. Cierra otras apps que usen la capturadora y reinicia FrameDoubler si continúa.", "fr": "La détection du périphérique de capture ne se termine pas. Fermez les autres applications qui utilisent la carte de capture et redémarrez FrameDoubler si cela persiste.", "it": "La ricerca del dispositivo di acquisizione non è terminata. Chiudi le altre app che usano la scheda di acquisizione e riavvia FrameDoubler se il problema persiste.", "pt-BR": "A consulta ao dispositivo de captura não terminou. Feche outros apps que usam a placa de captura e reinicie o FrameDoubler se continuar.", "tr": "Yakalama aygıtı sorgusu bitmedi. Yakalama kartını kullanan diğer uygulamaları kapatın; devam ederse FrameDoubler'ı yeniden başlatın.", "ar": "لم ينتهِ الاستعلام عن جهاز الالتقاط. أغلق التطبيقات الأخرى التي تستخدم بطاقة الالتقاط، وأعد تشغيل FrameDoubler إذا استمر ذلك.", "pl": "Wykrywanie urządzenia przechwytującego nie zakończyło się. Zamknij inne aplikacje używające karty przechwytującej i uruchom ponownie FrameDoubler, jeśli problem się powtarza.", "ru": "Опрос устройства захвата не завершается. Закройте другие приложения, использующие карту захвата, и перезапустите FrameDoubler, если проблема сохранится."}),
@@ -331,9 +330,6 @@ OVERRIDES = {
     "%1개 파일 변환 시작": ("%1개 파일 변환 시작", "Start conversion (%1 files)"),
     "동영상 파일을 선택하세요.": ("동영상 파일을 선택하세요.", "Choose a video file."),
     "미리 볼 동영상을 추가하세요.": ("미리 볼 동영상을 추가하세요.", "Add a video to preview it."),
-    "녹화를 마치면 파일을 미리 볼 수 있습니다.": ("녹화를 마치면 파일을 미리 볼 수 있습니다.", "You can preview files after recording ends."),
-    "출력 영상의 회전 정보를 기록할 수 없습니다.":
-        ("출력 영상의 회전 정보를 기록할 수 없습니다.", "Could not write the output video's rotation metadata."),
     "원본 코덱을 사용할 수 없어 호환 코덱으로 저장했습니다.":
         ("원본 코덱을 사용할 수 없어 호환 코덱으로 저장했습니다.", "Saved with a compatible codec because the source codec was unavailable."),
     # Duplicate-frame removal now sits under the multiplier, outside the optical-flow group.
@@ -401,7 +397,6 @@ OVERRIDES = {
     "片源没有携带亮度信息（抓屏 / 串流），无法自动选档":
         ("밝기 메타데이터가 없는 캡처 입력은 자동으로 선택할 수 없습니다.", "Capture input carries no luminance metadata, so it cannot be chosen automatically."),
     "自动估算 · 采集卡 / PS5 实时输入时生效": ("자동 추정 · 실시간 캡처 카드 입력", "Auto estimate · applies to live capture card input"),
-    "自动估算：采集卡 / PS5 实时输入时生效": ("실시간 캡처 카드 입력의 지연을 자동으로 추정합니다.", "Auto estimate: applies to live capture card input"),
     "软件内测得的音画偏差，不是扬声器实测；只在采集卡 / PS5 实时输入时有":
         ("앱 내부에서 측정한 영상·음성의 시간차이며 실제 스피커 출력 지연은 포함하지 않습니다. 실시간 캡처 카드 입력에서만 사용할 수 있습니다.",
          "Audio/video offset measured inside the app, not at the speakers; available only for live capture card input."),
@@ -500,11 +495,6 @@ OVERRIDES = {
             "pl": "Rozmiary dopasowane do podglądu przechwytywania. Zmiany są stosowane od razu.",
             "ru": "Размер подогнан под предпросмотр захвата. Изменения применяются сразу.",
         }),
-    "记住上次大小": ("마지막 크기", "Last size", {
-        "zh-TW": "上次大小", "ja": "前回のサイズ", "nl": "Laatste grootte", "de": "Letzte Größe",
-        "es": "Último tamaño", "fr": "Dernière taille", "it": "Ultima dimensione", "pt-BR": "Último tamanho",
-        "tr": "Son boyut", "ar": "آخر حجم", "pl": "Ostatni rozmiar", "ru": "Последний размер",
-    }),
     # 설정 > 단축키: F4 / F5 / F6 (user request 2026-11-27).
     "프레임 생성 켜기 / 끄기": ("프레임 생성 켜기 / 끄기", "Frame generation on / off"),
     "중복 프레임 제거 켜기 / 끄기": ("중복 프레임 제거 켜기 / 끄기", "Duplicate frame removal on / off"),
@@ -549,9 +539,6 @@ OVERRIDES = {
     "콘솔은 16:9 화면만 내보내므로 울트라와이드 화면에서는 양옆이 남습니다. 검은 여백, 화면을 부드럽게 늘린 배경(앰비언트 채우기), 위아래를 잘라 채우기, 늘려서 채우기 중에서 고릅니다. 게임 시야가 넓어지지는 않으며 녹화에는 영향을 주지 않습니다":
         ("콘솔은 16:9 화면만 내보내므로 울트라와이드 화면에서는 양옆이 남습니다. 검은 여백, 화면을 부드럽게 늘린 배경(앰비언트 채우기), 위아래를 잘라 채우기, 늘려서 채우기 중에서 고릅니다. 게임 시야가 넓어지지는 않으며 녹화에는 영향을 주지 않습니다",
          "Consoles send a 16:9 picture only, so an ultrawide screen has room left at the sides. Choose black bars, a soft extension of the picture (ambient fill), cropping the top and bottom, or stretching. The game does not show a wider view, and recordings are not affected"),
-    "캡처 카드 화면이 나오면 전체 화면으로 들어갑니다. F11이나 Esc로 나옵니다":
-        ("캡처 카드 화면이 나오면 전체 화면으로 들어갑니다. F11이나 Esc로 나옵니다",
-         "Goes full screen when the capture card picture appears; F11 or Esc leaves it"),
     # 업데이트 팝업 (user request 2026-11-27).
     "새 버전이 있습니다":
         ("새 버전이 있습니다",
@@ -799,10 +786,8 @@ CONVERSION_TERMS = {
     "视频导出失败，请查看诊断": ("비디오 변환에 실패했습니다. 진단 보기", "Video conversion failed; see diagnostics"),
     "视频导出完成": ("동영상 변환 완료", "Video conversion complete"),
     "视频导出完成（{}）": ("영상 변환 완료 ({})", "Video conversion complete ({})"),
-    "设置已保存，请等待导出结束后重启软件": ("설정이 저장되었습니다. 변환이 완료된 후 다시 시작하세요.", "Settings saved. Restart after the conversion finishes."),
     "请选择本地视频与有效导出设置": ("로컬 비디오와 유효한 변환 설정을 선택하세요", "Choose a local video and valid export settings"),
     "选择导出目录": ("변환 파일 저장 폴더 선택", "Choose a folder for converted files"),
-    "；RTX Video HDR 初始化失败，本次保留 SDR（错误码见日志）": ("; RTX 비디오 HDR을 초기화하지 못했습니다. 이 변환은 SDR로 유지됩니다(로그의 오류 코드).", "; RTX Video HDR failed to initialize, this export stays SDR (error code in the log)"),
 }
 OVERRIDES.update(CONVERSION_TERMS)
 # Node mode is gone (2026-11-29): the beauty and colour panels name layers and the adjustment, not nodes.
@@ -850,10 +835,8 @@ OVERRIDES.update({
     "아래에서 GTA 6 자막 자료를 설치하세요.": ("아래에서 GTA 6 자막 자료를 설치하세요.", "Install the GTA 6 subtitle pack below."),
     "GTA 6 자막 배치": ("GTA 6 자막 배치", "GTA 6 Subtitle Layout"),
     "모든 자막을 영상의 가로 중앙에 모읍니다.": ("모든 자막을 영상의 가로 중앙에 모읍니다.", "Groups all subtitles at the horizontal center of the video."),
-    "무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.": ("무전은 왼쪽 위, 가사는 오른쪽, 팟캐스트와 주변 인물 대사는 중앙에 표시합니다.", "Police radio appears at the top left, lyrics on the right, and podcasts and ambient dialogue in the center."),
     "한곳에 모아 보기": ("한곳에 모아 보기", "Group Together"),
     "모아 본 자막 높이": ("모아 본 자막 높이", "Grouped Subtitle Height"),
-    "주변 인물 대사 높이": ("주변 인물 대사 높이", "Ambient Dialogue Height"),
     "주변 인물 대사의 인식 방식을 바꿉니다.": ("주변 인물 대사의 인식 방식을 바꿉니다.", "Changes how ambient dialogue is recognized."),
     "음성 자막 높이": ("음성 자막 높이", "Speech Caption Height"),
     "GTA 6 자막 자료": ("GTA 6 자막 자료", "GTA 6 Subtitle Pack"),
@@ -861,7 +844,6 @@ OVERRIDES.update({
     "받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.": ("받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.", "Copy all ZIP files and split parts to %1 to install automatically."),
     "다운로드 및 설치": ("다운로드 및 설치", "Download and Install"),
     "설치된 GTA 6 자막 자료를 모두 삭제할까요?": ("설치된 GTA 6 자막 자료를 모두 삭제할까요?", "Remove all installed GTA 6 subtitle files?"),
-    "자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.": ("자막 ZIP과 분할 파일이 모두 복사되면 설치합니다.", "Installation will begin when all required subtitle ZIP files and split parts are copied."),
 })
 
 for _key, _texts in json.loads(Path(__file__).with_name("fd_short_hints.json").read_text(encoding="utf-8")).items():
@@ -878,6 +860,9 @@ def main():
         for path in (ROOT / directory).rglob("*")
         if path.suffix in SOURCE_SUFFIXES and path.is_file()
     )
+    def referenced(key):
+        return key in source or json.dumps(key, ensure_ascii=False)[1:-1] in source
+
     entries = doc["entries"]
     out = []
     for e in entries:
@@ -885,8 +870,7 @@ def main():
             continue
         if Path(e.get("src", "")).name in REMOVED_QML:
             key = e["zh"]
-            escaped = json.dumps(key, ensure_ascii=False)[1:-1]
-            if key not in OVERRIDES and key not in translated and key not in source and escaped not in source:
+            if key not in OVERRIDES and key not in translated and not referenced(key):
                 continue
         row = {k: e[k] for k in KEEP if k in e}
         # Chinese shows the source itself, so a ported PushFPS name would reach the screen; the credit keeps it.
@@ -906,6 +890,8 @@ def main():
         ko, en, others = value[0], value[1], (value[2] if len(value) > 2 else {})
         row = index.get((key, ""))
         if row is None:
+            if not referenced(key):
+                continue
             row = {"zh": key, "src": "FrameDoubler"}
             out.append(row)
             index[(key, "")] = row
@@ -920,8 +906,7 @@ def main():
     for key, translations in translated.items():
         row = index.get((key, ""))
         if row is None:
-            escaped = json.dumps(key, ensure_ascii=False)[1:-1]
-            if key not in source and escaped not in source:
+            if not referenced(key):
                 continue
             row = {"zh": key, "src": "FrameDoubler"}
             out.append(row)
