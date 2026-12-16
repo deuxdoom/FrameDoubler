@@ -1,6 +1,6 @@
 """Collect Chinese and Korean source strings into i18n/catalog.json, keeping existing translations.
 
-usage: python -B scripts/i18n/extract.py [--check]
+usage: python -B scripts/i18n/extract.py [--check] [--prune]
 
 Sources (Simplified Chinese is the source language and the lookup key):
   * QML: the argument of every qsTr("...") in qml/FrameDoubler;
@@ -10,7 +10,7 @@ Sources (Simplified Chinese is the source language and the lookup key):
     text. std::format slots ({}, {:.1f}) stay in the key; the runtime matches them as patterns.
 Adjacent C++ literals ("a" "b") are joined, as the compiler does.
 
-Entries no source uses any more are dropped. --check reports placeholder mismatches
+--prune removes unreferenced plain labels. --check reports placeholder mismatches
 ({} count, %1..%9) and missing translations without writing anything.
 """
 import json
@@ -168,6 +168,22 @@ def placeholders(s):
     return len(re.findall(r'\{[^{}]*\}', s)), set(QT_ARGUMENT.findall(s))
 
 
+def retained_entries(old, found):
+    """Keep runtime fragments, formatted messages and references outside tr()/qsTr()."""
+    sources = '\n'.join(
+        p.read_text(encoding='utf-8', errors='replace')
+        for folder in ('src', 'include', 'apps', 'qml')
+        for p in (ROOT / folder).rglob('*')
+        if p.suffix in ('.cpp', '.h', '.inc', '.qml', '.js', '.inl')
+    )
+    for key, entry in old.items():
+        s, ctx = key
+        if (key in found or ctx or not entry.get('src') or entry.get('note')
+                or s.strip() != s or re.search(r'[\r\n\t{}%·]', s)
+                or s in sources or json.dumps(s, ensure_ascii=False)[1:-1] in sources):
+            yield key
+
+
 def main():
     old = {}
     if CATALOG.exists():
@@ -175,16 +191,21 @@ def main():
             old[(e['zh'], e.get('ctx', ''))] = e
     found = collect()
     entries = []
-    for key in sorted(found):
+    retained = retained_entries(old, found) if '--prune' in sys.argv else old
+    for key in retained:
+        found.setdefault(key, old[key].get('src', ''))
+    # Preserve manual annotations and order so pruning only removes entries.
+    for key in old:
+        if key in found:
+            entries.append(old[key])
+    for key in sorted(found.keys() - old.keys()):
         zh, ctx = key
         e = {'zh': zh}
         if ctx:
             e['ctx'] = ctx
         e['src'] = found[key]
         for lang in LANGS:
-            e[lang] = old.get(key, {}).get(lang, '')
-        if old.get(key, {}).get('note'):
-            e['note'] = old[key]['note']
+            e[lang] = ''
         entries.append(e)
     problems = 0
     missing = {lang: 0 for lang in LANGS}
@@ -192,7 +213,7 @@ def main():
         source = e['zh']
         braces, args = placeholders(source)
         for lang in LANGS:
-            t = e[lang]
+            t = e.get(lang, '')
             if not t:
                 if lang != 'zh-CN' or not HAN.search(source):
                     missing[lang] += 1
@@ -212,8 +233,8 @@ def main():
             if translated_braces != braces or translated_args != args:
                 problems += 1
                 print(f'placeholder mismatch [{lang}] {e["zh"]!r} -> {t!r}')
-    print(f'entries={len(entries)} dropped={sorted(set(old) - set(found))[:8]} missing={missing} translation problems={problems}')
-    if '--check' in sys.argv:
+    print(f'entries={len(entries)} dropped={len(old.keys() - found.keys())} missing={missing} translation problems={problems}')
+    if '--check' in sys.argv or ('--prune' in sys.argv and (problems or any(missing.values()))):
         sys.exit(1 if problems or any(missing.values()) else 0)
     CATALOG.parent.mkdir(exist_ok=True)
     CATALOG.write_text(json.dumps({'entries': entries}, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
