@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FrameDoubler · 콘솔 게임을 위한 실시간 프레임 생성</title>
-<meta name="description" content="캡처 카드의 콘솔 게임을 NVIDIA VFG와 DLSS로 더 부드럽게 즐기세요. 처리한 화면을 녹화하거나 가상 카메라로 OBS에 보낼 수 있습니다. Windows 10·11용 무료 오픈소스 앱입니다.">
+<meta name="description" content="캡처 카드의 콘솔 게임을 NVIDIA VFG와 DLSS로 더 부드럽게 즐기세요. 처리한 화면을 녹화하거나 가상 카메라로 OBS에 보낼 수 있습니다. Windows 10·11용 무료 오픈소스 앱으로, NVIDIA GeForce RTX 그래픽 카드가 필요합니다.">
 <meta name="theme-color" content="#101115">
 <link rel="canonical" href="https://deuxdoom.github.io/FrameDoubler/">
 <link rel="icon" href="img/symbol.svg" type="image/svg+xml">
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FrameDoubler">
 <meta property="og:title" content="FrameDoubler 3.2.7 · Smoother console play">
-<meta property="og:description" content="Real-time NVIDIA VFG and DLSS frame generation for capture-card console games, with virtual camera output for OBS, CFR recording and file conversion.">
+<meta property="og:description" content="NVIDIA GeForce RTX required. Real-time VFG and DLSS frame generation for capture-card console games, with virtual camera output for OBS, CFR recording and file conversion.">
 <meta property="og:url" content="https://deuxdoom.github.io/FrameDoubler/">
 <meta property="og:image" content="https://deuxdoom.github.io/FrameDoubler/img/og.png">
 <meta property="og:image:width" content="1280">
@@ -77,12 +77,16 @@
           </a>
         </p>
         <h1><span data-copy="heroFirst">콘솔 게임을</span><em data-copy="heroSecond">더 부드럽게.</em></h1>
-        <p class="lead" data-copy="heroLead">캡처 카드와 NVIDIA RTX로 30fps 게임을 60fps로 즐기세요. 부드러워진 화면을 녹화하거나 OBS로 보낼 수 있습니다.</p>
+        <p class="lead" data-copy="heroLead">캡처 카드로 연결한 30fps 콘솔 게임을 60fps로 즐기세요. 부드러워진 화면을 녹화하거나 OBS로 보낼 수 있습니다.</p>
+        <a class="gpu-notice" href="#requirements" aria-label="NVIDIA GeForce RTX 전용. AMD·Intel GPU는 지원하지 않습니다. 시스템 요구 사항 보기" data-label="gpuNotice">
+          <img src="img/rtx-only.svg" width="306" height="46" alt="NVIDIA GeForce RTX only">
+          <span data-copy="gpuNotice">NVIDIA 전용입니다. AMD·Intel&nbsp;GPU는 지원하지 않습니다.</span>
+        </a>
         <div class="actions">
           <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.7/FrameDoubler_v327.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
           <a class="button secondary" href="#screens" data-copy="seeScreens">앱 화면 보기</a>
         </div>
-        <p class="hero-meta"><span data-copy="platform">Windows 10·11 · NVIDIA GeForce RTX</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
+        <p class="hero-meta"><span data-copy="platform">Windows 10·11</span><a href="https://github.com/deuxdoom/FrameDoubler" data-copy="openSource">무료 · 오픈소스</a></p>
       </div>
       <figure class="demo" data-active="compare">
         <div class="demo-surface">
@@ -398,7 +402,7 @@
           <h3 data-copy="requirements">시스템 요구 사항</h3>
           <dl>
             <dt data-copy="os">운영 체제</dt><dd data-copy="osValue">Windows 10·11 64비트</dd>
-            <dt>GPU</dt><dd>NVIDIA GeForce RTX</dd>
+            <dt>GPU</dt><dd data-copy="gpuRequired">NVIDIA GeForce RTX 전용</dd>
             <dt data-copy="capture">캡처</dt><dd data-copy="captureValue">호환 HDMI 캡처 카드</dd>
             <dt data-copy="storage">저장 공간</dt><dd data-copy="storageValue">앱 약 170MB · 런타임 약 600MB</dd>
           </dl>
@@ -481,7 +485,15 @@
   <section class="download-section" id="download">
     <div class="wrap download-panel">
       <div class="download-mark" aria-hidden="true"><img src="media/framedoubler.webp" width="714" height="140" alt="" loading="lazy"></div>
-      <div class="download-intro"><p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.7" data-release-link>FrameDoubler <span data-version>3.2.7</span></a></p><h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2><p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p></div>
+      <div class="download-intro">
+        <p class="product"><a class="release-link" href="https://github.com/deuxdoom/FrameDoubler/releases/tag/v3.2.7" data-release-link>FrameDoubler <span data-version>3.2.7</span></a></p>
+        <h2 data-copy="downloadTitle">다음 플레이에서 만나보세요.</h2>
+        <p data-copy="downloadNote">Windows 10·11용 포터블 ZIP · 무료 오픈소스 · GPL-3.0</p>
+        <a class="gpu-notice" href="#requirements" aria-label="NVIDIA GeForce RTX 전용. AMD·Intel GPU는 지원하지 않습니다. 시스템 요구 사항 보기" data-label="gpuNotice">
+          <img src="img/rtx-only.svg" width="306" height="46" alt="NVIDIA GeForce RTX only">
+          <span data-copy="gpuNotice">NVIDIA 전용입니다. AMD·Intel&nbsp;GPU는 지원하지 않습니다.</span>
+        </a>
+      </div>
       <div class="download-actions">
         <a class="button primary" href="https://github.com/deuxdoom/FrameDoubler/releases/download/v3.2.7/FrameDoubler_v327.zip" data-download data-copy="getWindows">Windows용 다운로드</a>
         <div><a href="https://github.com/deuxdoom/FrameDoubler/releases/tag/nvidia-runtime" data-copy="runtime">NVIDIA 런타임</a><a href="https://github.com/deuxdoom/FrameDoubler/blob/main/CHANGELOG.md" data-copy="changelog">변경 내역</a></div>

@@ -16,6 +16,9 @@
 **Play 30 fps console games at 60 or 120 fps on your PC**<br>
 HDMI capture · RTX frame generation · Recording
 
+<a href="#requirements"><img src="docs/img/rtx-only.svg" width="306" alt="NVIDIA GeForce RTX only · View system requirements"></a><br>
+**An NVIDIA GeForce RTX GPU is required.** AMD and Intel GPUs are not supported.
+
 <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=for-the-badge&label=Windows%20Download&labelColor=2f353a&color=FF6B3D" alt="Download the latest release for Windows"></a>
 <a href="https://deuxdoom.github.io/FrameDoubler/?lang=en"><img src="https://img.shields.io/badge/Website-2f353a?style=for-the-badge&logo=github&logoColor=white" alt="Official website"></a>
 <a href="https://discord.gg/G6PteTNTqg"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the FrameDoubler Discord"></a>
@@ -313,7 +316,7 @@ Choose **Restore default** or **Use SongGrylls** to switch without downloading a
 | Component | Requirements |
 | --- | --- |
 | Operating system | Windows 10 or 11, 64-bit |
-| GPU | NVIDIA GeForce RTX. VFG supports RTX 40 and 50 Series GPUs, with experimental support for RTX 30 Series. DLSS Frame Generation requires a compatible GPU and driver. |
+| GPU | NVIDIA GeForce RTX only. VFG supports RTX 40 and 50 Series GPUs, with experimental support for RTX 30 Series. DLSS Frame Generation requires a compatible GPU and driver. |
 | Capture device | An HDMI capture card recognized by Windows through UVC or DirectShow, such as an AVerMedia or Elgato card |
 | Additional download | On first launch, the app downloads the NVIDIA runtime separately. The Veyra GitHub download is about 800 MB. The FrameDoubler backup is about 600 MB. |
 
