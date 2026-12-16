@@ -4094,7 +4094,14 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     }();
                     const std::wstring hdrSource = (gd.hdrInput && !sourceHdrLabel.empty()) ? sourceHdrLabel : L"HDR";
                     snapshot_.sourceHdrLabel=sourceHdrLabel;
-                    snapshot_.colorStatus=graph->videoHdrActive()?L"SDR → RTX Video HDR":options.settings.videoHdr.enabled&&!gd.hdrInput?L"SDR → SDR（HDR显示未启用）":gd.hdrOutput?(graph->hdr10Output()?hdrSource+L" → HDR10 / PQ":hdrSource+L" → scRGB / 浮点"):gd.hdrInput?hdrSource+L" → SDR色调映射":L"SDR → SDR";snapshot_.position=(isCapture||isImage?pts:lastFilePresentedMs)/1000;snapshot_.frames=sourceFrames;snapshot_.generated=graphStats.fgGeneratedFrames;snapshot_.lateMs=lateness;snapshot_.lateP95Ms=presentReturnDeviation.p95();
+                    snapshot_.captureToneMapped=isCapture&&gd.hdrInput&&!gd.hdrOutput;
+                    snapshot_.captureColorAssumed=isCapture&&!gd.hdrInput&&gd.captureBitDepth>8&&
+                        activeSource->info().color.transferAssumed;
+                    snapshot_.colorStatus=graph->videoHdrActive()?L"SDR → RTX Video HDR":
+                        gd.hdrOutput?hdrSource+(graph->hdr10Output()?L" → HDR10 / PQ":L" → scRGB"):
+                        gd.hdrInput?hdrSource+L" → SDR":
+                        options.settings.videoHdr.enabled?L"SDR → SDR（HDR显示未启用）":L"SDR → SDR";
+                    snapshot_.position=(isCapture||isImage?pts:lastFilePresentedMs)/1000;snapshot_.frames=sourceFrames;snapshot_.generated=graphStats.fgGeneratedFrames;snapshot_.lateMs=lateness;snapshot_.lateP95Ms=presentReturnDeviation.p95();
                     snapshot_.videoHdrActive=graph->videoHdrActive();
                     snapshot_.beautyActive=graph->beautyNodesActive();snapshot_.beautyFaces=graph->beautyFaceCount();
                     snapshot_.beautyNotice=graph->beautyNotice();

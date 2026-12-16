@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import "EffectSupport.js" as Support
+import "FdUpscale.js" as Upscale
 
 ColumnLayout {
     id: editor
@@ -17,10 +18,21 @@ ColumnLayout {
     readonly property bool manual: framedoubler.srPrescale >= 150 && framedoubler.srPrescale <= 190
     readonly property var targets: [{id:"1",label:"2K"},{id:"2",label:"4K"},{id:"4",label:"5K"},{id:"5",label:"6K"},{id:"6",label:"7K"},{id:"3",label:"8K"}]
     VRow {
-        visible: !editor.deblur
+        readonly property string resizeMethod: Upscale.method(framedoubler.srBackendChoices, "")
+        visible: !editor.deblur || resizeMethod.length > 0
         label: qsTr("目标尺寸")
-        hint: qsTr("基础超分的尺寸；设置缩回时为中间尺寸。")
-        VSeg { objectName: editor.namePrefix+"-sr-target"; options: editor.targets; current: String(framedoubler.srTargetIndex); onPicked: id => framedoubler.srTargetIndex=Number(id) }
+        hintBelow: editor.deblur
+        hint: editor.deblur ? qsTr("크기를 선택하면 AI 디블러에서 %1로 전환합니다.").arg(Upscale.label(framedoubler.srBackendChoices, resizeMethod))
+                            : qsTr("基础超分的尺寸；设置缩回时为中间尺寸。")
+        VSeg {
+            objectName: editor.namePrefix+"-sr-target"
+            options: editor.targets
+            current: editor.deblur ? "" : String(framedoubler.srTargetIndex)
+            onPicked: id => {
+                if (editor.deblur) Upscale.apply(framedoubler, 0, Number(id))
+                else framedoubler.srTargetIndex = Number(id)
+            }
+        }
     }
     VRow {
         visible: !editor.deblur
@@ -144,7 +156,8 @@ ColumnLayout {
             }
         }
     }
-    // Running sizes of double SR or supersampling, and why a choice did not apply.
+    // Live graph sizes, including 1:1 restoration and any final shrink.
     Text { text: framedoubler.srStageSummary; visible:text.length>0; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize:11; wrapMode:Text.WordWrap; Layout.fillWidth:true }
+    Text { text: framedoubler.captureColorHint; visible: text.length > 0; color: Theme.warn; font.family: Theme.fontUi; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     Text { text: framedoubler.srStageNote; visible:text.length>0; color:Theme.t2; font.pixelSize:11; wrapMode:Text.WordWrap; Layout.fillWidth:true }
 }

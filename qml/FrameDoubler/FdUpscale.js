@@ -3,14 +3,6 @@
 // Ported from PushFPS 4.5.5 (qml/FrameDoubler/FdUpscale.js) on 2026-11-27.
 .pragma library
 
-// PushFPS 4.2.1: "Upscale to my screen" (quick setup's row and Check my setup's offer). Pure rules, no
-// Qt: tests/js/fd_upscale_test.js runs them in Node.
-//
-// A user's report: sharp in a small window, "like 720p" in full screen. A capture smaller than the
-// screen is only stretched to it by the window; the upscalers (super resolution) were in Professional
-// mode and nowhere else. These rules decide what switching it on from quick setup sets. Nothing here
-// switches anything by itself.
-
 // How much lower than the screen a picture has to be before upscaling is worth offering: 1080p on a
 // 1440p or 4K screen and 1440p on 4K, not 1080p on a 1200-line screen.
 var kSmaller = 1.2
@@ -29,21 +21,18 @@ function offered(choices) {
     var out = []
     var list = choices || []
     for (var i = 0; i < list.length; ++i)
-        if (list[i] && list[i].disabled !== true && typeof list[i].id === "string" && list[i].id.length > 0) out.push(list[i])
+        if (list[i] && list[i].disabled !== true && list[i].id !== "rtx-deblur" &&
+            typeof list[i].id === "string" && list[i].id.length > 0) out.push(list[i])
     return out
 }
 
-// The upscaler to switch on with. The one already chosen when this card can run it (a choice made in
-// Professional mode is kept). Otherwise the engine would switch the stage off again, as it does for
-// an upscaler the card cannot run, so one every card runs is taken: FSR ("5": FSR 4 where the card
-// and driver have it, FSR 3.1 elsewhere), then NVIDIA Image Scaling ("6", a shader, any card), then
-// whatever is first. "" when there is none.
+// Keep a working upscaler. Prefer High bitrate for raw console input.
 function method(choices, current) {
     var list = offered(choices)
     var now = String(current === undefined || current === null ? "" : current)
     var i
     for (i = 0; i < list.length; ++i) if (list[i].id === now) return now
-    var neutral = ["5", "6"]
+    var neutral = ["rtx-hb", "rtx", "24", "0"]
     for (var n = 0; n < neutral.length; ++n)
         for (i = 0; i < list.length; ++i) if (list[i].id === neutral[n]) return neutral[n]
     return list.length > 0 ? list[0].id : ""
@@ -58,6 +47,41 @@ function targetIndex(screenHigh, now) {
     if (!(s > 0) || (n !== 1 && n !== 2)) return 0
     var want = s <= 1440 ? 1 : 2
     return want === n ? 0 : want
+}
+
+function active(bridge) {
+    if (!bridge.srEnabled || bridge.srAlgorithmOf(bridge.videoSrQuality) === "rtx-deblur") return false
+    return !bridge.sourceHeight || bridge.srEnlarging
+}
+
+function canEnlarge(bridge, screenHigh) {
+    var target = targetIndex(screenHigh, bridge.srTargetIndex) || bridge.srTargetIndex
+    var height = [0, 1440, 2160, 4320, 2880, 3456, 4032][target]
+    return !height || ((!bridge.sourceHeight || bridge.sourceHeight < height) &&
+                       (!bridge.sourceWidth || bridge.sourceWidth < height * 16 / 9))
+}
+
+// An explicit resize must not end in a saved shrink back to the source.
+function apply(bridge, screenHigh, explicitTarget) {
+    if (!explicitTarget && !canEnlarge(bridge, screenHigh)) return null
+    var now = bridge.srAlgorithmOf(bridge.videoSrQuality)
+    var id = method(bridge.srBackendChoices, now)
+    if (!id) return null
+    var before = { enabled: bridge.srEnabled, quality: bridge.videoSrQuality,
+                   target: bridge.srTargetIndex, output: bridge.srOutput, dual: bridge.dualSrEnabled }
+    var target = explicitTarget || targetIndex(screenHigh, before.target) || before.target
+    var quality = id === now ? before.quality : bridge.srQualityFor(id, bridge.srTierOf(before.quality))
+    var dual = before.dual && !explicitTarget && bridge.dualSrTargetIndex === target
+    var output = !dual && id.indexOf("rtx") === 0 ? 0 : before.output
+    if (!bridge.setUpscalePlan(quality, target, output, dual)) return null
+    if (!explicitTarget && !before.enabled) bridge.srEnabled = true
+    return before
+}
+
+function restore(bridge, before) {
+    if (!before.enabled) bridge.srEnabled = false
+    bridge.setUpscalePlan(before.quality, before.target, before.output, before.dual)
+    if (before.enabled) bridge.srEnabled = true
 }
 
 // Why a choice cannot run, as the bridge says it ("" when it can, or is not in the list).

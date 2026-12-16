@@ -128,6 +128,8 @@ struct PlayerSnapshot {
     // ratio (0 = use coded size). Known at open time, before the first frame.
     uint32_t sourceWidth=0,sourceHeight=0;
     bool sourceHdr=false;
+    bool captureColorAssumed=false;
+    bool captureToneMapped=false;
     // The source's own HDR numbers, straight from the container. They survive the
     // hardware-decode path, where there is no CPU luma to measure a histogram from.
     unsigned sourceMasteringPeakNits=0;

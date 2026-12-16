@@ -14,19 +14,23 @@ QString QmlPlayerBridge::outputSummary() const {
     if (!s.running || !plan.output.valid() || plan.settingsRevision != s.applied.revision) return {};
     return QStringLiteral("%1x%2").arg(plan.output.width).arg(plan.output.height);
 }
-// Staged SR as the running plan has it. Double SR: source -> first result ->
-// reduction -> second result; supersampling: source -> SR result -> shrunk
-// output. Empty for single-step SR.
+// Use the running graph's final size after any supersampling shrink.
+bool QmlPlayerBridge::srEnlarging() const {
+    const auto& s = impl_->snapshot;
+    const auto& plan = s.metrics.resolution;
+    return s.running && s.srActive && plan.settingsRevision == s.applied.revision &&
+        plan.source.valid() && plan.output.width > plan.source.width && plan.output.height > plan.source.height;
+}
+
 QString QmlPlayerBridge::srStageSummary() const {
     const auto& s = impl_->snapshot;
     const auto& plan = s.metrics.resolution;
-    if (!s.running || !plan.output.valid() || plan.settingsRevision != s.applied.revision || !plan.srApplied) return {};
-    if (!plan.dualSrApplied && plan.base == plan.srOutput) return {};
-    const auto size = [](pipeline::Extent e) { return QStringLiteral("%1x%2").arg(e.width).arg(e.height); };
+    if (!s.running || !s.applied.sr || !s.srActive || !plan.output.valid() || plan.settingsRevision != s.applied.revision) return {};
+    const auto size = [](pipeline::Extent e) { return QStringLiteral("%1×%2").arg(e.width).arg(e.height); };
     QStringList parts{size(plan.source)};
     if (plan.dualSrApplied) parts << size(plan.firstSrOutput) << size(plan.srInput);
-    parts << size(plan.srOutput);
-    if (plan.base != plan.srOutput) parts << size(plan.base);
+    if (plan.srOutput != plan.output) parts << size(plan.srOutput);
+    parts << size(plan.output);
     return parts.join(QStringLiteral(" → "));
 }
 QString QmlPlayerBridge::srStageNote() const {

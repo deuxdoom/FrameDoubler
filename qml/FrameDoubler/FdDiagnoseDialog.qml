@@ -72,8 +72,8 @@ DialogLayer {
             pictureHeight: Number(framedoubler.sourceHeight || 0),
             // 4.2.1: upscaling (FdUpscale.js). A screen size nobody reported is 0 and never "larger".
             screenHeight: diag.screenHigh,
-            upscalePossible: Upscale.offered(framedoubler.srBackendChoices).length > 0,   // any upscaler this card can run
-            upscaleOn: framedoubler.srEnabled === true,
+            upscalePossible: Upscale.offered(framedoubler.srBackendChoices).length > 0 && Upscale.canEnlarge(framedoubler, diag.screenHigh),
+            upscaleOn: Upscale.active(framedoubler),
             targetFixed: mode === 2,
             targetFps: custom,
             outputCap: mode === 2 ? custom : mode === 1 ? hz : 0,
@@ -197,22 +197,10 @@ DialogLayer {
     property real screenHighOverride: 0   // tests
     readonly property real screenHigh: diag.screenHighOverride > 0 ? diag.screenHighOverride
                                        : Math.round(Screen.height * Math.max(1, Screen.devicePixelRatio))
-    function upscaleNow() { return typeof framedoubler.srAlgorithmOf === "function" ? String(framedoubler.srAlgorithmOf(framedoubler.videoSrQuality)) : "" }
-    function setUpscaleOn() {
-        const now = diag.upscaleNow()
-        const id = Upscale.method(framedoubler.srBackendChoices, now)
-        if (id === "") return null
-        const before = { quality: Number(framedoubler.videoSrQuality), target: Number(framedoubler.srTargetIndex) }
-        if (id !== now) framedoubler.videoSrQuality = framedoubler.srQualityFor(id, framedoubler.srTierOf(framedoubler.videoSrQuality))
-        const size = Upscale.targetIndex(diag.screenHigh, framedoubler.srTargetIndex)
-        if (size > 0) framedoubler.srTargetIndex = size
-        framedoubler.srEnabled = true
-        return before
-    }
     function apply(f, arg) {
         switch (f.id) {
         case "upscale-off": {
-            const before = diag.setUpscaleOn()
+            const before = Upscale.apply(framedoubler, diag.screenHigh)
             if (before !== null) diag.remember(f.id, before)
             break
         }
@@ -257,11 +245,7 @@ DialogLayer {
         if (before === undefined) return
         if (f.id === "still-on") framedoubler.setPreference("fdHudStill", before === true)
         else if (f.id === "enhance-small") diag.setEnhanceSize(before)
-        else if (f.id === "upscale-off") {
-            framedoubler.srEnabled = false
-            if (Number(framedoubler.videoSrQuality) !== before.quality) framedoubler.videoSrQuality = before.quality
-            if (before.target >= 1 && Number(framedoubler.srTargetIndex) !== before.target) framedoubler.srTargetIndex = before.target
-        }
+        else if (f.id === "upscale-off") Upscale.restore(framedoubler, before)
         else if (f.id === "vfg-quality") framedoubler.vfgQuality = Number(before)
         else if (f.id === "latency-queue") {
             if (framedoubler.nvidiaLowLatencyAvailable === true) framedoubler.nvidiaLowLatency = before.nvidia

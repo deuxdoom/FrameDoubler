@@ -295,6 +295,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int nrAutoPercent READ nrAutoPercent NOTIFY snapshotChanged)
     Q_PROPERTY(QString nrAutoStatus READ nrAutoStatus NOTIFY snapshotChanged)
     Q_PROPERTY(bool srActive READ srActive NOTIFY snapshotChanged)
+    Q_PROPERTY(bool srEnlarging READ srEnlarging NOTIFY snapshotChanged)
     Q_PROPERTY(bool fgActive READ fgActive NOTIFY snapshotChanged)
     // FrameDoubler "프레임 사이" strip (FdFrameStrip.qml): the session's frame flow counters - real and generated
     // frames presented, generated frames dropped as late - so the strip draws what was really shown.
@@ -590,6 +591,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool hasCaptureSession READ hasCaptureSession NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureSessionSummary READ captureSessionSummary NOTIFY snapshotChanged)
     Q_PROPERTY(QString colorStatus READ colorStatus NOTIFY snapshotChanged)
+    Q_PROPERTY(QString captureColorHint READ captureColorHint NOTIFY snapshotChanged)
     Q_PROPERTY(QString videoHdrStatus READ videoHdrStatus NOTIFY snapshotChanged)
 
     // --- export ------------------------------------------------------------
@@ -660,6 +662,7 @@ public:
     Q_INVOKABLE QString srAlgorithmOf(int quality) const;
     Q_INVOKABLE int srTierOf(int quality) const;
     Q_INVOKABLE int srQualityFor(const QString& algorithm,int tier) const;
+    Q_INVOKABLE bool setUpscalePlan(int quality, int target, int output, bool dual);
     Q_INVOKABLE QVariantList srTierChoices(int quality) const;
     Q_INVOKABLE QString srQualityLabel(int quality,bool withFamily) const;
     Q_INVOKABLE QVariantMap effectAvailability(const QString& id) const;
@@ -912,6 +915,7 @@ public:
     int nrAutoPercent() const;
     QString nrAutoStatus() const;
     bool srActive() const;
+    bool srEnlarging() const;
     bool fgActive() const;
     QVariantMap frameFlow() const;
     int hudStillState() const;
@@ -1277,6 +1281,7 @@ public:
     bool hasCaptureSession() const;
     QString captureSessionSummary() const;
     QString colorStatus() const;
+    QString captureColorHint() const;
     QString videoHdrStatus() const;
 
     bool exportRunning() const;

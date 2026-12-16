@@ -96,6 +96,7 @@ struct EnhanceGraphDesc {
     uint32_t videoSrQuality=0;
     uint32_t vsrStrength=100,nisSharpness=25;
     double liveSourceFps=0;
+    bool uncompressedSource=false;
     uint32_t dlssSrModel=0;      // engine::EnhancementSettings::dlssSrModel (DLSS SR only)
     bool enableSr = false;       // upscale source -> work extent (1:1 bypass otherwise)
     bool enableNr = true;

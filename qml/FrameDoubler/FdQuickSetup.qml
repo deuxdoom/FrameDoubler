@@ -408,12 +408,13 @@ VGroup {
     // Whether any upscaler can run on this card. (The bridge's "sr" answers for the upscaler chosen now, which
     // on a card without the NVIDIA upscalers is one it cannot run: asking that would switch this row off on
     // exactly the cards it takes another upscaler for.)
-    readonly property bool upscalePossible: quick.upscaleChoices.length > 0
-    readonly property bool upscaleOn: framedoubler.srEnabled === true
+    readonly property bool upscalePossible: quick.upscaleChoices.length > 0 && Upscale.canEnlarge(framedoubler, quick.screenHigh)
+    readonly property bool upscaleOn: Upscale.active(framedoubler)
     readonly property string upscaleNow: typeof framedoubler.srAlgorithmOf === "function" ? String(framedoubler.srAlgorithmOf(framedoubler.videoSrQuality)) : ""
     readonly property bool upscaleGains: Upscale.gains(Number(framedoubler.sourceHeight || 0), quick.screenHigh)
     readonly property string upscaleHint: {
-        if (!quick.upscalePossible && !quick.upscaleOn) return Upscale.note(framedoubler.srBackendChoices, "6") || Support.reason(framedoubler, "sr")
+        if (!quick.upscaleOn && !Upscale.canEnlarge(framedoubler, quick.screenHigh)) return qsTr("입력이 목표 크기 이상이라 원본 크기로 표시합니다.")
+        if (!quick.upscalePossible && !quick.upscaleOn) return Upscale.note(framedoubler.srBackendChoices, "24") || Support.reason(framedoubler, "sr")
         if (quick.upscaleOn) {
             const name = Upscale.label(framedoubler.srBackendChoices, quick.upscaleNow)
             return name.length > 0 ? qsTr("正在使用 %1").arg(name) : qsTr("放大到屏幕分辨率")
@@ -422,14 +423,8 @@ VGroup {
         return qsTr("放大到屏幕分辨率")
     }
     function setUpscale(on) {
-        if (on) {
-            const id = Upscale.method(framedoubler.srBackendChoices, quick.upscaleNow)
-            if (id === "") return
-            if (id !== quick.upscaleNow) framedoubler.videoSrQuality = framedoubler.srQualityFor(id, framedoubler.srTierOf(framedoubler.videoSrQuality))
-            const size = Upscale.targetIndex(quick.screenHigh, framedoubler.srTargetIndex)
-            if (size > 0) framedoubler.srTargetIndex = size
-        }
-        framedoubler.srEnabled = on
+        if (on) Upscale.apply(framedoubler, quick.screenHigh)
+        else framedoubler.srEnabled = false
     }
     property bool lookCompare: false
     function setLookCompare(on) {

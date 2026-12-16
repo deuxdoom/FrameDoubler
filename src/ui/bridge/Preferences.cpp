@@ -1194,7 +1194,7 @@ QString QmlPlayerBridge::sourceFormatText() const {
                 break;
             }
     }
-    const QString colour = uiText(impl_->snapshot.colorStatus);
+    const QString colour = colorStatus();
     if (!colour.isEmpty()) parts << colour.section(QString::fromUtf8(" → "), 0, 0).trimmed();
     return parts.join(QString::fromUtf8(" · "));
 }

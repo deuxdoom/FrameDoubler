@@ -264,6 +264,21 @@ DialogLayer {
                 onPicked: id => framedoubler.capturePixelId = id
             }
         }
+        VRow {
+            id: inputColorRow
+            visible: framedoubler.captureMjpegSelected !== true
+            label: qsTr("输入色彩（SDR / HDR）")
+            hintBelow: true
+            hint: qsTr("HDR10 콘솔은 HDR · PQ를 선택한 뒤 다시 연결하세요.")
+            helpTopic: "hdr"
+            help: qsTr("不确定就选「自动」。HDR10 选「HDR · PQ」，可使用采集卡驱动提供的 P010、Y210 或 P210。「HDR · HLG」用于广播信号。「SDR · 709」用于普通画面。修改后需重新连接。")
+            VSeg {
+                objectName: "capture-color-space"
+                options: [{ id: "0", label: qsTr("自动") }, { id: "1", label: "HDR · PQ" }, { id: "2", label: "HDR · HLG" }, { id: "3", label: "SDR · 709" }]
+                current: String(framedoubler.captureColorSpace)
+                onPicked: id => framedoubler.captureColorSpace = Number(id)
+            }
+        }
         // Suggest uncompressed formats when this resolution offers them at another rate.
         VRow {
             id: sharperRow
@@ -505,18 +520,6 @@ DialogLayer {
     }
     DialogSection { text: qsTr("格式与画面") }
     DialogGroup {
-        VRow {
-            id: inputColorRow
-            visible: framedoubler.captureMjpegSelected !== true
-            label: qsTr("输入色彩（SDR / HDR）")
-            hint: qsTr("不确定就选「自动」。HDR10 选「HDR · PQ」，可使用采集卡驱动提供的 P010、Y210 或 P210。「HDR · HLG」用于广播信号。「SDR · 709」用于普通画面。修改后需重新连接。")
-            VSeg {
-                objectName: "capture-color-space"
-                options: [{ id: "0", label: qsTr("自动") }, { id: "1", label: "HDR · PQ" }, { id: "2", label: "HDR · HLG" }, { id: "3", label: "SDR · 709" }]
-                current: String(framedoubler.captureColorSpace)
-                onPicked: id => framedoubler.captureColorSpace = Number(id)
-            }
-        }
         DialogNote {
             visible: framedoubler.captureMjpegSelected === true
             text: qsTr("MJPEG 采集的输入色彩跟随码流，可在下方单独调整色彩范围。")

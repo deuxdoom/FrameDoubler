@@ -1426,7 +1426,7 @@ std::vector<CaptureFormat> enumerateFormats(IAMStreamConfig* config,bool preferD
                 const auto key=captureFormatIdentity(*type);if(key.empty()||!keys.insert(key).second)continue;
                 const auto pixel=capturePixelName(type->subtype);CaptureMediaLayout layout;
                 const bool valid=captureMediaLayout(*type,layout),knownRaw=capturePacking(type->subtype)!=CapturePacking::Unknown;
-                const wchar_t* support=valid?((layout.format==AV_PIX_FMT_P010||layout.format==AV_PIX_FMT_P016)?L"原生 · SDR":L"原生"):knownRaw?L"布局/颜色暂不支持":L"需系统解码/转换";
+                const wchar_t* support=valid?L"原生":knownRaw?L"布局/颜色暂不支持":L"需系统解码/转换";
                 const auto tier=valid?captureFormatTier(layout.packing):CaptureFormatTier::Decoded;
                 const int rank=valid?captureFormatRank(layout.packing):captureFormatRank(CapturePacking::Unknown);
                 const double fps=interval>0?1e7/interval:0;

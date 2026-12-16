@@ -389,7 +389,23 @@ void QmlPlayerBridge::resumeCaptureSession() {
     queryCapture(2, impl_->captureDevice);
 }
 
-QString QmlPlayerBridge::colorStatus() const { return uiText(impl_->snapshot.colorStatus); }
+QString QmlPlayerBridge::colorStatus() const {
+    const auto& s = impl_->snapshot;
+    auto text = uiText(s.colorStatus);
+    if (s.captureColorAssumed && text.startsWith(u"SDR → "))
+        text.replace(0, 3, tr("SDR 추정"));
+    return text;
+}
+QString QmlPlayerBridge::captureColorHint() const {
+    const auto& s = impl_->snapshot;
+    if (!s.running || !s.capture) return {};
+    if (s.captureColorAssumed)
+        return tr("HDR 정보가 없어 SDR로 처리합니다. HDR10 입력은 HDR · PQ로 다시 연결하세요.");
+    if (s.captureToneMapped)
+        return s.applied.forceSdrPreview ? tr("‘SDR로 표시’가 켜져 있습니다. HDR 출력은 이 옵션을 끄세요.")
+                                         : tr("Windows HDR이 꺼져 있어 HDR 입력을 SDR로 톤 매핑합니다.");
+    return {};
+}
 QString QmlPlayerBridge::videoHdrStatus() const { return uiText(impl_->snapshot.videoHdrStatus); }
 
 // --- chain editing ----------------------------------------------------------

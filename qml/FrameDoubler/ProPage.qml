@@ -879,7 +879,7 @@ VPage {
                 elideText: true
                 readonly property string formatText: transport.captureActive && framedoubler.sourceFormatText.length > 0
                     ? qsTr("입력 형식: %1").arg(framedoubler.sourceFormatText) : ""
-                readonly property string details: [framedoubler.captureStateHint, formatText].filter(s => s.length > 0).join("\n")
+                readonly property string details: [framedoubler.captureStateHint, formatText, framedoubler.captureColorHint].filter(s => s && s.length > 0).join("\n")
                 Accessible.name: text
                 Accessible.description: details
                 HoverHandler { id: captureStatusHover }
@@ -1200,8 +1200,14 @@ VPage {
                     Text {
                         Layout.fillWidth: true
                         text: framedoubler.colorStatus.length > 0 ? framedoubler.colorStatus : "—"
-                        color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 12
+                        color: framedoubler.captureColorHint ? Theme.warn : Theme.t1
+                        font.family: Theme.fontUi; font.pixelSize: 12
+                        HoverHandler { id: colorHover }
+                        ToolTip.visible: colorHover.hovered && (truncated || !!framedoubler.captureColorHint)
+                        ToolTip.text: framedoubler.captureColorHint || text
                         horizontalAlignment: Text.AlignRight
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 10
                         elide: Text.ElideRight
                     }
                     // The shown monitor: the video's while playing, otherwise the window's.

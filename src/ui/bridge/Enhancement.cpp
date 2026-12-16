@@ -112,6 +112,21 @@ QString QmlPlayerBridge::srQualityLabel(int quality,bool withFamily) const {
     const auto family=engine::videoSrFamily(unsigned(quality));
     return (family==engine::VideoSrFamily::Deblur?tr("AI 디블러"):family==engine::VideoSrFamily::HighBitrate?tr("高码率"):family==engine::VideoSrFamily::Streaming?tr("流媒体"):tr("标准"))+QLatin1Char(' ')+tier;
 }
+bool QmlPlayerBridge::setUpscalePlan(int quality, int target, int output, bool dual) {
+    if (quality < 0 || !engine::validVideoSrQuality(unsigned(quality)) ||
+        target < 1 || target > 6 || output < 0 || !pipeline::validSrOutput(pipeline::SrOutput(output))) return false;
+    const auto cap = effectCapabilities().value("sr" + QString::number(quality)).toMap();
+    if (!cap.value("available").toBool()) { emit notice(cap.value("reason").toString(), true); return false; }
+    auto s = settings();
+    s.videoSrQuality = engine::currentVideoSrQuality(unsigned(quality));
+    s.srTarget = pipeline::SrTarget(target - 1);
+    s.srOutput = pipeline::SrOutput(output);
+    s.dualSrEnabled = dual;
+    if (!impl_->commit(s)) return false;
+    impl_->srDefaultPending = false;
+    emit settingsChanged();
+    return true;
+}
 int QmlPlayerBridge::srOutput() const { return int(settings().srOutput); }
 // The double SR reduction works with every SR backend; the supersample shrink
 // runs on RTX Video SR (every family) only.

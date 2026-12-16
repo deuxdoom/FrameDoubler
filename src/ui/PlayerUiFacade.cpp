@@ -61,6 +61,8 @@ bool sameSnapshot(const framedoubler::engine::PlayerSnapshot& a, const framedoub
         a.volume == b.volume && a.muted == b.muted && a.selectedAudioTrack == b.selectedAudioTrack &&
         a.audioTracks.size() == b.audioTracks.size() && a.running == b.running &&
         a.sourceWidth == b.sourceWidth && a.sourceHeight == b.sourceHeight &&
+        a.colorStatus == b.colorStatus && a.captureColorAssumed == b.captureColorAssumed &&
+        a.captureToneMapped == b.captureToneMapped &&
         a.sourceDisplayAspect == b.sourceDisplayAspect && a.sourceRotationDegrees == b.sourceRotationDegrees &&
         a.capture == b.capture && a.image == b.image && a.captureRecovering == b.captureRecovering &&
         a.captureReconnectAttempts == b.captureReconnectAttempts && a.captureDriverWaitMs == b.captureDriverWaitMs &&

@@ -152,6 +152,7 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
         ngxVideoSr(settings.videoSrQuality);
     desc.enableSr=(plan.srApplied||nativeVideoRestore||(request.sr&&deblur))&&videoSrRunsOn(settings.videoSrQuality,request.nvidiaAdapter);
     desc.liveSourceFps=request.liveSourceFps;
+    desc.uncompressedSource=request.uncompressedSource;
     desc.enableNr=request.nr&&request.nvidiaAdapter&&(!settings.nrLayerCount||settings.activeNrLayerCount()>0);
     if(!desc.enableNr||!request.nvidiaAdapter||settings.opticalFlowBackend!=OpticalFlowBackend::Nvidia)
         plan.flow=plan.source;
