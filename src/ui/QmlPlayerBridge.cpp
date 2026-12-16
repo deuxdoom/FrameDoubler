@@ -428,8 +428,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     QTimer::singleShot(0, this, [this] {
         auto* assets = static_cast<GameSubAssets*>(gameSubAssets());
         connect(assets, &GameSubAssets::translationAvailable, this, [this](const QString& version) {
-            emit notice(QStringLiteral("GTA 6 · ") + tr("번역 업데이트") + QStringLiteral(" · ") + version +
-                        QStringLiteral("  →  ") + tr("설정") + QStringLiteral(" · ") + tr("자막 강화"), false);
+            emit notice(tr("GTA 6 자막의 새 번역(%1)을 받을 수 있습니다. 설정 → 자막 강화에서 설치하세요.").arg(version), false);
         });
         if (assets->ready()) QTimer::singleShot(6500, assets, &GameSubAssets::checkTranslationsOnce);
     });
