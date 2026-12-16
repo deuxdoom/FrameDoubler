@@ -373,6 +373,44 @@ bool QmlPlayerBridge::copyPerformanceReport() {
 
 // --- shell preferences (P4-f / P4-c / P4-d) --------------------------------
 QVariantMap QmlPlayerBridge::preferences() const { return impl_->prefs; }
+
+class QmlPlayerBridge::Impl::PreferenceMap final : public QQmlPropertyMap {
+public:
+    using QQmlPropertyMap::QQmlPropertyMap;
+
+    void sync(const QVariantMap& prefs) {
+        if (previous_.isSharedWith(prefs)) return;
+        QVariantHash changes;
+        for (auto i = prefs.cbegin(); i != prefs.cend(); ++i) {
+            const auto old = previous_.constFind(i.key());
+            if (old == previous_.cend() || old->metaType() != i->metaType() || *old != *i)
+                changes.insert(i.key(), *i);
+        }
+        for (auto i = previous_.cbegin(); i != previous_.cend(); ++i)
+            if (!prefs.contains(i.key())) changes.insert(i.key(), QVariant{});
+        previous_ = prefs;
+        if (!changes.isEmpty()) insert(changes);
+    }
+
+private:
+    // All writes go through setPreference() and its validation.
+    QVariant updateValue(const QString& key, const QVariant&) override { return value(key); }
+    QVariantMap previous_;
+};
+
+void QmlPlayerBridge::Impl::syncPreferenceMap() {
+    if (preferenceMap) preferenceMap->sync(prefs);
+}
+
+QQmlPropertyMap* QmlPlayerBridge::qmlPreferences() {
+    if (!impl_->preferenceMap) {
+        impl_->preferenceMap = new Impl::PreferenceMap(this);
+        impl_->syncPreferenceMap();
+        connect(this, &QmlPlayerBridge::preferencesChanged, this, [this] { impl_->syncPreferenceMap(); });
+    }
+    return impl_->preferenceMap;
+}
+
 QString QmlPlayerBridge::gpuPriorityStatus() const {
     const auto status=gfx::gpuPriorityStatus();
     const auto name=[](int priority){return priority==5?tr("实时"):priority==4?tr("高"):tr("普通");};

@@ -351,6 +351,9 @@ struct QmlPlayerBridge::Impl {
     // Where the user's own files live (the facade resolves the same default).
     std::filesystem::path dataDir;
     QVariantMap prefs;
+    class PreferenceMap;
+    PreferenceMap* preferenceMap = nullptr;
+    void syncPreferenceMap();
     // FrameDoubler (todo P3-2): the HUD detection's last frame, saved once per run for the box editor.
     QString hudPreviewPath;
     uint64_t hudPreviewRevision = 0;
@@ -645,6 +648,7 @@ struct QmlPlayerBridge::Impl {
         if (file.write(bytes) != bytes.size()) return false;
         if (!file.commit()) return false;
         if (preferenceSaveTimer) preferenceSaveTimer->stop();
+        syncPreferenceMap();
         return true;
     }
     void rememberAppliedPreset(const std::wstring& name) {

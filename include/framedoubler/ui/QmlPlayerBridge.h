@@ -21,6 +21,7 @@
 // Scope note: this exposes what the engine can actually do today. Playback
 // speed measurement and requested file-preview rate are separate values.
 #include <QObject>
+#include <QQmlPropertyMap>
 #include <QString>
 #include <QRectF>
 #include <QSize>
@@ -181,7 +182,7 @@ class QmlPlayerBridge : public QObject {
     // Shell preferences that are not enhancement settings: screenshot folder,
     // audio output. Stored in <data>/qml-preferences.v1.json and
     // validated key by key in setPreference(); anything unknown is refused.
-    Q_PROPERTY(QVariantMap preferences READ preferences NOTIFY preferencesChanged)
+    Q_PROPERTY(QQmlPropertyMap* preferences READ qmlPreferences CONSTANT)
     Q_PROPERTY(QString seasonalPalette READ seasonalPalette NOTIFY seasonalPaletteChanged)
     Q_PROPERTY(QString gpuPriorityStatus READ gpuPriorityStatus NOTIFY preferencesChanged)
     Q_PROPERTY(bool enhancementPrewarmAvailable READ enhancementPrewarmAvailable CONSTANT)
@@ -798,6 +799,7 @@ public:
     // FrameDoubler: find the installed capture card and connect it (remembered card and format first).
     Q_INVOKABLE void autoConnectCapture();
     QVariantMap preferences() const;
+    QQmlPropertyMap* qmlPreferences();
     QString seasonalPalette() const { return seasonalPalette_; }
     QString gpuPriorityStatus() const;
     bool enhancementPrewarmAvailable() const;
