@@ -42,12 +42,14 @@ public:
     using QThread::QThread;
     ~ThemeMusic() override { stop(); wait(); }
     void stop() { if (events_) SetEvent(events_->done.Get()); }
+    void fadeOut() { SetEvent(fade_.Get()); }
 
 private:
+    Wrappers::Event fade_{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     ComPtr<MusicEvents> events_ = Make<MusicEvents>();
 
     void run() override {
-        if (!events_ || !events_->done.IsValid()) return;
+        if (!events_ || !events_->done.IsValid() || !fade_.IsValid()) return;
         HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (SUCCEEDED(hr)) {
             hr = MFStartup(MF_VERSION);
@@ -85,9 +87,20 @@ private:
             hr = name ? player->SetSourceFromByteStream(stream.Get(), name) : E_OUTOFMEMORY;
             SysFreeString(name);
         }
-        if (SUCCEEDED(hr) && WaitForSingleObject(events_->done.Get(), 0) == WAIT_TIMEOUT) {
+        const HANDLE signalsToWaitFor[]{events_->done.Get(), fade_.Get()};
+        if (SUCCEEDED(hr) && WaitForMultipleObjects(2, signalsToWaitFor, FALSE, 0) == WAIT_TIMEOUT) {
             hr = player->Play();
-            if (SUCCEEDED(hr)) WaitForSingleObject(events_->done.Get(), INFINITE);
+            if (SUCCEEDED(hr) && WaitForMultipleObjects(2, signalsToWaitFor, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
+                const double volume = engine->GetVolume();
+                const auto start = GetTickCount64();
+                while (WaitForSingleObject(events_->done.Get(), 16) == WAIT_TIMEOUT) {
+                    const auto elapsed = GetTickCount64() - start;
+                    if (elapsed >= 500) break;
+                    engine->SetVolume(volume * (1.0 - elapsed / 500.0));
+                }
+                engine->SetVolume(0);
+                log::info("startup-music", std::format("stopped fadeMs={}", GetTickCount64() - start));
+            }
         }
         if (engine) engine->Shutdown();
         return hr;
@@ -123,6 +136,13 @@ void playStartupSound(QmlPlayerBridge& bridge) {
         music = new ThemeMusic(&bridge);
         playback = music;
         QObject::connect(music, &QThread::finished, music, &QObject::deleteLater);
+        const auto leaveHome = [&bridge, music] {
+            if (bridge.currentPage() != u"home" || (bridge.running() && bridge.isCapture()))
+                music->fadeOut();
+        };
+        QObject::connect(&bridge, &QmlPlayerBridge::currentPageChanged, music, leaveHome);
+        QObject::connect(&bridge, &QmlPlayerBridge::snapshotChanged, music, leaveHome);
+        leaveHome();
         music->start();
     }
 

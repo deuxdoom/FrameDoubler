@@ -111,7 +111,7 @@ class QmlPlayerBridge : public QObject {
     // The page the shell is showing, pushed by the shell so a command can tell
     // where the user is: opening a file from home goes to the player, and
     // opening one from the professional page stays there.
-    Q_PROPERTY(QString currentPage READ currentPage WRITE setCurrentPage NOTIFY settingsChanged)
+    Q_PROPERTY(QString currentPage READ currentPage WRITE setCurrentPage NOTIFY currentPageChanged)
 
     // --- settings-page reporting -------------------------------------------
     // The loaded runtime components, as the engine reports them. A hand-written
@@ -1547,6 +1547,7 @@ signals:
     void thumbnailGenerationChanged();
     void thumbnailSourceChanged(const QString& path);
     void settingsChanged();
+    void currentPageChanged();
     void fgChoicesChanged();
     void effectCapabilitiesChanged();
     void chainChanged();

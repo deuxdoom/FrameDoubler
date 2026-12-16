@@ -205,7 +205,9 @@ void QmlPlayerBridge::setInitialPage(const QString& value) {
 
 QString QmlPlayerBridge::currentPage() const { return impl_->currentPage; }
 void QmlPlayerBridge::setCurrentPage(const QString& value) {
+    if (impl_->currentPage == value) return;
     impl_->currentPage = value;
+    emit currentPageChanged();
     static const QStringList remembered{"home", "min", "pro", "node", "set", "exp"};
     if (remembered.contains(value) && impl_->prefString("lastPage") != value) {
         impl_->prefs["lastPage"] = value == QLatin1String("node") ? QStringLiteral("pro") : value;
