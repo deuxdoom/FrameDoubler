@@ -93,6 +93,7 @@ bool CaptureGraphPreparation::start(gfx::D3D12DeviceContext& ctx,const gfx::Comm
                         }
                     }
                     r->vfgMediumFault=r->graph->vfgAdaMediumMemoryFault();
+                    r->vfgMediumBlocked=r->graph->vfgMediumBlocked();
                     r->maxGeneratedFrames=r->graph->fgMultiFrameCountMax();
                     if(r->ready&&measured&&ctx.videoMemoryInfo(budget,after)&&after>before)r->bytes=after-before;
                 }else log::warn("capture-startup",std::format("preparation ring failed hr=0x{:X} status={}",unsigned(hr),unsigned(status)));

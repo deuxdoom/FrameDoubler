@@ -56,6 +56,7 @@
 #include "framedoubler/engine/RecentGraphCache.h"
 #include "framedoubler/engine/PreviewGpuSession.h"
 #include "CaptureGraphPreparation.h"
+#include "framedoubler/engine/VfgFaultRecord.h"
 #include "CaptureDriverWorker.h"
 #include "framedoubler/engine/EffectChain.h"
 #include "framedoubler/engine/PosterFrame.h"
@@ -78,17 +79,10 @@ double elapsedMs(Clock::time_point from){return std::chrono::duration<double,std
 int64_t monotonic100ns(){return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count()/100;}
 struct OnExit {std::function<void()> action;~OnExit(){action();}};
 bool usesVfgMedium(const EnhancementSettings& s) {
-    return s.frameGenerationBackend==FrameGenerationBackend::Vfg&&s.multiplier>1&&
-        (vfgUsesMedium(s.vfgQuality)||
-            (s.vfgQuality==2&&s.vfgAutoRegulate));
+    return s.frameGenerationBackend==FrameGenerationBackend::Vfg&&s.multiplier>1&&vfgUsesMedium(s.vfgQuality);
 }
 bool vfgAutoModelForCapture(const EnhancementSettings& s){
     return s.vfgAutoRegulate&&(s.multiplier==2||(s.multiplier==3&&s.vfgQuality==2));
-}
-std::filesystem::path vfgFaultRecord(const gfx::AdapterInfo& adapter) {
-    if(!adapter.isNvidia||adapter.driverVersion.empty()||adapter.driverVersion.size()>64||
-       adapter.driverVersion.find_first_not_of(L"0123456789.")!=std::wstring::npos)return {};
-    return runtime::userDataDirectory()/std::format(L"vfg-ada-{:04x}-{}.low",adapter.deviceId,adapter.driverVersion);
 }
 void rememberVfgFault(const std::filesystem::path& file) {
     if(file.empty())return;
@@ -682,22 +676,16 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
             gd.runtimeAbsPath=runtime::localRuntimeDirectory().wstring();
             gd.compatibilityPreflight=[this](const auto& desc,const auto& device){return checkFgCompatibility(desc,device,stop_);};
             std::wstring backendRecoveryWarning;
-            const auto vfgFaultFile=vfgFaultRecord(ctx.adapter());
-            std::error_code vfgRecordError;
-            bool avoidVfgMedium=!vfgFaultFile.empty()&&std::filesystem::is_regular_file(vfgFaultFile,vfgRecordError);
-            constexpr auto vfgLowWarning=L"当前显卡和驱动的 VFG 中档发生显存访问错误，已改用低档。";
-            constexpr auto vfgAutoOffWarning=L"当前显卡和驱动的 VFG 中档发生显存访问错误，已关闭 VFG 自动调控，继续使用高档。";
-            // Only Medium faulted. A tier without its own Medium model loads it
-            // solely as the auto-regulation fallback, so keep the tier.
-            const auto lowerVfg=[&](EnhancementSettings& settings)->const wchar_t*{
-                settings.vfgAutoRegulate=false;
-                if(!vfgUsesMedium(settings.vfgQuality))return vfgAutoOffWarning;
-                settings.vfgQuality=0;
-                return vfgLowWarning;
+            const auto vfgFaultFile=vfgFaultRecord(ctx.adapter().deviceId,ctx.adapter().driverVersion);
+            const auto guardVfg=[&](EnhancementSettings& settings,pipeline::EnhanceGraphDesc& desc){
+                desc.blockCudaMedium=usesVfgMedium(settings)&&vfgFaultRecorded(vfgFaultFile);
+                return desc.blockCudaMedium&&!(settings.vfgDirectMl&&settings.vfgQuality==1);
             };
-            const auto rememberVfg=[&]{
-                avoidVfgMedium=true;
-                rememberVfgFault(vfgFaultFile);
+            const auto lowerVfg=[](EnhancementSettings& settings,bool previous=false)->const wchar_t*{
+                settings.vfgAutoRegulate=false;
+                settings.vfgQuality=0;
+                return previous?L"此前 CUDA VFG 中档出错，已改用低档。请选择 DirectML 中档或在 VFG 质量下重试。"
+                    :L"当前显卡和驱动的 VFG 中档发生显存访问错误，已改用低档。";
             };
             bool nrAutoPoolUnavailable=false;
             std::wstring nrAutoStatus;
@@ -718,8 +706,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     backendRecoveryWarning=L"当前 GPU 不支持部分所选增强，已关闭不兼容的效果";
                     framedoubler::log::warn("capability","normalized requested NVIDIA effects before graph creation; applied settings reflect actual disabled stages");
                 }
-                if(avoidVfgMedium&&usesVfgMedium(selected.snapshot())){
-                    auto safe=selected.snapshot();const auto* lowered=lowerVfg(safe);
+                auto safe=selected.snapshot();
+                if(guardVfg(safe,desc)){
+                    const auto* lowered=lowerVfg(safe,true);
                     selected=PlayerOptions::from(safe,selected.nodeOrder,&selected);
                     describeStages(stageRequest(selected),selected.snapshot(),desc);
                     if(!backendRecoveryWarning.empty())backendRecoveryWarning+=L"；";
@@ -789,8 +778,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 }
                 // A live backend/multiplier switch must not turn a working FG
                 // session into effects-off playback when the new provider fails.
-                const bool retryLow=failure==FailedBackend::Fg&&usesVfgMedium(selected.snapshot())&&graph->vfgAdaMediumMemoryFault();
-                if(retryLow)rememberVfg();
+                const bool blocked=graph->vfgMediumBlocked();
+                const bool retryLow=failure==FailedBackend::Fg&&usesVfgMedium(selected.snapshot())&&(blocked||graph->vfgAdaMediumMemoryFault());
+                if(retryLow&&!blocked)rememberVfgFault(vfgFaultFile);
                 if(preserveWorkingFg&&failure==FailedBackend::Fg&&!retryLow)return false;
                 if(preserveWorkingNr&&failure==FailedBackend::Nr)return false;
                 auto reduced=selected.snapshot();
@@ -813,7 +803,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 }
                 if(FAILED(ctx.device()->GetDeviceRemovedReason()))return false;
                 const wchar_t* lowered=nullptr;
-                if(retryLow)lowered=lowerVfg(reduced);
+                if(retryLow)lowered=lowerVfg(reduced,blocked);
                 else if(!clampedOverCapability&&!disableFailedBackend(reduced,failure))return false;
                     framedoubler::log::warn("backend-recovery",std::format("initialization failed component={} attempt={} revision={} -> nr={} sr={} multiplier={}; original SDK error above",unsigned(failure),attempt+1,reduced.revision,reduced.nr,reduced.sr,reduced.multiplier));
                     if(!backendRecoveryWarning.empty())backendRecoveryWarning+=L"；";
@@ -938,10 +928,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 if(settings.revision!=target.revision){startupFallback.reset();settings=target;startupWarning.clear();startupFailures=0;}
                 if(disableUnsupportedNvidiaEffects(settings,nvidiaAdapter))
                     startupWarning=L"当前 GPU 不支持部分所选增强，已关闭不兼容的效果";
-                if(avoidVfgMedium&&usesVfgMedium(settings))startupWarning=lowerVfg(settings);
+                auto desc=gd;
+                if(guardVfg(settings,desc))startupWarning=lowerVfg(settings,true);
                 // Same fast-fallback and input contract as the interactive settings transaction.
                 auto next=PlayerOptions::from(settings,order,&options);
-                auto desc=gd;
                 describeStages(stageRequest(next),settings,desc);
                 desc.hdrOutput=settings.useHdrPreview(desc.hdrInput,displayHdrActive());
                 desc.compatibilityPreflight=capturePreflight;
@@ -2746,10 +2736,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             if(lostPresenter)break;
                             const auto failure=prepared->ready?FailedBackend::Infrastructure:prepared->failure;
                             const bool warmupFailed=prepared->warmupFailed;
-                            const bool retryVfg=prepared->vfgMediumFault&&usesVfgMedium(startupRequest->selected.snapshot());
+                            const bool blocked=prepared->vfgMediumBlocked;
+                            const bool retryVfg=(blocked||prepared->vfgMediumFault)&&usesVfgMedium(startupRequest->selected.snapshot());
                             const int maxGenerated=prepared->maxGeneratedFrames;
                             if(prepared->graph)capturePreparation.discard(std::move(prepared));
-                            if(retryVfg)rememberVfg();
+                            if(retryVfg&&!blocked)rememberVfgFault(vfgFaultFile);
                             if(restoreCaptureEffects(target)){
                                 finishReset(diagnostics::ResetOutcome::RolledBack);
                                 startupRequest.reset();
@@ -2759,7 +2750,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                             const bool clamp=maxGenerated>0&&failure==FailedBackend::Fg&&!retryVfg&&
                                 fallback.multiplier>unsigned(maxGenerated)+1;
                             const wchar_t* lowered=nullptr;
-                            if(retryVfg)lowered=lowerVfg(fallback);
+                            if(retryVfg)lowered=lowerVfg(fallback,blocked);
                             if(clamp)fallback.multiplier=unsigned(maxGenerated)+1;
                             if(++startupFailures<6&&(retryVfg||clamp||disableFailedBackend(fallback,failure))){
                                 startupFallback=fallback;
@@ -3428,7 +3419,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                 if(!processed){
                     const auto failedComponent=graph->failedBackend();
                     const bool retryVfgLow=failedComponent==FailedBackend::Fg&&usesVfgMedium(options.snapshot())&&graph->vfgAdaMediumMemoryFault();
-                    if(retryVfgLow)rememberVfg();
+                    if(retryVfgLow)rememberVfgFault(vfgFaultFile);
                     if(firstEnhancedRevision&&captureEffectSwitch&&retiredCapturePreview&&
                        SUCCEEDED(ctx.device()->GetDeviceRemovedReason())){
                         if(!rollbackCaptureSwitch())break;

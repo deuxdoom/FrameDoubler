@@ -1766,7 +1766,7 @@ bool EnhanceGraph::initVfg()
     failedBackend_=engine::FailedBackend::Fg;
     vfgBackend_=std::make_unique<VfgBackend>();
     if(!vfgBackend_->initialize(context_,desc_.runtimeAbsPath,workW_,workH_,outputFormat(),desc_.fgMultiplier,desc_.vfgQuality,
-         desc_.vfgAsyncSubmission,desc_.vfgFastFallback,desc_.vfgFlowResolution,desc_.vfgDirectMl?ring_->queue():nullptr))return false;
+         desc_.vfgAsyncSubmission,desc_.vfgFastFallback,desc_.vfgFlowResolution,desc_.vfgDirectMl?ring_->queue():nullptr,desc_.blockCudaMedium))return false;
     fgCapsAvailable_=true;fgMultiFrameMax_=int(FrameBatch::Capacity)-1;
     return true;
 }
@@ -4613,6 +4613,9 @@ bool EnhanceGraph::resolveGeneration(FrameOutputs& out)
     if(!out.gpuComplete())complete=false;
     if(complete)out.hasGenerated=anyValid;
     return complete;
+}
+bool EnhanceGraph::vfgMediumBlocked() const {
+    return vfgBackend_&&vfgBackend_->mediumBlocked();
 }
 bool EnhanceGraph::vfgAdaMediumMemoryFault() const {
     return vfgBackend_&&vfgBackend_->adaMediumMemoryFault();

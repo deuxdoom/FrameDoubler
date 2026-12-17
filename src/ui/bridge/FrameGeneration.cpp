@@ -1,6 +1,8 @@
 // QML bridge: FrameGeneration responsibilities.
 #include "framedoubler/engine/DisplayFgBudget.h"
 #include "../QmlPlayerBridge_p.h"
+#include "framedoubler/gfx/D3D12DeviceContext.h"
+#include "framedoubler/engine/VfgFaultRecord.h"
 #include "framedoubler/pipeline/VfgDmlBackend.h"
 
 namespace framedoubler::ui {
@@ -88,6 +90,30 @@ QVariantList QmlPlayerBridge::fgMultiplierChoices() const {
         out << item;
     }
     return out;
+}
+
+static std::filesystem::path currentVfgRecord() {
+    const auto* gpu = engineAdapterDesc();
+    if (!gpu || gpu->VendorId != 0x10de) return {};
+    static const auto driver = gfx::nvidiaDriverVersion();
+    return engine::vfgFaultRecord(gpu->DeviceId, driver);
+}
+
+bool QmlPlayerBridge::vfgMediumLocked() const {
+    return engine::vfgFaultRecorded(currentVfgRecord());
+}
+
+void QmlPlayerBridge::retryVfgMedium() {
+    const auto record = currentVfgRecord();
+    std::error_code ec;
+    if (!engine::vfgFaultRecorded(record) || !std::filesystem::remove(record, ec)) {
+        emit notice(tr("无法清除 CUDA VFG 中档错误记录"), true);
+        emit settingsChanged();
+        return;
+    }
+    framedoubler::log::info("vfg", "cleared CUDA Medium fault record for current adapter and driver");
+    emit settingsChanged();
+    setVfgQuality(1);
 }
 
 int QmlPlayerBridge::vfgQuality()const{return int(settings().vfgQuality);}

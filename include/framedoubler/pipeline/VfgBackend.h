@@ -26,7 +26,8 @@ public:
     bool initialize(gfx::D3D12DeviceContext&,const std::wstring& runtimeRoot,
                     unsigned width,unsigned height,DXGI_FORMAT,unsigned multiplier,unsigned quality,
                     bool asynchronousSubmission=false,bool fastFallback=false,unsigned mediumFlowResolution=540,
-                    ID3D12CommandQueue* dmlQueue=nullptr);
+                    ID3D12CommandQueue* dmlQueue=nullptr,bool blockCudaMedium=false);
+    bool mediumBlocked() const { return mediumBlocked_; }
     bool created() const;
     bool directMl() const { return dml_ != nullptr; }
     bool adaMediumMemoryFault() const;
@@ -57,6 +58,7 @@ public:
     ID3D12Resource* shotChangeResults() const; // per-parity cut flags (8 bytes each), or null
     void shutdown();
 private:
+    bool mediumBlocked_=false;
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::unique_ptr<VfgDmlBackend> dml_;

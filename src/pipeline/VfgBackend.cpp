@@ -504,15 +504,21 @@ struct VfgBackend::Impl {
 VfgBackend::VfgBackend():impl_(std::make_unique<Impl>()){}
 VfgBackend::~VfgBackend(){shutdown();}
 
-bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring& root,unsigned width,unsigned height,DXGI_FORMAT format,unsigned multiplier,unsigned quality,bool asynchronousSubmission,bool fastFallback,unsigned mediumFlowResolution,ID3D12CommandQueue* dmlQueue){
+bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring& root,unsigned width,unsigned height,DXGI_FORMAT format,unsigned multiplier,unsigned quality,bool asynchronousSubmission,bool fastFallback,unsigned mediumFlowResolution,ID3D12CommandQueue* dmlQueue,bool blockCudaMedium){
     shutdown();
+    mediumBlocked_=false;
     if(dmlQueue&&(quality==1||quality==2)){
         auto dml=std::make_unique<VfgDmlBackend>();
         if(dml->initialize(context,dmlQueue,root,width,height,format,multiplier,mediumFlowResolution,quality)){
             dml_=std::move(dml);
             return true;
         }
-        log::warn("vfg","DirectML+HLSL initialization failed; using CUDA VFG");
+        log::warn("vfg","DirectML+HLSL initialization failed");
+    }
+    if(blockCudaMedium&&engine::vfgUsesMedium(quality)){
+        mediumBlocked_=true;
+        log::warn("vfg","CUDA Medium blocked by previous Ada fault");
+        return false;
     }
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
     auto& p=*impl_;
@@ -562,10 +568,11 @@ bool VfgBackend::initialize(gfx::D3D12DeviceContext& context,const std::wstring&
     if(VfgAmpereCompat::restoreUncertain()){log::error("vfg","VFG import restoration uncertain; restart before using VFG");return false;}
     const bool ampere=vfgAmpereArchitecture(major,minor);
     if(!ampere&&!vfgNativeArchitecture(major,minor)){log::error("vfg",std::format("Windows VFG requires SM86 (experimental), Ada or Blackwell; compute={}.{}",major,minor));return false;}
-    const bool adaMedium=major==8&&minor==9&&
-        (p.effects[0].mode==1||(p.mixed&&p.effects[1].mode==1)||(fastFallback&&quality==2));
+    const bool ada=major==8&&minor==9;
+    if(ada&&quality==2)fastFallback=false;
+    const bool adaMedium=ada&&engine::vfgUsesMedium(quality);
     p.adaMedium=adaMedium;
-    if(p.effects[0].mode==1||(p.mixed&&p.effects[1].mode==1)||(fastFallback&&quality==2)){
+    if(adaMedium){
         wchar_t test[16]{};
         const auto len=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_VFG_ADA_FAULT_RUN",test,DWORD(std::size(test)));
         if(len&&len<std::size(test))p.injectAdaFaultRun=unsigned(std::clamp(_wtoi(test),0,1000000));

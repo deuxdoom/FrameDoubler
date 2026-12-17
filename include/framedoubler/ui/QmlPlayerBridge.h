@@ -438,6 +438,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool dlssgLite READ dlssgLite WRITE setDlssgLite NOTIFY settingsChanged)
     // VFG 自动调控: EnhancementSettings::vfgAutoRegulate.
     Q_PROPERTY(bool vfgAutoRegulate READ vfgAutoRegulate WRITE setVfgAutoRegulate NOTIFY settingsChanged)
+    Q_PROPERTY(bool vfgMediumLocked READ vfgMediumLocked NOTIFY settingsChanged)
     Q_PROPERTY(bool vfgDirectMl READ vfgDirectMl WRITE setVfgDirectMl NOTIFY settingsChanged)
     Q_PROPERTY(bool vfgDirectMlAvailable READ vfgDirectMlAvailable NOTIFY settingsChanged)
     Q_PROPERTY(bool vfgDirectMlFallback READ vfgDirectMlFallback NOTIFY snapshotChanged)
@@ -677,6 +678,8 @@ public:
     QString fgProviderText() const;
     void setFgBackendName(const QString& value);
     int vfgQuality() const;
+    bool vfgMediumLocked() const;
+    Q_INVOKABLE void retryVfgMedium();
     void setVfgQuality(int value);
     int fgMaxMultiplier() const;
     bool fgEnabled() const;

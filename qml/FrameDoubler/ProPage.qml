@@ -1779,6 +1779,17 @@ VPage {
                                 }
                             }
                             VRow {
+                                favoriteKey: "fg.vfg-quality"
+                                favoriteStar: false
+                                label: "CUDA VFG"
+                                visible: framedoubler.fgBackendName === "vfg" && framedoubler.vfgMediumLocked
+                                VButton {
+                                    objectName: "retry-vfg-medium"
+                                    text: qsTr("清除记录并重试中档")
+                                    onClicked: framedoubler.retryVfgMedium()
+                                }
+                            }
+                            VRow {
                                 favoriteKey: "fg.vfg-engine"
                                 helpTopic: "fg-quality"
                                 label: qsTr("VFG 처리 방식")

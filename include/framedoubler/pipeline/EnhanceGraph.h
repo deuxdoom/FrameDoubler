@@ -164,6 +164,7 @@ struct EnhanceGraphDesc {
     bool vfgAsyncSubmission=false; // preview-only; export retains synchronous SDK verdicts
     bool vfgAutoRegulate=false;
     bool vfgDirectMl=false;
+    bool blockCudaMedium=false;
     bool vfgFastFallback=false; // Live capture can also load the next faster VFG model.
     uint32_t vfgFlowResolution=engine::kDefaultVfgFlowResolution;
     bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), graph frame generation only
@@ -896,6 +897,7 @@ public:
     uint64_t nrCreateResult() const { return nrResult_; }
     uint64_t failedNgxResult() const;
     bool vfgAdaMediumMemoryFault() const;
+    bool vfgMediumBlocked() const;
     const std::wstring& driverRequirementNotice() const {return driverRequirementNotice_;}
     // DLSS-G performance mode (ngx/DlssgLite.h): 0 not requested, 1 active,
     // 2 runtime missing, 3 RTX 30 or RTX 40 above 2x keeps the default

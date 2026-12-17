@@ -31,6 +31,7 @@ public:
         bool warmupFailed=false;
         bool retiringPreview=false;
         bool vfgMediumFault=false;
+        bool vfgMediumBlocked=false;
         int maxGeneratedFrames=0;
         FailedBackend failure=FailedBackend::Infrastructure;
         uint64_t bytes=0;
