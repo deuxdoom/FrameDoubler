@@ -655,6 +655,8 @@ public:
     QmlPlayerBridge(engine::EngineController& engine, std::filesystem::path dataDirectory = {},
                     QObject* parent = nullptr, std::filesystem::path downloadRoot = {}, std::filesystem::path libraries = {});
     ~QmlPlayerBridge() override;
+    static void prepareDefaultAdapter();
+    void startGpuSampler();
 
     QString outputSummary() const;
     QString srStageSummary() const;
@@ -1569,7 +1571,6 @@ private:
     engine::EnhancementSettings settings() const;
     bool restoreHudProtectPreferences(engine::EnhancementSettings& settings) const;
     void storeHudProtectPreferences(const engine::EnhancementSettings& settings);
-    void startGpuSampler();
     enum class ExitAction { None, Quit, Restart, OverlayRestart, RuntimeUpdate, RuntimeReload };
     bool requestApplicationExit(ExitAction action);
     bool exitWorkPending() const;

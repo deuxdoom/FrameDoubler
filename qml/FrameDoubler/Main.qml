@@ -474,6 +474,7 @@ Window {
         }
         onAboutToShow: {
             savedProView = root.ensurePage("pro").saveOnboardingView()
+            dialogs.prepareCapture()
             savedCaptureScroll = dialogs.captureSettings.bodyViewport.contentY
         }
         onStepRequested: step => {

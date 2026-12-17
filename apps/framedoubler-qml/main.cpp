@@ -35,6 +35,8 @@
 #include <QAbstractNativeEventFilter>
 #include <QFile>
 #include <QScreen>
+#include <d3d9.h>
+#include <future>
 #include <QFileInfo>
 #include <QDir>
 #include <QJsonDocument>
@@ -667,6 +669,9 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         saved = preferences(dataDirectory);
     }
 
+    if (!saved.value("computeOnMonitorGpu").toBool() || saved.value("monitorGpu").toString().isEmpty())
+        ui::QmlPlayerBridge::prepareDefaultAdapter();
+
     struct CloseLog {
         ~CloseLog() { Logger::instance().closeFile(); }
     } closeLog;
@@ -806,6 +811,25 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     // FreeType can disable hinting when the software scene graph rasterizes text.
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "windows:fontengine=freetype");
+    // Qt queries D3D9 while placing its first window, including with software rendering.
+    std::future<void> adapterWarmup;
+    std::promise<void> windowReady;
+    if (softwareUi) {
+        try {
+            adapterWarmup = std::async(std::launch::async, [ready = windowReady.get_future()] {
+                auto lib = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                if (!lib) return;
+                auto create = reinterpret_cast<decltype(&Direct3DCreate9)>(GetProcAddress(lib, "Direct3DCreate9"));
+                if (auto* object = create ? create(D3D_SDK_VERSION) : nullptr) {
+                    ready.wait();
+                    object->Release();
+                }
+                FreeLibrary(lib);
+            });
+        } catch (const std::system_error&) {
+            // Qt can load the driver on demand.
+        }
+    }
     QApplication app(argc, argv);
     if (softwareUi && !qEnvironmentVariableIsSet("QT_QPA_UPDATE_IDLE_TIME")) {
         const auto* screen = app.primaryScreen();
@@ -814,7 +838,9 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         qputenv("QT_QPA_UPDATE_IDLE_TIME", QByteArray::number(interval));
         framedoubler::log::info("ui", std::format("software refresh={:.1f}Hz idle={}ms", hz, interval));
     }
-    const int uiFontId = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/PretendardVariable.ttf"));
+    QFile fontData(QStringLiteral(":/fonts/PretendardVariable.ttf"));
+    const int uiFontId = fontData.open(QIODevice::ReadOnly) ? QFontDatabase::addApplicationFontFromData(fontData.readAll()) : -1;
+    fontData.close();
     const auto uiFontFamilies = QFontDatabase::applicationFontFamilies(uiFontId);
     auto uiFont = app.font();
     if (!uiFontFamilies.isEmpty()) {
@@ -1153,6 +1179,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     engine.rootContext()->setContextProperty(QStringLiteral("vyTest"), testOptions);
     if (testOptions.isEmpty()) bridge.createDesktopShortcutOnFirstRun();
     engine.loadFromModule(qmlModuleName(), "Main");
+    windowReady.set_value();
 
     if (engine.rootObjects().isEmpty()) {
         framedoubler::log::error("qml", "no root object: the QML module failed to load");
@@ -1432,6 +1459,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     });
     bool startupCancelled = false;
     QObject::connect(window, &QQuickWindow::frameSwapped, &startupOpen, [&] {
+        bridge.startGpuSampler();
         QMetaObject::invokeMethod(window, "completeStartup", Qt::DirectConnection);
         ui::playStartupSound(bridge);
         if (!startupCancelled) startupOpen.start(0);

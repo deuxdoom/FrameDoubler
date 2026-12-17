@@ -13,6 +13,7 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QFontDatabase>
+#include <QFile>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPainter>
@@ -32,8 +33,9 @@ QVariantMap QmlPlayerBridge::captionFonts() const {
             {"suite", ":/fonts/SUITE-Variable.ttf"},
         };
         for (const auto& font : bundled) {
-            const auto families = QFontDatabase::applicationFontFamilies(
-                QFontDatabase::addApplicationFont(QString::fromLatin1(font.file)));
+            QFile data(QString::fromLatin1(font.file));
+            const int id = data.open(QIODevice::ReadOnly) ? QFontDatabase::addApplicationFontFromData(data.readAll()) : -1;
+            const auto families = QFontDatabase::applicationFontFamilies(id);
             if (!families.isEmpty()) result.insert(QString::fromLatin1(font.id), families.front());
             else log::warn("caption-font", std::format("bundled font {} could not be loaded", font.file));
         }
@@ -1015,7 +1017,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         applyPlayPriority();
     });
     impl_->timer->start(16);
-    startGpuSampler();
     // Overlays that hook presentation get injected into this process when a D3D device
     // appears (Qt's at start, the engine's at open); see gfx/PresentationHooks.h for what
     // they broke in the field. Log each once (every 2 s for two minutes, then every 10 s).

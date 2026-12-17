@@ -15,7 +15,8 @@ Item {
     property string dialogBeforeHelp: ""
     property Item focusBeforeHelp: null
     property bool onboardingActive: false
-    readonly property alias captureSettings: captureDialog
+    readonly property Item captureSettings: captureLoader.item
+    function prepareCapture() { captureLoader.active = true }
     readonly property bool captureGuideOpen: captureGuide.visible
     onDialogChanged: {
         if (dialog !== "capture") {
@@ -30,8 +31,8 @@ Item {
             const child = host.children[i]
             if (child.lazyKey === key && !child.active) child.active = true
         }
-        if (key === "save") saveDialog.resetForOpen()
-        if (key === "manage") manageDialog.feedback = ""
+        if (key === "save") saveLoader.item.resetForOpen()
+        if (key === "manage") manageLoader.item.feedback = ""
         framedoubler.logUi("ui-dialog", "open " + key + " (was " + (host.dialog || "none") + ")")
         host.dialog = key
     }
@@ -102,32 +103,21 @@ Item {
     // queried asynchronously, only an explicitly chosen audio input is opened,
     // and the choice is remembered for "继续上次采集". Resolution, frame rate and
     // pixel format are three views of that one saved format key.
-    CaptureSourceDialog {
-        id: captureDialog
-        dialogHost: host
-        onboardingActive: host.onboardingActive
-        legacyPicker: legacyCapturePicker
-        onGuideRequested: captureGuide.open()
+    LazyDialog {
+        id: captureLoader
+        lazyKey: "capture"
+        sourceComponent: Component {
+            CaptureSourceDialog {
+                dialogHost: host
+                onboardingActive: host.onboardingActive
+                legacyPicker: legacyCapturePicker
+                onGuideRequested: captureGuide.open()
+            }
+        }
     }
-
-    // --- 音频设置 ---------------------------------------------------------
-    AudioSettingsDialog {
-        dialogHost: host
-    }
-
-    // --- 另存为预设 -------------------------------------------------------
-    // The design lists every part that will be saved before asking for a name, so
-    // the user can see what they are about to store.
-    SavePresetDialog {
-        id: saveDialog
-        dialogHost: host
-    }
-
-    // --- 管理预设 ---------------------------------------------------------
-    ManagePresetsDialog {
-        id: manageDialog
-        dialogHost: host
-    }
+    LazyDialog { lazyKey: "audio"; sourceComponent: Component { AudioSettingsDialog { dialogHost: host } } }
+    LazyDialog { id: saveLoader; lazyKey: "save"; sourceComponent: Component { SavePresetDialog { dialogHost: host } } }
+    LazyDialog { id: manageLoader; lazyKey: "manage"; sourceComponent: Component { ManagePresetsDialog { dialogHost: host } } }
 
     // --- FrameDoubler, ported from PushFPS (todo P3-2): game presets and HUD protection --------
     // Made on first open() (before the key is set, so `shown` still changes). The optimiser stays eager:

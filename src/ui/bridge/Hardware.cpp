@@ -1,5 +1,6 @@
 // QML bridge: Hardware responsibilities.
 #include "../QmlPlayerBridge_p.h"
+#include <future>
 #include "framedoubler/ngx/VideoSrBackend.h"
 #include "framedoubler/pipeline/VfxSrBackend.h"
 
@@ -13,15 +14,13 @@ uint32_t primaryGpuVendor() {
 // The adapter the engine opens: the user's compute GPU when one is chosen
 // (gfx::preferredAdapterLuid) and usable, else the first D3D12 hardware
 // adapter in DXGI's high-performance order, as D3D12DeviceContext picks it.
-// UI thread only; cached per preference.
-const DXGI_ADAPTER_DESC1* engineAdapterDesc(){
-    static uint64_t cachedFor=~0ull;static DXGI_ADAPTER_DESC1 cached{};static bool found=false;
-    const uint64_t preferred=gfx::preferredAdapterLuid();
-    if(cachedFor==preferred)return found?&cached:nullptr;
-    cachedFor=preferred;found=false;
+namespace {
+using Adapter = std::optional<DXGI_ADAPTER_DESC1>;
+std::future<Adapter> pendingAdapter;
+Adapter probeAdapter(uint64_t preferred) {
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
-    if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))return nullptr;
-    for(int pass=preferred?0:1;pass<2&&!found;++pass)
+    if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))return {};
+    for(int pass=preferred?0:1;pass<2;++pass)
         for(UINT i=0;;++i){Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
             if(FAILED(factory->EnumAdapterByGpuPreference(i,DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,IID_PPV_ARGS(&adapter)))||!adapter)break;
             DXGI_ADAPTER_DESC1 d{};
@@ -29,9 +28,29 @@ const DXGI_ADAPTER_DESC1* engineAdapterDesc(){
             const uint64_t luid=uint64_t(uint32_t(d.AdapterLuid.HighPart))<<32|d.AdapterLuid.LowPart;
             if(pass==0&&luid!=preferred)continue;
             if(FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_12_0,__uuidof(ID3D12Device),nullptr)))continue;
-            cached=d;found=true;break;
+            return d;
         }
-    return found?&cached:nullptr;
+    return {};
+}
+}
+
+void QmlPlayerBridge::prepareDefaultAdapter() {
+    try {
+        pendingAdapter = std::async(std::launch::async, probeAdapter, uint64_t{0});
+    } catch (const std::system_error&) {
+        // Probe on demand if a worker cannot start.
+    }
+}
+
+const DXGI_ADAPTER_DESC1* engineAdapterDesc() {
+    static std::optional<uint64_t> cachedFor;
+    static Adapter cached;
+    const auto preferred = gfx::preferredAdapterLuid();
+    if (cachedFor != preferred) {
+        cached = !preferred && pendingAdapter.valid() ? pendingAdapter.get() : probeAdapter(preferred);
+        cachedFor = preferred;
+    }
+    return cached ? &*cached : nullptr;
 }
 // The menu checks the same adapter as the engine. The native backend then
 // verifies CUDA compute capability and the exact adapter LUID.

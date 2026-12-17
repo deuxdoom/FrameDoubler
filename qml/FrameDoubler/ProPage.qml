@@ -47,7 +47,7 @@ VPage {
                         "hdr": hdrCard.headerItem, "dedup": dedupRow }
         return { item: items[key], viewport: inspFlick }
     }
-    readonly property bool hdrMeterObserved: visible && tab === "display" && displayCol.hdrMeterObserved
+    readonly property bool hdrMeterObserved: visible && tab === "display" && !!displayLoader.item && displayLoader.item.hdrMeterObserved
     onHdrMeterObservedChanged: framedoubler.observeHdrCoverage(hdrMeterObserved)
     function overlayContains(x, y) {
         const hit = item => x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height
@@ -83,8 +83,8 @@ VPage {
         }
     }
     onTabChanged: Qt.callLater(() => stagger(tab === "fav" ? null : tab === "quality" ? qualityCol : tab === "fg" ? fgCol
-                                           : tab === "color" ? colourPanel.sectionColumn
-                                           : tab === "audio" ? audioCol : displayCol, 30, 460, 10))
+                                           : tab === "color" ? colourLoader.item?.sectionColumn
+                                           : tab === "audio" ? audioCol : displayLoader.item, 30, 460, 10))
 
     // M30: the NR layer card that was just added pops in; the number is reset
     // shortly after so a later rebuild of the list does not pop it again.
@@ -2459,11 +2459,14 @@ VPage {
                     // --- 色彩 -------------------------------------------------
                     // The same real-instance editor is used by the node inspector.
                     VEyebrow { objectName: "pro-favorites-color"; visible: root.favBlock("color"); text: qsTr("色彩"); Layout.topMargin: 6 }
-                    ColourPanel {
-                        id: colourPanel
+                    Loader {
+                        id: colourLoader
                         Layout.fillWidth: true
                         visible: root.tab === "color" || root.favBlock("color")
-                        api: framedoubler
+                        active: false
+                        onVisibleChanged: if (visible) active = true
+                        Component.onCompleted: if (visible) active = true
+                        sourceComponent: Component { ColourPanel { api: framedoubler } }
                     }
 
                     // --- 声音 -------------------------------------------------
@@ -2476,10 +2479,14 @@ VPage {
 
                     // --- 显示 -------------------------------------------------
                     VEyebrow { objectName: "pro-favorites-display"; visible: root.favBlock("display"); text: qsTr("显示"); Layout.topMargin: 6 }
-                    ProDisplayPanel {
-                        id: displayCol
+                    Loader {
+                        id: displayLoader
                         Layout.fillWidth: true
                         visible: root.tab === "display" || root.favBlock("display")
+                        active: false
+                        onVisibleChanged: if (visible) active = true
+                        Component.onCompleted: if (visible) active = true
+                        sourceComponent: Component { ProDisplayPanel {} }
                     }
 
                     Item { Layout.preferredHeight: 12 }
