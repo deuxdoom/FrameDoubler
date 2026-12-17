@@ -945,20 +945,20 @@
     "pl": "Oparty na Veyra autorstwa Likely7 · generowanie klatek w czasie rzeczywistym dla konsol",
     "ru": "На основе Veyra от Likely7 · генерация кадров в реальном времени при захвате с консоли"
   },
-  "NVIDIA VFG 👑": {
-    "zh-CN": "NVIDIA VFG 👑",
-    "zh-TW": "NVIDIA VFG 👑",
-    "ja": "NVIDIA VFG 👑",
-    "nl": "NVIDIA VFG 👑",
-    "de": "NVIDIA VFG 👑",
-    "es": "NVIDIA VFG 👑",
-    "fr": "NVIDIA VFG 👑",
-    "it": "NVIDIA VFG 👑",
-    "pt-BR": "NVIDIA VFG 👑",
-    "tr": "NVIDIA VFG 👑",
-    "ar": "NVIDIA VFG 👑",
-    "pl": "NVIDIA VFG 👑",
-    "ru": "NVIDIA VFG 👑"
+  "NVIDIA VFG": {
+    "zh-CN": "NVIDIA VFG",
+    "zh-TW": "NVIDIA VFG",
+    "ja": "NVIDIA VFG",
+    "nl": "NVIDIA VFG",
+    "de": "NVIDIA VFG",
+    "es": "NVIDIA VFG",
+    "fr": "NVIDIA VFG",
+    "it": "NVIDIA VFG",
+    "pt-BR": "NVIDIA VFG",
+    "tr": "NVIDIA VFG",
+    "ar": "NVIDIA VFG",
+    "pl": "NVIDIA VFG",
+    "ru": "NVIDIA VFG"
   },
   "30fps → 60fps": {
     "zh-CN": "30 fps → 60 fps",

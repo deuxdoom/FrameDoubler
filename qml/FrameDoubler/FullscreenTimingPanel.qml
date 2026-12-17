@@ -33,7 +33,7 @@ Rectangle {
                 Layout.fillWidth: true
                 VButton {
                     Layout.fillWidth: true
-                    text: qsTr("性能与耗时") + (panel.expanded ? "  ▾" : "  ▸")
+                    text: qsTr("性能与耗时") + (panel.expanded ? "  ▼" : "  ▶")
                     onClicked: panel.expanded = !panel.expanded
                 }
                 VButton {

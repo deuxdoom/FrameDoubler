@@ -742,7 +742,7 @@ VPage {
                         label: qsTr("프레임 생성")
                         Choice {
                             objectName: "export-fg-backend"
-                            options: [{id: "vfg", label: qsTr("NVIDIA VFG 👑")}, {id: "dlss", label: qsTr("DLSS 프레임 생성")}]
+                            options: [{id: "vfg", label: qsTr("NVIDIA VFG"), gold: true}, {id: "dlss", label: qsTr("DLSS 프레임 생성")}]
                             selected: framedoubler.exportDlssFg ? "dlss" : "vfg"
                             onPicked: id => framedoubler.exportDlssFg = id === "dlss"
                         }

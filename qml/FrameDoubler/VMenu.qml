@@ -26,7 +26,9 @@ Popup {
         let widest = titleMetrics.advanceWidth(title) + 44
         for (const o of items) {
             const extra = 52 + (o.icon ? 28 : 0) + (o.tag ? labelMetrics.advanceWidth(o.tag) + 30 : 0)
-            widest = Math.max(widest, labelMetrics.advanceWidth(o.label || o.head || "") + extra)
+            const label = o.label || o.head || ""
+            const length = o.family ? label.length * Theme.fsBody : labelMetrics.advanceWidth(label)
+            widest = Math.max(widest, length + extra)
         }
         return widest
     }
@@ -325,7 +327,7 @@ Popup {
                                             text: row.modelData.label
                                             color: row.modelData.danger === true ? Theme.err
                                                    : row.modelData.gold === true ? Theme.warn : Theme.t1
-                                            font.family: Theme.fontUi
+                                            font.family: row.modelData.family || Theme.fontUi
                                             font.pixelSize: Theme.fsBody
                                             font.weight: Font.Medium
                                             wrapMode: Text.Wrap

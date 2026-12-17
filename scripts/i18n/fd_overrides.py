@@ -286,7 +286,7 @@ OVERRIDES = {
         ("Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성",
          "Built on Veyra by Likely7 · real-time frame generation for console capture"),
     # The VFG choice keeps only its name and crown (user request 2026-11-27).
-    "NVIDIA VFG 👑": ("NVIDIA VFG 👑", "NVIDIA VFG 👑"),
+    "NVIDIA VFG": ("NVIDIA VFG", "NVIDIA VFG"),
     "30fps → 60fps": ("30fps → 60fps", "30 fps → 60 fps"),
     "프레임 생성": ("프레임 생성", "Frame generation"),
     "프로그램 띄우기": ("프로그램 띄우기", "Show FrameDoubler", {

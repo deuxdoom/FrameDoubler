@@ -34,6 +34,7 @@
 #include <QDebug>
 #include <QAbstractNativeEventFilter>
 #include <QFile>
+#include <QScreen>
 #include <QFileInfo>
 #include <QDir>
 #include <QJsonDocument>
@@ -806,6 +807,13 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "windows:fontengine=freetype");
     QApplication app(argc, argv);
+    if (softwareUi && !qEnvironmentVariableIsSet("QT_QPA_UPDATE_IDLE_TIME")) {
+        const auto* screen = app.primaryScreen();
+        const auto hz = screen && screen->refreshRate() > 0 ? screen->refreshRate() : 60.0;
+        const int interval = std::max(1, int(1000.0 / hz));
+        qputenv("QT_QPA_UPDATE_IDLE_TIME", QByteArray::number(interval));
+        framedoubler::log::info("ui", std::format("software refresh={:.1f}Hz idle={}ms", hz, interval));
+    }
     const int uiFontId = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/PretendardVariable.ttf"));
     const auto uiFontFamilies = QFontDatabase::applicationFontFamilies(uiFontId);
     auto uiFont = app.font();
@@ -1157,9 +1165,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         return 1;
     }
     if (testSize.isValid()) window->resize(testSize);
-    QObject::connect(window, &QQuickWindow::frameSwapped, &bridge, [&bridge] { ui::playStartupSound(bridge); },
-                     Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
-
     // Fullscreen must own the whole monitor. Without telling the shell, the taskbar
     // stayed above the fullscreen picture on some systems (field report with the
     // control pill showing behind it): the shell decides "fullscreen application"
@@ -1425,7 +1430,12 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         }
         else bridge.autoResumeLastSource(!anotherFrameDoublerLogHolder || explicitDataDirectory);
     });
-    startupOpen.start(600);
+    bool startupCancelled = false;
+    QObject::connect(window, &QQuickWindow::frameSwapped, &startupOpen, [&] {
+        QMetaObject::invokeMethod(window, "completeStartup", Qt::DirectConnection);
+        ui::playStartupSound(bridge);
+        if (!startupCancelled) startupOpen.start(0);
+    }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
     app.setQuitOnLastWindowClosed(false);
     ui::TrayMenu tray(*window, bridge, appIcon);
     if (testOptions.value(QStringLiteral("trayMenu")).toBool())
@@ -1435,6 +1445,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         QTimer::singleShot(0, &startupOpen, [&, target] {
             tray.showWindow();
             if (target.isEmpty()) return;
+            startupCancelled = true;
             startupOpen.stop();
             if (QFileInfo(target).isFile()) {
                 bridge.addExportFiles({target});

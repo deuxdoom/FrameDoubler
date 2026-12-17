@@ -465,9 +465,9 @@ VPage {
                                     { id: "auto", label: qsTr("跟随系统") },
                                     { id: "ko", label: "한국어" },
                                     { id: "en", label: "English" },
-                                    { id: "zh-CN", label: "简体中文" },
-                                    { id: "zh-TW", label: "繁體中文" },
-                                    { id: "ja", label: "日本語" },
+                                    { id: "zh-CN", label: "简体中文", family: "Microsoft YaHei UI" },
+                                    { id: "zh-TW", label: "繁體中文", family: "Microsoft JhengHei UI" },
+                                    { id: "ja", label: "日本語", family: "Yu Gothic UI" },
                                     { id: "nl", label: "Nederlands" },
                                     { id: "de", label: "Deutsch" },
                                     { id: "es", label: "Español" },
@@ -477,7 +477,7 @@ VPage {
                                     { id: "tr", label: "Türkçe" },
                                     { id: "pl", label: "Polski" },
                                     { id: "ru", label: "Русский" },
-                                    { id: "ar", label: "العربية" }
+                                    { id: "ar", label: "العربية", family: "Segoe UI" }
                                 ]
                                 value: (options.find(o => o.id === (framedoubler.preferences.language || "auto")) || options[0]).label
                                 onPicked: id => framedoubler.setPreference("language", id)

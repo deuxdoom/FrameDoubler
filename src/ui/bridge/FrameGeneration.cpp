@@ -19,7 +19,7 @@ QVariantList QmlPlayerBridge::fgBackendChoices() const {
     // FrameDoubler: NVIDIA backends only; ANR FG was removed (user request 2026-11-27).
     QVariantList choices = {
         QVariantMap{{"id","dlss"},{"label",tr("DLSS 帧生成")}},
-        QVariantMap{{"id","vfg"},{"label",tr("NVIDIA VFG 👑")},{"gold",true}}
+        QVariantMap{{"id","vfg"},{"label",tr("NVIDIA VFG")},{"gold",true}}
     };
     const auto caps = effectCapabilities();
     for (auto& choice : choices) {

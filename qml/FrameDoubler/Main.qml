@@ -25,6 +25,7 @@ Window {
     // Page ids match the prototype's PAGES keys so a design screenshot and an
     // app screenshot can be compared under the same name.
     property string page: ""
+    readonly property string startPage: ["home", "min", "pro", "exp", "set"].includes(framedoubler.initialPage) ? framedoubler.initialPage : "home"
     readonly property bool onboardingActive: onboarding.visible
     readonly property bool rebindingShortcut: settingsPage !== null && settingsPage.capturingKey !== ""
     function goPage(p) { page = p }
@@ -345,7 +346,7 @@ Window {
         anchors.left: parent.left
         anchors.top: titleBar.bottom
         anchors.bottom: statusStrip.top
-        current: dialogs.dialog === "help" ? "help" : root.page
+        current: dialogs.dialog === "help" ? "help" : (root.page || root.startPage)
         onRequestPage: p => root.goPage(p)
         onRequestHelp: dialogs.openHelp()
     }
@@ -374,6 +375,15 @@ Window {
         visible: !root.fullscreen || root.page === "home" || root.page === "set" || root.quickPanelShown
         // Each page is shown while current or while sinking out; the sinking one
         // takes no input (.page.leave { pointer-events: none }).
+        Text {
+            anchors.centerIn: parent
+            visible: root.page === ""
+            text: framedoubler.appName
+            font.family: Theme.fontUi
+            font.pixelSize: 20
+            font.weight: Font.DemiBold
+            color: Theme.t3
+        }
         FdHomePage {
             id: homePage
             pageId: "home"
@@ -1411,15 +1421,14 @@ Window {
         else runtimeDialog.begin()
         applyOnTop()
         if (!runtimeDialog.blocksUpdates) framedoubler.updates.startAutomaticCheck()
-        // In tests, defer capture auto-connect until the video page is visible.
-        captureAutoConnectPending = root.test.autoCapture === true && framedoubler.runtimeInstall.installed === true
-                                    && !framedoubler.hasSource
         // FrameDoubler has no node view: a node configuration saved by an older build falls back to the list chain.
         if (framedoubler.nodeMode !== 0) framedoubler.nodeMode = 0
         applyWindowSize(true)
-        // Open on the configured page: the user's saved preference, or the
-        // override a test passes on the command line.
-        root.page = ["home", "min", "pro", "exp", "set"].indexOf(framedoubler.initialPage) >= 0 ? framedoubler.initialPage : "home"
+        if (startPage === "home" || startPage === "min") page = startPage
+    }
+
+    function completeStartup() {
+        if (!page) page = startPage
         // After start-up, as a click would be: the pro page has already opened on its own tab.
         if (root.test.tab !== undefined) Qt.callLater(() => root.ensurePage("pro").tab = root.test.tab)
         if (root.test.section !== undefined) root.ensurePage("set").section = root.test.section
@@ -1459,6 +1468,8 @@ Window {
             if (key.startsWith("help:")) dialogs.openHelp(key.slice(5))
             else dialogs.open(key)
         }
+        captureAutoConnectPending = root.test.autoCapture === true && framedoubler.runtimeInstall.installed === true
+                                    && !framedoubler.hasSource
         videoHost.syncRect()
         autoConnectWhenShown()
         if (root.test.menu !== undefined) testMenuTimer.start()

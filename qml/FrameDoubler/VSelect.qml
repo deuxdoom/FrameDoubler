@@ -17,19 +17,19 @@ Rectangle {
     implicitWidth: 150
     activeFocusOnTab: enabled
     Accessible.role: Accessible.ComboBox
-    Accessible.name: menu.title || value
-    Accessible.onPressAction: if (enabled) menu.openAt(sel, "down")
+    Accessible.name: menuTitle || value
+    Accessible.onPressAction: if (enabled) sel.openMenu()
     Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
-    Keys.onSpacePressed: menu.openAt(sel, "down")
-    Keys.onReturnPressed: menu.openAt(sel, "down")
-    Keys.onEnterPressed: menu.openAt(sel, "down")
+    Keys.onSpacePressed: sel.openMenu()
+    Keys.onReturnPressed: sel.openMenu()
+    Keys.onEnterPressed: sel.openMenu()
     implicitHeight: compactLabel ? 30 : Math.max(30, valueLabel.implicitHeight + 8)
     radius: 9
     color: hover.hovered ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.05)
     border.width: activeFocus ? 2 : 1
     border.color: activeFocus ? Theme.accent : Theme.stroke
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-    TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: menu.openAt(sel, "down") }
+    TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: sel.openMenu() }
 
     RowLayout {
         anchors.fill: parent
@@ -41,12 +41,13 @@ Rectangle {
             Layout.minimumWidth: 0
             text: sel.displayValue
             color: sel.valueColor
-            font.family: Theme.fontUi
+            font.family: sel.selectedOption.family || Theme.fontUi
             font.pixelSize: Theme.fsBody
             font.weight: Font.Medium
             wrapMode: sel.compactLabel ? Text.NoWrap : Text.Wrap
             elide: sel.compactLabel ? Text.ElideRight : Text.ElideNone
         }
+        VIcon { visible: sel.selectedOption.gold === true; name: "crown"; size: 16 }
         VIcon { name: "down"; size: 14; color: Theme.t3 }
     }
 
@@ -54,16 +55,25 @@ Rectangle {
     ToolTip.delay: 500
     ToolTip.text: sel.value
 
-    VMenu {
-        id: menu
-        // Default to the enclosing VRow's label, as the design's sel(label, ...) does.
-        title: {
-            if (sel.title.length > 0) return sel.title
-            for (let p = sel.parent; p; p = p.parent)
-                if (p instanceof VRow) return p.label
-            return ""
+    readonly property string menuTitle: {
+        if (title.length > 0) return title
+        for (let p = parent; p; p = p.parent)
+            if (p instanceof VRow) return p.label
+        return ""
+    }
+    property VMenu menu: null
+    function openMenu() {
+        if (!menu) menu = popup.createObject(sel)
+        if (menu && !menu.justClosed) menu.openAt(sel, "down")
+    }
+    Component {
+        id: popup
+        VMenu {
+            title: sel.menuTitle
+            items: sel.options.map(o => ({ id: o.id, label: o.label, family: o.family, checked: o.label === sel.value,
+                                          disabled: o.disabled === true, danger: o.danger === true, gold: o.gold === true,
+                                          icon: o.gold ? "crown" : "", note: o.note || "" }))
+            onPicked: (i, o) => sel.picked(o.id)
         }
-        items: sel.options.map(o => ({ label: o.label, checked: o.label === sel.value, disabled: o.disabled === true, danger: o.danger === true, gold: o.gold === true, note: o.note || "" }))
-        onPicked: (i, o) => sel.picked(sel.options[i].id)
     }
 }
