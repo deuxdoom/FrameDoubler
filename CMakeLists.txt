@@ -653,10 +653,22 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
     NO_GENERATE_QMLDIR NO_GENERATE_QMLTYPES NO_IMPORT_SCAN NO_PLUGIN NO_LINT
     QML_FILES ${fd_qml_sources}
     RESOURCES ${fd_qml_assets})
-  # Interface translations (设置 → 界面语言): one catalog, compiled in so a package
-  # cannot ship without it. scripts/i18n/ builds it from the source strings.
-  qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n"
-    FILES i18n/catalog.json OPTIONS ${fd_rcc_compression})
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(fd_languages en ko ja zh-CN zh-TW nl de es fr it pt-BR tr ar pl ru)
+  set(fd_catalog_dir "${CMAKE_CURRENT_BINARY_DIR}/i18n")
+  set(fd_catalog_files)
+  foreach(code IN LISTS fd_languages)
+    list(APPEND fd_catalog_files "${fd_catalog_dir}/${code}.json")
+  endforeach()
+  add_custom_command(OUTPUT ${fd_catalog_files}
+    COMMAND "${Python3_EXECUTABLE}" -I -B -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/i18n/split_catalog.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/i18n/catalog.json" "${fd_catalog_dir}" ${fd_languages}
+    DEPENDS scripts/i18n/split_catalog.py i18n/catalog.json
+    VERBATIM)
+  add_custom_target(framedoubler_catalog DEPENDS ${fd_catalog_files})
+  add_dependencies(framedoubler_qml_ui framedoubler_catalog)
+  qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${fd_catalog_dir}"
+    FILES ${fd_catalog_files} OPTIONS ${fd_rcc_compression})
   qt_add_resources(framedoubler_qml_ui "framedoubler_fonts" PREFIX "/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
     FILES assets/fonts/PretendardVariable.ttf assets/fonts/NanumSquareNeo-Variable.ttf assets/fonts/SUITE-Variable.ttf
     OPTIONS ${fd_rcc_compression})

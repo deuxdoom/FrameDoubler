@@ -88,26 +88,36 @@ QStringList piecesOf(const QString& translation) {
     return translation.split(slot);
 }
 
+QJsonArray readColumn(const QString& code) {
+    QFile file(QStringLiteral(":/i18n/") + code + QStringLiteral(".json"));
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(file.readAll()).array();
+}
+
 std::unique_ptr<CatalogTranslator> load(const QString& code) {
-    QFile file(QStringLiteral(":/i18n/catalog.json"));
-    if (!file.open(QIODevice::ReadOnly)) {
-        framedoubler::log::warn("i18n", "catalog resource missing; interface stays in the source language");
+    const auto base = readColumn(QStringLiteral("en"));
+    if (base.isEmpty()) {
+        framedoubler::log::warn("i18n", "English catalog resource missing");
         return nullptr;
     }
-    const auto doc = QJsonDocument::fromJson(file.readAll());
+    auto localized = code == u"en" ? QJsonArray{} : readColumn(code);
+    if (code != u"en" && localized.size() != base.size()) {
+        framedoubler::log::warn("i18n", "invalid catalog column, using fallback text");
+        localized = {};
+    }
     auto t = std::make_unique<CatalogTranslator>();
     QHash<QString, QString> fragments;
-    for (const auto value : doc.object().value(QStringLiteral("entries")).toArray()) {
-        const auto e = value.toObject();
-        const QString source = e.value(QStringLiteral("zh")).toString();
-        QString translated = e.value(code).toString();
+    for (qsizetype i = 0; i < base.size(); ++i) {
+        const auto entry = base.at(i).toArray();
+        const auto source = entry.at(0).toString();
+        QString translated = localized.isEmpty() ? entry.at(2).toString() : localized.at(i).toString();
         // FrameDoubler: a language without this entry shows the English text, except Chinese for a Chinese source
         // (the source itself reads right). FrameDoubler's own strings have a Korean source, so they need an entry
         // in Chinese too.
         if (translated.isEmpty() && code != QStringLiteral("en") && !(code.startsWith(QStringLiteral("zh")) && hasHan(source)))
-            translated = e.value(QStringLiteral("en")).toString();
+            translated = entry.at(2).toString();
         if (source.isEmpty() || translated.isEmpty()) continue;
-        const QString context = e.value(QStringLiteral("ctx")).toString();
+        const auto context = entry.at(1).toString();
         if (!context.isEmpty()) { t->exact.insert(source + QChar(0x4) + context, translated); continue; }
         t->exact.insert(source, translated);
         // Some capture flags are also used alone after splitting the status line.
