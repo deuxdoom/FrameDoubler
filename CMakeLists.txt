@@ -623,10 +623,6 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # FRAMEDOUBLER_DISPLAY_VERSION is the human-readable version the app reports; it is
   # the same value the resource file uses, so the UI cannot drift from it.
   target_compile_definitions(framedoubler_qml_bridge PRIVATE FRAMEDOUBLER_DISPLAY_VERSION="${FRAMEDOUBLER_DISPLAY_VERSION}")
-  # The QML module is deployed as plain files next to the executable rather
-  # than compiled into a resource: the qmldir-based module keeps the .qml
-  # editable in a build tree, which matters while the interface is still being
-  # worked on. A packaged release can switch to compiling them in.
   # WIN32: a GUI subsystem binary. Without it a console window follows the app
   # around, which is not what a player should look like. Diagnostics still reach
   # the log file through the logger.
@@ -641,14 +637,22 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${FRAMEDOUBLER_LIBDOVI_RUNTIME}" "$<TARGET_FILE_DIR:framedoubler_qml_ui>")
     add_dependencies(framedoubler_qml_ui framedoubler_libdovi_runtime)
   endif()
-  # The QML copy is its own always-run step rather than a POST_BUILD of the link:
-  # its two long E:/项目 paths on the link statement pushed that command past
-  # CMake's response-file threshold, and link.exe reads response files in the
-  # ANSI code page (the UTF-8 Qt library paths then fail to open).
-  add_custom_target(framedoubler_qml_files ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/qml ${CMAKE_CURRENT_BINARY_DIR}/qml
-    COMMENT "Copying QML")
-  add_dependencies(framedoubler_qml_ui framedoubler_qml_files framedoubler_camera)
+  add_dependencies(framedoubler_qml_ui framedoubler_camera)
+  set(fd_qml_dir "${CMAKE_CURRENT_SOURCE_DIR}/qml/FrameDoubler")
+  file(GLOB fd_qml_sources CONFIGURE_DEPENDS "${fd_qml_dir}/*.qml" "${fd_qml_dir}/*.js")
+  file(GLOB fd_qml_assets CONFIGURE_DEPENDS "${fd_qml_dir}/*.svg" "${fd_qml_dir}/*.png")
+  list(APPEND fd_qml_assets "${fd_qml_dir}/qmldir")
+  foreach(file IN LISTS fd_qml_sources fd_qml_assets)
+    get_filename_component(name "${file}" NAME)
+    set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+  endforeach()
+  # Keep compressed source for environments that disable the Qt bytecode cache.
+  set_target_properties(framedoubler_qml_ui PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
+  qt_add_qml_module(framedoubler_qml_ui
+    URI FrameDoubler VERSION 1.0 RESOURCE_PREFIX "/qt/qml"
+    NO_GENERATE_QMLDIR NO_GENERATE_QMLTYPES NO_IMPORT_SCAN NO_PLUGIN NO_LINT
+    QML_FILES ${fd_qml_sources}
+    RESOURCES ${fd_qml_assets})
   # Interface translations (设置 → 界面语言): one catalog, compiled in so a package
   # cannot ship without it. scripts/i18n/ builds it from the source strings.
   qt_add_resources(framedoubler_qml_ui "framedoubler_i18n" PREFIX "/i18n" BASE "${CMAKE_CURRENT_SOURCE_DIR}/i18n"

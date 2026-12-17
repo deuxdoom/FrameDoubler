@@ -565,7 +565,7 @@ LONG WINAPI crashFilter(EXCEPTION_POINTERS* info) {
 }
 } // namespace
 
-// FrameDoubler package layout: Qt's QML modules and ours under qt\qml; a development build uses qml\.
+// Qt modules are on disk. The application module is compiled into the executable.
 static QString qmlDirectory() {
     const QString packaged = QCoreApplication::applicationDirPath() + QStringLiteral("/qt/qml");
     return QFileInfo::exists(packaged) ? packaged : QCoreApplication::applicationDirPath() + QStringLiteral("/qml");
@@ -950,40 +950,16 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         }
     });
 
-    // Compiled QML goes to a cache folder of this build's own QML (see
-    // QmlDiskCache.h): with Qt's shared folder, 2.1.3 extracted over 2.1.2 ran
-    // the 2.1.2 pages. Qt reads QML_DISK_CACHE_PATH once, at the first QML load,
-    // with fromLocal8Bit; a folder the ANSI code page cannot spell turns the disk
-    // cache off rather than letting Qt fall back to the shared one.
-    {
-        const auto started = std::chrono::steady_clock::now();
-        const QString testRoot = qEnvironmentVariable("FRAMEDOUBLER_TEST_QML_CACHE_ROOT");
-        const auto cache = ui::chooseQmlDiskCache(
-            qmlDirectory() + QLatin1Char('/') + qmlModuleName(),
-            testRoot.isEmpty() ? QString::fromStdWString((dataDirectory / L"cache").wstring()) : testRoot,
-            qgetenv("QML_DISK_CACHE_PATH"), qgetenv("QML_DISABLE_DISK_CACHE"));
-        QString outcome = cache.note;
-        if (!cache.directory.isEmpty()) {
-            const QString folder = QDir::toNativeSeparators(cache.directory);
-            const QByteArray local = folder.toLocal8Bit();
-            if (QString::fromLocal8Bit(local) == folder) {
-                qputenv("QML_DISK_CACHE_PATH", local);
-                outcome = QStringLiteral("folder=") + folder;
-            } else {
-                qputenv("QML_DISABLE_DISK_CACHE", "1");
-                outcome = QStringLiteral("disk cache off: the code page cannot spell ") + folder;
-            }
-        }
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-        framedoubler::log::info("qml-cache", std::format("{} digest={} files={} bytes={} ms={:.1f}",
-            outcome.toStdString(), cache.digest.isEmpty() ? "none" : cache.digest.toStdString(), cache.files, cache.bytes, ms));
-    }
+    const auto testCache = qEnvironmentVariable("FRAMEDOUBLER_TEST_QML_CACHE_ROOT");
+    const auto cacheRoot = testCache.isEmpty() ? QString::fromStdWString((dataDirectory / L"cache").wstring()) : testCache;
+    ui::configureQmlDiskCache(cacheRoot);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("vySoftwareUi"), softwareUi);
     auto* thumbnails = new ui::ThumbnailProvider;
     engine.addImageProvider(QStringLiteral("framedoubler-thumb"), thumbnails);
     engine.addImportPath(qmlDirectory());
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
     ui::registerFilePreviewTypes();
     engine.rootContext()->setContextProperty(QStringLiteral("framedoubler"), &bridge);
     bridge.setQmlEngine(&engine);
