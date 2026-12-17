@@ -197,6 +197,12 @@ struct DisplayEventFilter final : QAbstractNativeEventFilter {
 
 class ModelAssets;
 
+struct GpuAdapter {
+    QString id, name;
+    uint32_t luidHigh = 0, luidLow = 0;
+    uint64_t luid() const { return uint64_t(luidHigh) << 32 | luidLow; }
+};
+
 struct QmlPlayerBridge::Impl {
     // Per-layer on/off before the NR master switch turned them all off.
     std::vector<bool> nrMasterRestore;
@@ -500,7 +506,6 @@ struct QmlPlayerBridge::Impl {
     // Hardware adapters in Windows' high-performance order (discrete first). The
     // sampler only counts engines of the adapter whose LUID is in gpuMonitorLuid
     // (0: every adapter, the old behaviour, used only when none was found).
-    struct GpuAdapter { QString id, name; uint32_t luidHigh = 0, luidLow = 0; };
     std::vector<GpuAdapter> gpuAdapters;
     std::atomic<uint64_t> gpuMonitorLuid{0};
     QString gpuMonitorName;
@@ -522,9 +527,11 @@ struct QmlPlayerBridge::Impl {
         }
         return found;
     }
-    void enumerateGpuAdapters() {
+    void enumerateGpuAdapters();
+    static std::vector<GpuAdapter> listGpuAdapters() {
+        std::vector<GpuAdapter> gpuAdapters;
         Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
-        if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) return;
+        if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) return {};
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
         std::vector<DXGI_ADAPTER_DESC1> hardware;
         for (UINT i = 0; SUCCEEDED(factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(adapter.ReleaseAndGetAddressOf()))); ++i) {
@@ -551,6 +558,7 @@ struct QmlPlayerBridge::Impl {
             framedoubler::log::info("perf", std::format("gpu adapter {} id={} luid={:08X}:{:08X} dedicatedMiB={}", gpuAdapters.size() - 1,
                 id.toStdString(), uint32_t(d.AdapterLuid.HighPart), d.AdapterLuid.LowPart, d.DedicatedVideoMemory >> 20));
         }
+        return gpuAdapters;
     }
     // The monitored GPU also computes when 设置 -> "同时用这块显卡运算" is on
     // and a specific GPU (not 自动) is chosen; otherwise the default order.
@@ -561,7 +569,7 @@ struct QmlPlayerBridge::Impl {
         const GpuAdapter* chosen = nullptr;
         for (const auto& a : gpuAdapters) if (!wanted.isEmpty() && a.id == wanted) chosen = &a;
         const bool follow = prefBool("computeOnMonitorGpu", false) && chosen;
-        computeLuid = follow ? (uint64_t(chosen->luidHigh) << 32 | chosen->luidLow) : 0;
+        computeLuid = follow ? chosen->luid() : 0;
         computeGpuName = follow ? chosen->name : QString();
         gfx::setPreferredAdapterLuid(computeLuid);
         framedoubler::log::info("perf", std::format("compute gpu follow={} wanted={} using={}", follow, wanted.isEmpty() ? "auto" : wanted.toStdString(),

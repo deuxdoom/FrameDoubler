@@ -16,7 +16,14 @@ uint32_t primaryGpuVendor() {
 // adapter in DXGI's high-performance order, as D3D12DeviceContext picks it.
 namespace {
 using Adapter = std::optional<DXGI_ADAPTER_DESC1>;
-std::future<Adapter> pendingAdapter;
+struct StartupAdapters {
+    std::vector<GpuAdapter> monitors;
+    uint64_t preferred = 0;
+    Adapter engine;
+};
+std::future<StartupAdapters> pendingAdapters;
+std::optional<uint64_t> cachedFor;
+Adapter cachedAdapter;
 Adapter probeAdapter(uint64_t preferred) {
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
     if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))return {};
@@ -34,23 +41,39 @@ Adapter probeAdapter(uint64_t preferred) {
 }
 }
 
-void QmlPlayerBridge::prepareDefaultAdapter() {
+void QmlPlayerBridge::prepareAdapters(const QString& preferredId) {
     try {
-        pendingAdapter = std::async(std::launch::async, probeAdapter, uint64_t{0});
+        pendingAdapters = std::async(std::launch::async, [preferredId] {
+            StartupAdapters result;
+            result.monitors = Impl::listGpuAdapters();
+            for (const auto& gpu : result.monitors)
+                if (gpu.id == preferredId) result.preferred = gpu.luid();
+            result.engine = probeAdapter(result.preferred);
+            return result;
+        });
     } catch (const std::system_error&) {
         // Probe on demand if a worker cannot start.
     }
 }
 
+void QmlPlayerBridge::Impl::enumerateGpuAdapters() {
+    if (!pendingAdapters.valid()) {
+        gpuAdapters = listGpuAdapters();
+        return;
+    }
+    auto result = pendingAdapters.get();
+    gpuAdapters = std::move(result.monitors);
+    cachedFor = result.preferred;
+    cachedAdapter = result.engine;
+}
+
 const DXGI_ADAPTER_DESC1* engineAdapterDesc() {
-    static std::optional<uint64_t> cachedFor;
-    static Adapter cached;
     const auto preferred = gfx::preferredAdapterLuid();
     if (cachedFor != preferred) {
-        cached = !preferred && pendingAdapter.valid() ? pendingAdapter.get() : probeAdapter(preferred);
+        cachedAdapter = probeAdapter(preferred);
         cachedFor = preferred;
     }
-    return cached ? &*cached : nullptr;
+    return cachedAdapter ? &*cachedAdapter : nullptr;
 }
 // The menu checks the same adapter as the engine. The native backend then
 // verifies CUDA compute capability and the exact adapter LUID.

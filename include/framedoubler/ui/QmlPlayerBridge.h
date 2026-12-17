@@ -655,7 +655,7 @@ public:
     QmlPlayerBridge(engine::EngineController& engine, std::filesystem::path dataDirectory = {},
                     QObject* parent = nullptr, std::filesystem::path downloadRoot = {}, std::filesystem::path libraries = {});
     ~QmlPlayerBridge() override;
-    static void prepareDefaultAdapter();
+    static void prepareAdapters(const QString& preferredId);
     void startGpuSampler();
 
     QString outputSummary() const;

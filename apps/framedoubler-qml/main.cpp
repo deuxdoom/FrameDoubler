@@ -674,9 +674,6 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         saved = preferences(dataDirectory);
     }
 
-    if (!saved.value("computeOnMonitorGpu").toBool() || saved.value("monitorGpu").toString().isEmpty())
-        ui::QmlPlayerBridge::prepareDefaultAdapter();
-
     struct CloseLog {
         ~CloseLog() { Logger::instance().closeFile(); }
     } closeLog;
@@ -702,6 +699,8 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     g_crashDumpDirectory = logPath.parent_path().wstring();
     framedoubler::engine::EngineWatchdog::setDumpDirectory(g_crashDumpDirectory);
     SetUnhandledExceptionFilter(crashFilter);
+    ui::QmlPlayerBridge::prepareAdapters(saved.value("computeOnMonitorGpu").toBool()
+        ? saved.value("monitorGpu").toString() : QString{});
 
     // Interface scale (设置 → 界面缩放) has to be fixed before Qt starts, so the
     // preference file is read here, from the same data directory the bridge uses.
