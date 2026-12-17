@@ -84,7 +84,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
         }
         Image {
-            visible: Theme.paletteShown === "redSheep"
+            visible: Theme.redSheep
             anchors.verticalCenter: parent.verticalCenter
             width: 26; height: 26
             source: visible ? Theme.surface.ornament : ""
@@ -101,6 +101,35 @@ Rectangle {
         source: visible ? "fd-festoon.svg" : ""
         sourceSize: Qt.size(1680, 80)
         mipmap: true
+    }
+
+    Row {
+        id: year
+        readonly property real room: 2 * Math.min(bar.width / 2 - caption.x - caption.width,
+                                                   versionBadge.x - bar.width / 2) - 36
+        visible: Theme.redSheep && room >= 180
+        anchors.centerIn: parent
+        spacing: 6
+        component Sprig: Image {
+            source: year.visible ? "fd-wish-trim.svg" : ""
+            sourceSize: Qt.size(520, 64)
+            width: Math.min(222, Math.max(0, (year.room - 74) / 2))
+            height: 26
+            anchors.verticalCenter: parent.verticalCenter
+            fillMode: Image.PreserveAspectFit
+            mipmap: true
+        }
+        Sprig {}
+        Text {
+            text: "2027"
+            color: "#F9D59B"
+            font.family: Theme.fontUi
+            font.letterSpacing: 4
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Sprig { mirror: true }
     }
 
     // Drawn like VButton: the native style would paint a square highlight under the yellow text.

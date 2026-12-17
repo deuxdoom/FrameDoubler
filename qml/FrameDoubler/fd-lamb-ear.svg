@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 72" width="80" height="72">
+  <radialGradient id="ear" cx=".42" cy=".25" r=".78"><stop stop-color="#fff7db"/><stop offset=".78" stop-color="#ffcd9e"/><stop offset="1" stop-color="#ea966d"/></radialGradient>
+  <linearGradient id="pink" x2=".4" y2="1"><stop stop-color="#bd543b"/><stop offset="1" stop-color="#ffa790"/></linearGradient>
+  <path d="M78 7C56-1 0 11 2 38C4 78 56 77 78 7Z" fill="url(#ear)"/>
+  <path d="M63 19C39 13 7 22 13 40C19 59 46 54 63 19Z" fill="url(#pink)"/>
+</svg>

@@ -262,10 +262,8 @@ VPage {
                                 objectName: "set-palette"
                                 spacing: themes.length > 9 ? 6 : 8
                                 readonly property string currentName: (themes.find(t => t.id === Theme.paletteShown) || themes[0]).tip
-                                readonly property var seasonal: Theme.seasonalPalette === "xmas"
-                                    ? [{ id: "xmas", tip: "X-Mas" }]
-                                    : Theme.seasonalPalette === "redSheep"
-                                        ? [{ id: "redSheep", tip: qsTr("붉은 양의 해") }] : []
+                                readonly property var seasonal: framedoubler.seasonalPalettes.map(id =>
+                                    ({ id: id, tip: id === "xmas" ? "X-Mas" : qsTr("붉은 양의 해") }))
                                 readonly property var themes: seasonal.concat([
                                     { id: "sunset", tip: qsTr("日落") }, { id: "dusk", tip: qsTr("황혼") },
                                     { id: "alien", tip: qsTr("에일리언") }, { id: "classic", tip: qsTr("经典") },
@@ -280,7 +278,7 @@ VPage {
                                         readonly property var look: Theme.surfaceOf(modelData.id)
                                         readonly property bool on: Theme.paletteShown === modelData.id
                                         objectName: "set-palette-" + modelData.id
-                                        width: themePicker.themes.length > 9 ? 46 : 50
+                                        width: themePicker.themes.length > 10 ? 41 : themePicker.themes.length > 9 ? 46 : 50
                                         height: 36; radius: 8
                                         antialiasing: true
                                         color: look.bgInner

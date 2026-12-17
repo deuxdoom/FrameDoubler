@@ -412,16 +412,19 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     const auto refreshSeason = [this, seasonTimer, clockOffset] {
         const auto kst = QDateTime::currentDateTimeUtc().addMSecs(clockOffset).addSecs(9 * 3600);
         const auto date = kst.date();
-        const auto next = date >= QDate(2027, 1, 1) ? QStringLiteral("redSheep")
-                        : date >= QDate(2026, 12, 1) && date <= QDate(2026, 12, 25) ? QStringLiteral("xmas")
-                        : QString{};
-        if (next != seasonalPalette_) {
-            seasonalPalette_ = next;
-            emit seasonalPaletteChanged();
+        const bool christmas = date.month() == 12 && date.day() <= 25;
+        QStringList next;
+        if (christmas) next << QStringLiteral("xmas");
+        if (date.year() == 2027) next << QStringLiteral("redSheep");
+        const auto choiceKey = christmas ? QStringLiteral("xmas%1").arg(date.year()) : QString{};
+        if (next != seasonalPalettes_ || choiceKey != christmasChoiceKey_) {
+            seasonalPalettes_ = next;
+            christmasChoiceKey_ = choiceKey;
+            emit seasonalPalettesChanged();
+            emit activePaletteChanged();
         }
         // Recheck the wall clock after sleep and at the exact KST midnight.
-        if (date < QDate(2027, 1, 1))
-            seasonTimer->start(std::min(60000, 86400000 - kst.time().msecsSinceStartOfDay()));
+        seasonTimer->start(std::min(60000, 86400000 - kst.time().msecsSinceStartOfDay()));
     };
     connect(seasonTimer, &QTimer::timeout, this, refreshSeason);
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))

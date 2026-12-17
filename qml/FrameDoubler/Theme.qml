@@ -6,8 +6,6 @@ QtObject {
     // Each theme: surfaces, its own accent ("orange" in the accent picker), optional accent
     // gradient, text, stroke and shade tint, and a backdrop image. Unknown names use Sunset.
     property string paletteName: "sunset"
-    property string seasonalPalette: ""
-    property bool useChristmas: true
     readonly property var warmText: ({ t2: "#BBB5B7", t3: "#96909A", stroke: Qt.rgba(1, 0.85, 0.77, 0.10), stroke2: Qt.rgba(1, 0.85, 0.77, 0.17), shade: [5, 2, 0] })
     readonly property var coolText: ({ t2: "#A6B1B8", t3: "#74818A", stroke: Qt.rgba(1, 1, 1, 0.07), stroke2: Qt.rgba(1, 1, 1, 0.13), shade: [0, 0, 0] })
     readonly property var surfaces: ({
@@ -16,7 +14,7 @@ QtObject {
                               stroke2: Qt.rgba(0.7, 1, 0.85, 0.22), shade: [-3, 9, 5] },
                       accent: "#FF8680", accentInk: "#291014", gradient: ["#FFD17B", "#FF7774", "#FF6268"], white: "#F4FCF6",
                       ornament: "fd-xmas.svg" },
-        "redSheep": { card: "#4B292F", card2: "#5C373C", card3: "#74484A", bgOuter: "#392125", bgMid: "#45282F", bgInner: "#66363E",
+        "redSheep": { card: "#492531", card2: "#62333E", card3: "#804350", bgOuter: "#301B26", bgMid: "#442431", bgInner: "#6B3040",
                       text: { t1: "#FFFAF6", t2: "#FFE2DB", t3: "#E6BFBC", stroke: Qt.rgba(1, 0.86, 0.84, 0.14),
                               stroke2: Qt.rgba(1, 0.86, 0.84, 0.25), shade: [17, 3, 4] },
                       accent: "#FFADA2", accentInk: "#401A21", gradient: ["#FFF6F0", "#FFA299", "#FF897F"], white: "#FFFAF6",
@@ -42,11 +40,8 @@ QtObject {
         "midnight": { card: "#18202F", card2: "#1E283A", card3: "#283349", bgOuter: "#0A0F1A", bgMid: "#0F1624", bgInner: "#172238",
                       text: coolText, accent: "#FF6B3D", accentInk: "#14181B" }
     })
-    readonly property string paletteShown: {
-        if (seasonalPalette === "xmas" && useChristmas) return "xmas"
-        if (paletteName === "xmas" || (paletteName === "redSheep" && seasonalPalette !== "redSheep")) return "sunset"
-        return surfaces[paletteName]?.text ? paletteName : "sunset"
-    }
+    readonly property string paletteShown: surfaces[paletteName]?.text ? paletteName : "sunset"
+    readonly property bool redSheep: paletteShown === "redSheep"
     readonly property bool christmas: paletteShown === "xmas"
     readonly property var surface: surfaces[paletteShown]
     function surfaceOf(id) { return surfaces[id] || surfaces["sunset"] }
@@ -95,7 +90,7 @@ QtObject {
         "purple": { color: "#9D7BFF", ink: "#14181B" },
         "blue":   { color: "#5AA9FF", ink: "#14181B" }
     })
-    readonly property bool fixedAccent: christmas || paletteShown === "redSheep"
+    readonly property bool fixedAccent: christmas || redSheep
     readonly property string accentShown: !fixedAccent && accents[accentName] ? accentName : "orange"
     readonly property bool accentWhite: accentShown === "white"
     readonly property color accent: accents[accentShown].color

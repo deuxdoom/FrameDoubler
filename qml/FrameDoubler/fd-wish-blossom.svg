@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="230" viewBox="0 0 360 230" xmlns:xlink="http://www.w3.org/1999/xlink">
+ <defs>
+  <radialGradient id="coral"><stop stop-color="#b62037"/><stop offset=".65" stop-color="#ff5b56"/><stop offset="1" stop-color="#ff9b88"/></radialGradient>
+  <radialGradient id="white"><stop stop-color="#fa8277"/><stop offset=".7" stop-color="#ffd4b5"/><stop offset="1" stop-color="#fff2d7"/></radialGradient>
+  <g id="stamen" stroke="#ffd778" stroke-width="1.5" stroke-linecap="round">
+   <path d="M-7-4L6 5M-5 6L5-7M-1-7L1 8M-8 1L8-1"/>
+   <circle r="3" fill="#ffd472"/>
+  </g>
+  <path id="petals" d="M0-3C-20-24 16-29 3-4C18-27 34 6 5 2C34 6 6 31 1 5C-3 32-31 12-5 2C-33 10-23-24 0-3Z"/>
+  <g id="red"><use xlink:href="#petals" fill="url(#coral)"/><use xlink:href="#stamen"/></g>
+  <g id="peach"><use xlink:href="#petals" fill="url(#white)"/><use xlink:href="#stamen"/></g>
+ </defs>
+ <path fill="#341b26" stroke="#af6953" stroke-width="1.25" d="M-15 152L37 118L65 91L94 84L155 45L232 39L260 14L296 10L260 19L237 44L170 51L131 72L94 94L71 100L42 134L-15 184Z"/>
+ <g stroke="#d08a67" stroke-linecap="round" fill="none">
+  <path stroke-width="3" d="M2 146L59 100L60 65L82 20M58 112L106 112L138 130L187 105L210 114M142 60L126 16L94-9M222 42L268 61L304 53L320 61"/>
+  <path stroke-width="1.6" d="M59 77L30 59L26 35M70 45L105 38L128 15M136 128L166 142L174 151M166 116L188 78M271 61L287 77L313 80M296 55L315 32L342 29M157 44L174 24L195 22M42 132L73 152L114 158"/>
+ </g>
+ <g fill="#90b995">
+  <path d="M63 66Q44 59 43 38Q63 44 63 66M174 116Q184 95 204 96Q198 109 174 116M204 38Q201 18 217 14Q221 31 204 38M285 76Q309 58 318 76Q301 86 285 76"/>
+ </g>
+ <use xlink:href="#red" transform="translate(58 83) rotate(20) scale(1.25)"/>
+ <use xlink:href="#peach" transform="translate(80 46) rotate(-18) scale(.75)"/>
+ <use xlink:href="#red" transform="translate(123 23) scale(.8)"/>
+ <use xlink:href="#peach" transform="translate(113 81) rotate(-12) scale(1.05)"/>
+ <use xlink:href="#peach" transform="translate(148 66) rotate(31) scale(.58)"/>
+ <use xlink:href="#red" transform="translate(106 113) rotate(-9) scale(.63)"/>
+ <use xlink:href="#peach" transform="translate(78 152) scale(.73)"/>
+ <use xlink:href="#red" transform="translate(146 132) scale(.94)"/>
+ <use xlink:href="#peach" transform="translate(185 109) rotate(17) scale(.46)"/>
+ <use xlink:href="#peach" transform="translate(226 39) rotate(14) scale(.94)"/>
+ <use xlink:href="#red" transform="translate(274 56) scale(.7)"/>
+ <use xlink:href="#peach" transform="translate(314 34) scale(.5)"/>
+ <use xlink:href="#red" transform="translate(36 152) rotate(24) scale(1.3)"/>
+ <g fill="#ffa58a">
+  <circle cx="57" cy="33" r="5"/><circle cx="29" cy="44" r="6"/><circle cx="107" cy="158" r="4"/>
+  <circle cx="175" cy="151" r="5"/><circle cx="87" cy="18" r="4"/><circle cx="342" cy="28" r="3"/>
+  <circle cx="320" cy="62" r="4"/><circle cx="195" cy="22" r="5"/><circle cx="210" cy="113" r="4"/>
+ </g>
+ <path fill="#ffdfad" d="M208 145Q215 137 229 139Q221 151 208 145M302 106Q321 105 323 117Q310 120 302 106M138 183Q144 173 155 173Q152 184 138 183"/>
+</svg>

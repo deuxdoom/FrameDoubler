@@ -114,12 +114,24 @@ VPage {
             Decoration {
                 anchors.left: parent.left
                 anchors.leftMargin: 16
-                source: Theme.christmas ? "fd-santa.svg" : Theme.paletteShown === "redSheep" ? "fd-lamb.svg" : ""
+                source: Theme.christmas ? "fd-santa.svg" : ""
             }
             Decoration {
                 anchors.right: parent.right
                 anchors.rightMargin: 16
-                source: Theme.christmas ? "fd-presents.svg" : ""
+                source: Theme.christmas ? "fd-presents.svg" : Theme.redSheep ? "fd-wish-pouch.svg" : ""
+                height: width * (Theme.redSheep ? 0.7 : 0.49)
+                anchors.bottomMargin: Theme.redSheep ? -3 : -1
+            }
+            Loader {
+                active: Theme.redSheep && root.visible && root.Window.visibility !== Window.Minimized
+                anchors.left: parent.left
+                anchors.leftMargin: 24
+                anchors.bottom: parent.top
+                anchors.bottomMargin: -6
+                width: Math.max(0, Math.min(root.compact ? 114 : 164, (capturePanel.width - brand.width) / 2 - 36))
+                height: width * 0.86
+                sourceComponent: FdLamb { moving: visible && !Theme.reduced }
             }
             objectName: "fd-home-capture"
             Layout.fillWidth: true

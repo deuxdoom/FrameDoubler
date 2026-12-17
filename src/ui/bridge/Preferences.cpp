@@ -372,6 +372,17 @@ bool QmlPlayerBridge::copyPerformanceReport() {
 
 
 // --- shell preferences (P4-f / P4-c / P4-d) --------------------------------
+QString QmlPlayerBridge::activePalette() const {
+    if (!christmasChoiceKey_.isEmpty() && impl_->prefs.value(christmasChoiceKey_, true).toBool())
+        return QStringLiteral("xmas");
+    const auto newYear = impl_->prefString("newYearPalette");
+    if (seasonalPalettes_.contains(newYear)) return newYear;
+    const auto saved = impl_->prefString("palette");
+    if (saved.isEmpty() || saved == u"xmas" || (saved == u"redSheep" && !seasonalPalettes_.contains(saved)))
+        return QStringLiteral("sunset");
+    return saved;
+}
+
 QVariantMap QmlPlayerBridge::preferences() const { return impl_->prefs; }
 
 class QmlPlayerBridge::Impl::PreferenceMap final : public QQmlPropertyMap {
@@ -591,7 +602,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "gameSubEnabled", "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc", "gameSubShowMusic",
                                    "captureSubtitles"};
     QVariant stored;
-    const bool christmasChoice = key == u"palette" && seasonalPalette_ == u"xmas";
+    const bool paletteChoice = key == u"palette";
     if (ranges.contains(key)) {
         bool ok = false; const int n = value.toInt(&ok);
         const auto [low, high] = ranges.value(key);
@@ -672,7 +683,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     } else if (key == QLatin1String("palette")) {
         const QString v = value.toString();
         static const QStringList palettes{"sunset", "dusk", "alien", "classic", "blossom", "ruby", "mocha", "nebula", "midnight"};
-        if (!palettes.contains(v) && (v.isEmpty() || v != seasonalPalette_)) return false;
+        if (!palettes.contains(v) && !seasonalPalettes_.contains(v)) return false;
         stored = v;
     } else if (key == QLatin1String("accent")) {
         const QString v = value.toString();
@@ -798,7 +809,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     } else {
         return false;
     }
-    if (impl_->prefs.value(key) == stored && !christmasChoice) return true;
+    if (paletteChoice ? activePalette() == stored.toString() : impl_->prefs.value(key) == stored) return true;
     if (key == u"fdSignalAdviceUndo") {
         impl_->prefs[key] = stored;
         emit preferencesChanged();
@@ -819,9 +830,20 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         return true;
     }
     const auto previous = impl_->prefs;
-    // X-Mas temporarily covers the last regular palette without replacing it.
-    if (christmasChoice) impl_->prefs[QStringLiteral("xmas2026")] = stored.toString() == u"xmas";
-    if (!christmasChoice || stored.toString() != u"xmas") impl_->prefs[key] = stored;
+    if (paletteChoice) {
+        const auto selected = stored.toString();
+        if (!christmasChoiceKey_.isEmpty())
+            impl_->prefs[christmasChoiceKey_] = selected == u"xmas";
+        // Keep the last regular palette underneath both seasonal choices.
+        if (selected == u"redSheep") {
+            impl_->prefs[QStringLiteral("newYearPalette")] = selected;
+        } else if (selected != u"xmas") {
+            impl_->prefs.remove(QStringLiteral("newYearPalette"));
+            impl_->prefs[key] = stored;
+        }
+    } else {
+        impl_->prefs[key] = stored;
+    }
     if (!impl_->savePrefs()) {
         impl_->prefs = previous;
         emit notice(tr("偏好保存失败，已保留原设置"), true);
@@ -829,6 +851,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     }
     framedoubler::log::info("ui-prefs", std::format("{}={}", key.toStdString(), stored.toString().toStdString()));
     applyPreference(key);
+    if (paletteChoice) emit activePaletteChanged();
     if (key == u"captureSubtitles") impl_->engine.setCaptureSubtitles(stored.toBool());
     if (key == u"virtualCameraFps" && impl_->virtualCameraState.value("active").toBool()) setVirtualCameraEnabled(true);
     emit preferencesChanged();

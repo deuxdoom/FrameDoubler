@@ -111,7 +111,7 @@ private:
 
 void playStartupSound(QmlPlayerBridge& bridge) {
     const auto christmas = [&bridge] {
-        return bridge.seasonalPalette() == u"xmas" && bridge.preferences().value("xmas2026", true).toBool();
+        return bridge.activePalette() == u"xmas";
     };
     const auto muted = [&bridge] { return !bridge.preferences().value("introMusic", true).toBool(); };
     if (muted()) return;
@@ -157,7 +157,7 @@ void playStartupSound(QmlPlayerBridge& bridge) {
         log::info(music ? "startup-music" : "startup-jingle", "stopped");
     };
     QObject::connect(&bridge, &QmlPlayerBridge::preferencesChanged, playback, stopIfDisabled);
-    QObject::connect(&bridge, &QmlPlayerBridge::seasonalPaletteChanged, playback, stopIfDisabled);
+    QObject::connect(&bridge, &QmlPlayerBridge::seasonalPalettesChanged, playback, stopIfDisabled);
 }
 
 } // namespace framedoubler::ui

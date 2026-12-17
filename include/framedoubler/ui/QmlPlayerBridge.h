@@ -183,7 +183,8 @@ class QmlPlayerBridge : public QObject {
     // audio output. Stored in <data>/qml-preferences.v1.json and
     // validated key by key in setPreference(); anything unknown is refused.
     Q_PROPERTY(QQmlPropertyMap* preferences READ qmlPreferences CONSTANT)
-    Q_PROPERTY(QString seasonalPalette READ seasonalPalette NOTIFY seasonalPaletteChanged)
+    Q_PROPERTY(QStringList seasonalPalettes READ seasonalPalettes NOTIFY seasonalPalettesChanged)
+    Q_PROPERTY(QString activePalette READ activePalette NOTIFY activePaletteChanged)
     Q_PROPERTY(QString gpuPriorityStatus READ gpuPriorityStatus NOTIFY preferencesChanged)
     Q_PROPERTY(bool enhancementPrewarmAvailable READ enhancementPrewarmAvailable CONSTANT)
     // The interface language in use after "auto" is resolved;
@@ -805,7 +806,8 @@ public:
     Q_INVOKABLE void autoConnectCapture();
     QVariantMap preferences() const;
     QQmlPropertyMap* qmlPreferences();
-    QString seasonalPalette() const { return seasonalPalette_; }
+    QStringList seasonalPalettes() const { return seasonalPalettes_; }
+    QString activePalette() const;
     QString gpuPriorityStatus() const;
     bool enhancementPrewarmAvailable() const;
     QString uiLanguage() const;
@@ -1491,7 +1493,8 @@ signals:
 
     void audioDevicesChanged();
     void preferencesChanged();
-    void seasonalPaletteChanged();
+    void seasonalPalettesChanged();
+    void activePaletteChanged();
     void virtualCameraChanged();
     void recordingChanged();
     void captureClipsChanged();
@@ -1618,7 +1621,8 @@ private:
     std::unique_ptr<Impl> impl_;
     QObject* nvidiaVrrProfile_ = nullptr;
     QObject* gameCover_ = nullptr;
-    QString seasonalPalette_;
+    QStringList seasonalPalettes_;
+    QString christmasChoiceKey_;
     QString downloadRoot_;
     QString librariesRoot_;
     QObject* gameSubAssets_ = nullptr;

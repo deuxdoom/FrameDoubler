@@ -99,6 +99,8 @@ AudioSettingsDialog 1.0 AudioSettingsDialog.qml
 SavePresetDialog 1.0 SavePresetDialog.qml
 ManagePresetsDialog 1.0 ManagePresetsDialog.qml
 FdChristmas 1.0 FdChristmas.qml
+FdNewYear 1.0 FdNewYear.qml
+FdLamb 1.0 FdLamb.qml
 FdTitleBar 1.0 FdTitleBar.qml
 FdNavRail 1.0 FdNavRail.qml
 FdStatusStrip 1.0 FdStatusStrip.qml
