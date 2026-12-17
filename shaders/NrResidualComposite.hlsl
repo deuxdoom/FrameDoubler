@@ -5,7 +5,7 @@ Texture2D<float4> nrInput:register(t1);
 Texture2D<float4> nrFinal:register(t2);
 RWTexture2D<float4> outputTex:register(u0);
 cbuffer Params:register(b0){
-    float total;float darken;float brighten;float color;float luminance;float protectionEnabled;float featherPixels;float unused;float4 regions[4];
+    float total;float darken;float brighten;float color;float luminance;float protectionEnabled;float featherPixels;float hdrWorking;float4 regions[4];
     float correctionEnabled;float hueProtection;float chromaProtection;float highlightProtection;
     float localCompression;float temporalStability;float correctionAutomatic;float correctionPad;
     float neutralProtection;float colorRetention;float luminanceRetention;float shadowProtection;
@@ -92,6 +92,13 @@ float3 FdCapDelta(float3 base,float3 delta,uint more,bool hdr){
         delta+=(nrFinal[q].rgb-low)*weight;weights+=weight;
     }
     delta/=max(weights,1e-6);
+    // A downsampled bright neighbour can lift a black HDR pixel. Bound the
+    // resampled correction by the original luminance before user adjustments.
+    if(hdrWorking>0.5 && (w!=nw || h!=nh)){
+        const float3 luma=float3(0.2126,0.7152,0.0722);
+        float sourceY=max(dot(base.rgb,luma),0);
+        delta*=saturate(sourceY/max(dot(abs(delta),luma),1e-6));
+    }
     float3 rawDelta=delta;
     if(darken!=1||brighten!=1)delta=min(delta,0)*darken+max(delta,0)*brighten;
     if(color!=1||luminance!=1){
@@ -104,7 +111,7 @@ float3 FdCapDelta(float3 base,float3 delta,uint more,bool hdr){
         // the statement it always was. The same rule is fd_shape_ref::colorDelta (FdEnhanceShape.h),
         // which the graphics test compares this shader against: change both together.
         if(color>1){
-            float level=max(dot(base.rgb,float3(0.2126,0.7152,0.0722)),0.02*(unused>0.5?203.0/80.0:1.0));
+            float level=max(dot(base.rgb,float3(0.2126,0.7152,0.0722)),0.02*(hdrWorking>0.5?203.0/80.0:1.0));
             float shift=max(abs(chroma.r),max(abs(chroma.g),abs(chroma.b)))/level;
             gain=1+(color-1)*0.25/(0.25+shift);
         }
@@ -112,14 +119,14 @@ float3 FdCapDelta(float3 base,float3 delta,uint more,bool hdr){
     }
     bool fdShape=correctionReserved.w>0.5;
     uint pushZones=uint(correctionReserved.x+0.5),pushMore=uint(correctionReserved.y+0.5);
-    if(fdShape)delta=FdShapeDelta(base.rgb,delta,pushZones,pushMore,unused>0.5);
+    if(fdShape)delta=FdShapeDelta(base.rgb,delta,pushZones,pushMore,hdrWorking>0.5);
     delta*=total*(1-protection);
-    if(fdShape&&(pushMore>>8)!=0)delta=FdCapDelta(base.rgb,delta,pushMore,unused>0.5);
+    if(fdShape&&(pushMore>>8)!=0)delta=FdCapDelta(base.rgb,delta,pushMore,hdrWorking>0.5);
     float3 result=float3(shadowSafe(base.r,rawDelta.r,delta.r),
                          shadowSafe(base.g,rawDelta.g,delta.g),
                          shadowSafe(base.b,rawDelta.b,delta.b));
     if(correctionEnabled>0.5)
-        result=NrApplyCorrection(base.rgb,result,unused>0.5,hueProtection,chromaProtection,highlightProtection,localCompression,
+        result=NrApplyCorrection(base.rgb,result,hdrWorking>0.5,hueProtection,chromaProtection,highlightProtection,localCompression,
             neutralProtection,colorRetention,luminanceRetention,shadowProtection);
-    outputTex[id.xy]=float4(unused>0.5?result:max(0,result),base.a);
+    outputTex[id.xy]=float4(hdrWorking>0.5?result:max(0,result),base.a);
 }
