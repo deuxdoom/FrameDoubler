@@ -3,5 +3,6 @@
 #include <QString>
 
 namespace framedoubler::ui {
-void configureQmlDiskCache(const QString& cacheRoot);
+bool configureQmlDiskCache(const QString& cacheRoot);
+void cleanLegacyQmlCache(const QString& cacheRoot);
 }

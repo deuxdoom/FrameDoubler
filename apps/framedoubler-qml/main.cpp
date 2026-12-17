@@ -586,6 +586,11 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         return result;
     }
 
+    const auto start = std::chrono::steady_clock::now();
+    const auto elapsed = [start] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    };
+
     // Read renderer preferences from the profile the bridge will use.
     std::vector<std::wstring> launchArgs;
     int count = 0;
@@ -731,20 +736,21 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     // Module presence does not prove an active OSD server. A user-accepted
     // compatibility restart carries its intent for this launch only, so timing
     // changes in server detection cannot turn that restart into another prompt.
+    const auto overlays = gfx::runningOverlays();
     const bool rivaTuner = !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_RTSS", nullptr, 0)
-                           && framedoubler::gfx::rivaTunerRunning();
+                           && overlays.rtss;
     // NVIDIA's in-game overlay and GamePP (游戏加加) hook every swapchain too; with the
     // interface on D3D12 next to the video, the two presenting threads deadlocked in the
     // field (logs(15)) and GamePP broke every resize (see gfx/PresentationHooks.h).
     // FRAMEDOUBLER_TEST_IGNORE_NVIDIA_OVERLAY / FRAMEDOUBLER_TEST_IGNORE_GAMEPP start as if they were off.
     const bool nvidiaOverlay = !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_NVIDIA_OVERLAY", nullptr, 0)
-                               && framedoubler::gfx::nvidiaOverlayRunning();
-    const bool gamePP = !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_GAMEPP", nullptr, 0) && framedoubler::gfx::gamePPRunning();
+                               && overlays.nvidia;
+    const bool gamePP = !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_GAMEPP", nullptr, 0) && overlays.gamePP;
     // 抖音直播伴侣 captures the screen or this window while FrameDoubler runs; with it the GPU
     // hung in the field (gfx/PresentationHooks.h). The interface leaves the GPU like for
     // the other capture and overlay tools; the bridge also lowers the GPU priority while
     // it runs. FRAMEDOUBLER_TEST_IGNORE_DOUYIN=1 starts as if it were not running.
-    const bool douyin = !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_DOUYIN", nullptr, 0) && framedoubler::gfx::douyinLiveCompanionRunning();
+    const bool douyin = !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_DOUYIN", nullptr, 0) && overlays.douyin;
     // 设置 → 界面绘制 (software unless GPU is chosen) together with the compatibility
     // rules above, which are unchanged: framedoubler/ui/InterfaceRenderer.h.
     const auto renderer = framedoubler::ui::decideInterfaceRenderer({gpuUiChosen, obsGameCapture, overlayCompatAuto,
@@ -831,6 +837,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         }
     }
     QApplication app(argc, argv);
+    const auto applicationMs = elapsed();
     if (softwareUi && !qEnvironmentVariableIsSet("QT_QPA_UPDATE_IDLE_TIME")) {
         const auto* screen = app.primaryScreen();
         const auto hz = screen && screen->refreshRate() > 0 ? screen->refreshRate() : 60.0;
@@ -938,6 +945,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     ui::QmlPlayerBridge bridge(controller, dataDirectory, nullptr,
         explicitDataDirectory ? dataDirectory : downloadDirectory, libraries);
     bridge.attachVideoWindow(reinterpret_cast<qulonglong>(g_video));
+    const auto bridgeMs = elapsed();
 
     // Qt reports QML failures through its own message handler. Routing them to
     // the log is the difference between "it did not load" and why.
@@ -952,7 +960,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
 
     const auto testCache = qEnvironmentVariable("FRAMEDOUBLER_TEST_QML_CACHE_ROOT");
     const auto cacheRoot = testCache.isEmpty() ? QString::fromStdWString((dataDirectory / L"cache").wstring()) : testCache;
-    ui::configureQmlDiskCache(cacheRoot);
+    const bool managedCache = ui::configureQmlDiskCache(cacheRoot);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("vySoftwareUi"), softwareUi);
@@ -1155,6 +1163,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     engine.rootContext()->setContextProperty(QStringLiteral("vyTest"), testOptions);
     if (testOptions.isEmpty()) bridge.createDesktopShortcutOnFirstRun();
     engine.loadFromModule(qmlModuleName(), "Main");
+    const auto loadedMs = elapsed();
     windowReady.set_value();
 
     if (engine.rootObjects().isEmpty()) {
@@ -1199,6 +1208,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         framedoubler::log::info("qml-window", std::format("taskbar minimise enabled style=0x{:X}", static_cast<unsigned long long>(wanted)));
     };
     allowTaskbarMinimise();
+    const auto shownMs = elapsed();
     QObject::connect(window, &QWindow::visibilityChanged, &app, [allowTaskbarMinimise](QWindow::Visibility) { allowTaskbarMinimise(); });
 
     if (exitAfterMs > 0) {
@@ -1435,8 +1445,12 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     });
     bool startupCancelled = false;
     QObject::connect(window, &QQuickWindow::frameSwapped, &startupOpen, [&] {
+        const auto firstFrameMs = elapsed();
         bridge.startGpuSampler();
         QMetaObject::invokeMethod(window, "completeStartup", Qt::DirectConnection);
+        framedoubler::log::info("startup", std::format("applicationMs={} bridgeMs={} qmlMs={} windowMs={} firstFrameMs={} pageReadyMs={}",
+            applicationMs, bridgeMs, loadedMs, shownMs, firstFrameMs, elapsed()));
+        if (managedCache) ui::cleanLegacyQmlCache(cacheRoot);
         ui::playStartupSound(bridge);
         if (!startupCancelled) startupOpen.start(0);
     }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));

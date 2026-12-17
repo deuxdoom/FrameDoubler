@@ -57,18 +57,7 @@ inline std::wstring riskyInjections() {
 // was removed (DXGI_ERROR_ACCESS_DENIED) about half a second after a video started once its
 // OSD had something to draw. With the interface drawn without a swapchain, RTSS only sees
 // the video and draws its OSD there.
-inline bool rivaTunerRunning() {
-    const HANDLE raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (raw == INVALID_HANDLE_VALUE) return false;
-    struct Snapshot { HANDLE handle; ~Snapshot() { CloseHandle(handle); } } snapshot{raw};
-    PROCESSENTRY32W process{};
-    process.dwSize = sizeof(process);
-    bool server = false;
-    for (BOOL found = Process32FirstW(snapshot.handle, &process); found;
-         found = Process32NextW(snapshot.handle, &process)) {
-        if (_wcsicmp(process.szExeFile, L"RTSS.exe") == 0) { server = true; break; }
-    }
-    if (!server) return false;
+inline bool rivaTunerMapLive() {
     HANDLE map = OpenFileMappingW(FILE_MAP_READ, FALSE, L"RTSSSharedMemoryV2");
     if (!map) return false;
     bool live = false;
@@ -93,6 +82,9 @@ template <class Match> inline bool processRunning(Match match) {
     return false;
 }
 
+inline bool isRivaTuner(const wchar_t* name) { return _wcsicmp(name, L"RTSS.exe") == 0; }
+inline bool rivaTunerRunning() { return processRunning(isRivaTuner) && rivaTunerMapLive(); }
+
 // NVIDIA's in-game overlay is switched on: NVIDIA App's "NVIDIA 信息浮窗" runs
 // NVIDIA Overlay.exe, GeForce Experience's in-game overlay runs NVIDIA Share.exe; both
 // exit when the overlay is switched off. nvspcap64.dll alone says nothing: the driver
@@ -106,11 +98,10 @@ template <class Match> inline bool processRunning(Match match) {
 // hooks every swapchain in the process; with the interface drawn in software only the
 // video's swapchain remains. Not reproduced on an RTX 5070 / 616.56 (overlay on, D3D12
 // interface, DLSS frame generation, HDR output, 45 s).
-inline bool nvidiaOverlayRunning() {
-    return processRunning([](const wchar_t* name) {
-        return _wcsicmp(name, L"NVIDIA Overlay.exe") == 0 || _wcsicmp(name, L"NVIDIA Share.exe") == 0;
-    });
+inline bool isNvidiaOverlay(const wchar_t* name) {
+    return _wcsicmp(name, L"NVIDIA Overlay.exe") == 0 || _wcsicmp(name, L"NVIDIA Share.exe") == 0;
 }
+inline bool nvidiaOverlayRunning() { return processRunning(isNvidiaOverlay); }
 
 // GamePP (游戏加加, GamePP.exe and its GamePP* helpers) injects GPP64.dll (overlay),
 // GameTracker64.dll and shade64.dll (filters) into programs it treats as games. Field
@@ -118,9 +109,8 @@ inline bool nvidiaOverlayRunning() {
 // failed every ResizeBuffers and the driver crashed on a window change; the same
 // two-swapchain hooking as RTSS and NVIDIA's overlay. Detected by process at start,
 // since the modules only arrive after the interface's window exists.
-inline bool gamePPRunning() {
-    return processRunning([](const wchar_t* name) { return _wcsnicmp(name, L"GamePP", 6) == 0; });
-}
+inline bool isGamePP(const wchar_t* name) { return _wcsnicmp(name, L"GamePP", 6) == 0; }
+inline bool gamePPRunning() { return processRunning(isGamePP); }
 inline bool gamePPInjected() {
     return GetModuleHandleW(L"GPP64.dll") || GetModuleHandleW(L"GameTracker64.dll") || GetModuleHandleW(L"shade64.dll");
 }
@@ -131,13 +121,29 @@ inline bool gamePPInjected() {
 // NVIDIA optical flow): the GPU hung (nvlddmkm 153, DXGI_ERROR_DEVICE_HUNG) a few
 // minutes into capture, twice within three minutes, also with the interface drawn in
 // software; the user ties the hangs to the companion running. Not installed here.
-inline bool douyinLiveCompanionRunning() {
+inline bool isDouyinCompanion(const wchar_t* name) {
     // 直播伴侣.exe, spelled as code points so the interface-string extractor
     // (scripts/i18n/extract.py) does not take the process name for UI text.
     static constexpr wchar_t launcher[] = {0x76F4, 0x64AD, 0x4F34, 0x4FA3, L'.', L'e', L'x', L'e', 0};
-    return processRunning([](const wchar_t* name) {
-        return _wcsicmp(name, launcher) == 0 || _wcsicmp(name, L"MediaSDK_Server.exe") == 0;
+    return _wcsicmp(name, launcher) == 0 || _wcsicmp(name, L"MediaSDK_Server.exe") == 0;
+}
+inline bool douyinLiveCompanionRunning() { return processRunning(isDouyinCompanion); }
+
+struct RunningOverlays {
+    bool rtss = false, nvidia = false, gamePP = false, douyin = false;
+};
+
+inline RunningOverlays runningOverlays() {
+    RunningOverlays result;
+    processRunning([&](const wchar_t* name) {
+        result.rtss |= isRivaTuner(name);
+        result.nvidia |= isNvidiaOverlay(name);
+        result.gamePP |= isGamePP(name);
+        result.douyin |= isDouyinCompanion(name);
+        return result.rtss && result.nvidia && result.gamePP && result.douyin;
     });
+    if (result.rtss) result.rtss = rivaTunerMapLive();
+    return result;
 }
 
 // RTSS reads this variable from the process it hooks whenever it (re)loads its profile for

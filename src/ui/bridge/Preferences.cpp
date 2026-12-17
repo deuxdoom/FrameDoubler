@@ -1158,7 +1158,8 @@ bool QmlPlayerBridge::overlayCompatActive() const { return qApp && qApp->propert
 bool QmlPlayerBridge::softwareUiActive() const { return qApp && qApp->property("frameDoublerSoftwareUi").toBool(); }
 bool QmlPlayerBridge::rivaTunerRunning() const { return gfx::rivaTunerRunning(); }
 bool QmlPlayerBridge::presentationOverlayRunning() const {
-    return gfx::rivaTunerRunning() || gfx::nvidiaOverlayRunning() || gfx::gamePPRunning() || gfx::douyinLiveCompanionRunning();
+    const auto overlays = gfx::runningOverlays();
+    return overlays.rtss || overlays.nvidia || overlays.gamePP || overlays.douyin;
 }
 // The field hangs with 抖音直播伴侣 (2026-10-15) came with this process at Realtime GPU
 // priority. OBS itself never asks for Realtime when hardware-accelerated GPU scheduling
