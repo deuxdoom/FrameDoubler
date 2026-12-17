@@ -1,11 +1,11 @@
 const english = {
-  "gtaTV": "Choose Small, Medium, Large or TV mode. Medium is the default. You can keep the shared size for most channels and switch just the podcast to TV mode for easier reading from the couch.",
+  "gtaTV": "Choose Extra Small, Small, Medium, Large or TV mode. Medium is the default. At Large and TV mode, the police radio box widens into free space so long calls fit on screen. You can keep the shared size for most channels and switch just the podcast to TV mode for easier reading from the couch.",
   "gtaUpdateTitle": "Base subtitle update",
   "gtaLanguages": "Choose a language for each channel",
   "gtaLanguagesBody": "You can read police radio and nearby dialogue in Korean while following lyrics in the original language. Choose a language next to each channel switch. If your pack lacks original text, select Base subtitle update first. Original lyrics are unavailable for some songs.",
   "qDefaultSubtitles": "Do I need to reinstall the pack if I used a different Korean translation?",
   "aDefaultSubtitles": "No. Starting with 3.2.8, FrameDoubler automatically switches back to the installed default subtitles at startup. Your language choices and display settings stay the same. You can get the latest corrections separately under Translation version.",
-  "gtaUpdate": "Select GitHub, then Check for updates next to Translation version. If a new version is available, select Update translation to get Korean and original text for all four channels. You keep your recognition data and shared runtime.",
+  "gtaUpdate": "Select GitHub, then Check for updates next to Translation version. If a new version is available, select Update translation to get Korean and original text for all four channels. You keep your recognition data and shared runtime. The app also checks for a new translation once a day at startup and lets you know.",
   "qCaptionStop": "Why do captions stop after the first few lines?",
   "aCaptionStop": "Update the app to 3.2.7 or later. This release fixes interruptions during RTX Video HDR startup and when capture cards deliver audio at irregular intervals. The app restarts stalled recognition automatically and reports repeated failures within a minute.",
   "qTranslation": "Can I update a Google Drive installation or a pack with no version information?",

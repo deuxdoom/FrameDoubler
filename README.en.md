@@ -69,7 +69,7 @@ HDMI capture · RTX frame generation · Recording
 
 You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture card. [Check compatibility](#requirements)
 
-1. Download `FrameDoubler_v327.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
+1. Download `FrameDoubler_v328.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
 2. Connect your console's HDMI output to the capture card. On the PC connected to the card, go to **Home → Connect automatically**. If you get no picture or sound, open **Capture card settings** and select the video and audio inputs manually.
 3. In **Pro mode → ⭐ Favorites**, turn on **Frame Gen**. For a 30 fps game, start with **NVIDIA VFG** at **2X**. Turn on **Remove duplicate frames** and choose **Automatic removal**. New profiles start with both features off.
 4. Pan the camera slowly. Hold `V` to see the original picture and release it to compare. Press `F12` for full screen.
@@ -85,7 +85,7 @@ You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture 
 </tr>
 </table>
 
-Upgrading from **3.1.0 through 3.2.6**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
+Upgrading from **3.1.0 through 3.2.7**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
 
 <a id="how-it-works"></a>
 
@@ -282,7 +282,9 @@ In **Settings → Enhanced Sub**, preview SUITE (default), NanumSquare Neo, Pret
 
 **Bottom-center caption position** ranges from **−8% to 15%** and defaults to **10%**. Move the slider up to raise the captions, type a value or use `↑` and `↓` to adjust it in 1% steps. The game's own subtitles stay fixed in the preview so you can check for overlap.
 
-For **Caption size**, choose Small, Medium (default), Large or TV mode. Set a channel to **Global** to follow the shared setting, or override it for just that channel. For example, you can enlarge only the podcast captions for viewing from the couch. At the same setting, lyrics appear larger than police radio text and smaller than podcast or ambient dialogue.
+For **Caption size**, choose Extra Small, Small, Medium (default), Large or TV mode. These sizes are 60%, 80%, 100%, 120% and 140% of Medium. Set a channel to **Global** to follow the shared setting, or override it for just that channel. For example, you can enlarge only the podcast captions for viewing from the couch. At the same setting, lyrics appear larger than police radio text and smaller than podcast or ambient dialogue.
+
+At Large and TV mode, the police status card and radio box widen into the free space around them, so long radio calls wrap and stay on screen in full.
 
 Try **Outline** against bright backgrounds. **Shadow** places an 80% opaque shadow below and to the right of each character.
 
@@ -293,6 +295,8 @@ Try **Outline** against bright backgrounds. **Shadow** places an 80% opaque shad
 If you used an alternate Korean translation, FrameDoubler 3.2.8 and later automatically switch back to the installed default subtitles at startup. No reinstall is needed. Your language choices and display settings stay the same.
 
 To get the latest corrections, go to **Settings → Enhanced Sub → GTA 6** and select **GitHub**, even if you installed the pack from Google Drive. Next to **Translation version**, select **Check for updates** (**Base subtitle update** if your pack lacks original text). If a new version is available, select **Update translation**. This updates the Korean and original text for all four channels while keeping your recognition data and shared runtime.
+
+Starting with 3.2.8, if the GTA 6 subtitles are installed, the app checks for a new translation once a day at startup. When one is available, a notification shows its version and Settings marks it too. Select **Update translation** to install it.
 
 <a id="requirements"></a>
 
