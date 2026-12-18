@@ -5,6 +5,7 @@
 #include "framedoubler/source/AverMediaDolby.h"
 #include "framedoubler/source/FdCaptureDevicePick.h"
 #include "framedoubler/source/FdCaptureSharper.h"
+#include "framedoubler/source/MagewellCapture.h"
 #include "../QmlPlayerBridge_p.h"
 #include "framedoubler/source/WasapiAudioInput.h"
 #include "VirtualCaptureAudioSetup.h"
@@ -346,6 +347,7 @@ QString QmlPlayerBridge::captureBitstreamHint() const {
     if (live && !audio.notice.empty()) return framedoubler::ui::i18n::text(audio.notice);
     if (live && !audio.inputBitstream.empty())
         return tr("돌비 수신 중 · %1 %2채널").arg(QString::fromStdWString(audio.inputBitstream)).arg(audio.inputChannels);
+    if (source::magewell::isProCaptureDevicePath(i.captureDevice)) return tr("Magewell 카드는 영상 장치의 오디오를 고르면 5.1·7.1과 돌비 신호를 받습니다");
     if (!i.dolbyCard) return tr("돌비 5.1을 받으려면 캡처 카드 제조사 프로그램에서 설정한 뒤 PS5 오디오 포맷을 Dolby Audio로 두세요");
     if (!i.dolbySdk) return tr("Assist Central Pro를 설치해야 돌비 5.1을 받을 수 있습니다");
     if (live && audio.sourceAudioFormat == source::avermedia::kChipFormatNonPcm) return tr("돌비 신호를 기다리는 중입니다");

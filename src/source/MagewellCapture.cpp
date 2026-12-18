@@ -1,8 +1,11 @@
 #include "framedoubler/source/MagewellCapture.h"
+#include "framedoubler/source/AverMediaDolby.h"
+#include "framedoubler/source/MagewellAudioLayout.h"
 #include "MagewellFramePump.h"
 
 #include <windows.h>
 #include <avrt.h>
+#include <cfgmgr32.h>
 
 #include <algorithm>
 #include <array>
@@ -15,6 +18,7 @@
 #include <mutex>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 #include "framedoubler/Log.h"
 
@@ -94,6 +98,14 @@ struct Api {
     decltype(&MWGetDeviceTime) deviceTime = nullptr;
     decltype(&MWCaptureVideoFrameToVirtualAddressEx) captureFrame = nullptr;
     decltype(&MWGetVideoCaptureStatus) captureStatus = nullptr;
+    // Audio (Pro/Eco): optional, so an older system DLL still serves low-latency video.
+    bool audio = false;
+    decltype(&MWStartAudioCapture) startAudio = nullptr;
+    decltype(&MWStopAudioCapture) stopAudio = nullptr;
+    decltype(&MWCaptureAudioFrame) captureAudio = nullptr;
+    decltype(&MWGetAudioSignalStatus) audioStatus = nullptr;
+    decltype(&MWGetHDMIInfoFrameValidFlag) infoFrameFlags = nullptr;
+    decltype(&MWGetHDMIInfoFramePacket) infoFrame = nullptr;
 };
 
 // Loaded once and kept for the life of the process (the SDK instance is never torn down).
@@ -136,13 +148,56 @@ Api& api() {
         bind(x.deviceTime, "MWGetDeviceTime");
         bind(x.captureFrame, "MWCaptureVideoFrameToVirtualAddressEx");
         bind(x.captureStatus, "MWGetVideoCaptureStatus");
+        const auto optional = [&](auto& slot, const char* name) {
+            slot = reinterpret_cast<std::remove_reference_t<decltype(slot)>>(GetProcAddress(x.module, name));
+            return slot != nullptr;
+        };
+        x.audio = optional(x.startAudio, "MWStartAudioCapture") & optional(x.stopAudio, "MWStopAudioCapture") &
+                  optional(x.captureAudio, "MWCaptureAudioFrame") & optional(x.audioStatus, "MWGetAudioSignalStatus");
+        optional(x.infoFrameFlags, "MWGetHDMIInfoFrameValidFlag");
+        optional(x.infoFrame, "MWGetHDMIInfoFramePacket");
         if (!all) { x.where += L" (incomplete exports)"; return x; }
         x.ready = x.initInstance() != FALSE;
         if (!x.ready) x.where += L" (MWCaptureInitInstance failed)";
-        log::info("magewell", std::format("runtime {} ready={}", narrow(x.where), x.ready));
+        log::info("magewell", std::format("runtime {} ready={} audio={}", narrow(x.where), x.ready, x.audio));
         return x;
     }();
     return a;
+}
+
+struct ChannelMatch {
+    int index = -1;
+    int onInstance = 0;   // channels on the DirectShow device's PCI instance
+};
+
+// The exact path, else the only eligible channel on the device instance, else the only one.
+ChannelMatch findChannel(Api& a, std::wstring_view directShowPath, bool proOnly, const char* tag) {
+    a.refreshDevice();
+    const int count = a.channelCount();
+    const std::wstring wantedPath = lower(directShowPath), wantedInstance = instanceOf(directShowPath);
+    int exact = -1, byInstance = -1, eligible = 0, only = -1;
+    ChannelMatch match;
+    for (int i = 0; i < count; ++i) {
+        MWCAP_CHANNEL_INFO info{};
+        if (a.channelInfo(i, &info) != MW_SUCCEEDED) continue;
+        wchar_t path[MAX_PATH * 2]{};
+        if (a.devicePath(i, path) != MW_SUCCEEDED) continue;
+        const bool usable = info.wFamilyID == MW_FAMILY_ID_PRO_CAPTURE || (!proOnly && info.wFamilyID == MW_FAMILY_ID_ECO_CAPTURE);
+        log::info(tag, std::format("channel {} family={} product={} board={} channel={} path={}", i, info.wFamilyID,
+            info.szProductName, int(info.byBoardIndex), int(info.byChannelIndex), narrow(path)));
+        if (!usable) continue;
+        ++eligible; only = i;
+        if (lower(path) == wantedPath) exact = i;
+        if (instanceOf(path) == wantedInstance) { byInstance = i; ++match.onInstance; }
+    }
+    match.index = exact >= 0 ? exact : match.onInstance == 1 ? byInstance : -1;
+    if (match.index < 0 && eligible == 1) {
+        match.index = only;
+        log::warn(tag, "no channel path matched the DirectShow device; using the only eligible channel");
+    }
+    log::info(tag, std::format("directshow path={} chosen channel={} (exact={} instance={}x{} eligible={})",
+        narrow(std::wstring(directShowPath)), match.index, exact, byInstance, match.onInstance, eligible));
+    return match;
 }
 
 DWORD fourccOf(Format format) {
@@ -224,30 +279,7 @@ bool LowLatencyVideo::startImpl(const VideoRequest& request, Deliver deliver, st
         error = L"采集格式无效";
         return false;
     }
-    a.refreshDevice();
-    const int count = a.channelCount();
-    const std::wstring wantedPath = lower(request.directShowPath), wantedInstance = instanceOf(request.directShowPath);
-    int exact = -1, byInstance = -1, proCount = 0, onlyPro = -1, instanceMatches = 0;
-    for (int i = 0; i < count; ++i) {
-        MWCAP_CHANNEL_INFO info{};
-        if (a.channelInfo(i, &info) != MW_SUCCEEDED) continue;
-        wchar_t path[MAX_PATH * 2]{};
-        if (a.devicePath(i, path) != MW_SUCCEEDED) continue;
-        const bool pro = info.wFamilyID == MW_FAMILY_ID_PRO_CAPTURE;
-        log::info("magewell", std::format("channel {} family={} product={} board={} channel={} path={}", i, info.wFamilyID,
-            info.szProductName, int(info.byBoardIndex), int(info.byChannelIndex), narrow(path)));
-        if (!pro) continue;
-        ++proCount; onlyPro = i;
-        if (lower(path) == wantedPath) exact = i;
-        if (instanceOf(path) == wantedInstance) { byInstance = i; ++instanceMatches; }
-    }
-    int chosen = exact >= 0 ? exact : instanceMatches == 1 ? byInstance : -1;
-    if (chosen < 0 && proCount == 1) {
-        chosen = onlyPro;
-        log::warn("magewell", "no channel path matched the DirectShow device; using the only Pro Capture channel");
-    }
-    log::info("magewell", std::format("directshow path={} chosen channel={} (exact={} instance={}x{} pro={})",
-        narrow(request.directShowPath), chosen, exact, byInstance, instanceMatches, proCount));
+    const int chosen = findChannel(a, request.directShowPath, true, "magewell").index;
     if (chosen < 0) { error = L"找不到与所选设备对应的美乐威 Pro Capture 通道"; return false; }
     wchar_t path[MAX_PATH * 2]{};
     if (a.devicePath(chosen, path) != MW_SUCCEEDED) {
@@ -518,6 +550,271 @@ void LowLatencyVideo::Impl::loop() {
         counters.earlySubmissions, counters.frameStartToHostMs));
     if (failure) setLastError(failure);
     g_active = false;
+    running = false;
+}
+#endif
+
+bool audioInputOnCard(std::wstring_view videoPath, std::wstring_view audioPath) {
+    if (!isProCaptureDevicePath(videoPath)) return false;
+    const auto guid = avermedia::endpointGuid(audioPath);
+    const auto video = lower(avermedia::deviceInstance(videoPath));
+    if (guid.empty() || video.empty()) return false;
+    std::wstring id = L"SWD\\MMDEVAPI\\{0.0.1.00000000}." + guid;
+    DEVINST node = 0;
+    if (CM_Locate_DevNodeW(&node, id.data(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) return false;
+    bool onCard = false;
+    for (int depth = 0; depth < 4 && !onCard; ++depth) {
+        DEVINST parent = 0;
+        wchar_t parentId[MAX_DEVICE_ID_LEN + 1]{};
+        if (CM_Get_Parent(&parent, node, 0) != CR_SUCCESS ||
+            CM_Get_Device_IDW(parent, parentId, ULONG(std::size(parentId)), 0) != CR_SUCCESS) break;
+        node = parent;
+        onCard = lower(parentId) == video;
+    }
+    if (!onCard) return false;
+#ifdef FRAMEDOUBLER_HAS_MAGEWELL
+    auto& a = api();
+    if (!a.ready || !a.audio) return false;
+    // A multi-channel board shares one PCI instance; its inputs cannot be told apart here.
+    const auto match = findChannel(a, videoPath, false, "magewell-audio");
+    log::info("magewell-audio", std::format("selected audio input is on the video card; channelsOnCard={}", match.onInstance));
+    return match.index >= 0 && match.onInstance == 1;
+#else
+    return false;
+#endif
+}
+
+struct AudioCapture::Impl {
+    Deliver deliver;
+    std::thread thread;
+    HANDLE stopEvent = nullptr, notifyEvent = nullptr;
+    std::atomic<bool> running{false};
+    mutable std::mutex stateMutex;
+    AudioState state;
+    void setState(const AudioState& next) { std::lock_guard lock(stateMutex); state = next; }
+#ifdef FRAMEDOUBLER_HAS_MAGEWELL
+    HCHANNEL channel = nullptr;
+    HNOTIFY notify = 0;
+    bool capturing = false;
+    void loop();
+#endif
+};
+
+AudioCapture::AudioCapture() : p_(std::make_unique<Impl>()) {}
+AudioCapture::~AudioCapture() { stop(); }
+bool AudioCapture::running() const { return p_->running.load(); }
+AudioState AudioCapture::state() const { std::lock_guard lock(p_->stateMutex); return p_->state; }
+
+#ifdef FRAMEDOUBLER_HAS_MAGEWELL
+namespace {
+struct SignalFormat {
+    bool present = false, lpcm = true;
+    unsigned bits = 0, channelValid = 0;
+    uint32_t rate = 0;
+    int allocation = -1;
+    HdmiAudioLayout layout;
+    bool operator==(const SignalFormat& o) const {
+        return present == o.present && lpcm == o.lpcm && bits == o.bits && channelValid == o.channelValid &&
+               rate == o.rate && allocation == o.allocation;
+    }
+};
+
+SignalFormat readSignalFormat(Api& a, HCHANNEL channel) {
+    SignalFormat f;
+    MWCAP_AUDIO_SIGNAL_STATUS status{};
+    if (a.audioStatus(channel, &status) != MW_SUCCEEDED) return f;
+    f.channelValid = status.wChannelValid & 0xF;
+    f.lpcm = status.bLPCM != FALSE;
+    f.bits = status.cBitsPerSample;
+    f.rate = status.dwSampleRate;
+    f.present = f.channelValid && f.rate >= 8000 && f.rate <= 192000;
+    DWORD flags = 0;
+    if (a.infoFrameFlags && a.infoFrame && a.infoFrameFlags(channel, &flags) == MW_SUCCEEDED &&
+        (flags & MWCAP_HDMI_INFOFRAME_MASK_AUDIO)) {
+        HDMI_INFOFRAME_PACKET packet{};
+        if (a.infoFrame(channel, MWCAP_HDMI_INFOFRAME_ID_AUDIO, &packet) == MW_SUCCEEDED && packet.IsValid())
+            f.allocation = packet.audioInfoFramePayload.byChannelAllocation;
+    }
+    f.layout = hdmiAudioLayout(f.allocation >= 0 ? std::optional<uint8_t>(uint8_t(f.allocation)) : std::nullopt, f.channelValid);
+    return f;
+}
+} // namespace
+#endif
+
+bool AudioCapture::start(std::wstring_view directShowPath, Deliver deliver, std::wstring& error) {
+    stop();
+#ifdef FRAMEDOUBLER_HAS_MAGEWELL
+    auto& a = api();
+    if (!a.ready || !a.audio || !deliver) { error = L"Magewell SDK audio unavailable"; return false; }
+    const int chosen = findChannel(a, directShowPath, false, "magewell-audio").index;
+    wchar_t path[MAX_PATH * 2]{};
+    if (chosen < 0 || a.devicePath(chosen, path) != MW_SUCCEEDED) { error = L"no Magewell channel for the device"; return false; }
+    auto& p = *p_;
+    p.channel = a.openChannel(path);
+    p.stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    p.notifyEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (p.channel && p.stopEvent && p.notifyEvent)
+        p.notify = a.registerNotify(p.channel, p.notifyEvent, MWCAP_NOTIFY_AUDIO_FRAME_BUFFERED | MWCAP_NOTIFY_AUDIO_SIGNAL_CHANGE |
+            MWCAP_NOTIFY_AUDIO_INPUT_RESET | MWCAP_NOTIFY_AUDIO_INPUT_SOURCE_CHANGE | MWCAP_NOTIFY_HDMI_INFOFRAME_AUDIO);
+    const auto started = p.notify ? a.startAudio(p.channel) : MW_FAILED;
+    p.capturing = started == MW_SUCCEEDED;
+    if (!p.capturing) {
+        log::warn("magewell-audio", std::format("SDK audio start failed channel={} open={} notify={} result={}",
+            chosen, p.channel != nullptr, p.notify != 0, int(started)));
+        error = L"Magewell SDK audio start failed";
+        stop();
+        return false;
+    }
+    p.deliver = std::move(deliver);
+    p.running = true;
+    p.setState({.running = true});
+    try {
+        p.thread = std::thread([impl = p_.get()] { impl->loop(); });
+    } catch (const std::system_error& e) {
+        log::error("magewell-audio", std::format("audio thread start failed: {}", e.what()));
+        error = L"Magewell SDK audio start failed";
+        stop();
+        return false;
+    }
+    log::info("magewell-audio", std::format("SDK audio started channel={}", chosen));
+    return true;
+#else
+    (void)directShowPath; (void)deliver;
+    error = L"this build has no Magewell SDK support";
+    return false;
+#endif
+}
+
+void AudioCapture::stop() {
+    auto& p = *p_;
+    if (p.stopEvent) SetEvent(p.stopEvent);
+    if (p.thread.joinable()) p.thread.join();
+#ifdef FRAMEDOUBLER_HAS_MAGEWELL
+    auto& a = api();
+    if (p.notify) { a.unregisterNotify(p.channel, p.notify); p.notify = 0; }
+    if (p.capturing) {
+        const auto result = a.stopAudio(p.channel);
+        if (result != MW_SUCCEEDED) log::warn("magewell-audio", std::format("MWStopAudioCapture failed result={}", int(result)));
+        p.capturing = false;
+    }
+    if (p.channel) { a.closeChannel(p.channel); p.channel = nullptr; }
+#endif
+    if (p.stopEvent) { CloseHandle(p.stopEvent); p.stopEvent = nullptr; }
+    if (p.notifyEvent) { CloseHandle(p.notifyEvent); p.notifyEvent = nullptr; }
+    p.running = false;
+    std::lock_guard lock(p.stateMutex);
+    p.state.running = false;
+}
+
+#ifdef FRAMEDOUBLER_HAS_MAGEWELL
+void AudioCapture::Impl::loop() {
+    using Clock = std::chrono::steady_clock;
+    auto& a = api();
+    DWORD taskIndex = 0;
+    HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Audio", &taskIndex);
+    AudioState counters;
+    counters.running = true;
+    SignalFormat format = readSignalFormat(a, channel);
+    const auto describe = [&](const char* why) {
+        log::info("magewell-audio", std::format("{} present={} lpcm={} channels={} mask=0x{:X} rate={} bits={} valid=0x{:X} allocation={}",
+            why, format.present, format.lpcm, format.lpcm ? format.layout.channels : 2u, format.layout.mask, format.rate, format.bits,
+            format.channelValid, format.allocation >= 0 ? std::format("0x{:02X}", format.allocation) : std::string("none")));
+    };
+    describe("format");
+    std::vector<float> floats(MWCAP_AUDIO_SAMPLES_PER_FRAME * kSdkAudioSlots);
+    std::vector<int16_t> words(MWCAP_AUDIO_SAMPLES_PER_FRAME * 2);
+    MWCAP_AUDIO_CAPTURE_FRAME frame{};
+    bool discontinuity = true;
+    auto lastFrame = Clock::now();
+    unsigned silentRestarts = 0;
+    const auto publish = [&] {
+        counters.lpcm = format.lpcm;
+        counters.channels = format.lpcm && format.layout.channels > 2 ? format.layout.channels : 2;
+        counters.mask = format.lpcm && format.layout.channels > 2 ? format.layout.mask : 3;
+        counters.rate = format.rate;
+        counters.bits = format.bits;
+        counters.channelValid = format.channelValid;
+        counters.allocation = format.allocation;
+        setState(counters);
+    };
+    publish();
+    for (;;) {
+        HANDLE waits[] = {stopEvent, notifyEvent};
+        const DWORD woken = WaitForMultipleObjects(2, waits, FALSE, 500);
+        if (woken == WAIT_OBJECT_0) break;
+        if (woken != WAIT_OBJECT_0 + 1 && woken != WAIT_TIMEOUT) {
+            log::error("magewell-audio", std::format("notification wait failed wait={} error={}", woken, GetLastError()));
+            counters.failed = true;
+            counters.error = L"Magewell SDK 오디오가 중단됐습니다. 캡처 카드를 다시 연결하세요. 영상은 계속 표시됩니다.";
+            break;
+        }
+        ULONGLONG bits = 0;
+        if (woken == WAIT_OBJECT_0 + 1) a.notifyStatus(channel, notify, &bits);
+        if (bits & (MWCAP_NOTIFY_AUDIO_SIGNAL_CHANGE | MWCAP_NOTIFY_AUDIO_INPUT_RESET |
+                    MWCAP_NOTIFY_AUDIO_INPUT_SOURCE_CHANGE | MWCAP_NOTIFY_HDMI_INFOFRAME_AUDIO)) {
+            const auto next = readSignalFormat(a, channel);
+            if (!(next == format) || (bits & MWCAP_NOTIFY_AUDIO_INPUT_RESET)) {
+                format = next;
+                discontinuity = true;
+                ++counters.signalChanges;
+                describe("format changed");
+                publish();
+            }
+        }
+        // Read everything buffered; a timeout also drains, in case a notification was coalesced.
+        bool got = false;
+        while (a.captureAudio(channel, &frame) == MW_SUCCEEDED) {
+            got = true;
+            if (!format.present) continue;
+            const auto* samples = reinterpret_cast<const uint32_t*>(frame.adwSamples);
+            AudioCapture::Block block;
+            block.frames = MWCAP_AUDIO_SAMPLES_PER_FRAME;
+            block.rate = format.rate;
+            block.discontinuity = discontinuity;
+            if (!format.lpcm || format.layout.channels <= 2) {
+                carrierWords(samples, block.frames, words.data());
+                block.data = words.data(); block.channels = 2; block.mask = 3; block.bitstream = true;
+            } else {
+                convertLpcm(samples, block.frames, format.layout, floats.data());
+                block.data = floats.data(); block.channels = format.layout.channels; block.mask = format.layout.mask;
+            }
+            deliver(block);
+            discontinuity = false;
+            counters.frames += block.frames;
+        }
+        const auto now = Clock::now();
+        if (got) {
+            lastFrame = now;
+            silentRestarts = 0;
+            setState(counters);
+            continue;
+        }
+        // A present signal without frames for 3 s: restart the SDK stream, give up after 3 tries.
+        if (!format.present || now - lastFrame < std::chrono::seconds(3)) continue;
+        lastFrame = now;
+        discontinuity = true;
+        if (++silentRestarts > 3) {
+            log::warn("magewell-audio", "no audio frames after three restarts; giving up");
+            counters.failed = true;
+            counters.error = L"Magewell SDK 오디오가 중단됐습니다. 캡처 카드를 다시 연결하세요. 영상은 계속 표시됩니다.";
+            break;
+        }
+        ++counters.restarts;
+        a.stopAudio(channel);
+        capturing = a.startAudio(channel) == MW_SUCCEEDED;
+        log::warn("magewell-audio", std::format("no audio frames for 3 s with a signal present; restarted capture ok={}", capturing));
+        setState(counters);
+        if (!capturing) {
+            counters.failed = true;
+            counters.error = L"Magewell SDK 오디오가 중단됐습니다. 캡처 카드를 다시 연결하세요. 영상은 계속 표시됩니다.";
+            break;
+        }
+    }
+    counters.running = false;
+    setState(counters);
+    log::info("magewell-audio", std::format("SDK audio stopped frames={} signalChanges={} restarts={} failed={}",
+        counters.frames, counters.signalChanges, counters.restarts, counters.failed));
+    if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
     running = false;
 }
 #endif

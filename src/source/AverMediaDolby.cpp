@@ -200,6 +200,8 @@ size_t floatToPcm16(std::span<const float> in, std::span<int16_t> out) {
     return offGrid;
 }
 
+std::wstring deviceInstance(std::wstring_view interfacePath) { return interfaceInstance(interfacePath); }
+
 std::optional<DolbyCard> findDolbyCard(std::wstring_view videoPath) {
     const auto instance = interfaceInstance(videoPath);
     DolbyCard card;

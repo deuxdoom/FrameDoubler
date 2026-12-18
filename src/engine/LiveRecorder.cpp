@@ -60,6 +60,10 @@ constexpr AVChannelLayout kSurround=AV_CHANNEL_LAYOUT_5POINT1_BACK;
 bool isSurround51(const sink::AudioFormat& format){
     return format.channels==6&&(format.mask==KSAUDIO_SPEAKER_5POINT1||format.mask==KSAUDIO_SPEAKER_5POINT1_SURROUND);
 }
+// Recorded as AAC 5.1; a 7.1 input is downmixed to it.
+bool isSurround(const sink::AudioFormat& format){
+    return isSurround51(format)||(format.channels==8&&(format.mask==KSAUDIO_SPEAKER_7POINT1_SURROUND||format.mask==KSAUDIO_SPEAKER_7POINT1));
+}
 
 constexpr int64_t kAudioHardGap=kAudioRate*60/1000;  // beyond 60 ms: insert silence or drop
 constexpr double kAudioSoftGap=kAudioRate*5/1000.0;  // beyond 5 ms: resample it away
@@ -1045,7 +1049,7 @@ struct LiveRecorder::Segment final : sink::RecordingAudioSink, MicrophoneSink {
     void openSound(){
         if(!audio)return;
         const auto input=sound?soundLane.initialFormat(closing):std::nullopt;
-        const bool surround=input&&isSurround51(*input);
+        const bool surround=input&&isSurround(*input);
         bool ready=openAudio(surround);
         if(!ready&&surround){
             framedoubler::log::warn("live-recorder","5.1 AAC unavailable, retrying in stereo");

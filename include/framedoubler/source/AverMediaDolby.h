@@ -64,6 +64,8 @@ bool parseUsbIds(std::wstring_view instanceId, uint16_t& vid, uint16_t& pid);
 std::wstring lastInstanceSegment(std::wstring_view instanceId);
 bool isIecEndpointName(std::wstring_view name);
 std::wstring endpointGuid(std::wstring_view audioPath);
+// Device instance id behind a DirectShow device interface path.
+std::wstring deviceInstance(std::wstring_view interfacePath);
 // Shared-mode float carries 16-bit input exactly. Returns samples off that grid.
 size_t floatToPcm16(std::span<const float> in, std::span<int16_t> out);
 

@@ -49,8 +49,8 @@ QtObject {
                   "DirectShow PCM WASAPI speaker monitor 음소거 스피커", ["surround", "meters", "record"], { page: "pro", tab: "audio" }),
             entry("surround", qsTr("돌비 5.1과 다중 채널"), "Dolby 5.1 and multichannel audio",
                   qsTr("캡처 카드 설정 → Dolby / DTS 비트스트림"),
-                  qsTr("지원 카드에서 PS5를 Dolby Audio로 설정하면 들어오는 Dolby 신호를 자동으로 인식합니다. AVerMedia 카드는 Assist Central Pro에서 다중 채널을 켭니다. 다른 카드는 해당 제조사 프로그램에서 다중 채널 지원과 설정을 확인하세요.\n\nDirectShow PCM의 채널은 자동이 기본입니다. 입력 드라이버가 스피커 배치까지 제공할 때만 해당 5.1·7.1 형식을 선택할 수 있습니다. 스테레오 출력에서는 채널을 섞어 듣습니다.\n\n녹화와 즉시 리플레이는 시작할 때 들어오는 5.1 소리를 AAC 5.1로 저장합니다. PC에서 듣기를 꺼도 적용됩니다. 캡처 오디오의 채널 수를 바꾼 뒤에는 녹화나 리플레이를 다시 시작하세요.\n\nPS5를 2채널로 설정했거나 7.1 PCM을 입력하면 파일은 스테레오로 저장됩니다. 시작할 때 신호를 확인하지 못하거나 5.1 인코더를 열 수 없는 경우에도 스테레오로 저장됩니다. 먼저 프로 모드에서 5.1 수신을 확인하세요."),
-                  "AC-3 Dolby Audio LPCM PS5 AVerMedia Assist Central Pro 5.1 7.1 AAC", ["capture-audio", "meters", "record"], { dialog: "capture" })
+                  qsTr("지원 카드에서 PS5를 Dolby Audio로 설정하면 들어오는 Dolby 신호를 자동으로 인식합니다. AVerMedia 카드는 Assist Central Pro에서 다중 채널을 켭니다. Magewell Pro Capture·Eco Capture는 캡처 오디오에서 영상 장치의 오디오를 고르면 SDK로 5.1·7.1 LPCM과 Dolby를 받습니다. 다른 카드는 해당 제조사 프로그램에서 다중 채널 지원과 설정을 확인하세요.\n\nDirectShow PCM의 채널은 자동이 기본입니다. 입력 드라이버가 스피커 배치까지 제공할 때만 해당 5.1·7.1 형식을 선택할 수 있습니다. 스테레오 출력에서는 채널을 섞어 듣습니다.\n\n녹화와 즉시 리플레이는 시작할 때 들어오는 5.1 소리를 AAC 5.1로 저장합니다. 7.1 소리는 5.1로 합쳐 저장합니다. PC에서 듣기를 꺼도 적용됩니다. 캡처 오디오의 채널 수를 바꾼 뒤에는 녹화나 리플레이를 다시 시작하세요.\n\nPS5를 2채널로 설정하면 파일은 스테레오로 저장됩니다. 시작할 때 신호를 확인하지 못하거나 5.1 인코더를 열 수 없는 경우에도 스테레오로 저장됩니다. 먼저 프로 모드에서 5.1·7.1 수신을 확인하세요."),
+                  "AC-3 Dolby Audio LPCM PS5 AVerMedia Assist Central Pro Magewell Pro Capture Eco Capture SDK 5.1 7.1 AAC", ["capture-audio", "meters", "record"], { dialog: "capture" })
         ] },
         { id: "subtitles", title: qsTr("자막 강화"), topics: [
             subtitle("sub-start", '', qsTr("게임 자막은 무엇을 설치해야 하나요?"), "Which subtitles should I install?",

@@ -380,6 +380,7 @@ bool audioPcm(const AM_MEDIA_TYPE& type,sink::WavePcmFormat& pcm){
 }
 constexpr auto kSurroundInputUnavailable=L"선택한 다채널 PCM 입력을 사용할 수 없습니다. 영상은 계속 표시됩니다.";
 constexpr auto kCaptureAudioUnavailable=L"采集卡音频启动失败，画面继续。可在采集卡设置中选择其他音频输入或关闭音频。";
+constexpr auto kMagewellAudioStopped=L"Magewell SDK 오디오가 중단됐습니다. 캡처 카드를 다시 연결하세요. 영상은 계속 표시됩니다.";
 
 using dshow::audioPinTypes;
 struct PcmPinFormat {
@@ -692,6 +693,9 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     // compressed multichannel stream only leaves the vendor's own audio graph,
     // which this object drives in-process while it is bound to the source.
     std::unique_ptr<AverMediaVendorAudio> vendorAudio;
+    // Magewell Pro/Eco: multichannel HDMI audio from the SDK (DirectShow and WASAPI give stereo).
+    std::unique_ptr<magewell::AudioCapture> magewellAudio;
+    // Gates vendor and Magewell audio until the capture runs.
     std::shared_ptr<std::atomic<bool>> vendorDelivering;
     std::shared_ptr<sink::HdmiBitstreamOutput> hdmiBitstream;
     AverMediaAudioCarrier::BurstCallback hdmiTap(std::shared_ptr<std::atomic<bool>> delivering = {}) {
@@ -809,6 +813,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
             return true;
         };
         if(!remove(audioSink)||(audioFilter.Get()!=device.Get()&&!remove(audioFilter)))return false;
+        if(magewellAudio){if(vendorDelivering)vendorDelivering->store(false);magewellAudio->stop();magewellAudio.reset();}
         if(audioSession)audioSession->stop();
         audioSession.reset();
         audioSessionDeferred=false;
@@ -1579,6 +1584,7 @@ sink::CaptureAudioState CaptureCardSource::audioState()const{
         state.sourceAudioFormat=arm.chipFormat;state.passthroughArmed=arm.armed;
         if(state.notice.empty()&&!arm.error.empty())state.notice=L"캡처 카드의 다중 채널 기능에 연결하지 못했습니다. 펌웨어와 Assist Central Pro를 확인해 주세요";
     }
+    if(p_->magewellAudio){const auto mw=p_->magewellAudio->state();if(!mw.error.empty())state.error=mw.error;}
     if(p_->vendorAudio){const auto vendor=p_->vendorAudio->state();
         if(!vendor.error.empty())state.error=vendor.error;
         else if(vendor.starting&&!state.inputBlocks)state.error=L"AVerMedia audio graph is initializing; waiting for actual audio samples";
@@ -1975,9 +1981,13 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         for(const auto& e:dolby->endpoints)inputs+=std::format("{}\"{}\"{}",inputs.empty()?"":", ",narrowForLog(e.name),e.enabled?"":" (disabled)");
         log::info("capture-audio-dolby",std::format("binding=wasapi-carrier inputs=[{}] serial={} armMonitor={} pcmInput={}",inputs,narrowForLog(dolby->serial),p.dolbyArm?1:0,pcmIndex+1));
     }else if(captureAudioIsWasapi(audio)){
-        p.wasapi=std::make_unique<WasapiAudioInput>();
-        if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点ID无效；视频继续运行";}
-        log::info("capture-audio",selection.audio==kCaptureAudioVirtualSpeaker ? "binding=virtual-speaker loopback=1 explicitEndpoint=1" : "binding=wasapi shared=1 explicitEndpoint=1 videoClock=ingress-host-estimate");
+        // The Windows input of a Magewell card carries stereo; the SDK reads every HDMI channel.
+        const bool sdk=audio==kCaptureAudioWasapi&&magewell::audioInputOnCard(devicePath,selection.audioPath)&&connectMagewellAudio(devicePath);
+        if(!sdk){
+            p.wasapi=std::make_unique<WasapiAudioInput>();
+            if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点ID无效；视频继续运行";}
+            log::info("capture-audio",selection.audio==kCaptureAudioVirtualSpeaker ? "binding=virtual-speaker loopback=1 explicitEndpoint=1" : "binding=wasapi shared=1 explicitEndpoint=1 videoClock=ingress-host-estimate");
+        }
     }else if(audio!=kCaptureAudioDisabled){
         std::wstring wantedName,wantedPath;
         if(audio>=0){
@@ -1995,14 +2005,18 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         }
         const bool useVendor=!selection.audioChannels&&avermedia::eligible(wantedName,wantedPath,p.audioIngressMode)
             &&!AverMediaAudioSwitch::locateComponentRoot().empty();
+        // Magewell Pro/Eco: the video device's audio, or an input of the same one-channel card.
+        const bool useMagewell=!selection.audioChannels&&!useVendor&&(audio==kCaptureAudioFromVideoDevice
+            ?magewell::isProCaptureDevicePath(wantedPath):magewell::audioInputOnCard(devicePath,wantedPath));
         // Preserve the explicit receiver passthrough preference. Automatic mode
         // uses the vendor graph, PCM-only never arms the non-PCM component.
-        bool audioReady=false;
-        if(p.audioIngressMode==2){
+        // The Magewell SDK carries LPCM and bitstream alike, so it comes first in every mode.
+        bool audioReady=useMagewell&&connectMagewellAudio(devicePath);
+        if(!audioReady&&p.audioIngressMode==2){
             if(useVendor)applyVendorAudioSwitch(wantedName,wantedPath);
             audioReady=connectDirectShowAudio(desc);
             if(!audioReady&&useVendor){p.averMediaSwitch.stop();audioReady=connectVendorAudio(wantedName,wantedName,wantedPath);}
-        }else{
+        }else if(!audioReady){
             if(useVendor)audioReady=connectVendorAudio(wantedName,wantedName,wantedPath);
             if(!audioReady)audioReady=connectDirectShowAudio(desc);
         }
@@ -2193,19 +2207,11 @@ bool CaptureCardSource::applyVendorAudioSwitch(const std::wstring& audioName,con
     }
     return applied;
 }
-bool CaptureCardSource::connectVendorAudio(const std::wstring& deviceName,const std::wstring& preferName,const std::wstring& preferPath){
-    auto& p=*p_;
-    if(AverMediaAudioSwitch::locateComponentRoot().empty()){
-        log::info("capture-audio-vendor","multichannel component not installed; falling back to DirectShow PCM");
-        return false;
-    }
-    auto session=std::make_unique<sink::CaptureAudioSession>();
-    auto vendor=std::make_unique<AverMediaVendorAudio>();
-    auto* target=session.get();
+// Float blocks from a vendor path into the session; the session follows layout changes.
+static AverMediaAudioCarrier::Callback vendorSessionSink(sink::CaptureAudioSession* target,std::shared_ptr<std::atomic<bool>> delivering,const char* tag){
     struct FormatState {unsigned channels=0;uint32_t rate=0,mask=0;CaptureAudioClock clock;CaptureAudioDeliveryPolicy delivery;};
     auto format=std::make_shared<FormatState>();
-    auto delivering=std::make_shared<std::atomic<bool>>(false);
-    const bool started=vendor->start([target,format,delivering](const VendorPcmBlock& block){
+    return [target,format,delivering=std::move(delivering),tag](const VendorPcmBlock& block){
         // Vendor Start may preroll during configure(). Owner gain/sync and video
         // Run must be committed before any sample reaches the output session.
         if(!delivering->load())return true;
@@ -2222,7 +2228,7 @@ bool CaptureCardSource::connectVendorAudio(const std::wstring& deviceName,const 
             wfx.dwChannelMask=block.mask;wfx.SubFormat=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
             if(!target->configure(wfx.Format,sizeof(wfx))||!target->start())return false;
             format->channels=block.channels;format->rate=block.rate;format->mask=block.mask;
-            log::info("capture-audio-vendor",std::format("session format channels={} mask=0x{:X} rate={} float=1",block.channels,block.mask,block.rate));
+            log::info(tag,std::format("session format channels={} mask=0x{:X} rate={} float=1",block.channels,block.mask,block.rate));
         }
         target->setInputBitstream(std::wstring(block.codec.begin(),block.codec.end()));
         const bool discontinuity=format->delivery.discontinuity(changed||block.discontinuity);
@@ -2232,9 +2238,20 @@ bool CaptureCardSource::connectVendorAudio(const std::wstring& deviceName,const 
         const bool accepted=target->push(block.samples,bytes,pts,discontinuity);
         const bool keep=format->delivery.delivered(accepted);
         if(!accepted&&format->delivery.logRejection())
-            log::warn("capture-audio-vendor",std::format("audio session rejected block bytes={} channels={} rate={} consecutive={} keepingStream={}",bytes,block.channels,block.rate,format->delivery.rejected(),keep));
+            log::warn(tag,std::format("audio session rejected block bytes={} channels={} rate={} consecutive={} keepingStream={}",bytes,block.channels,block.rate,format->delivery.rejected(),keep));
         return keep;
-    },preferName,preferPath,p.hdmiTap(delivering));
+    };
+}
+bool CaptureCardSource::connectVendorAudio(const std::wstring& deviceName,const std::wstring& preferName,const std::wstring& preferPath){
+    auto& p=*p_;
+    if(AverMediaAudioSwitch::locateComponentRoot().empty()){
+        log::info("capture-audio-vendor","multichannel component not installed; falling back to DirectShow PCM");
+        return false;
+    }
+    auto session=std::make_unique<sink::CaptureAudioSession>();
+    auto vendor=std::make_unique<AverMediaVendorAudio>();
+    auto delivering=std::make_shared<std::atomic<bool>>(false);
+    const bool started=vendor->start(vendorSessionSink(session.get(),delivering,"capture-audio-vendor"),preferName,preferPath,p.hdmiTap(delivering));
     const auto state=vendor->state();
     if(!started){
         log::warn("capture-audio-vendor",std::format("vendor graph unavailable device=\"{}\" error=\"{}\" callbacks={}",
@@ -2246,6 +2263,38 @@ bool CaptureCardSource::connectVendorAudio(const std::wstring& deviceName,const 
     p.audioSession=std::move(session);
     p.vendorDelivering=std::move(delivering);
     p.vendorAudio=std::move(vendor);
+    return true;
+}
+bool CaptureCardSource::connectMagewellAudio(const std::wstring& videoPath){
+    auto& p=*p_;
+    auto session=std::make_unique<sink::CaptureAudioSession>();
+    auto delivering=std::make_shared<std::atomic<bool>>(false);
+    auto pcm=vendorSessionSink(session.get(),delivering,"magewell-audio");
+    // Dolby/DTS arrive as IEC 61937 in the first pair and use the same decoder as other cards.
+    auto carrier=std::make_shared<AverMediaAudioCarrier>(pcm,p.hdmiTap(delivering));
+    auto paused=std::make_shared<bool>(true);
+    auto audio=std::make_unique<magewell::AudioCapture>();
+    std::wstring why;
+    const bool started=audio->start(videoPath,[pcm,carrier,paused,delivering](const magewell::AudioCapture::Block& block){
+        if(!delivering->load()){*paused=true;return;}
+        const bool resumed=std::exchange(*paused,false);
+        if(block.bitstream){
+            if(resumed||block.discontinuity)carrier->reset();
+            const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if(!carrier->feed({static_cast<const uint8_t*>(block.data),block.frames*4},{2,16,block.rate},now))carrier->reset();
+            return;
+        }
+        if(block.discontinuity)carrier->reset();
+        pcm({static_cast<const float*>(block.data),block.frames,block.channels,block.rate,block.mask,resumed||block.discontinuity,{}});
+    },why);
+    if(!started){
+        log::info("magewell-audio",std::format("SDK audio unavailable ({}); using the selected input",narrowForLog(why)));
+        return false;
+    }
+    log::info("capture-audio","binding=magewell-sdk");
+    p.audioSession=std::move(session);
+    p.vendorDelivering=std::move(delivering);
+    p.magewellAudio=std::move(audio);
     return true;
 }
 bool CaptureCardSource::connectDirectShowAudio(const SourceOpenDesc& desc){
@@ -2536,6 +2585,7 @@ bool CaptureCardSource::start(){
     DriverCall driver(*this, CaptureDriverStage::Run);
     p.deliveryPaused=false;
     if(p.vendorAudio)log::info("capture-audio-vendor","audio session is fed by the AVerMedia graph; no DirectShow audio start");
+    else if(p.magewellAudio)log::info("magewell-audio","audio session is fed by the Magewell SDK; no DirectShow audio start");
     else if(p.audioSession&&p.audioSessionDeferred)log::info("capture-audio-bitstream","audio session starts with the first decoded bitstream frame");
     else if(p.audioSession&&!p.audioSession->start())log::warn("capture-audio","audio start failed; retaining video capture");
     p.audioRecovery.reset(GetTickCount64());
@@ -2564,7 +2614,7 @@ bool CaptureCardSource::start(){
             p.magewellDeferredGraph=!p.audioSink&&!p.audioFilter&&!p.audioPassthrough;
             if(p.magewellDeferredGraph)log::info("magewell","DirectShow video deferred while the SDK owns capture");
             else log::warn("magewell","audio comes from a DirectShow device in the capture graph, so DirectShow video keeps running beside the SDK; "
-                "choose the card's WASAPI audio endpoint for the full frame rate at 4K");
+                "choose the video device's audio for SDK audio and the full frame rate at 4K");
         }
     }
     const auto started=startCaptureGraph(p.hasGraphAudio(),
@@ -2610,6 +2660,7 @@ bool CaptureCardSource::start(){
 }
 bool CaptureCardSource::audioRecoveryNeeded(){
     auto& p=*p_;
+    if(p.magewellAudio)return p.info.opened&&!p.audioStartFailed&&p.magewellAudio->state().failed;
     if(!p.info.opened||!p.control||p.wasapi||p.magewellDeferredGraph||p.audioStartFailed)return false;
     if(p.vendorAudio)return p.vendorAudio->state().failed; // Its watchdog owns this graph.
     CaptureSelection selection;
@@ -2646,6 +2697,23 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
     auto& p=*p_;
     if(p.audioStartFailed)return;
     DriverCall recovery(*this,CaptureDriverStage::Configure);
+    if(p.magewellAudio){
+        if(p.vendorDelivering)p.vendorDelivering->store(false);
+        p.magewellAudio->stop();p.magewellAudio.reset();p.vendorDelivering.reset();
+        if(p.audioSession){p.audioSession->stop();p.audioSession.reset();}
+        log::warn("magewell-audio","SDK audio stopped; returning to the selected audio input");
+        CaptureSelection chosen;
+        if(parseCapturePath(reconnectDesc_.path,chosen)&&chosen.audio==kCaptureAudioWasapi){
+            p.wasapi=std::make_unique<WasapiAudioInput>();
+            if(p.wasapi->configure(chosen.audioPath,false)){
+                p.wasapi->setGain(gain);p.wasapi->setSync(syncMode,offsetMs);
+                if(p.wasapi->start()){p.audioError.clear();return;}
+            }
+            p.wasapi.reset();p.audioStartFailed=true;p.audioError=kCaptureAudioUnavailable;return;
+        }
+        // The SDK video owns capture while the graph waits; do not restart it for audio.
+        if(p.magewellDeferredGraph||!p.control){p.audioStartFailed=true;p.audioError=kMagewellAudioStopped;return;}
+    }
     if(p.vendorAudio){
         if(p.vendorDelivering)p.vendorDelivering->store(false);
         p.vendorAudio->stop();p.vendorAudio.reset();p.vendorDelivering.reset();
@@ -2979,7 +3047,8 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
     if(p.dolbyArm){p.dolbyArm->stop();p.dolbyArm.reset();}
     p.elgatoHdr.reset();
     if(p.vendorDelivering)p.vendorDelivering->store(false);
-    if(p.vendorAudio){p.vendorAudio->stop();p.vendorAudio.reset();}p.vendorDelivering.reset();
+    if(p.vendorAudio){p.vendorAudio->stop();p.vendorAudio.reset();}
+    if(p.magewellAudio){p.magewellAudio->stop();p.magewellAudio.reset();}p.vendorDelivering.reset();
     p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;p.audioStartFailed=false;p.audioRecoveryExhausted=false;p.directShowAudioName.clear();p.carrierAltered=false;p.carrierExact=false;
     if(p.audioSession)p.audioSession->stop();p.audioError.clear();
     if(p.audioPassthrough)p.audioPassthrough->close();

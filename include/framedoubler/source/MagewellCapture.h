@@ -75,4 +75,49 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
+// True when `audioPath` (DirectShow "wave:{guid}" or WASAPI endpoint id) is an input of the
+// same Magewell PCIe card as `videoPath` and that card has one channel, so the SDK channel
+// of the video is the channel of this audio.
+bool audioInputOnCard(std::wstring_view videoPath, std::wstring_view audioPath);
+
+struct AudioState {
+    bool running = false, failed = false, lpcm = true;
+    unsigned channels = 0, bits = 0, channelValid = 0;
+    uint32_t rate = 0, mask = 0;
+    int allocation = -1;             // HDMI audio InfoFrame channel allocation, -1 without one
+    uint64_t frames = 0, signalChanges = 0, restarts = 0;
+    std::wstring error;
+};
+
+// HDMI audio of Pro Capture and Eco Capture cards, up to 8 LPCM channels (the DirectShow
+// and WASAPI inputs of these cards deliver stereo). Non-LPCM signals are IEC 61937 bursts
+// in the first pair, passed on as 16-bit stereo for the caller's decoder.
+class AudioCapture {
+public:
+    // channels, rate, mask: float layout; bitstream=true means 16-bit stereo carrier words
+    // in `data` instead of floats. `discontinuity` marks a format change or a gap.
+    struct Block {
+        const void* data = nullptr;
+        size_t frames = 0;
+        unsigned channels = 0;
+        uint32_t rate = 0, mask = 0;
+        bool bitstream = false, discontinuity = false;
+    };
+    using Deliver = std::function<void(const Block&)>;
+
+    AudioCapture();
+    ~AudioCapture();
+    AudioCapture(const AudioCapture&) = delete;
+    AudioCapture& operator=(const AudioCapture&) = delete;
+
+    bool start(std::wstring_view directShowPath, Deliver deliver, std::wstring& error);
+    void stop();
+    bool running() const;
+    AudioState state() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> p_;
+};
+
 } // namespace framedoubler::source::magewell
