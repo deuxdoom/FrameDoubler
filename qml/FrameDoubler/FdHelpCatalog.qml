@@ -224,7 +224,11 @@ QtObject {
             entry("display", qsTr("화면 동기화·가변 주사율·출력 상한"), "Display sync, variable refresh and output cap",
                   qsTr("프로 모드 → 화면"),
                   qsTr("디스플레이 동기화는 화면을 모니터에 내보내는 방식입니다. VSync는 화면 찢어짐을 막고, 티어링 허용은 지연이 가장 짧지만 찢어짐이 보일 수 있습니다. 가변 주사율은 G-SYNC 같은 호환 모니터에서 주사율을 출력 FPS에 맞춥니다.\n\n출력 상한은 앱이 내보내는 FPS의 최대값입니다. 디스플레이에 맞춤은 모니터 주사율을, 사용자 지정은 직접 입력한 값을 상한으로 씁니다. 자동 배율 선택과 적응형 배율도 이 값을 목표로 삼습니다. 설정을 바꾼 뒤에는 화면 탭의 제출률, 하위 1%, 지연 P95를 같은 장면에서 비교하세요."),
-                  "VSync G-SYNC VRR sync tearing 티어링 출력 상한 output cap 저지연 P95 1%", ["fg-latency", "fg-auto", "latency"], { page: "pro", tab: "display", target: "presentation-display-sync" })
+                  "VSync G-SYNC VRR sync tearing 티어링 출력 상한 output cap 저지연 P95 1%", ["fg-latency", "fg-auto", "latency", "vrr-flicker"], { page: "pro", tab: "display", target: "presentation-display-sync" }),
+            entry("vrr-flicker", qsTr("G-SYNC 화면 깜빡임"), "G-SYNC screen flicker",
+                  qsTr("프로 모드 → 화면 → NVIDIA G-SYNC 설정"),
+                  qsTr("전체 화면에서 어두운 장면이 밝아졌다 어두워지기를 반복하고, 아래쪽 제어바를 띄우거나 녹화하는 동안에만 잠시 사라진다면 모니터의 G-SYNC(가변 주사율) 깜빡임입니다. G-SYNC 모니터는 주사율이 바뀔 때 어두운 부분의 밝기가 달라질 수 있습니다. 전체 화면을 가리는 창이 없으면 G-SYNC가 프레임 간격에 맞춰 주사율을 바꿉니다. 제어바나 녹화 표시가 보이는 동안에는 Windows가 화면을 합성해 주사율이 잠시 고정되므로, 제어바를 숨기거나 녹화를 마치면 깜빡임이 다시 나타납니다.\n\n화면 탭의 NVIDIA G-SYNC 설정에서 확인을 누른 뒤 고정 주사율을 누르고 FrameDoubler를 다시 시작하세요. FrameDoubler에서만 G-SYNC를 끄므로 다른 게임과 앱은 그대로이며, 원래 설정 복원으로 되돌릴 수 있습니다. 고정 주사율에서는 모니터 주사율이 출력 FPS의 정수배일 때 화면이 고르게 움직입니다. 예를 들어 120fps는 120Hz나 240Hz에서 고르게 보입니다.\n\nPS5의 VRR은 콘솔과 캡처 카드 사이의 신호에만 적용되므로 FrameDoubler에서 바꿀 수 없고 이 깜빡임의 직접 원인도 아닙니다. 캡처한 화면의 움직임이 고르지 않으면 PS5 설정의 비디오 출력에서 VRR을 끄고 비교하세요."),
+                  "G-SYNC VRR flicker 깜빡임 모니터 monitor fixed refresh 고정 주사율 PS5 가변 주사율", ["display", "fg-multiplier", "hdr"], { page: "pro", tab: "display", target: "presentation-gsync-profile" })
         ] },
         { id: "recording", title: qsTr("스크린샷과 녹화"), topics: [
             entry("screenshots", qsTr("스크린샷과 저장 형식"), "Screenshots and file formats",

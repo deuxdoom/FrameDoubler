@@ -17,17 +17,18 @@
 namespace framedoubler::ui {
 namespace {
 using gfx::VrrProfileSnapshot;
-QJsonArray values(const std::array<gfx::VrrProfileValue, 2>& items) {
+QJsonArray values(const gfx::VrrProfileValues& items) {
     QJsonArray array;
     for (const auto& v : items) array.append(QJsonObject{{"value", int(v.value)}, {"local", v.local}});
     return array;
 }
 QByteArray encode(const VrrProfileSnapshot& state) {
-    return QJsonDocument(QJsonObject{{"version", 1}, {"executable", QString::fromStdWString(state.executable)},
+    return QJsonDocument(QJsonObject{{"version", 2}, {"executable", QString::fromStdWString(state.executable)},
         {"profile", QString::fromStdWString(state.profileName)}, {"exists", state.exists},
         {"settingCount", qint64(state.settingCount)}, {"settings", values(state.settings)}, {"global", values(state.global)}}).toJson();
 }
-struct Backup { bool exists = false; std::optional<VrrProfileSnapshot> state; };
+// Version 1 (3.2.8 and earlier) recorded only the two G-SYNC mode settings.
+struct Backup { bool exists = false, legacy = false; std::optional<VrrProfileSnapshot> state; };
 Backup readBackup(const QString& path, const QString& executable) {
     Backup result; result.exists = QFileInfo::exists(path);
     if (!result.exists) return result;
@@ -36,7 +37,8 @@ Backup readBackup(const QString& path, const QString& executable) {
     QJsonParseError error{};
     const auto document = QJsonDocument::fromJson(file.readAll(), &error);
     const auto object = document.object();
-    if (error.error != QJsonParseError::NoError || object["version"].toInt(-1) != 1
+    const int version = object["version"].toInt(-1);
+    if (error.error != QJsonParseError::NoError || (version != 1 && version != 2)
         || object["executable"].toString() != executable || !object["exists"].isBool()
         || !object["profile"].isString() || object["profile"].toString().isEmpty()
         || object["profile"].toString().size() >= 2048) return result;
@@ -45,19 +47,32 @@ Backup readBackup(const QString& path, const QString& executable) {
     VrrProfileSnapshot before;
     before.executable = executable.toStdWString(); before.profileName = object["profile"].toString().toStdWString();
     before.exists = object["exists"].toBool(); before.isolated = true; before.settingCount = uint32_t(count);
+    const int stored = version == 1 ? 2 : int(gfx::vrrProfileSettingCount);
     for (const auto* key : {"settings", "global"}) {
         const auto array = object[key].toArray();
-        if (array.size() != 2) return result;
+        if (array.size() != stored) return result;
         auto& target = key[0] == 's' ? before.settings : before.global;
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; k < stored; ++k) {
             const auto value = array[k].toObject(); const int number = value["value"].toInt(-1);
-            if (number < 0 || number > 2 || value["value"].toDouble(-1) != number || !value["local"].isBool()) return result;
+            if (number < 0 || uint32_t(number) > gfx::vrrProfileMaxValues[size_t(k)]
+                || value["value"].toDouble(-1) != number || !value["local"].isBool()) return result;
             target[size_t(k)] = {uint32_t(number), value["local"].toBool()};
         }
     }
-    if (!before.exists && (before.settingCount || before.settings[0].local || before.settings[1].local)) return result;
+    if (!before.exists) {
+        if (before.settingCount) return result;
+        for (const auto& value : before.settings) if (value.local) return result;
+    }
+    result.legacy = version == 1;
     result.state = std::move(before);
     return result;
+}
+// 3.2.8 never wrote VRR_APP_OVERRIDE, so its original value is the current one.
+void completeLegacy(Backup& backup, const VrrProfileSnapshot& current) {
+    if (!backup.legacy || !backup.state) return;
+    constexpr auto k = gfx::vrrOverrideIndex;
+    backup.state->settings[k] = backup.state->exists ? current.settings[k] : gfx::VrrProfileValue{};
+    backup.state->global[k] = current.global[k];
 }
 bool saveBackup(const QString& path, const VrrProfileSnapshot& state) {
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) return false;
@@ -93,7 +108,8 @@ QString NvidiaVrrProfileController::summary() const {
     if (error_ != gfx::VrrProfileError::None) return tr("未能确认驱动配置");
     if (backupConflict_) return tr("恢复记录与当前配置不一致");
     if (!state_.isolated) return tr("当前配置无法单独修改");
-    return state_.configured() ? tr("已允许窗口和全屏") : tr("尚未配置窗口和全屏");
+    if (state_.configured(gfx::VrrProfileTarget::Fixed)) return tr("고정 주사율 적용됨");
+    return state_.configured(gfx::VrrProfileTarget::Variable) ? tr("已允许窗口和全屏") : tr("드라이버 설정을 따름");
 }
 QString NvidiaVrrProfileController::detail() const {
     if (error_ == gfx::VrrProfileError::Busy) return tr("另一个软件实例正在处理驱动配置，请稍后重试。");
@@ -107,10 +123,11 @@ QString NvidiaVrrProfileController::detail() const {
     if (error_ != gfx::VrrProfileError::None)
         return tr("操作结果尚未确认，请重新检查。已有恢复记录会保留，不会自动重试写入。");
     if (restartRequired_) return tr("驱动配置已保存，请手动重启本软件。是否实际生效仍以驱动和显示器报告为准。");
-    return tr("仅为当前软件路径配置窗口和全屏 G-SYNC，可恢复原设置；显示器和驱动的 G-SYNC 总开关仍需开启。");
+    return tr("FrameDoubler에만 적용되며 되돌릴 수 있습니다. 모니터가 깜빡이면 고정 주사율을 쓰세요.");
 }
 void NvidiaVrrProfileController::check() { run(Operation::Check); }
-void NvidiaVrrProfileController::repair() { if (canRepair()) run(Operation::Repair); }
+void NvidiaVrrProfileController::enableGsync() { if (canEnableGsync()) run(Operation::Variable); }
+void NvidiaVrrProfileController::fixRefresh() { if (canFixRefresh()) run(Operation::Fixed); }
 void NvidiaVrrProfileController::restore() { if (canRestore()) run(Operation::Restore); }
 void NvidiaVrrProfileController::run(Operation operation) {
     if (busy_) return;
@@ -135,16 +152,21 @@ void NvidiaVrrProfileController::run(Operation operation) {
             if (!result->read) return;
             const auto before = result->read.snapshot;
             result->conflict = backup.exists && (!backup.state || backup.state->executable != before.executable);
-            if (operation == Operation::Repair && !before.configured()) {
-                // Preserve the FIRST original values across checks/retries,
-                // including a failed write after the backup succeeded.
-                if (backup.exists && (!backup.state || *backup.state != before)) result->conflict = true;
+            completeLegacy(backup, before);
+            const bool apply = operation == Operation::Variable || operation == Operation::Fixed;
+            const auto target = operation == Operation::Fixed ? gfx::VrrProfileTarget::Fixed : gfx::VrrProfileTarget::Variable;
+            if (apply && !before.configured(target)) {
+                // Preserve the FIRST original values across checks, retries and
+                // a switch between targets: only our own edits may differ.
+                if (backup.exists && (!backup.state || !gfx::planVrrProfileRestore(*backup.state, before).allowed))
+                    result->conflict = true;
                 if (result->conflict) return;
-                if (!gfx::planVrrProfileRepair(before).allowed) {
+                if (!gfx::planVrrProfileApply(before, target).allowed) {
                     result->read.error = gfx::VrrProfileError::UnsafeProfile; return;
                 }
-                if (!backup.exists && !saveBackup(path, before)) { result->storageError = true; return; }
-                result->mutation = gfx::repairVrrProfile(before); result->didMutate = true;
+                const auto& original = backup.state ? *backup.state : before;
+                if ((!backup.exists || backup.legacy) && !saveBackup(path, original)) { result->storageError = true; return; }
+                result->mutation = gfx::applyVrrProfile(before, target); result->didMutate = true;
                 result->read = gfx::inspectVrrProfile(executable.toStdWString());
             } else if (operation == Operation::Restore) {
                 if (!backup.state) { result->conflict = true; return; }
@@ -153,6 +175,7 @@ void NvidiaVrrProfileController::run(Operation operation) {
                 result->read = gfx::inspectVrrProfile(executable.toStdWString());
             }
             backup = readBackup(path, executable);
+            if (result->read) completeLegacy(backup, result->read.snapshot);
             if (backup.state && result->read) {
                 const auto plan = gfx::planVrrProfileRestore(*backup.state, result->read.snapshot);
                 // An already-restored record still needs a cleanup action,

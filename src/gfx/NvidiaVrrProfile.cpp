@@ -134,9 +134,9 @@ public:
         if (setting.type != 0) throw Failure{VrrProfileError::UnsafeProfile};
         return VrrProfileValue{setting.current.dword, setting.location == 0};
     }
-    VrrProfileValue value(Handle target, U id) const {
-        const auto entry = readDword(target, id).value_or(VrrProfileValue{});
-        if (entry.value > 2) throw Failure{VrrProfileError::UnsafeProfile};
+    VrrProfileValue value(Handle target, size_t k) const {
+        const auto entry = readDword(target, vrrProfileSettingIds[k]).value_or(VrrProfileValue{});
+        if (entry.value > vrrProfileMaxValues[k]) throw Failure{VrrProfileError::UnsafeProfile};
         return entry;
     }
     bool findApplication(const std::wstring& executable, Application& app) {
@@ -159,7 +159,7 @@ public:
         if (state.executable.empty()) throw Failure{VrrProfileError::UnsafeProfile};
         state.profileName = std::wstring(brand::kProductNameW) + L" VRR - " + state.executable;
         if (state.profileName.size() >= 2048) throw Failure{VrrProfileError::UnsafeProfile};
-        for (size_t k = 0; k < state.global.size(); ++k) state.global[k] = value(global, vrrProfileSettingIds[k]);
+        for (size_t k = 0; k < state.global.size(); ++k) state.global[k] = value(global, k);
         auto app = versioned<Application>();
         if (!findApplication(state.executable, app)) { state.isolated = true; return state; }
         auto info = versioned<Profile>();
@@ -167,7 +167,7 @@ public:
         state.exists = true; state.profileName = info.name; state.settingCount = info.settings;
         state.isolated = profile != global && profile != base && !info.predefined && info.applications == 1
             && normalized(app.name) == state.executable;
-        for (size_t k = 0; k < state.settings.size(); ++k) state.settings[k] = value(profile, vrrProfileSettingIds[k]);
+        for (size_t k = 0; k < state.settings.size(); ++k) state.settings[k] = value(profile, k);
         return state;
     }
     void apply(const VrrProfileSnapshot& state, const VrrProfilePlan& plan) {
@@ -189,20 +189,20 @@ public:
                 checked(call<Handle, Handle, Setting*>(0x577DD202, session, profile, &setting));
             }
         }
-        // Only this one profile and these two IDs have been edited in memory.
+        // Only this one profile and these IDs have been edited in memory.
         // Any failure above destroys the session without saving.
         if (plan.changes()) checked(call<Handle>(0xFCBC7E14, session));
     }
 };
 VrrProfileResult failure(Failure error) { VrrProfileResult r; r.error = error.error; r.driverStatus = error.status; return r; }
-VrrProfileResult write(const VrrProfileSnapshot& expected, const VrrProfileSnapshot* original) {
+VrrProfileResult write(const VrrProfileSnapshot& expected, const VrrProfileSnapshot* original, VrrProfileTarget target) {
     try {
         VrrProfilePlan plan;
         {
             Session session;
             const auto current = session.read(expected.executable);
             if (current != expected) return failure({VrrProfileError::Changed});
-            plan = original ? planVrrProfileRestore(*original, current) : planVrrProfileRepair(current);
+            plan = original ? planVrrProfileRestore(*original, current) : planVrrProfileApply(current, target);
             if (!plan.allowed) return failure({VrrProfileError::UnsafeProfile});
             session.apply(current, plan);
         }
@@ -210,7 +210,7 @@ VrrProfileResult write(const VrrProfileSnapshot& expected, const VrrProfileSnaps
         VrrProfileResult result; result.snapshot = verification.read(expected.executable); result.changed = plan.changes();
         if (result.snapshot.global != expected.global) result.error = VrrProfileError::Verification;
         if (!original) {
-            if (!result.snapshot.configured()) result.error = VrrProfileError::Verification;
+            if (!result.snapshot.configured(target)) result.error = VrrProfileError::Verification;
         } else {
             const auto remaining = planVrrProfileRestore(*original, result.snapshot);
             if (!remaining.allowed || remaining.changes()) result.error = VrrProfileError::Verification;
@@ -246,10 +246,10 @@ std::string nvidiaVsyncProfileDiagnostic(const std::wstring& executable) {
         return "global=unavailable app=unavailable reason=read-failed";
     }
 }
-VrrProfileResult repairVrrProfile(const VrrProfileSnapshot& expected) {
-    const std::lock_guard lock(operations()); return write(expected, nullptr);
+VrrProfileResult applyVrrProfile(const VrrProfileSnapshot& expected, VrrProfileTarget target) {
+    const std::lock_guard lock(operations()); return write(expected, nullptr, target);
 }
 VrrProfileResult restoreVrrProfile(const VrrProfileSnapshot& original, const VrrProfileSnapshot& expected) {
-    const std::lock_guard lock(operations()); return write(expected, &original);
+    const std::lock_guard lock(operations()); return write(expected, &original, VrrProfileTarget::Variable);
 }
 } // namespace framedoubler::gfx

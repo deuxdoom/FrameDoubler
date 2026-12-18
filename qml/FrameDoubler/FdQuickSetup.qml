@@ -929,11 +929,11 @@ VGroup {
             if (quick.gsyncWanted) {
                 quick.gsyncWanted = false
                 quick.gsyncChecked = true
-                if (quick.gsyncTools.canRepair) { quick.gsyncTools.repair(); return }
+                if (quick.gsyncTools.canEnableGsync) { quick.gsyncTools.enableGsync(); return }
             }
             // Checked and nothing (left) to set: remembered, so the row does not come back at every
             // start on screens whose driver never reports variable refresh as active (G-SYNC Compatible).
-            if (quick.gsyncChecked && !quick.gsyncTools.canRepair) framedoubler.setPreference("fdGsyncChecked", true)
+            if (quick.gsyncChecked && !quick.gsyncTools.canEnableGsync) framedoubler.setPreference("fdGsyncChecked", true)
         }
     }
     // Until 4.1 this row was NVIDIA's only: on an AMD or Intel card it stood there greyed out saying
@@ -1197,7 +1197,7 @@ VGroup {
             objectName: "fd-gsync-row"
             // Once checked with nothing left to set, the row goes: the driver's report is then all there is.
             visible: !quick.shortForm && quick.gsyncUnconfirmed && framedoubler.preferences.fdGsyncChecked !== true
-                     && (!quick.gsyncChecked || quick.gsyncWanted || quick.gsyncTools.busy || quick.gsyncTools.canRepair)
+                     && (!quick.gsyncChecked || quick.gsyncWanted || quick.gsyncTools.busy || quick.gsyncTools.canEnableGsync)
             label: "G-SYNC"
             help: qsTr("屏幕支持可变刷新时，画面一准备好屏幕就刷新：不撕裂，每一帧显示的时间都一样长。NVIDIA 驱动要为每个程序单独允许窗口和全屏 G-SYNC")
             hint: quick.gsyncWanted || (quick.gsyncTools && quick.gsyncTools.busy) ? qsTr("正在检查驱动配置…")

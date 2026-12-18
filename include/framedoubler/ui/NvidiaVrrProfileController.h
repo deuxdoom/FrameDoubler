@@ -10,29 +10,33 @@ namespace framedoubler::ui {
 class NvidiaVrrProfileController final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    Q_PROPERTY(bool canRepair READ canRepair NOTIFY changed)
+    Q_PROPERTY(bool canEnableGsync READ canEnableGsync NOTIFY changed)
+    Q_PROPERTY(bool canFixRefresh READ canFixRefresh NOTIFY changed)
     Q_PROPERTY(bool canRestore READ canRestore NOTIFY changed)
     Q_PROPERTY(QString summary READ summary NOTIFY changed)
     Q_PROPERTY(QString detail READ detail NOTIFY changed)
 public:
     explicit NvidiaVrrProfileController(const std::filesystem::path& dataDirectory, QObject* parent = nullptr);
     bool busy() const { return busy_; }
-    bool canRepair() const {
-        if (busy_ || !readable_ || backupConflict_) return false;
-        const auto plan = gfx::planVrrProfileRepair(state_);
-        return plan.allowed && plan.changes();
-    }
+    bool canEnableGsync() const { return canApply(gfx::VrrProfileTarget::Variable); }
+    bool canFixRefresh() const { return canApply(gfx::VrrProfileTarget::Fixed); }
     bool canRestore() const { return !busy_ && restoreAvailable_; }
     QString summary() const;
     QString detail() const;
     Q_INVOKABLE void check();
-    Q_INVOKABLE void repair();
+    Q_INVOKABLE void enableGsync();
+    Q_INVOKABLE void fixRefresh();
     Q_INVOKABLE void restore();
 signals:
     void changed();
     void notice(const QString& text, bool isError);
 private:
-    enum class Operation { Check, Repair, Restore };
+    enum class Operation { Check, Variable, Fixed, Restore };
+    bool canApply(gfx::VrrProfileTarget target) const {
+        if (busy_ || !readable_ || backupConflict_) return false;
+        const auto plan = gfx::planVrrProfileApply(state_, target);
+        return plan.allowed && plan.changes();
+    }
     void run(Operation operation);
     QString executable_, backupPath_;
     gfx::VrrProfileSnapshot state_;

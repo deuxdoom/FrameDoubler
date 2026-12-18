@@ -7,13 +7,24 @@ VRow {
     objectName: "presentation-gsync-profile"
     visible: backend !== null
     label: qsTr("NVIDIA G-SYNC 配置")
+    helpTopic: "vrr-flicker"
     hintBelow: true
     hint: backend ? backend.summary + "\n" + backend.detail : ""
+    FontMetrics { id: titleMetrics; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody }
     Flow {
         id: actions
-        width: Math.min(row.width, checkButton.implicitWidth
-            + (repairButton.visible ? repairButton.implicitWidth + spacing : 0)
-            + (restoreButton.visible ? restoreButton.implicitWidth + spacing : 0))
+        // Keep the title on one line; buttons that do not fit wrap below.
+        readonly property real room: row.width - titleMetrics.advanceWidth(row.label) - 44
+        width: {
+            let line = 0, widest = 0
+            for (const b of [checkButton, gsyncButton, fixedButton, restoreButton]) {
+                if (!b.visible) continue
+                const next = line > 0 ? line + spacing + b.implicitWidth : b.implicitWidth
+                if (line > 0 && next > room) { widest = Math.max(widest, line); line = b.implicitWidth }
+                else line = next
+            }
+            return Math.min(row.width, Math.max(widest, line))
+        }
         spacing: 6
         VButton {
             id: checkButton
@@ -24,12 +35,21 @@ VRow {
             onClicked: row.backend.check()
         }
         VButton {
-            id: repairButton
+            id: gsyncButton
             objectName: "presentation-gsync-repair"
             width: Math.min(implicitWidth, row.width)
-            text: qsTr("修复")
-            visible: row.backend !== null && row.backend.canRepair
-            onClicked: row.backend.repair()
+            text: qsTr("G-SYNC 사용")
+            visible: row.backend !== null && row.backend.canEnableGsync
+            onClicked: row.backend.enableGsync()
+        }
+        // Some monitors flicker in dark scenes when the refresh rate follows uneven frames.
+        VButton {
+            id: fixedButton
+            objectName: "presentation-gsync-fixed"
+            width: Math.min(implicitWidth, row.width)
+            text: qsTr("고정 주사율")
+            visible: row.backend !== null && row.backend.canFixRefresh
+            onClicked: row.backend.fixRefresh()
         }
         VButton {
             id: restoreButton
