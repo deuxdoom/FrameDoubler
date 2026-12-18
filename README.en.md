@@ -69,7 +69,7 @@ HDMI capture · RTX frame generation · Recording
 
 You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture card. [Check compatibility](#requirements)
 
-1. Download `FrameDoubler_v328.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
+1. Download `FrameDoubler_v329.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
 2. Connect your console's HDMI output to the capture card. On the PC connected to the card, go to **Home → Connect automatically**. If you get no picture or sound, open **Capture card settings** and select the video and audio inputs manually.
 3. In **Pro mode → ⭐ Favorites**, turn on **Frame Gen**. For a 30 fps game, start with **NVIDIA VFG** at **2X**. Turn on **Remove duplicate frames** and choose **Automatic removal**. New profiles start with both features off.
 4. Pan the camera slowly. Hold `V` to see the original picture and release it to compare. Press `F12` for full screen.
@@ -85,7 +85,7 @@ You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture 
 </tr>
 </table>
 
-Upgrading from **3.1.0 through 3.2.7**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
+Upgrading from **3.1.0 through 3.2.8**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
 
 <a id="how-it-works"></a>
 
@@ -185,6 +185,7 @@ Under **Home → Capture card settings**, select the resolution, frame rate, pix
 
 - **5.1 and 7.1 PCM** — Auto selects the highest PCM channel count the DirectShow device offers. If your Windows output supports the same speaker layout, turn off stereo downmixing to listen in surround.
 - **PS5 Dolby Audio** — Enable multichannel mode on a compatible capture card. For the AVerMedia GC553G2, use Assist Central Pro. For other cards, check the manufacturer's utility. On the PS5, choose **Audio Format (Priority) → Dolby Audio**, then confirm Dolby 5.1 input in Pro mode.
+- **Magewell Pro Capture and Eco Capture** — Choose **Video device's own audio** under Audio in the capture card settings. FrameDoubler then receives 5.1 and 7.1 PCM and Dolby Audio through the Magewell SDK.
 
 </details>
 
@@ -213,7 +214,7 @@ Press `F7` to take a screenshot or `F8` to start or stop recording. To save a mo
 
 - **Screenshots** support PNG, JPG and WebP. FrameDoubler tone maps HDR screenshots to SDR.
 - **Settings → Recording** lets you choose the output folder, codec (H.264 or HEVC), frame rate, bitrate (such as 50 or 60 Mbps) and two-pass encoding. Constant frame rate (CFR) is the default. The remaining time estimate uses the target bitrate and elapsed recording time, and adjusts to large changes in free space. You can also add clip markers, browse recordings and compare before and after.
-- **5.1 audio** — With capture audio recording enabled, FrameDoubler checks the input channels when recording or Instant Replay starts. Both 5.1 PCM and Dolby Audio 5.1 produce **5.1 AAC** in the MP4 file (48 kHz, target 512 kbps). Stereo input produces two-channel AAC (target 192 kbps). Your PC speaker layout and local monitoring settings don't affect the recording's channel count.
+- **5.1 audio** — With capture audio recording enabled, FrameDoubler checks the input channels when recording or Instant Replay starts. Both 5.1 PCM and Dolby Audio 5.1 produce **5.1 AAC** in the MP4 file (48 kHz, target 512 kbps). A 7.1 input is downmixed to 5.1 AAC. Stereo input produces two-channel AAC (target 192 kbps). Your PC speaker layout and local monitoring settings don't affect the recording's channel count.
 - **Settings → Audio → Microphone** lets you record your voice on a separate stereo track. If you mix it with game audio, your voice goes to the front left and right channels only.
 - To keep captions on screen only, turn off **Settings → Enhanced Sub → Include captions in recordings and screenshots**.
 
@@ -390,7 +391,7 @@ Check the input meter under **Pro mode → Audio**. If it moves, turn on **Local
 <details>
 <summary><b>Why is my recording in stereo when I selected 5.1?</b></summary>
 
-Check that **Pro mode → Audio** shows a 5.1 capture input. If the input is stereo when recording starts, or there's no signal for the first 0.5 seconds, the recording uses stereo. A 7.1 input also records in stereo. Once you see a 5.1 input, restart recording or Instant Replay.
+Check that **Pro mode → Audio** shows a 5.1 capture input. If the input is stereo when recording starts, or there's no signal for the first 0.5 seconds, the recording uses stereo. A 7.1 input is downmixed to 5.1. Once you see a 5.1 or 7.1 input, restart recording or Instant Replay.
 
 </details>
 
@@ -398,6 +399,13 @@ Check that **Pro mode → Audio** shows a 5.1 capture input. If the input is ste
 <summary><b>Why does my game still look like 30 fps over a 60 Hz signal?</b></summary>
 
 The capture card may send each frame twice. In [frame generation settings](#how-it-works), select automatic duplicate removal and **2X**. For a game already running at 60 fps, turn off duplicate removal and select **2X** to target 120 fps. If the output fluctuates, try **Adaptive multiplier**.
+
+</details>
+
+<details>
+<summary><b>Why do dark scenes flicker in full screen?</b></summary>
+
+This is G-SYNC (variable refresh rate) flicker on the monitor. It goes away briefly while the bottom control bar is visible or while you record, and returns when the bar hides or recording ends. In **Pro mode → Display → NVIDIA G-SYNC setup**, select **Fixed refresh** and restart FrameDoubler. G-SYNC is turned off for FrameDoubler only, so other games are unaffected, and **Restore original** undoes the change. With a fixed refresh rate, motion looks smoothest when the monitor refresh rate is a whole multiple of the output fps.
 
 </details>
 
