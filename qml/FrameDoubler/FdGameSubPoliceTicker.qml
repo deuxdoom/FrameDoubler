@@ -2,8 +2,7 @@
 import QtQuick
 import "FdGameSubPoliceText.js" as PoliceText
 
-// One clipped line shared by radio captions and long place names. Length
-// never affects panel geometry. Reduced motion uses static text slices.
+// 긴 무전은 공간이 있으면 줄바꿈하고, 한 줄로 제한되면 스크롤하거나 페이지를 넘긴다.
 Item {
     required property var panel
     id: ticker
@@ -24,7 +23,8 @@ Item {
     property int pageIndex: 0
     property bool ready: false
     readonly property string singleLine: text.replace(/[\r\n]+/g, " ")
-    readonly property real overflow: wrapLines ? 0 : Math.max(0, Math.ceil(fullLine.advanceWidth)-width)
+    readonly property real naturalWidth: Math.ceil(fullLine.advanceWidth)
+    readonly property real overflow: wrapLines ? 0 : Math.max(0, naturalWidth-width)
     readonly property bool motionAllowed: !ticker.panel.reducedMotion
     readonly property var pages: motionAllowed || overflow <= 0 ? [singleLine] : PoliceText.tickerPages(singleLine, width, metrics)
     readonly property string pageText: pages[Math.min(pageIndex,pages.length-1)]

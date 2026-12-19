@@ -148,7 +148,10 @@ Item {
     }, protectedRegions, areas) : null
 
     function fallbackRect(channel) {
-        return Zones.rect(fallbackZones?.[channel], Qt.rect(0, 0, width, height), areas)
+        const video = Qt.rect(0, 0, width, height)
+        return channel === "radio" || channel === "npc"
+            ? Zones.captionRect(fallbackZones?.[channel], video, protectedRegions, areas, fallbackZones ?? {})
+            : Zones.rect(fallbackZones?.[channel], video, areas)
     }
     function fallbackY(channel, zone, scaledHeight) {
         const room = Math.max(0, zone.height - scaledHeight)

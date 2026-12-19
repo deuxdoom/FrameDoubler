@@ -79,6 +79,9 @@ ColumnLayout {
                 id: zone
                 required property var modelData
                 readonly property bool selected: root.currentZones[root.channel] === modelData.id
+                readonly property bool policeSpace: Zones.policeSpace[root.currentZones.police] === modelData.id
+                enabled: Zones.selectable(root.channel, modelData.id, root.currentZones.police)
+                opacity: enabled ? 1 : policeSpace ? .8 : .45
                 objectName: "gamesub-zone-" + modelData.id
                 x: Math.round(preview.width * modelData.x)
                 y: Math.round(preview.height * modelData.y)
@@ -86,7 +89,7 @@ ColumnLayout {
                 implicitHeight: Math.round(preview.height * modelData.h)
                 horizontalPadding: Math.min(20, width * .14)
                 bottomPadding: modelData.id === "bottomCenter" ? Math.max(0, y + height - guide.nativeTop + 1) : 0
-                text: root.zoneNames[modelData.id]
+                text: policeSpace && root.channel !== "police" ? qsTr("무전 박스 확장 공간") : root.zoneNames[modelData.id]
                 focusPolicy: Qt.StrongFocus
                 hoverEnabled: true
                 Accessible.role: Accessible.RadioButton
@@ -121,7 +124,7 @@ ColumnLayout {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
-                ToolTip.visible: hovered && contentItem.truncated
+                ToolTip.visible: hovered && contentItem.truncated && enabled
                 ToolTip.text: text
             }
         }
@@ -145,7 +148,7 @@ ColumnLayout {
     Text {
         Layout.fillWidth: true
         horizontalAlignment: Text.AlignHCenter
-        text: qsTr("채널을 고른 뒤 구역을 누르세요. HUD 보호 영역이나 다른 자막과 겹치면 빈 구역에 표시합니다.")
+        text: qsTr("채널을 고른 뒤 구역을 누르세요. 경찰 무전은 왼쪽·오른쪽 상단에만 두며, 무전 박스가 커질 때 쓰도록 바로 아래 구역에는 다른 채널을 두지 않습니다. HUD 보호 영역이나 다른 자막과 겹치면 빈 구역에 표시합니다.")
         color: Theme.t2
         font.family: Theme.fontUi
         font.pixelSize: Theme.fsBody

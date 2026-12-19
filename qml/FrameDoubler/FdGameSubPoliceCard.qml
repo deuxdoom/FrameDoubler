@@ -624,12 +624,26 @@ Item {
                         width: parent.width
                         readonly property int columns: Math.min(2,Math.max(1,statusWrapper.hud.appearanceColumns.length))
                         readonly property real targetColWidth: (width-(columns-1)*24)/columns
-                        readonly property real rowHeight: (statusWrapper.hud.appearanceColumns.some(p => statusWrapper.hud.appearanceSubjectLabel(p).length) ? Math.ceil(statusWrapper.hud.statusMetaMetrics.height)+2 : 0)
-                            + (statusWrapper.hud.clothingRowCount ? statusWrapper.hud.clothingRowCount*(statusWrapper.hud.clothingBandHeight("")+2)-2
-                                : statusWrapper.hud.appearanceColumns.length ? Math.ceil(statusWrapper.hud.garmentMetrics.height) : 0)
-                        height: statusWrapper.hud.expandReports ? childrenRect.height
-                            : statusWrapper.hud.appearanceColumns.length ? Math.ceil(statusWrapper.hud.appearanceColumns.length/columns)*(rowHeight+8)-8 : 0
+                        readonly property real rowHeight: {
+                            if (statusWrapper.hud.expandReports) {
+                                // 위치가 바뀌는 동안에도 행 높이는 내용만으로 정한다.
+                                let tallest = 0
+                                for (const child of children) {
+                                    if (child !== peopleList && !child.retiring)
+                                        tallest = Math.max(tallest, child.height)
+                                }
+                                return tallest
+                            }
+                            const hud = statusWrapper.hud
+                            const title = hud.appearanceColumns.some(p => hud.appearanceSubjectLabel(p).length)
+                                ? Math.ceil(hud.statusMetaMetrics.height) + 2 : 0
+                            return title + (hud.clothingRowCount ? hud.clothingRowCount * (hud.clothingBandHeight("") + 2) - 2
+                                : hud.appearanceColumns.length ? Math.ceil(hud.garmentMetrics.height) : 0)
+                        }
+                        height: statusWrapper.hud.appearanceColumns.length
+                            ? Math.ceil(statusWrapper.hud.appearanceColumns.length / columns) * (rowHeight + 8) - 8 : 0
                         Repeater {
+                            id: peopleList
                             model: statusWrapper.hud.people
                             delegate: Item {
                                 id: personAppearance

@@ -43,7 +43,7 @@ Item {
     property real zoneOffset: 0
     property rect reportArea: zoneRect
     property bool compact: false
-    readonly property bool expandReports: !compact && hasZone && (sizePreset === 2 || sizePreset === 3)
+    readonly property bool expandReports: !compact && hasZone
     property int sizePreset: Sizes.defaultSize
     readonly property real sizeScale: Math.round(Sizes.preset(sizePreset).policePx) / pxCaption
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
@@ -277,11 +277,24 @@ Item {
     readonly property int pxCaption: 16
     readonly property int pxSource: 14
     readonly property int rowHeight: 26
-    readonly property int maxRows: compact ? 1 : 3
+    readonly property int maxRows: compact ? 1 : expandReports ? fittingRows : 3
     readonly property int rowSpacing: 3
     readonly property int reportGap: 4
-    readonly property real reportHeight: expandReports ? Math.max(84, statusCard.contentHeight) : 84
-    readonly property int minimumReportHeight: 28
+    // 상황 카드는 줄이지 않는다. 남은 공간에 맞춰 무전을 한 줄 흐름으로 바꾸고, 그래도 부족하면 최신 무전만 남긴다.
+    readonly property real fullReportHeight: Math.max(84, statusCard.contentHeight)
+    readonly property real reportHeight: expandReports ? fullReportHeight : 84
+    readonly property real speechRoom: {
+        if (hudScale <= 0) return 0
+        const major = majorPresence.shown || supportTransitionActive ? majorEventCard.nominalHeight + 8 : 0
+        const card = statusPresence.shown ? fullReportHeight : 0
+        return reportArea.height / hudScale / sizeScale - card - major - (card + major > 0 ? reportGap : 0)
+    }
+    readonly property int fittingRows: {
+        const row = rowHeight + (dualLanguage || showSourceText ? sourceHeight : 0)
+        return Math.max(1, Math.min(3, Math.floor((speechRoom + rowSpacing + 0.5) / (row + rowSpacing))))
+    }
+    readonly property bool wrapCaptions: expandReports && (!captionBoxTop.shown || captionOutsideStack
+        || captionBoxTop.wrappedHeight <= speechRoom + 0.5)
     property bool dualLanguage: false
     // Shared grid: label, optional glyph, value and a right-aligned age column.
     readonly property int labelColumnWidth: 60
@@ -326,19 +339,11 @@ Item {
     readonly property real hudTopMargin: 140
     // Leave the lower-right native interaction prompts a clear bottom band.
     readonly property real hudBottomMargin: 132
-    // Reserve all three speech slots at a fixed scale, including legacy dual-language rows.
     readonly property int sourceHeight: 3 + Math.ceil(sourceMetrics.height)
-    readonly property real maxSpeechHeight: maxRows * (rowHeight + (dualLanguage || showSourceText ? sourceHeight : 0))
-        + (maxRows - 1) * rowSpacing + reportGap
     FontMetrics { id: sourceMetrics; font.family: root.englishFont; font.pixelSize: root.pxSource; font.weight: Font.Medium }
-    // 줄바꿈 폭은 설정 크기로 정하고, 모든 박스가 빈 공간보다 클 때만 함께 맞춘다.
-    readonly property real zoneScale: hasZone
-        ? Math.min(sizeScale, designZone.height / (maxSpeechHeight + minimumReportHeight)) : 1
-    readonly property real panelScale: expandReports
-        ? Math.min(sizeScale, reportArea.height / hudScale / Math.max(1, policeStack.height))
-        : zoneScale
-    readonly property real availableWidth: expandReports ? reportArea.width / hudScale / sizeScale
-        : hasZone ? designZone.width / zoneScale : Math.max(0, designWidth-2*hudLeftMargin)
+    // 카드 배율은 그대로 두고 남은 높이에 맞춰 무전 줄 수를 정한다.
+    readonly property real panelScale: hasZone ? sizeScale : 1
+    readonly property real availableWidth: hasZone ? designZone.width / sizeScale : Math.max(0, designWidth-2*hudLeftMargin)
     readonly property real statusWidthLimit: Math.min(statusMaxWidth, availableWidth)
     readonly property real captionWidthLimit: Math.min(captionMaxWidth, availableWidth)
     readonly property real statusHeightLimit: Math.max(0, Math.min(statusMaxHeight,
@@ -1051,16 +1056,15 @@ Item {
                 readonly property real freeHeight: Math.max(0, root.designZone.height - height * scale)
                 readonly property real zoneTop: root.designZone.y + (root.zoneAlignment === "center"
                     ? Math.min(freeHeight, freeHeight / 2 + root.zoneOffset / root.hudScale) : 0)
-                y: root.expandReports ? Math.min(zoneTop,
-                        (root.reportArea.y + root.reportArea.height - root.videoRect.y) / root.hudScale - height * scale)
+                y: root.expandReports ? Math.max(0, Math.min(zoneTop,
+                        (root.reportArea.y + root.reportArea.height - root.videoRect.y) / root.hudScale - height * scale))
                     : root.hasZone ? zoneTop : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
                 readonly property real speechHeight: !root.captionOutsideStack && captionBoxTop.shown
                     ? captionBoxTop.height + captionGap : 0
                 readonly property real captionGap: !root.compact && (statusPresence.shown || majorPresence.shown) ? root.reportGap : 0
                 readonly property real reportRoom: root.expandReports
                     ? root.reportHeight + majorEventCard.nominalHeight + 8
-                    : root.hasZone
-                    ? Math.max(0, root.designZone.height / root.zoneScale - root.maxSpeechHeight) : root.statusMaxHeight
+                    : root.compact ? 0 : root.statusMaxHeight
                 readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
                 scale: root.panelScale
                 transformOrigin: Item.TopLeft

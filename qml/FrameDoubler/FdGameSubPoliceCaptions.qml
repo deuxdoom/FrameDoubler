@@ -17,6 +17,13 @@ Item {
         return shownSlots.reduce((height, slot, i) =>
             height + slot.rowSpace + (i < shownSlots.length-1 ? slot.rowGap : 0), 0)
     }
+    // 줄바꿈한 대사가 카드 아래에 들어가는지 먼저 잰다.
+    readonly property real wrapWidth: Math.max(0, width - 2 * first.horizontalPadding - first.badgeReserve - 9)
+    readonly property real wrappedHeight: {
+        const shownSlots = ordered.filter(slot => slot.shown)
+        return shownSlots.reduce((height, slot, i) => height + slot.wrappedHeight
+            + (i < shownSlots.length-1 ? group.hud.rowSpacing : 0), 0)
+    }
     visible: shown
     function rowY(slot) {
         let y = 0
@@ -76,12 +83,14 @@ Item {
     StackPlate { id: second; stack: group }
     StackPlate { id: third; stack: group }
 
+    // 무전 배경은 문장 길이에 맞추되 상황 카드 폭보다 좁아지지 않게 하고, 구역의 기준선에 붙인다.
     component StackPlate: PoliceCaptionPlate {
         id: row
         required property Item stack
         y: stack.rowY(row)
         active: inputCaption !== null
-        width: stack.width
+        width: Math.min(stack.width, Math.max(group.hud.statusWidthLimit, naturalWidth))
+        x: Math.round((stack.width - width) * group.hud.stackAnchor)
     }
 
     component PoliceCaptionPlate: Item {
@@ -122,6 +131,8 @@ Item {
         readonly property int horizontalPadding: 12
         readonly property real badgeReserve: Math.ceil(Math.max(speakerMetrics.advanceWidth(qsTr("현장 경찰")),
             speakerMetrics.advanceWidth(qsTr("항공 지원")), speakerMetrics.advanceWidth(qsTr("경찰 무전"))))+24
+        readonly property real naturalWidth: Math.ceil(2 * horizontalPadding + badgeReserve + captionRow.spacing + 2
+            + Math.max(primaryTicker.naturalWidth, presented.showEnglish ? sourceTicker.naturalWidth : 0))
         readonly property color channelInk: presented.role === "dispatcher" ? "#E9E0C6"
             : presented.role === "officer" ? "#91B6DF" : presented.role === "air_dispatch" ? "#7FC7D0" : "#BEC4CA"
         FontMetrics { id: speakerMetrics; font.family: group.hud.uiFont; font.pixelSize: Math.max(11,group.hud.pxMeta-1); font.weight: Font.Medium }
@@ -240,10 +251,29 @@ Item {
             else { stopContentMotion(); pending = null; switchPhase = "idle" }
         }
         Component.onCompleted: { ready = true; Qt.callLater(receiveCaption) }
-        height: group.hud.expandReports
-            ? Math.max(group.hud.rowHeight, primaryTicker.height + (presented.showEnglish ? 3 + sourceTicker.height : 0) + 6)
-            : group.hud.rowHeight + (presented.showEnglish ? group.hud.sourceHeight : 0)
+        readonly property real tickerHeight: group.hud.rowHeight + (presented.showEnglish ? group.hud.sourceHeight : 0)
+        readonly property real wrappedHeight: Math.max(group.hud.rowHeight, Math.ceil(primaryMeasure.implicitHeight)
+            + (presented.showEnglish ? 3 + Math.ceil(sourceMeasure.implicitHeight) : 0) + 6)
+        height: group.hud.wrapCaptions ? wrappedHeight : tickerHeight
         visible: shown
+        Text {
+            id: primaryMeasure
+            visible: false
+            width: group.wrapWidth
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            font: primaryTicker.font
+            text: primaryTicker.text
+        }
+        Text {
+            id: sourceMeasure
+            visible: false
+            width: group.wrapWidth
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            font: sourceTicker.font
+            text: sourceTicker.text
+        }
 
         Rectangle {
             id: bgRect
@@ -379,7 +409,7 @@ Item {
                     FdGameSubPoliceTicker {
                         panel: group.hud
                         id: primaryTicker
-                        wrapLines: group.hud.expandReports
+                        wrapLines: group.hud.wrapCaptions
                         centerShortText: group.hud.zoneAlignment !== "left"
                         objectName: "policeCaptionPrimaryTicker"
                         layoutSettled: true
@@ -402,7 +432,7 @@ Item {
                     FdGameSubPoliceTicker {
                         panel: group.hud
                         id: sourceTicker
-                        wrapLines: group.hud.expandReports
+                        wrapLines: group.hud.wrapCaptions
                         centerShortText: group.hud.zoneAlignment !== "left"
                         objectName: "policeCaptionSourceTicker"
                         visible: plate.presented.showEnglish && text.length > 0

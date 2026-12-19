@@ -148,7 +148,7 @@ Item {
         displayMode: root.languageMode(caption?.source || "radio")
         sizePreset: root.channelSizes.radio ?? root.gameSubSize
         position: root.hasZoneLayout ? "middle" : root.dialoguePosition
-        zoneRect: root.channelRect("radio")
+        zoneRect: Zones.captionRect(root.positions.radio, root.videoRect, root.protectedRegions, root.areas, root.positions)
         zoneAlignment: Zones.alignment(root.positions.radio)
         zoneOffset: root.channelOffset("radio")
         channelVisible: !root.hasZoneLayout || !!root.positions.radio
@@ -168,7 +168,7 @@ Item {
         displayMode: root.languageMode("npc")
         sizePreset: root.channelSizes.npc ?? root.gameSubSize
         position: "middle"
-        zoneRect: root.channelRect("npc")
+        zoneRect: Zones.captionRect(root.positions.npc, root.videoRect, root.protectedRegions, root.areas, root.positions)
         zoneAlignment: Zones.alignment(root.positions.npc)
         zoneOffset: root.channelOffset("npc")
         channelVisible: !!root.positions.npc
@@ -210,7 +210,7 @@ Item {
         showCaption: root.policeEnabled && root.showPoliceCaption
         zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas)
         readonly property var room: expandReports
-            ? Zones.policeRoom(root.policeZone, root.positions, root.protectedRegions, root.areas) : null
+            ? Zones.policeRoom(root.policeZone, root.protectedRegions, root.areas) : null
         reportArea: room ? Qt.rect(root.videoRect.x + room.x * root.videoRect.width,
                                    root.videoRect.y + room.y * root.videoRect.height,
                                    room.w * root.videoRect.width, room.h * root.videoRect.height) : zoneRect

@@ -55,12 +55,33 @@ function find(id, areas = zones) {
     return areas.find(zone => zone.id === id)
 }
 
+// 경찰 무전은 좌우 상단에만 두고, 박스가 커질 때 쓰는 바로 아래 중단 구역에는 다른 채널을 두지 않는다.
+var policeZones = ["upperLeft", "upperRight"]
+var policeSpace = { upperLeft: "middleLeft", upperRight: "middleRight" }
+
+function mirror(id) {
+    return String(id || "").replace(/Left$|Right$/, side => side === "Left" ? "Right" : "Left")
+}
+
+function policeZone(id) {
+    return policeZones.indexOf(id) >= 0 ? id : alignment(id) === "right" ? "upperRight" : "upperLeft"
+}
+
+function selectable(channel, id, police) {
+    if (channel === "police") return policeZones.indexOf(id) >= 0
+    return !!find(id) && id !== police && id !== policeSpace[police]
+}
+
 function preferred(prefs) {
-    const result = {}
+    const police = policeZone(prefs[keys.police])
+    const result = { police: police }
     for (const channel of channels) {
+        if (channel === "police") continue
         const saved = prefs[keys[channel]]
-        const migrated = channel === "npc" && !saved ? find(legacyNpc[prefs.gameSubPosition]) : null
-        result[channel] = find(saved) ? saved : migrated?.id ?? defaults[channel]
+        const migrated = channel === "npc" && !saved ? find(legacyNpc[prefs.gameSubPosition])?.id : undefined
+        const wanted = find(saved) ? saved : migrated ?? defaults[channel]
+        result[channel] = [wanted, mirror(wanted), defaults[channel], mirror(defaults[channel])]
+            .find(id => selectable(channel, id, police))
     }
     return result
 }
@@ -89,24 +110,29 @@ function rect(id, video, areas = zones) {
         zone.w * video.width, zone.h * video.height) : Qt.rect(0, 0, 0, 0)
 }
 
-// 무전 구역의 기준선은 유지하고, 다른 자막과 보호 영역이 없는 방향으로만 넓힌다.
-function policeRoom(id, positions, protectedRegions, areas = zones) {
-    const base = find(id, areas)
+// 화면 하단 대사는 양옆 하단 구역이 비어 있고 보호 영역이 없을 때만 넓힌다.
+var wideBottom = .60
+function captionRect(id, video, protectedRegions, areas = zones, positions = {}) {
+    const zone = find(id, areas)
+    if (id !== "bottomCenter" || !zone) return rect(id, video, areas)
+    const wide = Object.assign({}, zone, { x: (1 - wideBottom) / 2, w: wideBottom })
+    const sides = channels.some(channel => positions[channel] === "bottomLeft" || positions[channel] === "bottomRight")
+    const area = !sides && unblocked(wide, protectedRegions) ? wide : zone
+    return Qt.rect(video.x + area.x * video.width, video.y + area.y * video.height,
+        area.w * video.width, area.h * video.height)
+}
+
+// 무전 박스는 상단 구역에서 아래 확장 공간까지만 커지고, 보호 영역 앞에서 멈춘다.
+function policeRoom(id, protectedRegions, areas = zones) {
+    const base = find(id, areas), below = find(policeSpace[id], areas)
     if (!base) return null
-    const obstacles = protectedRegions.slice()
-    for (const channel of channels) {
-        if (channel === "police") continue
-        const other = find(positions[channel], areas)
-        if (other) obstacles.push({left:other.x, top:other.y, right:other.x+other.w, bottom:other.y+other.h})
+    let bottom = below ? below.y + below.h : base.y + base.h
+    for (const region of protectedRegions) {
+        if (region.right <= base.x || region.left >= base.x + base.w || region.bottom <= base.y || region.top >= bottom)
+            continue
+        bottom = Math.min(bottom, Math.max(base.y + base.h, region.top))
     }
-    const anchor = alignment(id) === "left" ? 0 : alignment(id) === "right" ? 1 : .5
-    const up = id.startsWith("bottom")
-    for (const [dx, dy] of [[.16, rowStep], [0, rowStep], [.16, 0]]) {
-        const room = {x: base.x - dx * anchor, y: base.y - (up ? dy : 0),
-                      w: base.w + dx, h: base.h + dy}
-        if (unblocked(room, obstacles)) return room
-    }
-    return base
+    return {x: base.x, y: base.y, w: base.w, h: bottom - base.y}
 }
 
 function bottomOffset(id, areas) {
@@ -139,7 +165,7 @@ function overlap(zone, region) {
 
 function allocate(choices, active, protectedRegions, areas = zones) {
     const result = {}
-    const available = areas.map(zone => {
+    const stats = areas.map(zone => {
         let speech = 0, hud = 0
         for (const region of protectedRegions) {
             if (region.speech) speech += overlap(zone, region)
@@ -147,14 +173,26 @@ function allocate(choices, active, protectedRegions, areas = zones) {
         }
         return { zone, speech, hud }
     })
+    // 경찰 무전은 확장 공간까지 비어 있는 상단 모서리를 먼저 쓰고, 그 아래 확장 공간을 비워 둔다.
+    const wanted = policeZone(choices.police)
+    const corners = [wanted, mirror(wanted)].map(id => stats.find(a => a.zone.id === id)).filter(Boolean)
+    const clear = corners.filter(a => !a.speech && !a.hud)
+    // 양쪽 중단이 모두 막혀도 카드가 더 넓게 펼쳐지는 쪽을 고른다.
+    const room = a => policeRoom(a.zone.id, protectedRegions, areas).h
+    const corner = clear.length === 2 && protectedRegions.length
+        ? (room(clear[1]) > room(clear[0]) ? clear[1] : clear[0])
+        : clear[0] ?? corners.sort((a,b) => a.speech - b.speech || a.hud - b.hud)[0]
+    const police = corner ? corner.zone.id : wanted
+    if (active.police) result.police = police
+    const available = stats.filter(a => a.zone.id !== police && a.zone.id !== policeSpace[police])
     for (const channel of channels) {
-        if (!active[channel]) continue
+        if (channel === "police" || !active[channel]) continue
         const index = available.findIndex(a => a.zone.id === choices[channel] && !a.speech && !a.hud)
         if (index >= 0) result[channel] = available.splice(index, 1)[0].zone.id
     }
     // Prefer empty zones, then protect speech before HUD. Never drop a channel.
     for (const channel of channels) {
-        if (!active[channel] || result[channel] || !available.length) continue
+        if (channel === "police" || !active[channel] || result[channel] || !available.length) continue
         const target = find(choices[channel], areas) ?? find(defaults[channel], areas)
         let best = 0
         for (let i = 1; i < available.length; ++i) {

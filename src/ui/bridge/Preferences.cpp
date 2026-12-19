@@ -628,6 +628,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         static const QStringList zones{"upperLeft", "upperCenter", "upperRight", "middleLeft",
                                        "middleRight", "bottomLeft", "bottomCenter", "bottomRight"};
         if (!zones.contains(zone)) return false;
+        // 경찰 무전은 좌우 상단에만 둔다.
+        if (key == u"gameSubPoliceZone" && zone != u"upperLeft" && zone != u"upperRight") return false;
         stored = zone;
     } else if (key == u"gameSubPosition" || key == u"gameSubGroupedPosition" || key == u"gameSpeechPosition") {
         const QString mode = value.toString();
