@@ -8,6 +8,10 @@ DialogLayer {
     signal guideRequested()
     id: captureDialog
     property bool onboardingActive: false
+    property string profileName: ""
+    readonly property var profiles: framedoubler.captureProfiles
+    readonly property bool canSaveProfile: !framedoubler.captureQueryBusy && framedoubler.captureFormatKey.length > 0
+        && framedoubler.captureAudioChoice !== -4
     instantTransition: onboardingActive
     objectName: "capture-dialog"
     key: "capture"
@@ -123,6 +127,50 @@ DialogLayer {
 
     DialogSection { text: qsTr("设备") }
     DialogGroup {
+        VRow {
+            label: qsTr("캡처 프리셋")
+            helpTopic: "connect"
+            visible: !captureDialog.onboardingActive
+            enabled: !framedoubler.captureQueryBusy
+            RowLayout {
+                spacing: 6
+                VSelect {
+                    objectName: "capture-profile-picker"
+                    implicitWidth: 176
+                    visible: options.length > 0
+                    options: captureDialog.profiles
+                    value: captureDialog.profileName || qsTr("请选择")
+                    onPicked: id => captureDialog.profileName = id
+                }
+                VButton {
+                    objectName: "capture-profile-apply"
+                    text: qsTr("불러오기")
+                    visible: captureDialog.profiles.length > 0
+                    enabled: captureDialog.profileName.length > 0
+                    onClicked: framedoubler.loadCaptureProfile(captureDialog.profileName)
+                }
+                VButton {
+                    objectName: "capture-profile-save"
+                    text: qsTr("保存")
+                    enabled: captureDialog.canSaveProfile
+                    onClicked: {
+                        profileEditor.text = captureDialog.profileName
+                        profileSave.open()
+                        profileEditor.focusEditor()
+                    }
+                }
+                VButton {
+                    objectName: "capture-profile-remove"
+                    icon: true
+                    ghost: true
+                    iconName: "trash"
+                    tip: qsTr("删除")
+                    visible: captureDialog.profiles.length > 0
+                    enabled: captureDialog.profileName.length > 0
+                    onClicked: profileDelete.open()
+                }
+            }
+        }
         VRow {
             objectName: "capture-recovery"
             visible: captureDialog.recovery.length > 0 || captureDialog.noDevice
@@ -442,6 +490,47 @@ DialogLayer {
                 current: String(framedoubler.captureAudioIngress)
                 onPicked: id => framedoubler.captureAudioIngress = Number(id)
             }
+        }
+    }
+    VConfirm {
+        id: profileSave
+        objectName: "capture-profile-edit"
+        parent: captureDialog.dialogHost
+        readonly property string keyName: profileEditor.text.trim()
+        readonly property bool existing: captureDialog.profiles.some(p => p.id === keyName)
+        title: qsTr("캡처 프리셋")
+        text: qsTr("장치, 영상 형식, 입력 색상과 오디오 입력을 함께 저장합니다.")
+        acceptText: existing ? qsTr("덮어쓰기") : qsTr("保存")
+        acceptEnabled: keyName.length > 0 && keyName.length <= 64 && captureDialog.canSaveProfile
+        DialogTextField {
+            id: profileEditor
+            objectName: "capture-profile-name"
+            Layout.fillWidth: true
+            clip: true
+            placeholder: qsTr("预设名称")
+            validator: RegularExpressionValidator { regularExpression: /[^<>]{0,64}/ }
+            onAccepted: {
+                if (!profileSave.acceptEnabled || profileSave.existing) return
+                profileSave.close()
+                profileSave.accepted()
+            }
+        }
+        onAccepted: {
+            if (framedoubler.saveCaptureProfile(keyName, existing))
+                captureDialog.profileName = keyName
+        }
+    }
+    VConfirm {
+        id: profileDelete
+        objectName: "capture-profile-delete"
+        parent: captureDialog.dialogHost
+        focusCancel: true
+        title: qsTr("删除「%1」").arg(captureDialog.profileName)
+        text: qsTr("‘%1’ 프리셋을 삭제하면 되돌릴 수 없습니다.").arg(captureDialog.profileName)
+        acceptText: qsTr("删除")
+        onAccepted: {
+            if (framedoubler.removeCaptureProfile(captureDialog.profileName))
+                captureDialog.profileName = ""
         }
     }
     VConfirm {

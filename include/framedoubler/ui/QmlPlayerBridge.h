@@ -123,6 +123,7 @@ class QmlPlayerBridge : public QObject {
     // --- capture dialog ----------------------------------------------------
     // Device and format lists come from the source's own enumeration, so the UI
     // can only offer what the machine actually reports.
+    Q_PROPERTY(QVariantList captureProfiles READ captureProfiles NOTIFY captureChanged)
     Q_PROPERTY(QVariantList captureDevices READ captureDevices NOTIFY captureChanged)
     Q_PROPERTY(QString captureDeviceId READ captureDeviceId WRITE setCaptureDeviceId NOTIFY captureChanged)
     Q_PROPERTY(QString captureDeviceLabel READ captureDeviceLabel NOTIFY captureChanged)
@@ -742,6 +743,10 @@ public:
     void setCurrentPage(const QString& value);
     QVariantList componentList() const;
     QVariantList readComponentList() const;
+    QVariantList captureProfiles() const;
+    Q_INVOKABLE bool saveCaptureProfile(const QString& name, bool overwrite);
+    Q_INVOKABLE bool removeCaptureProfile(const QString& name);
+    Q_INVOKABLE void loadCaptureProfile(const QString& name);
     QVariantList captureDevices() const;
     QString captureDeviceId() const;
     void setCaptureDeviceId(const QString& value);
@@ -1615,7 +1620,8 @@ private:
     void pollScreenshot();
     void tickCapture();
     void tickCaptureAudioProbe();
-    void queryCapture(int kind, std::wstring device);
+    bool storeCaptureProfiles(const QVariantMap& profiles);
+    void queryCapture(int kind, std::wstring device, QVariantMap profile = {});
     void openSourceUri(const std::wstring& uri, const std::wstring& label);
 
     struct Impl;

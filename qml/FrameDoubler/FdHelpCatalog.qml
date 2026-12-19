@@ -33,8 +33,9 @@ QtObject {
         { id: "capture", title: qsTr("캡처 카드와 입력"), topics: [
             entry("connect", qsTr("캡처 카드 연결"), "Connect a capture card",
                   qsTr("홈 → 캡처 카드"),
-                  qsTr("콘솔을 캡처 카드의 HDMI IN에 연결하고 카드를 PC에 연결합니다. 홈에서 캡처 카드를 누르면 영상 장치, 형식과 캡처 오디오를 지정할 수 있습니다. 드라이버가 제공하면 장치 속성도 여기서 엽니다.\n\n자동 연결은 장치와 16:9 형식을 고릅니다. 카드가 여러 개이거나 원하는 형식과 다르면 캡처 카드 설정에서 직접 고르세요. 앱을 열면 기본적으로 홈에서 대기합니다."),
-                  "HDMI DirectShow USB auto connect", ["format", "signal", "capture-audio"], { dialog: "capture" }),
+                  qsTr("콘솔을 캡처 카드의 HDMI IN에 연결하고 카드를 PC에 연결합니다. 홈에서 캡처 카드를 누르면 영상 장치, 형식과 캡처 오디오를 지정할 수 있습니다. 드라이버가 제공하면 장치 속성도 여기서 엽니다.\n\n자동 연결은 장치와 16:9 형식을 고릅니다. 카드가 여러 개이거나 원하는 형식과 다르면 캡처 카드 설정에서 직접 고르세요. 앱을 열면 기본적으로 홈에서 대기합니다.") + "\n\n" +
+                  qsTr("캡처 프리셋에서 콘솔별로 장치, 영상 형식, 입력 색상과 오디오 입력을 저장하세요. 같은 이름을 쓰면 덮어쓸 수 있습니다. 이름을 고르고 불러오기를 누른 뒤 연결하세요. 장치나 형식이 없으면 현재 선택을 유지합니다."),
+                  "HDMI DirectShow USB auto connect capture preset", ["format", "signal", "capture-audio"], { dialog: "capture" }),
             entry("format", qsTr("해상도·프레임률·픽셀 형식"), "Resolution, frame rate and pixel format",
                   qsTr("캡처 카드 설정 → 영상 형식"),
                   qsTr("해상도와 FPS는 카드가 PC로 전달하는 신호의 크기와 빈도입니다. 예를 들어 30fps 게임도 카드에서 60fps로 받으면 같은 화면이 반복될 수 있습니다. 프로 모드 프리뷰 아래의 캡처 상태에 마우스를 올리면 입력 형식을 볼 수 있습니다.\n\nSDR은 지원되는 NV12 같은 8비트 형식으로 먼저 확인하세요. 원본 HDR10을 받으려면 카드와 콘솔이 지원하는 10비트 형식과 HDR 색 설정을 확인합니다. 높은 해상도와 프레임률을 함께 쓰려면 카드와 USB 포트의 대역폭도 필요합니다."),

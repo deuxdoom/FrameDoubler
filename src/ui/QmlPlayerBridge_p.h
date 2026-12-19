@@ -406,7 +406,10 @@ struct QmlPlayerBridge::Impl {
     } lastShortcutKey;
     std::vector<sink::RenderEndpoint> audioEndpoints;
     // --- capture connection (P4-e) ---
-    struct CaptureQuery { int kind = 0; std::wstring device,requestedResolution; std::vector<source::CaptureDevice> video, audio; std::vector<source::CaptureFormat> formats;source::CaptureFormatQueryInfo info; bool virtualAudioInstalled=false; };
+    struct CaptureQuery { int kind = 0; std::wstring device,requestedResolution; std::vector<source::CaptureDevice> video, audio; std::vector<source::CaptureFormat> formats;source::CaptureFormatQueryInfo info; bool virtualAudioInstalled=false;
+        std::optional<CapturePreferences> profile;
+        int profileAudio = source::kCaptureAudioDisabled;
+    };
     std::future<CaptureQuery> captureQuery;
     struct CaptureAudioProbe { std::wstring path; bool audio; uint64_t generation; unsigned channels; };
     std::future<CaptureAudioProbe> captureAudioProbe;
