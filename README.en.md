@@ -69,7 +69,7 @@ HDMI capture · RTX frame generation · Recording
 
 You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture card. [Check compatibility](#requirements)
 
-1. Download `FrameDoubler_v329.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
+1. Download `FrameDoubler_v3210.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
 2. Connect your console's HDMI output to the capture card. On the PC connected to the card, go to **Home → Connect automatically**. If you get no picture or sound, open **Capture card settings** and select the video and audio inputs manually.
 3. In **Pro mode → ⭐ Favorites**, turn on **Frame Gen**. For a 30 fps game, start with **NVIDIA VFG** at **2X**. Turn on **Remove duplicate frames** and choose **Automatic removal**. New profiles start with both features off.
 4. Pan the camera slowly. Hold `V` to see the original picture and release it to compare. Press `F12` for full screen.
@@ -85,7 +85,7 @@ You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture 
 </tr>
 </table>
 
-Upgrading from **3.1.0 through 3.2.8**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
+Upgrading from **3.1.0 through 3.2.9**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
 
 <a id="how-it-works"></a>
 
@@ -150,7 +150,7 @@ In full screen, choose **Monitor dock** to see the input format and audio levels
 - **Favorites** starts with the frame generation method and multiplier, duplicate removal, VFG quality and processing engine, NVIDIA Low Latency, NR enhancement and super resolution. Click the star next to any setting to add or remove it.
 - **Processing order** lists the active effects at the top of Favorites. Click to show or hide inactive stages. Select a stage to open its settings.
 - Enter a name under **Presets** or **Game presets** and press `Enter` to save. Use `F1` and `F2` to switch between saved presets.
-- Under **Frame Gen**, choose NVIDIA VFG or DLSS Frame Generation. Select **1X** to turn generation off, or choose a supported multiplier from **2X**, **3X** and **4X**. VFG uses CUDA by default. Medium and High quality also support DirectML + HLSL.
+- Under **Frame Gen**, choose NVIDIA VFG or DLSS Frame Generation. Select **1X** to turn generation off, or choose a supported multiplier from **2X**, **3X** and **4X**. VFG uses CUDA by default. Medium and High quality also support DirectML + HLSL. With DirectML at High, lower **VFG flow resolution** from the default 540p to 448p or 384p to reduce GPU load.
 - **DLSS Frame Generation** starts with **Edge Aegis** off. RTX 40 Series GPUs also support 2X Performance Mode (Beta).
 
 [View Pro mode at full size](docs/img/en-pro-fav.webp?raw=true)
@@ -179,7 +179,7 @@ The **PC latency breakdown** chart splits that same total into GPU processing, f
 <details>
 <summary><b>Audio</b> · Set up game sound, a microphone or PS5 Dolby 5.1</summary>
 
-Under **Home → Capture card settings**, select the resolution, frame rate, pixel format and audio input, or open the device's driver properties. Automatic connection favors 16:9 formats.
+Under **Home → Capture card settings**, select the resolution, frame rate, pixel format and audio input, or open the device's driver properties. Automatic connection favors 16:9 formats. Save the device, video format, input color and audio input for each console as a named **capture preset** and load it next time.
 
 **Pro mode → Audio** shows separate meters for capture input and PC output. The input meter works even when **Local audio monitoring** is off. Adjust microphone volume and mute here. Open **Microphone settings** to choose a device, filters or a separate recording track.
 
@@ -205,7 +205,7 @@ Under **Settings → Recording → Virtual camera**, you can match the receiving
 
 ### Recording and Instant Replay
 
-Press `F7` to take a screenshot or `F8` to start or stop recording. To save a moment after it happens, enable **Settings → Recording → Instant replay** ahead of time, then press `F9`. The replay controls have moved from the top of Pro mode to Recording settings.
+Press `F7` to take a screenshot or `F8` to start or stop recording. To save a moment after it happens, enable **Settings → Recording → Instant replay** ahead of time, then press `F9`. The replay controls have moved from the top of Pro mode to Recording settings. While recording, use **Pause recording** or a key assigned in **Settings → Shortcuts** to stop for a moment and continue in the same file. Instant Replay keeps running while recording is paused.
 
 <details>
 <summary><b>Choose recording formats and audio tracks</b></summary>
@@ -247,7 +247,7 @@ FrameDoubler matches game audio from your capture card against the GTA 6 subtitl
 1. Go to **Settings → Enhanced Sub → GTA 6**, select **GitHub** and choose **GTA 6 Subtitle Pack → Download and Install**.
 2. While capturing in Pro mode, click **CC** in the preview or press `Shift+F7`. A green CC icon means captions are on. A slash means they're off.
 3. Enable the channels you want and choose **Korean** or **Original** for each one. The channels are **Police radio**, **On demand (podcasts)**, **Song lyrics** and **Ambient dialogue**. If the app says original text is missing, choose **Go to update** and install the latest **Base subtitle update**. Some songs have no original lyrics.
-4. Under **By channel → Caption position**, select a channel and click one of the **eight zones** in the preview. The bottom corners sit above the minimap on the left and the action prompts on the right. The center stays clear. **Group Together** keeps each channel's language and size.
+4. Under **By channel → Caption position**, select a channel and click one of the **eight zones** in the preview. The bottom corners sit above the minimap on the left and the action prompts on the right. The center stays clear. Police radio goes in the top left or top right, and the zone below it stays clear so the status card can expand. **Group Together** keeps each channel's language and size.
 
 The examples below show the Korean translation.
 
@@ -261,7 +261,7 @@ The examples below show the Korean translation.
 <td><a href="docs/img/gta6/lyrics.webp?raw=true"><img src="docs/img/gta6/lyrics.webp" alt="The current line of Mr. Cool by Kenya Grace highlighted between the previous and next lines"></a></td>
 </tr>
 <tr>
-<td>The status card shows the vehicle and last known location. Dispatch and field officers keep their own message boxes with all three caption styles. Longer messages keep the same font size and box width.</td>
+<td>The status card shows the vehicle and last known location. Places, vehicles and clothing appear in Korean, and suspect height is shown in centimeters. Detailed view expands the card to fit its content without shrinking the text, and each message box fits the length of its line. Set <b>Police radio display</b> to <b>Compact</b> to see only the speaker and the latest call on one line.</td>
 <td>The song title appears in green and the artist in light blue. The current line stands out between the previous and next lines.</td>
 </tr>
 </table>
@@ -270,7 +270,7 @@ The examples below show the Korean translation.
 
 [![Nearby characters talking in a hotel lobby](docs/img/gta6/npc.webp)](docs/img/gta6/npc.webp?raw=true)
 
-**On demand (podcasts)** shows dialogue from radio shows and podcasts at the bottom center by default, with speaker names when available. Enable **Song lyrics** separately to keep song details and lyrics visible even when radio and podcast dialogue is off.
+**On demand (podcasts)** shows dialogue from radio shows and podcasts at the bottom center by default, with speaker names when available. When no other captions use the bottom corners and no protected area is in the way, it widens to up to 60% of the screen so long lines wrap less. Enable **Song lyrics** separately to keep song details and lyrics visible even when radio and podcast dialogue is off.
 
 [![A podcast host introducing Eddie Low](docs/img/gta6/podcast.webp)](docs/img/gta6/podcast.webp?raw=true)
 
@@ -285,7 +285,7 @@ In **Settings → Enhanced Sub**, preview SUITE (default), NanumSquare Neo, Pret
 
 For **Caption size**, choose Extra Small, Small, Medium (default), Large or TV mode. These sizes are 60%, 80%, 100%, 120% and 140% of Medium. Set a channel to **Global** to follow the shared setting, or override it for just that channel. For example, you can enlarge only the podcast captions for viewing from the couch. At the same setting, lyrics appear larger than police radio text and smaller than podcast or ambient dialogue.
 
-At Large and TV mode, the police status card and radio box widen into the free space around them, so long radio calls wrap and stay on screen in full.
+In Detailed view, the police status card expands to fit its content at every size without shrinking the text, using the clear zone below it. If space runs out, the newest calls are shown first.
 
 Try **Outline** against bright backgrounds. **Shadow** places an 80% opaque shadow below and to the right of each character.
 
