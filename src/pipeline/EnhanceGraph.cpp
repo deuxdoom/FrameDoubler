@@ -1731,16 +1731,16 @@ bool EnhanceGraph::initHudLock() {
     if((!desc_.hudLock&&!desc_.hudStill)||!fgEnabled_)return true;
     auto pass=std::make_unique<FdHudLock>();
     if(!pass->initialize(context_.device(),workW_,workH_,outputFormat(),
-                         hdr10Output()?2u:desc_.hdrOutput?1u:0u,desc_.hudLock,desc_.hudStill)){
+                         hdr10Output()?2u:desc_.hdrOutput?1u:0u,desc_.hudLock,desc_.hudStill,
+                         desc_.frameGenerationBackend==engine::FrameGenerationBackend::Vfg)){
         framedoubler::log::error("hud-lock",std::format("Live HUD Lock unavailable at {}x{}; frame generation runs without it",workW_,workH_));
         return true;
     }
     hudLock_=std::move(pass);
     return true;
 }
-void EnhanceGraph::composeHudLock(ID3D12GraphicsCommandList* list,unsigned generatedSlot,unsigned heldParity,bool useNewerHud){
-    (void)useNewerHud;  // FrameDoubler's dynamic HUD protection only
-    if(hudLock_&&!hudLock_->compose(list,tracker_,generatedSlot,heldParity))
+void EnhanceGraph::composeHudLock(ID3D12GraphicsCommandList* list,unsigned generatedSlot,unsigned heldParity,float phase){
+    if(hudLock_&&!hudLock_->compose(list,tracker_,generatedSlot,heldParity,phase))
         framedoubler::log::warn("hud-lock",std::format("compose skipped slot={} held={}",generatedSlot,heldParity));
 }
 
@@ -4438,7 +4438,6 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
     if (runFg && fgCreated()) {
       for(uint32_t sub=1;sub<=fgCalls;++sub){
         const uint32_t generatedSlot=parity+(sub-1)*2;
-        const bool useNewerHud=!resetFg&&sub*2>outputMultiplier;
         if(vfgBackend_){
             // GPU producer -> CUDA interpolation -> GPU consumer. No per-frame
             // CPU fence waits/readback; the bounded command ring owns reuse.
@@ -4452,7 +4451,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
             if(dml)tracker_.uavBarrier(flist,generated);
             if(!resetFg)composeFgAntiFlicker(flist,generatedSlot,parity,sub,outputMultiplier,vfgBackend_->shotChangeResults(),UINT64(generatedSlot%2)*8u);
             if(crosshairReady&&!resetFg)composeCrosshair(flist,generatedSlot,parity,float(sub)/float(outputMultiplier));
-            composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
+            composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,resetFg?0.0f:float(sub)/outputMultiplier);
             if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
             composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,true);
             tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
@@ -4523,7 +4522,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
         flist->CopyBufferRegion(fgDisableReadback_[generatedSlot].Get(),0,fgDisable_[parity].Get(),0,4);
         if(!resetFg)composeFgAntiFlicker(flist,generatedSlot,parity,sub,outputMultiplier,nullptr,0,fgDisable_[parity].Get());
         if(crosshairReady&&!resetFg)composeCrosshair(flist,generatedSlot,parity,float(sub)/float(outputMultiplier));
-        composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
+        composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,resetFg?0.0f:float(sub)/outputMultiplier);
         if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
         composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,true);
         tracker_.transition(flist,fgFrame,D3D12_RESOURCE_STATE_COMMON);

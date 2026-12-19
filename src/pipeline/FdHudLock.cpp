@@ -12,12 +12,9 @@ namespace {
 constexpr DXGI_FORMAT kStateFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr DXGI_FORMAT kShareFormat = DXGI_FORMAT_R16_FLOAT;
 constexpr uint32_t kBlock = 16;   // hudstill::kBlock
-// Descriptor layouts. update: per parity { t0 current, t1 previous, u0 state }.
-// compose: per (slot, held parity) { t0 generated, t1 held real, t2 state, t3 share, u0 scratch },
-// and after all of those, for the still rule in place, per (slot, held parity)
-// { t0 held real (never read: the generated frame is the output there), t1 held real, t2 state, t3 share, u0 generated }.
-// surround: { t0 state, u0 blocks } then { t0 blocks, u0 share }.
-constexpr UINT kUpdateStride = 3, kComposeStride = 5, kSurroundStride = 2;
+// Two real frames, state, share, generated frame and optional panel data per compose slot.
+constexpr DXGI_FORMAT kPanelFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
+constexpr UINT kUpdateStride = 3, kComposeStride = 7, kSurroundStride = 2;
 }
 
 std::string FdHudLock::describe() const {
@@ -27,7 +24,7 @@ std::string FdHudLock::describe() const {
 }
 
 bool FdHudLock::initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
-                             bool lock, bool still) {
+                             bool lock, bool still, bool vfg) {
     if (!device || !width || !height || format == DXGI_FORMAT_UNKNOWN || (!lock && !still)) return false;
     width_ = width; height_ = height; format_ = format; outputMode_ = outputMode; lock_ = lock; still_ = still;
     {   // Read at every start, so a test can compare the two ways.
@@ -44,8 +41,12 @@ bool FdHudLock::initialize(ID3D12Device* device, uint32_t width, uint32_t height
     if (!state_ || !scratch_ || !blocks_ || !share_) return false;
     std::vector<uint8_t> cs;
     if (!update_.loadShader("FdHudLockUpdate.dxil", cs) || !update_.create(device, cs, 2 * kUpdateStride, 2, 1, kConstants)) return false;
+    panelData_.Reset();
+    if (vfg && lock && width >= 640 && height >= 360 &&
+        panels_.loadShader("FdHudPanel.dxil", cs) && panels_.create(device, cs, 2 * kUpdateStride, 2, 1, kConstants))
+        panelData_ = makeTexture(device, 4, 2, kPanelFormat, true);
     if (!compose_.loadShader("FdHudLockCompose.dxil", cs) ||
-        !compose_.create(device, cs, 2 * kMaxGenerated * 2 * kComposeStride, 4, 1, kConstants)) return false;
+        !compose_.create(device, cs, 2 * kMaxGenerated * 2 * kComposeStride, 6, 1, kConstants)) return false;
     if (still_ && (!surround_.loadShader("FdHudStill.dxil", cs) || !surround_.create(device, cs, 2 * kSurroundStride, 1, 1, kConstants))) {
         framedoubler::log::warn("hud-lock", "the still rule could not be set up; it is left out");
         still_ = false;
@@ -65,6 +66,11 @@ void FdHudLock::createViews(ID3D12Device* device, DescriptorStager& stager, ID3D
         stager.stageSrv(real_[parity], nullptr, update_.heap.Get(), base);
         stager.stageSrv(real_[1 - parity], nullptr, update_.heap.Get(), base + 1);
         makeUav(device, state_.Get(), kStateFormat, cpuHandleOf(update_, base + 2));
+        if (panelData_) {
+            stager.stageSrv(real_[parity], nullptr, panels_.heap.Get(), base);
+            stager.stageSrv(real_[1 - parity], nullptr, panels_.heap.Get(), base + 1);
+            makeUav(device, panelData_.Get(), kPanelFormat, cpuHandleOf(panels_, base + 2));
+        }
     }
     for (unsigned slot = 0; slot < generatedCount_; ++slot)
         for (unsigned held = 0; held < 2; ++held) {
@@ -73,7 +79,9 @@ void FdHudLock::createViews(ID3D12Device* device, DescriptorStager& stager, ID3D
             stager.stageSrv(real_[held], nullptr, compose_.heap.Get(), base + 1);
             stager.stageSrv(state_.Get(), nullptr, compose_.heap.Get(), base + 2);
             stager.stageSrv(share_.Get(), nullptr, compose_.heap.Get(), base + 3);
-            makeUav(device, scratch_.Get(), format_, cpuHandleOf(compose_, base + 4));
+            stager.stageSrv(panelData_ ? panelData_.Get() : state_.Get(), nullptr, compose_.heap.Get(), base + 4);
+            stager.stageSrv(real_[panelData_ ? 1 - held : held], nullptr, compose_.heap.Get(), base + 5);
+            makeUav(device, scratch_.Get(), format_, cpuHandleOf(compose_, base + 6));
         }
     // The still rule alone, in place: the generated frame is the output, where its texture can be one.
     for (unsigned slot = 0; slot < kMaxGenerated; ++slot) inPlace_[slot] = false;
@@ -88,7 +96,9 @@ void FdHudLock::createViews(ID3D12Device* device, DescriptorStager& stager, ID3D
                 stager.stageSrv(real_[held], nullptr, compose_.heap.Get(), base + 1);
                 stager.stageSrv(state_.Get(), nullptr, compose_.heap.Get(), base + 2);
                 stager.stageSrv(share_.Get(), nullptr, compose_.heap.Get(), base + 3);
-                makeUav(device, generated_[slot], format_, cpuHandleOf(compose_, base + 4));
+                stager.stageSrv(state_.Get(), nullptr, compose_.heap.Get(), base + 4);
+                stager.stageSrv(real_[held], nullptr, compose_.heap.Get(), base + 5);
+                makeUav(device, generated_[slot], format_, cpuHandleOf(compose_, base + 6));
             }
             inPlace_[slot] = true;
         }
@@ -113,6 +123,12 @@ bool FdHudLock::update(ID3D12GraphicsCommandList* list, StateTracker& tracker, u
     update_.bind(list, c, gpuHandleOf(update_, base).ptr, gpuHandleOf(update_, base + 2).ptr);
     list->Dispatch((width_ + 15) / 16, (height_ + 15) / 16, 1);
     tracker.uavBarrier(list, state_.Get());
+    if (panelData_) {
+        tracker.transition(list, panelData_.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        panels_.bind(list, c, gpuHandleOf(panels_, base).ptr, gpuHandleOf(panels_, base + 2).ptr);
+        list->Dispatch(4, 1, 1);
+        tracker.transition(list, panelData_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    }
     if (still_) {
         // How much of every pixel's surrounding stands still in this pair: per block, then over 5 x 5 blocks.
         float s[kConstants]{};
@@ -140,7 +156,7 @@ bool FdHudLock::update(ID3D12GraphicsCommandList* list, StateTracker& tracker, u
     return true;
 }
 
-bool FdHudLock::compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned heldParity) {
+bool FdHudLock::compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned heldParity, float phase) {
     if (!list || slot >= generatedCount_ || heldParity > 1 || !generated_[slot] || !real_[heldParity]) return false;
     auto* generated = generated_[slot];
     float c[kConstants]{};
@@ -154,7 +170,7 @@ bool FdHudLock::compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, 
         tracker.transition(list, share_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         tracker.transition(list, generated, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         const UINT place = (kMaxGenerated * 2 + slot * 2 + heldParity) * kComposeStride;
-        compose_.bind(list, c, gpuHandleOf(compose_, place).ptr, gpuHandleOf(compose_, place + 4).ptr);
+        compose_.bind(list, c, gpuHandleOf(compose_, place).ptr, gpuHandleOf(compose_, place + 6).ptr);
         list->Dispatch((width_ + 15) / 16, (height_ + 15) / 16, 1);
         tracker.uavBarrier(list, generated);
         tracker.transition(list, generated, D3D12_RESOURCE_STATE_COMMON);
@@ -164,13 +180,17 @@ bool FdHudLock::compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, 
         return true;
     }
     c[3] = std::bit_cast<float>(uint32_t((lock_ ? 1u : 0u) | (still_ ? 2u : 0u)));
+    if (panelData_) {
+        c[4] = phase;
+        tracker.transition(list, real_[1 - heldParity], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    }
     tracker.transition(list, generated, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     tracker.transition(list, real_[heldParity], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     tracker.transition(list, state_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     tracker.transition(list, share_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     tracker.transition(list, scratch_.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     const UINT base = (slot * 2 + heldParity) * kComposeStride;
-    compose_.bind(list, c, gpuHandleOf(compose_, base).ptr, gpuHandleOf(compose_, base + 4).ptr);
+    compose_.bind(list, c, gpuHandleOf(compose_, base).ptr, gpuHandleOf(compose_, base + 6).ptr);
     list->Dispatch((width_ + 15) / 16, (height_ + 15) / 16, 1);
     tracker.uavBarrier(list, scratch_.Get());
     tracker.transition(list, scratch_.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -178,6 +198,7 @@ bool FdHudLock::compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, 
     list->CopyResource(generated, scratch_.Get());
     tracker.transition(list, generated, D3D12_RESOURCE_STATE_COMMON);
     tracker.transition(list, scratch_.Get(), D3D12_RESOURCE_STATE_COMMON);
+    if (panelData_) tracker.transition(list, real_[1 - heldParity], D3D12_RESOURCE_STATE_COMMON);
     tracker.transition(list, share_.Get(), D3D12_RESOURCE_STATE_COMMON);
     tracker.transition(list, state_.Get(), D3D12_RESOURCE_STATE_COMMON);
     tracker.transition(list, real_[heldParity], D3D12_RESOURCE_STATE_COMMON);

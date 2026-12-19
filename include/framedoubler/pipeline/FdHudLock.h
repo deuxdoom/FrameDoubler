@@ -39,7 +39,7 @@ public:
     // (FdHudStill.h). With lock alone every generated pixel is what it was before 4.0.
     // If the still rule cannot be set up it is left out and the lock, when asked for, still runs.
     bool initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
-                    bool lock = true, bool still = false);
+                    bool lock = true, bool still = false, bool vfg = false);
     bool lockActive() const { return lock_; }
     bool stillActive() const { return still_; }
     // The still rule alone writes its pixels straight into the generated frame where that texture
@@ -55,14 +55,15 @@ public:
     // reset: no valid previous frame (start, seek, settings change): start over.
     bool update(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity, bool reset);
     // Locked pixels of generated[slot] come from the held real frame real[heldParity].
-    bool compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned heldParity);
+    bool compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned heldParity, float phase = 0.5f);
     std::string describe() const;
 
 private:
     uint32_t width_ = 0, height_ = 0;
     unsigned outputMode_ = 0, generatedCount_ = 0;
     DXGI_FORMAT format_ = DXGI_FORMAT_UNKNOWN;
-    ComputePass update_, compose_, surround_;
+    ComputePass update_, compose_, surround_, panels_;
+    ComPtr<ID3D12Resource> panelData_;
     ComPtr<ID3D12Resource> state_, scratch_;
     // The still rule: per block of 16 x 16 pixels, how many of its pixels stand still, and whether
     // the 5 x 5 blocks around it mostly stand still (what the compose step reads: 0 = mostly moves).

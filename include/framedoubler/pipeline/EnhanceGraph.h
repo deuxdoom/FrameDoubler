@@ -1237,7 +1237,7 @@ private:
     void composeFgAntiFlicker(ID3D12GraphicsCommandList* list,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier,
                               ID3D12Resource* predication=nullptr,UINT64 predicationOffset=0,ID3D12Resource* disableFlag=nullptr);
     void composeHudProtect(ID3D12GraphicsCommandList*,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier);
-    void composeHudLock(ID3D12GraphicsCommandList* list,unsigned generatedSlot,unsigned heldParity,bool useNewerHud);
+    void composeHudLock(ID3D12GraphicsCommandList* list,unsigned generatedSlot,unsigned heldParity,float phase);
     // Double SR first pass on DLSS SR (the final pass keeps the members above).
     std::unique_ptr<ngx::DlssSrBackend> firstDlssSrBackend_;
     // Index 0 is the optional first pass, index 1 is the final or only pass.
