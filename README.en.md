@@ -69,7 +69,7 @@ HDMI capture · RTX frame generation · Recording
 
 You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture card. [Check compatibility](#requirements)
 
-1. Download `FrameDoubler_v3210.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
+1. Download `FrameDoubler_v3211.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
 2. Connect your console's HDMI output to the capture card. On the PC connected to the card, go to **Home → Connect automatically**. If you get no picture or sound, open **Capture card settings** and select the video and audio inputs manually.
 3. In **Pro mode → ⭐ Favorites**, turn on **Frame Gen**. For a 30 fps game, start with **NVIDIA VFG** at **2X**. Turn on **Remove duplicate frames** and choose **Automatic removal**. New profiles start with both features off.
 4. Pan the camera slowly. Hold `V` to see the original picture and release it to compare. Press `F12` for full screen.
@@ -85,7 +85,7 @@ You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture 
 </tr>
 </table>
 
-Upgrading from **3.1.0 through 3.2.9**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
+Upgrading from **3.1.0 through 3.2.10**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
 
 <a id="how-it-works"></a>
 
@@ -160,7 +160,8 @@ In full screen, choose **Monitor dock** to see the input format and audio levels
 <details>
 <summary><b>Image quality and HUD</b> · Sharpen the picture and protect your crosshair</summary>
 
-- Use **NR enhancement** to reduce video noise. Under **Super resolution**, choose AI deblur, DLSS SR, RTX Video SR or NIS. You can also use RTX Video HDR, color correction and anti-aliasing.
+- Use **NR enhancement** to reduce video noise. Enable **Portrait skin refinement** on any NR layer to mask skin automatically. Lower **Skin texture strength** below the default of 1.00 for smoother skin or raise it to bring out texture.
+- Under **Super resolution**, choose AI deblur, DLSS SR, RTX Video SR or NIS. You can also use RTX Video HDR, color correction and anti-aliasing.
 - **AI deblur** sharpens soft edges while keeping the original resolution. Start at a low setting because it can use a lot of GPU resources and oversharpen edges.
 - If a small center dot jitters when you turn the camera, open **Crosshair and HUD protection** and select **Auto · Screen center**. For scoreboards and other HUD elements, draw up to four rectangles or ellipses and save them in a game preset. Set areas to exclude from image effects separately under **Quality**.
 - Under **Settings → Playback**, you can have FrameDoubler turn on Windows HDR automatically when viewing HDR footage or using RTX Video HDR in full screen.
@@ -373,6 +374,13 @@ Under **Settings → Appearance**, choose from nine standard themes and a range 
 <a id="faq"></a>
 
 ## ❓ Frequently asked questions
+
+<details>
+<summary><b>Why does the window stop responding for a few seconds after launch?</b></summary>
+
+Update to 3.2.11 or later. You can use the window while FrameDoubler checks for app and GTA 6 subtitle updates. If it happens again, look for `[ui-stall]` entries under **Settings → About → Log** and report the time and what you clicked.
+
+</details>
 
 <details>
 <summary><b>Why is the virtual camera missing or blank in OBS?</b></summary>
