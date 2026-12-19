@@ -50,8 +50,9 @@ def apply_text(db, table, path):
                 raise ValueError(f'{path}:{number}: original, speaker, time or identifier changed')
             text = row[7]
             if text != ko:
-                if (not text or text != text.strip() or re.search(r'[\x00-\x1f\uFFFD]', text)
-                        or len(text) > max(len(ko), 512)):
+                # Preserve existing speaker breaks in multiline dialogue.
+                if (not text or text != text.strip() or re.search(r'[\x00-\x09\x0b-\x1f\uFFFD]', text)
+                        or text.count('\n') != ko.count('\n') or len(text) > max(len(ko), 512)):
                     raise ValueError(f'{path}:{number}: invalid translation')
                 changes.append((text, i))
     db.executemany(f'UPDATE {table} SET zh=? WHERE rowid=?', changes)
