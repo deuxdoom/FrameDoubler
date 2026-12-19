@@ -1118,8 +1118,9 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
         return false;
     }
 
-    const unsigned targetFlowRes = quality == 1u && engine::validVfgFlowResolution(flowResolution)
-        ? flowResolution : engine::kDefaultVfgFlowResolution;
+    const bool validFlow = quality == 2u ? engine::validVfgHighFlowResolution(flowResolution)
+                                         : engine::validVfgFlowResolution(flowResolution);
+    const unsigned targetFlowRes = validFlow ? flowResolution : engine::kDefaultVfgFlowResolution;
 
     const auto modelPath = findModelDll(runtimeRoot);
     if (modelPath.empty()) {

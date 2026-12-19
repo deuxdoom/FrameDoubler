@@ -4810,6 +4810,23 @@
   "pl": "Rozdzielczość przepływu VFG",
   "ru": "Разрешение потока VFG"
  },
+ "낮추면 GPU 부하가 줄지만 빠른 움직임의 윤곽이 흐려질 수 있습니다.": {
+  "ko": "낮추면 GPU 부하가 줄지만 빠른 움직임의 윤곽이 흐려질 수 있습니다.",
+  "en": "Lower values reduce GPU load but can blur fast-moving edges.",
+  "zh-CN": "降低分辨率可减轻 GPU 负载，但快速运动的轮廓可能变模糊。",
+  "zh-TW": "降低解析度可減輕 GPU 負載，但快速移動的輪廓可能變模糊。",
+  "ja": "低くすると GPU 負荷が下がりますが、速い動きで輪郭がぼやけることがあります。",
+  "nl": "Lagere waarden ontlasten de GPU, maar snelle bewegingen kunnen vervagen.",
+  "de": "Niedrigere Werte entlasten die GPU, können aber bewegte Kanten verwischen.",
+  "es": "Un valor menor alivia la GPU, pero puede difuminar los bordes en movimiento rápido.",
+  "fr": "Une valeur plus basse allège le GPU, mais peut flouter les contours en mouvement rapide.",
+  "it": "Valori inferiori alleggeriscono la GPU ma possono sfocare i bordi in rapido movimento.",
+  "pt-BR": "Valores menores aliviam a GPU, mas podem borrar contornos em movimentos rápidos.",
+  "tr": "Düşük değerler GPU yükünü azaltır ancak hızlı hareketlerde kenarlar bulanıklaşabilir.",
+  "ar": "تقلل القيم الأقل حمل معالج الرسوميات، لكنها قد تموّه الحواف عند الحركة السريعة.",
+  "pl": "Niższe wartości odciążają GPU, ale mogą rozmywać krawędzie w szybkim ruchu.",
+  "ru": "Меньшие значения снижают нагрузку на GPU, но могут размывать контуры при быстром движении."
+ },
  "보통 품질이 움직임을 읽는 해상도 · 높을수록 잔무늬가 선명하고, 1080p는 아주 빠른 화면에 약함": {
   "ko": "보통 품질이 움직임을 읽는 해상도 · 높을수록 잔무늬가 선명하고, 1080p는 아주 빠른 화면에 약함",
   "en": "Resolution Medium uses to read motion · Higher keeps fine detail sharper; 1080p struggles with very fast motion",

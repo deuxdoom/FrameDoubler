@@ -62,9 +62,10 @@ struct PresetFrameGeneration {
 struct PresetFgOptions {
     bool motionRefine, dlssPerformance, autoRegulate, directMl, antiFlicker, adaptive, pacingRepair, hudLock;
     uint32_t flowResolution;
+    uint32_t highFlowResolution = kDefaultVfgFlowResolution;
     static PresetFgOptions capture(const EnhancementSettings& s) {
         return {s.fgMotionRefine, s.dlssgLite, s.vfgAutoRegulate, s.vfgDirectMl, s.fgAntiFlicker,
-                s.fgAdaptive, s.pacingRepair, s.hudLock, s.vfgFlowResolution};
+                s.fgAdaptive, s.pacingRepair, s.hudLock, s.vfgFlowResolution, s.vfgHighFlowResolution};
     }
     void apply(EnhancementSettings& s) const {
         s.fgMotionRefine = motionRefine;
@@ -76,6 +77,7 @@ struct PresetFgOptions {
         s.pacingRepair = pacingRepair;
         s.hudLock = hudLock;
         s.vfgFlowResolution = flowResolution;
+        s.vfgHighFlowResolution = highFlowResolution;
     }
     bool operator==(const PresetFgOptions&) const = default;
 };

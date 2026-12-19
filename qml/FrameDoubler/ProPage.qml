@@ -1820,12 +1820,18 @@ VPage {
                             VRow {
                                 favoriteKey: "fg.vfg-flow-res"
                                 helpTopic: "fg-quality"
+                                id: flowResolutionRow
+                                readonly property bool highDml: framedoubler.vfgQuality === 2 && framedoubler.vfgDirectMl
+                                    && framedoubler.vfgDirectMlAvailable && !framedoubler.vfgDirectMlFallback
                                 label: qsTr("VFG 흐름 해상도")
-                                visible: framedoubler.fgBackendName === "vfg" && [1, 3, 5].includes(framedoubler.vfgQuality)
-                                hint: qsTr("보통 품질이 움직임을 읽는 해상도 · 높을수록 잔무늬가 선명하고, 1080p는 아주 빠른 화면에 약함")
+                                visible: framedoubler.fgBackendName === "vfg" && (highDml || [1, 3, 5].includes(framedoubler.vfgQuality))
+                                hint: highDml ? qsTr("낮추면 GPU 부하가 줄지만 빠른 움직임의 윤곽이 흐려질 수 있습니다.")
+                                              : qsTr("보통 품질이 움직임을 읽는 해상도 · 높을수록 잔무늬가 선명하고, 1080p는 아주 빠른 화면에 약함")
                                 VSeg {
                                     objectName: "list-vfg-flow-resolution"
-                                    options: [{id: "540", label: "540p"}, {id: "720", label: "720p"}, {id: "864", label: "864p"}, {id: "1080", label: "1080p"}]
+                                    options: flowResolutionRow.highDml
+                                        ? [{id: "384", label: "384p"}, {id: "448", label: "448p"}, {id: "540", label: "540p"}]
+                                        : [{id: "540", label: "540p"}, {id: "720", label: "720p"}, {id: "864", label: "864p"}, {id: "1080", label: "1080p"}]
                                     current: String(framedoubler.vfgFlowResolution)
                                     onPicked: id => framedoubler.vfgFlowResolution = Number(id)
                                 }

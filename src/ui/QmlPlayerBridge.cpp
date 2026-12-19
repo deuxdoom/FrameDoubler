@@ -679,6 +679,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const bool on = p.value(QStringLiteral("vfgDirectMl")).toBool();
             if (s.vfgDirectMl != on) { s.vfgDirectMl = on; changed = true; }
         }
+        const auto highFlow = p.value(QStringLiteral("vfgHighFlowResolution")).toUInt();
+        if (engine::validVfgHighFlowResolution(highFlow) && s.vfgHighFlowResolution != highFlow) {
+            s.vfgHighFlowResolution = highFlow;
+            changed = true;
+        }
         if (p.contains(QStringLiteral("vfgFlowResolution"))) {
             const uint32_t r = uint32_t(std::max(0, p.value(QStringLiteral("vfgFlowResolution")).toInt()));
             if (engine::validVfgFlowResolution(r) && s.vfgFlowResolution != r) { s.vfgFlowResolution = r; changed = true; }

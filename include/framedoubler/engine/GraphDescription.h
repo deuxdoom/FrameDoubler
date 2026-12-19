@@ -169,7 +169,7 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     desc.frameGenerationBackend=settings.frameGenerationBackend;
     desc.vfgQuality=settings.vfgQuality;
     desc.vfgDirectMl=settings.vfgDirectMl;
-    desc.vfgFlowResolution=settings.vfgFlowResolution;
+    desc.vfgFlowResolution=settings.selectedVfgFlowResolution();
     desc.color=settings.color;
     desc.additionalColors=settings.additionalColors;
     desc.additionalColorCount=settings.additionalColorCount;

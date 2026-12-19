@@ -187,6 +187,7 @@ bool PresetLibrary::load() {
     error_.clear();
     addBuiltins();
     const auto directVideoOutput=std::filesystem::path(path_).concat(L".video-output");
+    const auto directDmlFlow=std::filesystem::path(path_).concat(L".dml-flow");
     const auto directPro=std::filesystem::path(path_).concat(L".pro");
     const auto directHud=std::filesystem::path(path_).concat(L".hud");
     const auto directHdrHighlight=std::filesystem::path(path_).concat(L".hdr-highlight");
@@ -288,6 +289,9 @@ bool PresetLibrary::load() {
     const auto proPath=std::filesystem::path(path_).concat(L".pro");
     if(std::filesystem::exists(directPro))path_=directPro;
     else if(std::filesystem::exists(proPath))path_=proPath;
+    const auto dmlFlowPath=std::filesystem::path(path_).concat(L".dml-flow");
+    if(std::filesystem::exists(directDmlFlow))path_=directDmlFlow;
+    else if(std::filesystem::exists(dmlFlowPath))path_=dmlFlowPath;
     if (!std::filesystem::exists(path_)) return true;
     std::error_code ec;
     const auto size = std::filesystem::file_size(path_, ec);
@@ -380,7 +384,9 @@ bool PresetLibrary::save() {
     // v14 (anti-aliasing nodes, chains past 16 nodes) and v15 (beauty nodes) get their own files too.
     // v16 (three-step SR) as well.
     // v22 (「自动」倍率标记, local) gets its own file; v21 is upstream's output-controls.
-    const bool proSidecar=path_.wstring().ends_with(L".pro");
+    const bool flowSidecar=path_.wstring().ends_with(L".dml-flow");
+    const bool upgradeFlow=!flowSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 32\n");
+    const bool proSidecar=flowSidecar||path_.wstring().ends_with(L".pro");
     const bool upgradePro=!proSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 31\n");
     const bool hudSidecar=proSidecar||path_.wstring().ends_with(L".hud");
     const bool upgradeHud=!hudSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 30\n");
@@ -394,7 +400,7 @@ bool PresetLibrary::save() {
     const bool upgradeDenoise=!srControlsSidecar&&!denoiseSidecar&&data.starts_with("VEYRA_PRESET_LIBRARY 26\n");
     const bool separate=srControlsSidecar||denoiseSidecar||path_.wstring().ends_with(L".fg-options");
     const bool upgrade=!separate && data.starts_with("VEYRA_PRESET_LIBRARY 25\n");
-    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!upgradeVideoOutput&&!upgradeHud&&!upgradePro&&!path_.wstring().ends_with(L".exclusion-modes")&&
+    if(!separate&&!upgrade&&!upgradeDenoise&&!upgradeSrControls&&!upgradeHdr&&!upgradeVideoOutput&&!upgradeHud&&!upgradePro&&!upgradeFlow&&!path_.wstring().ends_with(L".exclusion-modes")&&
        !path_.wstring().ends_with(L".half-rate-variants")){
     if(data.starts_with("VEYRA_PRESET_LIBRARY 22")&&!path_.wstring().ends_with(L".auto-fg"))path_=std::filesystem::path(path_).concat(L".auto-fg");
     if(data.starts_with("VEYRA_PRESET_LIBRARY 21")&&!path_.wstring().ends_with(L".output-controls"))path_=std::filesystem::path(path_).concat(L".output-controls");
@@ -444,7 +450,8 @@ bool PresetLibrary::save() {
     } // .auto-fg / .output-controls own subsequent edits.
     }
     auto destination=path_;
-    if(upgradePro)destination+=L".pro";
+    if(upgradeFlow)destination+=L".dml-flow";
+    else if(upgradePro)destination+=L".pro";
     else if(upgradeHud)destination+=L".hud";
     else if(upgradeVideoOutput)destination+=L".video-output";
     else if(upgradeHdr)destination+=L".hdr-highlight";
@@ -1048,7 +1055,10 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
     const bool pro = std::any_of(entries_.begin(), entries_.end(), [](const auto& e) {
         return e.pro || hasNrFlickerMode(e.chain) || (e.nodeConfiguration && hasNrFlickerMode(*e.nodeConfiguration));
     });
-    const int version=std::max(minimumVersion, pro?31:hudOptions?30:extendedOptions?29:hdrProtection?28:extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
+    const bool highFlow = std::any_of(entries_.begin(), entries_.end(), [](const auto& e) {
+        return e.fgOptions && e.fgOptions->highFlowResolution != kDefaultVfgFlowResolution;
+    });
+    const int version=std::max(minimumVersion, highFlow?32:pro?31:hudOptions?30:extendedOptions?29:hdrProtection?28:extendedSr?27:denoise?26:(individualModes||originalHalfRate)?25:autoFg?22:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
     o << "VEYRA_PRESET_LIBRARY " << version << '\n' << std::quoted(utf8(defaultName_)) << ' ' << entries_.size() << '\n';
     for (const auto& e : entries_) {
         o << std::quoted(utf8(e.name)) << ' ' << std::quoted(utf8(e.note)) << ' '
@@ -1122,6 +1132,7 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
                 o << ' ' << f.motionRefine << ' ' << f.dlssPerformance << ' ' << f.autoRegulate << ' '
                   << f.directMl << ' ' << f.antiFlicker << ' ' << f.adaptive << ' ' << f.pacingRepair << ' '
                   << f.hudLock << ' ' << f.flowResolution;
+                if (version >= 32) o << ' ' << f.highFlowResolution;
             }
             o << ' ' << e.videoOutput.has_value();
             if (e.videoOutput) {
@@ -1161,7 +1172,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
     size_t count = 0;
     // v23 adds region modes and the standalone v24 adds cadence value 6.
     // v25 combines both layouts and adds RIFE as a provider.
-    const int allowedVersion=maxVersion>0?std::min(maxVersion,31):31;
+    const int allowedVersion=maxVersion>0?std::min(maxVersion,32):32;
     if (!(in >> magic >> version) || magic != "VEYRA_PRESET_LIBRARY" || version < 1 || version > allowedVersion) {
         error = L"预设库格式或版本不支持"; return false;
     }
@@ -1328,6 +1339,8 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
                 if (!(in >> f.motionRefine >> f.dlssPerformance >> f.autoRegulate >> f.directMl >>
                       f.antiFlicker >> f.adaptive >> f.pacingRepair >> f.hudLock >> f.flowResolution) ||
                     !validVfgFlowResolution(f.flowResolution)) return false;
+                if (version >= 32 && (!(in >> f.highFlowResolution) ||
+                    !validVfgHighFlowResolution(f.highFlowResolution))) return false;
                 e.fgOptions = f;
             }
             if (!(in >> present)) return false;

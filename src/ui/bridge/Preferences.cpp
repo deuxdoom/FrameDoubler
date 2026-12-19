@@ -84,6 +84,7 @@ void QmlPlayerBridge::restoreProOptions(const engine::PresetEntry& entry, const 
         prefs[QStringLiteral("vfgAutoRegulate")] = settings.vfgAutoRegulate;
         prefs[QStringLiteral("vfgDirectMl")] = settings.vfgDirectMl;
         prefs[QStringLiteral("vfgFlowResolution")] = int(settings.vfgFlowResolution);
+        prefs[QStringLiteral("vfgHighFlowResolution")] = int(settings.vfgHighFlowResolution);
         prefs[QStringLiteral("fgAntiFlicker")] = settings.fgAntiFlicker;
         prefs[QStringLiteral("fgAdaptive")] = settings.fgAdaptive;
         prefs[QStringLiteral("pacingRepair")] = settings.pacingRepair;
