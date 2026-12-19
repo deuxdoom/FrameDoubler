@@ -600,7 +600,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
                                    "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
                                    "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay", "gameSubNpcCompletion",
-                                   "gameSubEnabled", "gameSubShowPolice", "gameSubShowRadio", "gameSubShowNpc", "gameSubShowMusic",
+                                   "gameSubEnabled", "gameSubShowPolice", "gameSubPoliceCompact", "gameSubShowRadio", "gameSubShowNpc", "gameSubShowMusic",
                                    "captureSubtitles"};
     QVariant stored;
     const bool paletteChoice = key == u"palette";

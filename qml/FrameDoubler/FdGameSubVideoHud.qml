@@ -201,7 +201,8 @@ Item {
         currentTimeSec: root.currentTimeSec
         caption: root.policeInputs.length ? root.policeInputs[0] : null
         captions: root.policeInputs
-        status: root.policeEnabled ? root.policeStatus : null
+        compact: !root.showPoliceStatus
+        status: root.policeEnabled && !compact ? root.policeStatus : null
         pixelRatio: root.pixelRatio
         visible: root.policeSlotFree
         showStatus: root.policeEnabled && root.showPoliceStatus

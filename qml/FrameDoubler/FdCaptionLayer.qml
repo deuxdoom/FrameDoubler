@@ -20,6 +20,7 @@ Item {
     readonly property bool grouped: captionLayout === "center"
     property bool channelHud: gameSub && !grouped
     readonly property bool showPolice: framedoubler.preferences.gameSubShowPolice !== false
+    readonly property bool compactPolice: gameSub && framedoubler.preferences.gameSubPoliceCompact === true
     readonly property bool showRadio: framedoubler.preferences.gameSubShowRadio !== false
     readonly property bool showMusic: framedoubler.preferences.gameSubShowMusic !== false
     function channelLanguage(value) {
@@ -99,7 +100,13 @@ Item {
     readonly property var podcastLines: captionLines.filter(line => line.kind === "podcast").slice(-1)
     readonly property var dialogueLines: captionLines.filter(line => line.kind !== "radio" && line.kind !== "podcast" && line.kind !== "police").slice(-2)
     readonly property bool hasCentralSpeech: dialogueLines.length > 0 || podcastLines.length > 0 || broadcastLines.length > 0
-    readonly property var policeLines: captionLines.filter(line => line.kind === "police").slice(0, 2)
+    readonly property var policeLines: {
+        const lines = captionLines.filter(line => line.kind === "police")
+        if (!compactPolice) return lines.slice(0, 2)
+        if (lines.every(line => Number.isFinite(line.updatedAt)))
+            lines.sort((a, b) => b.updatedAt - a.updatedAt)
+        return lines.slice(0, 1)
+    }
     readonly property string songTitle: trackLabel(music.title)
     readonly property string songArtist: trackLabel(music.artist)
     readonly property int lyricSize: channelFont("music")
@@ -119,7 +126,7 @@ Item {
         return lines
     }
     readonly property var policeFacts: {
-        if (!policeLines.length) return []
+        if (compactPolice || !policeLines.length) return []
         const appearance = police.appearance || {}
         return [PoliceText.location(police.displayLocation ?? police.location),
             police.mobility ? PoliceText.mobility(police.mobility) : "",
@@ -229,7 +236,7 @@ Item {
             return
         }
         const canvas = Qt.size(Math.round(width), Math.round(height))
-        if (channelHud && (hasContent || (showPolice && police.lastReport?.confirmed))
+        if (channelHud && (hasContent || (showPolice && !compactPolice && police.lastReport?.confirmed))
                 && typeof framedoubler.renderGameSubChannelHud === "function") {
             const channels = captionLines.map(line => ({
                 visible: true, source: line.kind, audioId: line.audioId, presentationId: line.presentationId,
@@ -245,7 +252,8 @@ Item {
             })
             if (framedoubler.renderGameSubChannelHud(Qt.resolvedUrl("FdGameSubChannelHud.qml"), canvas, {
                     active: true, caption: { visible: channels.length > 0, channels: channels }, music: song,
-                    policeStatus: showPolice ? police : null, policeEnabled: showPolice,
+                    policeStatus: showPolice && !compactPolice ? police : null, policeEnabled: showPolice,
+                    policeDisplayMode: compactPolice ? 0 : 1,
                     radioEnabled: showRadio, npcEnabled: showNpc, reducedMotion: Theme.reduced, pixelRatio: 1,
                     channelZones: channelZones, protectedRegions: protectedRegions,
                     fontFamily: captionFamily, bottomSpace: bottomSpace,
@@ -303,6 +311,7 @@ Item {
     onMusicChanged: if (channelHud) invalidate()
     onPoliceChanged: if (channelHud) invalidate()
     onShowPoliceChanged: invalidate()
+    onCompactPoliceChanged: invalidate()
     onShowRadioChanged: invalidate()
     onShowNpcChanged: invalidate()
     onWidthChanged: invalidate()
@@ -375,9 +384,35 @@ Item {
         }
     }
 
+    FontMetrics {
+        id: policeMetrics
+        font.family: root.captionFamily
+        font.pixelSize: root.channelFont("police")
+        font.weight: Font.DemiBold
+        font.hintingPreference: Font.PreferNoHinting
+    }
+    Timer {
+        id: groupedPolice
+        readonly property var cue: root.compactPolice && root.grouped ? root.policeLines[0] : null
+        readonly property string prefix: cue ? "[" + root.label("police", cue.speakerRole) + "] " : ""
+        readonly property string body: cue ? root.dialogueText(cue).replace(/\s+/g, " ").trim() : ""
+        readonly property string key: JSON.stringify([cue?.presentationId, cue?.audioId, prefix, body])
+        readonly property var pages: body ? PoliceText.tickerPages(body,
+            Math.max(1, groupedPanel.width - 26 - policeMetrics.advanceWidth(prefix)), policeMetrics) : []
+        property int page: 0
+        readonly property string current: pages[Math.min(page, pages.length - 1)] || ""
+        onKeyChanged: { page = 0; if (running) restart() }
+        running: root.visible && pages.length > 1
+        repeat: true
+        interval: Math.max(2000, current.length * 200 + 800)
+        onTriggered: page = (page + 1) % pages.length
+    }
+
     function panelLine(line) {
         const speaker = line.kind === "podcast" && line.speaker ? line.speaker : label(line.kind, line.speakerRole)
-        const text = dialogueText(line)
+        const text = line.kind === "police" && compactPolice
+            ? (grouped ? groupedPolice.current : dialogueText(line).replace(/\s+/g, " ").trim())
+            : dialogueText(line)
         const entry = { text: speaker ? "[" + speaker + "] " + text : text }
         entry.pixelSize = channelFont(line.kind === "podcast" ? "radio" : line.kind)
         if (line.kind === "police" && channelHud) {

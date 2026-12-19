@@ -158,6 +158,19 @@ VGroup {
         helpTopic: "sub-police"
         channelName: "Police"
     }
+    VRow {
+        label: qsTr("경찰 무전 표시")
+        helpTopic: "sub-police"
+        hint: qsTr("간편은 상황 카드 없이 화자와 최신 무전을 한 줄로 표시합니다.")
+        VSeg {
+            objectName: "settings-gamesub-police-mode"
+            enabled: framedoubler.preferences.gameSubShowPolice !== false
+            opacity: enabled ? 1 : .65
+            options: [{ id: "detailed", label: qsTr("상세") }, { id: "compact", label: qsTr("간편") }]
+            current: framedoubler.preferences.gameSubPoliceCompact === true ? "compact" : "detailed"
+            onPicked: id => framedoubler.setPreference("gameSubPoliceCompact", id === "compact")
+        }
+    }
     ChannelSwitch {
         label: qsTr("온디맨드(팟캐스트)")
         helpTopic: "sub-radio"

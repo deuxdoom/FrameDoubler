@@ -29,6 +29,15 @@ Item {
     function sync() {
         if (!ready) return
         const incoming = active ? group.hud.visibleCaptionInputs : []
+        if (hud.compact) {
+            for (const slot of [second, third]) {
+                if (slot.shown || slot.assignedKey) slot.drop()
+            }
+            first.inputCaption = incoming[0] || null
+            first.assignedKey = hud.captionKey(first.inputCaption)
+            ordered = [first]
+            return
+        }
         const keys = incoming.map(value => group.hud.captionKey(value))
         for (const slot of slots) {
             const index = keys.indexOf(slot.assignedKey)
@@ -127,7 +136,7 @@ Item {
                 ? "<font color=\""+group.hud.cInkPrimary+"\">"+group.hud.escapeHtml(c.stableText || "")+"</font><font color=\""+group.hud.cInkProvisional+"\">"+group.hud.escapeHtml(c.provisionalText || "")+"</font>"
                 : "<font color=\""+group.hud.cInkProvisional+"\">"+group.hud.escapeHtml(text)+"</font>"
             const value = {text:text,role:role,label:label,sourceText:String(c.sourceText || ""),
-                showEnglish:(group.hud.showSourceText || c.showEnglish === true) && !!c.sourceText,
+                showEnglish:!group.hud.compact && (group.hud.showSourceText || c.showEnglish === true) && !!c.sourceText,
                 provisional:provisional,richHtml:richHtml,identity:group.hud.captionKey(c)}
             value.key = JSON.stringify([value.identity,text,role,value.sourceText,value.showEnglish,provisional])
             return value

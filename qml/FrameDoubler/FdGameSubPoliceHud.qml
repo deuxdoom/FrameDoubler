@@ -42,7 +42,8 @@ Item {
     property rect zoneRect: Qt.rect(0, 0, 0, 0)
     property real zoneOffset: 0
     property rect reportArea: zoneRect
-    readonly property bool expandReports: hasZone && (sizePreset === 2 || sizePreset === 3)
+    property bool compact: false
+    readonly property bool expandReports: !compact && hasZone && (sizePreset === 2 || sizePreset === 3)
     property int sizePreset: Sizes.defaultSize
     readonly property real sizeScale: Math.round(Sizes.preset(sizePreset).policePx) / pxCaption
     property real topInset: 0       // Optional extra inset (e.g., pinned TopDock)
@@ -276,7 +277,7 @@ Item {
     readonly property int pxCaption: 16
     readonly property int pxSource: 14
     readonly property int rowHeight: 26
-    readonly property int maxRows: 3
+    readonly property int maxRows: compact ? 1 : 3
     readonly property int rowSpacing: 3
     readonly property int reportGap: 4
     readonly property real reportHeight: expandReports ? Math.max(84, statusCard.contentHeight) : 84
@@ -331,11 +332,13 @@ Item {
         + (maxRows - 1) * rowSpacing + reportGap
     FontMetrics { id: sourceMetrics; font.family: root.englishFont; font.pixelSize: root.pxSource; font.weight: Font.Medium }
     // 줄바꿈 폭은 설정 크기로 정하고, 모든 박스가 빈 공간보다 클 때만 함께 맞춘다.
+    readonly property real zoneScale: hasZone
+        ? Math.min(sizeScale, designZone.height / (maxSpeechHeight + minimumReportHeight)) : 1
     readonly property real panelScale: expandReports
         ? Math.min(sizeScale, reportArea.height / hudScale / Math.max(1, policeStack.height))
-        : hasZone ? Math.min(sizeScale, designZone.height / (maxSpeechHeight + minimumReportHeight)) : 1
+        : zoneScale
     readonly property real availableWidth: expandReports ? reportArea.width / hudScale / sizeScale
-        : hasZone ? designZone.width / panelScale : Math.max(0, designWidth-2*hudLeftMargin)
+        : hasZone ? designZone.width / zoneScale : Math.max(0, designWidth-2*hudLeftMargin)
     readonly property real statusWidthLimit: Math.min(statusMaxWidth, availableWidth)
     readonly property real captionWidthLimit: Math.min(captionMaxWidth, availableWidth)
     readonly property real statusHeightLimit: Math.max(0, Math.min(statusMaxHeight,
@@ -792,7 +795,10 @@ Item {
     }
     onAvailableDeploymentItemsChanged: Qt.callLater(synchronizeSupport)
     onAvailableSupportItemsChanged: Qt.callLater(synchronizeSupport)
-    onShowStatusChanged: Qt.callLater(synchronizeSupport)
+    onShowStatusChanged: {
+        Qt.callLater(refreshStatusPresentation)
+        Qt.callLater(synchronizeSupport)
+    }
 
     ListModel { id: peopleModel; dynamicRoles: true }
     function personIndex(key) {
@@ -1007,7 +1013,7 @@ Item {
     // never collides with top-centered GameSub text.
     readonly property bool relocateCaptionAboveNative: !hasZone && !bottomRight && gameSubActive && gameSubPosition === "top"
     readonly property bool captionOutsideStack: relocateCaptionAboveNative
-    readonly property rect statusBounds: statusPresence.shown
+    readonly property rect statusBounds: !compact && statusPresence.shown
         ? Qt.rect(videoRect.x + (policeStack.x + (statusWrapper.x + statusCard.x) * policeStack.scale) * hudScale,
                   videoRect.y + (policeStack.y + (statusWrapper.y + statusCard.y) * policeStack.scale) * hudScale,
                   statusCard.width * hudScale * policeStack.scale, statusCard.height * hudScale * policeStack.scale)
@@ -1050,11 +1056,11 @@ Item {
                     : root.hasZone ? zoneTop : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
                 readonly property real speechHeight: !root.captionOutsideStack && captionBoxTop.shown
                     ? captionBoxTop.height + captionGap : 0
-                readonly property real captionGap: statusPresence.shown || majorPresence.shown ? root.reportGap : 0
+                readonly property real captionGap: !root.compact && (statusPresence.shown || majorPresence.shown) ? root.reportGap : 0
                 readonly property real reportRoom: root.expandReports
                     ? root.reportHeight + majorEventCard.nominalHeight + 8
                     : root.hasZone
-                    ? Math.max(0, root.designZone.height / scale - root.maxSpeechHeight) : root.statusMaxHeight
+                    ? Math.max(0, root.designZone.height / root.zoneScale - root.maxSpeechHeight) : root.statusMaxHeight
                 readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
                 scale: root.panelScale
                 transformOrigin: Item.TopLeft
@@ -1069,7 +1075,7 @@ Item {
                     x: (policeStack.width - width) * root.stackAnchor
                     y: root.bottomRight ? topCaptionHost.height+majorEventWrapper.height : 0
                     width: statusWrapper.width
-                    height: Math.min(statusSlotH.value, statusWrapper.room)
+                    height: root.compact ? 0 : Math.min(statusSlotH.value, statusWrapper.room)
                     FdGameSubPoliceParts.DampedScalar {
                         panel: root
                         id: statusSlotH
@@ -1082,6 +1088,7 @@ Item {
                 }
                 FdGameSubPoliceCard {
                     id: statusWrapper
+                    visible: !root.compact && root.statusPresence.shown
                     hud: root
                     stackItem: policeStack
                     slotItem: statusSlot
@@ -1099,7 +1106,7 @@ Item {
                     width: statusWrapper.width
                     readonly property real bannerSpace: policeStack.reportRoom - (statusPresence.shown ? statusWrapper.room : statusSlot.height)
                     readonly property bool inCard: root.hasZone && statusPresence.shown && bannerSpace < majorEventCard.nominalHeight
-                    height: !root.hasZone ? majorH.value : inCard ? 0 : Math.min(majorH.value, bannerSpace)
+                    height: root.compact ? 0 : !root.hasZone ? majorH.value : inCard ? 0 : Math.min(majorH.value, bannerSpace)
                     visible: height > 0
                     FdGameSubPoliceParts.SidePresence { panel: root; id: majorPresence; revealReady: majorH.value+0.5 >= majorEventCard.nominalHeight+8 }
                     FdGameSubPoliceParts.DampedScalar {
