@@ -147,12 +147,15 @@ void QmlPlayerBridge::beginRecording(const QString& source, std::optional<engine
     if (!error.empty()) emit warningNotice(tr("竖屏副本录制失败，主录制继续"));
     // Shown at once; the poll fills in the file and the counters.
     impl_->recordingState["active"] = true;
+    impl_->recordingState["paused"] = false;
+    impl_->recordingState["writing"] = false;
     impl_->recordingState["failed"] = false;
     emit recordingChanged();
 }
 
 bool QmlPlayerBridge::addRecordingMarker() {
     const auto live = impl_->engine.recordingSnapshot();
+    if (live.paused) return false;
     if (!live.active || live.path.empty() || live.fileSeconds <= 0) {
         emit notice(tr("录制还没有写入画面，请稍后再标记"), true);
         return false;
@@ -339,6 +342,16 @@ void QmlPlayerBridge::stopRecording(const QString& source) {
     logRecordingRequest("stop", source, binding, impl_->lastShortcutKey, "requested");
     impl_->engine.stopRecording();
     impl_->recordingState["active"] = false;
+    impl_->recordingState["paused"] = false;
+    impl_->recordingState["writing"] = false;
+    emit recordingChanged();
+}
+void QmlPlayerBridge::toggleRecordingPause() {
+    auto& state=impl_->recordingState;
+    if(!recording()||!state.value("writing").toBool())return;
+    const bool pause=!state.value("paused").toBool();
+    if(!impl_->engine.pauseRecording(pause))return;
+    state["paused"]=pause;
     emit recordingChanged();
 }
 void QmlPlayerBridge::toggleRecording(const QString& source) { if (recording()) stopRecording(source); else startRecording(source); }

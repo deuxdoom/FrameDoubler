@@ -64,6 +64,7 @@ struct RecordingSettings {
 
 struct RecordingStatus {
     bool active=false;           // recording, or waiting for the first frame
+    bool paused=false;
     bool failed=false;           // the last recording stopped on an error
     bool finishing=false;        // a file is still being finished in the background
     bool verticalCopy=false;
@@ -108,6 +109,7 @@ public:
     bool start(const RecordingSettings& settings,std::wstring& error);
     // Any thread. The file is finished in the background; a replay buffer is let go.
     void stop(const std::wstring& note={});
+    bool setPaused(bool paused,int64_t wallUs);
     // Replay recorder, any thread: writes what the buffer holds now to a new
     // file in `directory`, in the background; false with a reason when
     // nothing can be saved. status().saved counts the finished clips.

@@ -595,9 +595,10 @@ VPage {
                         id: recordDot
                         width: 9; height: 9; radius: 4.5
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.err
+                        color: framedoubler.recordingState.paused ? Theme.warn : Theme.err
                         SequentialAnimation on opacity {
-                            running: framedoubler.recording || recordControl.countdown > 0
+                            running: (framedoubler.recording && !framedoubler.recordingState.paused) || recordControl.countdown > 0
+                            onRunningChanged: if (!running) recordDot.opacity = 1
                             loops: Animation.Infinite
                             NumberAnimation { to: 0.25; duration: framedoubler.recording ? 700 : 380; easing.type: Easing.InOutQuad }
                             NumberAnimation { to: 1.0; duration: framedoubler.recording ? 700 : 380; easing.type: Easing.InOutQuad }
@@ -661,6 +662,16 @@ VPage {
                         }
                     }
                 }
+            }
+            VButton {
+                objectName: "pro-record-pause"
+                visible: framedoubler.recording
+                enabled: framedoubler.recordingState.writing === true
+                icon: true
+                iconName: framedoubler.recordingState.paused ? "play" : "pause"
+                tip: (framedoubler.recordingState.paused ? qsTr("녹화 재개") : qsTr("녹화 일시정지"))
+                     + (framedoubler.shortcuts.recordPause ? " · " + framedoubler.shortcuts.recordPause : "")
+                onClicked: framedoubler.toggleRecordingPause()
             }
             VButton {
                 id: presetBtn

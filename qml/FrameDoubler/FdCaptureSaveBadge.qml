@@ -42,16 +42,17 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 8
         Rectangle {
-            visible: badge.phase === "recording"
+            visible: badge.phase === "recording" && !badge.rec.paused
             implicitWidth: 9; implicitHeight: 9; radius: 4.5
             color: Theme.err
             SequentialAnimation on opacity {
-                running: badge.visible && badge.phase === "recording"
+                running: badge.visible && badge.phase === "recording" && !badge.rec.paused
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.35; duration: 700 }
                 NumberAnimation { to: 1; duration: 700 }
             }
         }
+        VIcon { visible: badge.phase === "recording" && badge.rec.paused; name: "pause"; size: 16; color: Theme.warn }
         VSpinner { visible: badge.phase !== "recording" }
         Text {
             objectName: "capture-save-text"

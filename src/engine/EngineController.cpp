@@ -58,6 +58,7 @@
 #include "CaptureGraphPreparation.h"
 #include "framedoubler/engine/VfgFaultRecord.h"
 #include "CaptureDriverWorker.h"
+#include "framedoubler/sink/RecordingAudioTap.h"
 #include "framedoubler/engine/EffectChain.h"
 #include "framedoubler/engine/PosterFrame.h"
 #include <avrt.h>
@@ -266,6 +267,12 @@ bool EngineController::requestRecording(const RecordingSettings& options,std::ws
         if(!verticalRecording_->start(copy,error))
             framedoubler::log::warn("live-recorder","vertical copy could not start");
     }
+    return true;
+}
+bool EngineController::pauseRecording(bool pause){
+    const auto wall=sink::recordingClockUs();
+    if(!recorder_->setPaused(pause,wall))return false;
+    verticalRecording_->setPaused(pause,wall);
     return true;
 }
 void EngineController::stopRecording(){recorder_->stop();verticalRecording_->stop();}

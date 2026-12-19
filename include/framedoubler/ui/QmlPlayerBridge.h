@@ -1374,6 +1374,7 @@ public:
     int captureClipsSaving() const;
     Q_INVOKABLE void openCaptureArtifact(const QString& path);
     Q_INVOKABLE void stopRecording(const QString& source = QString());
+    Q_INVOKABLE void toggleRecordingPause();
     Q_INVOKABLE void toggleRecording(const QString& source = QString());
     Q_INVOKABLE void chooseRecordingDirectory();
     Q_INVOKABLE void openRecordingDirectory();

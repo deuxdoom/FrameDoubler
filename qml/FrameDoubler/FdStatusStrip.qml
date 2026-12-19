@@ -125,8 +125,8 @@ Rectangle {
             readonly property bool replaySaving: framedoubler.replayState?.saving === true
             readonly property bool writing: rec.active === true && rec.writing === true && rec.finishing !== true
             visible: rec.active === true || rec.finishing === true || replaySaving
-            icon: "camera"
-            tint: Theme.err
+            icon: rec.paused ? "pause" : "camera"
+            tint: rec.paused ? Theme.warn : Theme.err
             label: rec.active === true || rec.finishing === true ? qsTr("녹화") : qsTr("리플레이")
             value: rec.finishing === true ? qsTr("마무리 중")
                  : rec.active === true ? (writing ? strip.clock(strip.recordSeconds) + (strip.remainingSeconds < 0 ? ""

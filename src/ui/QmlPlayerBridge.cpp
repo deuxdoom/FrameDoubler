@@ -842,9 +842,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             state["active"]=live.active;
             state["failed"]=live.failed;
             state["finishing"]=live.finishing;
-            state["writing"]=live.fileSeconds>0;
+            state["paused"]=live.paused;
+            state["writing"]=live.paused || live.fileSeconds>0;
             state["stoppedForDiskSpace"]=live.stoppedForDiskSpace;
-            state["remainingSeconds"]=live.active
+            state["remainingSeconds"]=live.paused
+                ?impl_->recordingState.value("remainingSeconds",-1.0).toDouble():live.active
                 ?double(timeLeft.update(live.started,live.seconds,live.usableDiskBytes,live.diskBytesPerSecond)):-1.0;
             state["path"]=QString::fromStdWString(live.path);
             state["savedPath"]=QString::fromStdWString(live.savedPath);

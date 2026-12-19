@@ -319,6 +319,15 @@ Rectangle {
                 }
             }
             DockButton {
+                objectName: "capture-dock-record-pause"
+                visible: framedoubler.recording
+                enabled: framedoubler.recordingState.writing === true
+                iconName: framedoubler.recordingState.paused ? "play" : "pause"
+                tip: (framedoubler.recordingState.paused ? qsTr("녹화 재개") : qsTr("녹화 일시정지"))
+                     + (framedoubler.shortcuts.recordPause ? " · " + framedoubler.shortcuts.recordPause : "")
+                onClicked: framedoubler.toggleRecordingPause()
+            }
+            DockButton {
                 objectName: "capture-dock-replay"
                 iconName: "clock"
                 text: dock.showActionLabels ? dock.replay.label || qsTr("리플레이 저장") : ""
@@ -329,7 +338,7 @@ Rectangle {
             DockButton {
                 objectName: "capture-dock-marker"
                 visible: dock.recording.active === true || dock.recording.finishing === true
-                enabled: dock.recording.active === true && dock.recording.writing === true
+                enabled: dock.recording.active === true && dock.recording.writing === true && !dock.recording.paused
                 iconName: "flag"
                 tip: qsTr("클립 마커 추가") + (framedoubler.shortcuts.clipMarker ? " · " + framedoubler.shortcuts.clipMarker : "")
                 onClicked: framedoubler.addRecordingMarker()

@@ -236,6 +236,16 @@ Item {
             Rectangle { implicitWidth: 1; implicitHeight: 16; color: Qt.rgba(1, 1, 1, 0.14) }
 
             VButton {
+                objectName: "fd-dock-record-pause"
+                visible: dockRoot.simpleMode && framedoubler.recording
+                enabled: framedoubler.recordingState.writing === true
+                icon: true
+                iconName: framedoubler.recordingState.paused ? "play" : "pause"
+                tip: (framedoubler.recordingState.paused ? qsTr("녹화 재개") : qsTr("녹화 일시정지"))
+                     + (framedoubler.shortcuts.recordPause ? " · " + framedoubler.shortcuts.recordPause : "")
+                onClicked: framedoubler.toggleRecordingPause()
+            }
+            VButton {
                 objectName: "fd-dock-replay"
                 visible: dockRoot.simpleMode && dockRoot.replayVisible
                 ghost: true; icon: true; iconName: "clock"

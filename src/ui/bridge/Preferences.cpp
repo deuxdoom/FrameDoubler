@@ -1100,7 +1100,7 @@ const QVariantMap& shortcutDefaults() {
     static const QVariantMap d{{"playPause", "Space"}, {"fullscreen", "F"}, {"lock", "Ctrl+L"},
                                {"hold", "V"}, {"screenshot", "F7"}, {"record", "F8"}, {"replay", "F9"}, {"fullscreenStats", "F10"}, {"latencyToggle", "F11"}, {"toggleMode", "Tab"},
                                {"presetPrev", "F1"}, {"presetNext", "F2"}, {"fgMultiplierCycle", "F3"},
-                               {"fgToggle", "F4"}, {"dedupToggle", "F5"}, {"enhanceToggle", "F6"}, {"clipMarker", QString{}},
+                               {"fgToggle", "F4"}, {"dedupToggle", "F5"}, {"enhanceToggle", "F6"}, {"clipMarker", QString{}}, {"recordPause", QString{}},
                                {"micMute", QString{}}, {"replayToggle", QString{}}};
     return d;
 }

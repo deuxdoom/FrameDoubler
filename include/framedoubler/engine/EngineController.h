@@ -258,6 +258,7 @@ public:
     // frame and is finished in the background.
     bool requestRecording(const RecordingSettings& options,std::wstring& error);
     void stopRecording();
+    bool pauseRecording(bool pause);
     RecordingStatus recordingSnapshot()const;
     // Instant replay (#103): while enabled, the last options.replaySeconds of
     // whatever is presented stay in memory, across sessions; saveReplay()

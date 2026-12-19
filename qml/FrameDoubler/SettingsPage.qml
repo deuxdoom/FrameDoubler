@@ -1443,6 +1443,7 @@ VPage {
                                 { id: "enhanceToggle", a: qsTr("NR 화질 개선 켜기 / 끄기"), note: qsTr("NR 레이어가 없으면 하나를 추가합니다") },
                                 { id: "screenshot", a: qsTr("截图") },
                                 { id: "record", a: qsTr("开始 / 停止录制") },
+                                { id: "recordPause", a: qsTr("녹화 일시정지 / 재개") },
                                 { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 播放」开启即时回放") },
                                 { id: "replayToggle", a: qsTr("즉시 리플레이 켜기 / 끄기") },
                                 { id: "clipMarker", a: qsTr("클립 마커 추가") },

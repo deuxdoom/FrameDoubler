@@ -522,7 +522,7 @@ Window {
         replayHint: framedoubler.replayState.hint || ""
         onRequestReplay: framedoubler.saveReplay("simple-dock")
         markerVisible: framedoubler.recordingState.active === true || framedoubler.recordingState.finishing === true
-        markerAvailable: framedoubler.recordingState.active === true && framedoubler.recordingState.writing === true
+        markerAvailable: framedoubler.recordingState.active === true && framedoubler.recordingState.writing === true && !framedoubler.recordingState.paused
         markerShortcut: framedoubler.shortcuts.clipMarker
         onRequestMarker: framedoubler.addRecordingMarker()
     }
@@ -913,6 +913,12 @@ Window {
     Shortcut { sequence: framedoubler.shortcuts.screenshot; autoRepeat: false; onActivated: framedoubler.takeScreenshot() }
     Shortcut { sequence: framedoubler.shortcuts.record; autoRepeat: false; onActivated: framedoubler.toggleRecording("shortcut") } // a held key must not toggle at the repeat rate
     Shortcut {
+        sequence: framedoubler.shortcuts.recordPause || ""
+        enabled: !root.rebindingShortcut && dialogs.dialog === "" && framedoubler.recording && framedoubler.recordingState.writing === true
+        autoRepeat: false
+        onActivated: framedoubler.toggleRecordingPause()
+    }
+    Shortcut {
         sequence: framedoubler.shortcuts.replayToggle || ""
         enabled: !root.rebindingShortcut && dialogs.dialog === ""
         autoRepeat: false
@@ -944,7 +950,7 @@ Window {
     }
     Shortcut {
         sequence: framedoubler.shortcuts.clipMarker
-        enabled: framedoubler.recordingState.active === true && framedoubler.recordingState.writing === true
+        enabled: framedoubler.recordingState.active === true && framedoubler.recordingState.writing === true && !framedoubler.recordingState.paused
         autoRepeat: false
         onActivated: framedoubler.addRecordingMarker()
     }
