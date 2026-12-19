@@ -47,7 +47,7 @@ Rectangle {
             color: sel.valueColor
             font.family: sel.selectedOption.family || Theme.fontUi
             font.pixelSize: Theme.fsBody
-            font.weight: Font.Medium
+            font.weight: sel.selectedOption.family ? Font.Normal : Font.Medium
             wrapMode: sel.compactLabel ? Text.NoWrap : Text.Wrap
             elide: sel.compactLabel ? Text.ElideRight : Text.ElideNone
         }

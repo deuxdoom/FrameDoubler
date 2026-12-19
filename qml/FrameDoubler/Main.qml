@@ -19,7 +19,6 @@ Window {
     minimumWidth: 960
     // Keep the cinema minimum below the aspect-fitted height to avoid shifting the window.
     minimumHeight: cinema ? 240 : 600
-    visible: true
     // The software scene graph cannot draw the Shape background. Keep the native
     // window opaque as well, including while its first frame is being produced.
     color: typeof vySoftwareUi !== "undefined" && vySoftwareUi ? (cinema ? Theme.videoBlack : Theme.bgOuter) : "transparent"
@@ -374,15 +373,6 @@ Window {
         visible: !root.fullscreen || root.page === "home" || root.page === "set" || root.quickPanelShown
         // Each page is shown while current or while sinking out; the sinking one
         // takes no input (.page.leave { pointer-events: none }).
-        Text {
-            anchors.centerIn: parent
-            visible: root.page === ""
-            text: framedoubler.appName
-            font.family: Theme.fontUi
-            font.pixelSize: 20
-            font.weight: Font.DemiBold
-            color: Theme.t3
-        }
         FdHomePage {
             id: homePage
             pageId: "home"
@@ -1430,11 +1420,10 @@ Window {
         // FrameDoubler has no node view: a node configuration saved by an older build falls back to the list chain.
         if (framedoubler.nodeMode !== 0) framedoubler.nodeMode = 0
         applyWindowSize(true)
-        if (startPage === "home" || startPage === "min") page = startPage
+        page = startPage
     }
 
     function completeStartup() {
-        if (!page) page = startPage
         // After start-up, as a click would be: the pro page has already opened on its own tab.
         if (root.test.tab !== undefined) Qt.callLater(() => root.ensurePage("pro").tab = root.test.tab)
         if (root.test.section !== undefined) root.ensurePage("set").section = root.test.section

@@ -15,6 +15,7 @@
 
 namespace framedoubler::ui {
 
+class UpdateRequest;
 class GameSubAssets final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool ready READ ready NOTIFY packagesChanged)
@@ -86,7 +87,6 @@ private:
     bool loadLocalCatalog(bool bundled);
     void saveTranslationCheck(const QByteArray& json);
     bool offerTranslations(const QByteArray& json, Catalog catalog);
-    void readCatalog();
     void finishCatalog();
     void closeCatalog();
     bool scanLocal();
@@ -112,9 +112,7 @@ private:
     bool cancelledUpdate_ = false;
     std::array<bool, 5> present_{}, installed_{};
     std::vector<ModelAsset> pendingAssets_;
-    QNetworkAccessManager network_;
-    QNetworkReply* reply_ = nullptr;
-    QByteArray response_;
+    UpdateRequest* reply_ = nullptr;
     ModelAssets installer_;
     std::unique_ptr<QThread> archiveCleanup_;
     QFileSystemWatcher watcher_;

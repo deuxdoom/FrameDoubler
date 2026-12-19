@@ -5,12 +5,8 @@
 #pragma once
 // Package updates hand off to a helper for replacement, restart, and rollback.
 #include <QByteArray>
-#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QLockFile>
-#include <QFile>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
@@ -20,6 +16,7 @@
 #include <utility>
 
 namespace framedoubler::ui {
+class UpdateRequest;
 class FdAppUpdate final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool packaged READ packaged CONSTANT)
@@ -69,10 +66,8 @@ private:
     QString workDirectory() const;
     void cleanStaleWork();
 
-    QNetworkAccessManager network_;
-    QNetworkReply* reply_ = nullptr;
-    QFile file_;
-    QCryptographicHash hash_{QCryptographicHash::Sha256};
+    UpdateRequest* download_ = nullptr;
+    QTimer progressTimer_;
     QProcess tar_;
     QTimer workRetry_;
     std::function<bool()> workPending_;

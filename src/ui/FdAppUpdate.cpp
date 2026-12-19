@@ -3,6 +3,7 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/ui/FdAppUpdate.h"
+#include "UpdateRequest.h"
 #include "framedoubler/Brand.h"
 #include "framedoubler/RuntimePaths.h"
 #include <QDateTime>
@@ -16,6 +17,7 @@
 #include <QNetworkRequest>
 #include <QSaveFile>
 #include <QTimer>
+#include <QApplicationStatic>
 #include <format>
 #include <windows.h>
 
@@ -178,7 +180,25 @@ bool packagedCopy() {
 }
 }
 
+Q_APPLICATION_STATIC(UpdateWorkers, workers)
+UpdateWorkers& updateWorkers() { return *workers; }
+
 FdAppUpdate::FdAppUpdate(QObject* parent) : QObject(parent), packaged_(packagedCopy()) {
+    updateWorkers();
+    progressTimer_.setInterval(100);
+    connect(&progressTimer_, &QTimer::timeout, this, [this] {
+        if (!download_) return;
+        const auto bytes = download_->received.load(std::memory_order_relaxed);
+        if (received_ == bytes) return;
+        received_ = bytes;
+        if (const qint64 ms = speedClock_.elapsed(); ms >= 500) {
+            const double now = double(received_ - speedMark_) * 1000.0 / double(ms);
+            speed_ = speed_ > 0 ? speed_ * 0.6 + now * 0.4 : now;
+            speedMark_ = received_;
+            speedClock_.restart();
+        }
+        emit changed();
+    });
     workRetry_.setInterval(250);
     connect(&workRetry_, &QTimer::timeout, this, [this] {
         if (workPending_ && workPending_()) return;
@@ -201,12 +221,17 @@ FdAppUpdate::FdAppUpdate(QObject* parent) : QObject(parent), packaged_(packagedC
 
 void FdAppUpdate::cleanStaleWork() {
     if (state_ != QStringLiteral("idle") && state_ != QStringLiteral("failed")) return;
-    const QDir temp(QDir::tempPath());
-    for (const auto& info : temp.entryInfoList({QStringLiteral("FrameDoubler-update-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
-        if (info.lastModified().secsTo(QDateTime::currentDateTime()) < 600) continue;
-        const bool removed = QDir(info.absoluteFilePath()).removeRecursively();
-        qInfo().noquote() << "[app-update] stale work folder" << info.fileName() << "removed=" << removed;
-    }
+    updateWorkers().app.start([] {
+        QLockFile lock(QDir(QDir::tempPath()).filePath(QStringLiteral("FrameDoubler-update.lock")));
+        lock.setStaleLockTime(0);
+        if (!lock.tryLock()) return;
+        const QDir temp(QDir::tempPath());
+        for (const auto& info : temp.entryInfoList({QStringLiteral("FrameDoubler-update-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+            if (info.lastModified().secsTo(QDateTime::currentDateTime()) < 600) continue;
+            const bool removed = QDir(info.absoluteFilePath()).removeRecursively();
+            qInfo().noquote() << "[app-update] stale work folder" << info.fileName() << "removed=" << removed;
+        }
+    });
 }
 
 void FdAppUpdate::confirmStarted() {
@@ -229,7 +254,7 @@ void FdAppUpdate::confirmStarted() {
     qInfo().noquote() << "[app-update] start confirmed to the helper ok=" << ok;
 }
 FdAppUpdate::~FdAppUpdate() {
-    if (reply_) { reply_->disconnect(this); reply_->abort(); }
+    if (download_) download_->cancel();
     if (tar_.state() != QProcess::NotRunning) tar_.kill();
 }
 
@@ -254,8 +279,8 @@ void FdAppUpdate::setState(const QString& state) {
 }
 
 void FdAppUpdate::fail(const QString& reason, const std::string& detail) {
-    if (reply_) { reply_->disconnect(this); reply_->abort(); reply_->deleteLater(); reply_ = nullptr; }
-    if (file_.isOpen()) file_.close();
+    progressTimer_.stop();
+    if (auto* job = std::exchange(download_, nullptr)) job->cancel();
     lock_.reset();
     workRetry_.stop();
     stagedPackage_.clear();
@@ -270,17 +295,7 @@ void FdAppUpdate::install() {
         || state_ == QStringLiteral("extracting") || state_ == QStringLiteral("waiting") || state_ == QStringLiteral("restarting")) return;
     received_ = 0;
     if (waitForWork()) return;
-    // One update at a time, also across two FrameDoubler windows or copies.
-    lock_ = std::make_unique<QLockFile>(QDir(QDir::tempPath()).filePath(QStringLiteral("FrameDoubler-update.lock")));
-    lock_->setStaleLockTime(0);
-    if (!lock_->tryLock(100)) { fail(tr("다른 FrameDoubler 창에서 업데이트가 진행 중입니다"), "update lock held"); return; }
-    QDir work(workDirectory());
-    work.removeRecursively();
-    if (!QDir().mkpath(work.path())) { fail(tr("업데이트를 내려받을 폴더를 만들지 못했습니다"), "temp folder"); return; }
-    file_.setFileName(work.filePath(QStringLiteral("package.zip")));
-    if (!file_.open(QIODevice::WriteOnly | QIODevice::Truncate)) { fail(tr("업데이트를 내려받을 폴더를 만들지 못했습니다"), "package file"); return; }
-    hash_.reset();
-    received_ = 0; speedMark_ = 0; speed_ = 0;
+    speedMark_ = 0; speed_ = 0;
     speedClock_.start();
     error_.clear();
     QNetworkRequest request(url_);
@@ -289,24 +304,14 @@ void FdAppUpdate::install() {
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setMaximumRedirectsAllowed(5);
     request.setTransferTimeout(30000);   // without data for 30 s
-    reply_ = network_.get(request);
-    qInfo().noquote() << "[app-update]" << QString::fromStdString(std::format("download {} -> {}", url_.toString().toStdString(), file_.fileName().toStdString()));
-    connect(reply_, &QIODevice::readyRead, this, [this] {
-        const QByteArray chunk = reply_->readAll();
-        received_ += chunk.size();
-        if (received_ > bytes_) { fail(tr("업데이트 파일을 검증하지 못했습니다"), "more bytes than the release lists"); return; }
-        hash_.addData(chunk);
-        if (file_.write(chunk) != chunk.size()) { fail(tr("업데이트 파일을 저장하지 못했습니다"), "write"); return; }
-        // Speed over the last half second or more; the popup shows it with the received size.
-        if (const qint64 ms = speedClock_.elapsed(); ms >= 500) {
-            const double now = double(received_ - speedMark_) * 1000.0 / double(ms);
-            speed_ = speed_ > 0 ? speed_ * 0.6 + now * 0.4 : now;
-            speedMark_ = received_;
-            speedClock_.restart();
-        }
-        emit changed();
+    download_ = new UpdateRequest(this, request, bytes_, workDirectory());
+    connect(download_, &UpdateRequest::finished, this, [this, job = download_] {
+        job->deleteLater();
+        if (download_ == job) finishDownload();
     });
-    connect(reply_, &QNetworkReply::finished, this, &FdAppUpdate::finishDownload);
+    qInfo().noquote() << "[app-update] download" << url_ << "->" << workDirectory();
+    download_->start(updateWorkers().app);
+    progressTimer_.start();
     setState(QStringLiteral("downloading"));
 }
 
@@ -319,30 +324,38 @@ void FdAppUpdate::cancel() {
 }
 
 void FdAppUpdate::finishDownload() {
-    if (!reply_) return;
-    auto* reply = std::exchange(reply_, nullptr);
-    reply->deleteLater();
-    const QByteArray rest = reply->readAll();
-    received_ += rest.size();
-    hash_.addData(rest);
-    file_.write(rest);
-    file_.close();
-    if (reply->error() != QNetworkReply::NoError) {
-        fail(tr("업데이트를 내려받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요"),
-             std::format("network {} {}", int(reply->error()), reply->errorString().toStdString()));
-        return;
+    progressTimer_.stop();
+    auto* job = std::exchange(download_, nullptr);
+    received_ = job->received.load(std::memory_order_relaxed);
+    lock_ = std::move(job->lock);
+    using Failure = UpdateRequest::Failure;
+    switch (job->failure) {
+    case Failure::Lock:
+        return fail(tr("다른 FrameDoubler 창에서 업데이트가 진행 중입니다"), "update lock held");
+    case Failure::Folder:
+        return fail(tr("업데이트를 내려받을 폴더를 만들지 못했습니다"), "temp folder or package file");
+    case Failure::Size:
+        return fail(tr("업데이트 파일을 검증하지 못했습니다"), "more bytes than the release lists");
+    case Failure::Write:
+        return fail(tr("업데이트 파일을 저장하지 못했습니다"), "write or flush");
+    case Failure::Network:
+    case Failure::Timeout:
+        return fail(tr("업데이트를 내려받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요"),
+                    std::format("network {} {}", int(job->error), job->message.toStdString()));
+    case Failure::None:
+        break;
     }
     setState(QStringLiteral("verifying"));
-    if (received_ != bytes_ || hash_.result() != sha_) {
+    if (received_ != bytes_ || job->digest != sha_) {
         fail(tr("업데이트 파일을 검증하지 못했습니다"),
-             std::format("bytes {}/{} sha256 {}", received_, bytes_, hash_.result().toHex().toStdString()));
+             std::format("bytes {}/{} sha256 {}", received_, bytes_, job->digest.toHex().toStdString()));
         return;
     }
     const QString stage = QDir(workDirectory()).filePath(QStringLiteral("package"));
     if (!QDir().mkpath(stage)) { fail(tr("업데이트 파일의 압축을 풀지 못했습니다"), "stage folder"); return; }
     qInfo().noquote() << "[app-update] verified; extracting";
     setState(QStringLiteral("extracting"));
-    tar_.start(systemPath(L"tar.exe"), {QStringLiteral("-xf"), file_.fileName(), QStringLiteral("-C"), stage});
+    tar_.start(systemPath(L"tar.exe"), {QStringLiteral("-xf"), QDir(workDirectory()).filePath(QStringLiteral("package.zip")), QStringLiteral("-C"), stage});
 }
 
 void FdAppUpdate::finishExtract(int code, QProcess::ExitStatus status) {

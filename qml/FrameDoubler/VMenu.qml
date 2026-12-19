@@ -333,7 +333,7 @@ Popup {
                                                    : row.modelData.gold === true ? Theme.warn : Theme.t1
                                             font.family: row.modelData.family || Theme.fontUi
                                             font.pixelSize: Theme.fsBody
-                                            font.weight: Font.Medium
+                                            font.weight: row.modelData.family ? Font.Normal : Font.Medium
                                             wrapMode: Text.Wrap
                                         }
                                         Text {

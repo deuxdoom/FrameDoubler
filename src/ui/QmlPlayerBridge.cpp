@@ -13,6 +13,7 @@
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/engine/RecordingTimeLeft.h"
 #include "framedoubler/ui/NvidiaVrrProfileController.h"
+#include <QRegularExpression>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -324,6 +325,16 @@ QString QmlPlayerBridge::formatMarkdown(const QString& markdown, const QFont& fo
         cursor.setPosition(start + length, QTextCursor::KeepAnchor);
         cursor.mergeCharFormat(uiStyle);
     }
+    // A bold emoji can trigger both a fallback scan and a second font alias scan.
+    static const QRegularExpression emoji(QStringLiteral(R"((?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\x{FE0F})[\x{FE0F}\p{Emoji_Modifier}]*)"));
+    QTextCharFormat emojiStyle;
+    emojiStyle.setFontFamilies({QStringLiteral("Segoe UI Emoji")});
+    emojiStyle.setFontWeight(QFont::Normal);
+    cursor = document.find(emoji);
+    while (!cursor.isNull()) {
+        cursor.mergeCharFormat(emojiStyle);
+        cursor = document.find(emoji, cursor.selectionEnd());
+    }
     QString html = document.toHtml();
     const auto styleEnd = html.indexOf(QStringLiteral("</style>"));
     if (styleEnd >= 0)
@@ -434,8 +445,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         connect(app, &QGuiApplication::applicationStateChanged, this, refreshSeason);
     refreshSeason();
-    QTimer::singleShot(0, this, [this] {
-        auto* assets = static_cast<GameSubAssets*>(gameSubAssets());
+    auto* assets = static_cast<GameSubAssets*>(gameSubAssets());
+    QTimer::singleShot(0, assets, [this, assets] {
         connect(assets, &GameSubAssets::translationAvailable, this, [this](const QString& version) {
             emit notice(tr("GTA 6 자막의 새 번역(%1)을 받을 수 있습니다. 설정 → 자막 강화에서 설치하세요.").arg(version), false);
         });

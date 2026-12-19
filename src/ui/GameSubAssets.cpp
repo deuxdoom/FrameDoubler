@@ -4,6 +4,7 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "GameSubAssets.h"
+#include "UpdateRequest.h"
 #include "framedoubler/Brand.h"
 #include "framedoubler/Log.h"
 
@@ -16,7 +17,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -586,37 +586,32 @@ void GameSubAssets::requestCatalog(bool translations, bool legacy) {
     request.setMaximumRedirectsAllowed(8);
     request.setTransferTimeout(20000);
     request.setRawHeader("Accept-Encoding", "identity");
-    reply_ = network_.get(request);
-    reply_->setReadBufferSize(256 * 1024);
-    connect(reply_, &QNetworkReply::readyRead, this, &GameSubAssets::readCatalog);
-    connect(reply_, &QNetworkReply::finished, this, &GameSubAssets::finishCatalog);
+    reply_ = new UpdateRequest(this, request, catalogLimit);
+    connect(reply_, &UpdateRequest::finished, this, [this, job = reply_] {
+        job->deleteLater();
+        if (reply_ == job) finishCatalog();
+    });
+    reply_->start(updateWorkers().subtitles);
     status_.clear();
     emit operationChanged();
 }
 
-void GameSubAssets::readCatalog() {
-    if (!reply_) return;
-    response_ += reply_->readAll();
-    if (response_.size() <= catalogLimit) return;
-    closeCatalog();
-    if (!std::exchange(automaticCheck_, false)) status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
-    emit operationChanged();
-}
-
 void GameSubAssets::finishCatalog() {
-    readCatalog();
-    if (!reply_) return;
-    const auto code = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const auto error = reply_->error();
-    auto json = std::exchange(response_, {});
-    closeCatalog();
+    auto* job = std::exchange(reply_, nullptr);
+    if (job->failure == UpdateRequest::Failure::Size) {
+        if (!std::exchange(automaticCheck_, false)) status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
+        emit operationChanged();
+        return;
+    }
+    const auto code = job->status;
+    auto json = std::move(job->body);
     if (code == 404 && separateCatalog_) {
         requestCatalog(true, true);
         return;
     }
     const bool automatic = std::exchange(automaticCheck_, false);
     if (code == 404) status_ = tr("아직 공개된 게임 자막 자료가 없습니다.");
-    else if (code != 200 || error != QNetworkReply::NoError) status_ = tr("게임 자막 자료 목록을 받지 못했습니다.");
+    else if (code != 200 || job->failure != UpdateRequest::Failure::None) status_ = tr("게임 자막 자료 목록을 받지 못했습니다.");
     else if (auto catalog = parseCatalog(json, catalogUrl_); catalog && completeCatalog(*catalog)) {
         if (checkingTranslations_) {
             status_ = tr("게임 자막 자료 목록을 검증하지 못했습니다.");
@@ -649,12 +644,7 @@ void GameSubAssets::finishCatalog() {
 }
 
 void GameSubAssets::closeCatalog() {
-    if (auto* reply = std::exchange(reply_, nullptr)) {
-        reply->disconnect(this);
-        reply->abort();
-        reply->deleteLater();
-    }
-    response_.clear();
+    if (auto* job = std::exchange(reply_, nullptr)) job->cancel();
 }
 
 bool GameSubAssets::startInstall(bool localOnly) {

@@ -8,8 +8,6 @@
 #include <QByteArray>
 #include <QUrl>
 #include <QTimer>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include "framedoubler/ui/FdAppUpdate.h"
 
 namespace framedoubler::ui {
@@ -51,10 +49,8 @@ private:
     void request(const QUrl& url);
     void finish();
     void clearRateLimit();
-    QNetworkAccessManager network_;
-    QTimer deadline_;
     QTimer rateLimitRetry_;
-    QNetworkReply* reply_ = nullptr;
+    UpdateRequest* reply_ = nullptr;
     QString currentVersion_, latestVersion_;
     QUrl endpoint_, releaseUrl_;
     QByteArray body_;

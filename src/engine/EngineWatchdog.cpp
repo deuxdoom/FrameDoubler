@@ -54,9 +54,17 @@ bool sameStack(const StackSample& a, const StackSample& b) {
 }
 
 // The owner is suspended while this runs: no allocation, no locks, no logging.
-__declspec(noinline) void unwindSuspended(CONTEXT* context, StackSample* out) {
+__declspec(noinline) void unwindStack(CONTEXT* context, StackSample* out,
+                                      uintptr_t copy = 0, uintptr_t original = 0, size_t length = 0) {
     __try {
         while (out->count < kMaxFrames && context->Rip) {
+            if (copy) {
+                if (context->Rsp < copy || context->Rsp + sizeof(DWORD64) > copy + length) break;
+                if (context->Rbp >= original && context->Rbp < original + length)
+                    context->Rbp = copy + (context->Rbp - original);
+                MEMORY_BASIC_INFORMATION region{};
+                if (!VirtualQuery(reinterpret_cast<void*>(context->Rip), &region, sizeof region) || region.Type != MEM_IMAGE) break;
+            }
             out->pc[out->count++] = context->Rip;
             DWORD64 imageBase = 0;
             const PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context->Rip, &imageBase, nullptr);
@@ -77,9 +85,36 @@ bool sampleThread(HANDLE thread, StackSample& out) {
     CONTEXT context{};
     context.ContextFlags = CONTEXT_FULL;
     const bool ok = GetThreadContext(thread, &context) != FALSE;
-    if (ok) unwindSuspended(&context, &out);
+    if (ok) unwindStack(&context, &out);
     ResumeThread(thread);
     return ok;
+}
+
+// QML can hold the JIT function-table lock. Unwind only after resuming the UI.
+StackSample sampleUi(HANDLE thread, uintptr_t stackTop) {
+    alignas(16) unsigned char copy[32768]{};
+    StackSample sample{};
+    CONTEXT context{};
+    context.ContextFlags = CONTEXT_FULL;
+    SIZE_T copied = 0;
+    if (SuspendThread(thread) == DWORD(-1)) return sample;
+    if (GetThreadContext(thread, &context) && context.Rsp < stackTop) {
+        const auto size = std::min<size_t>(stackTop - context.Rsp, sizeof copy);
+        ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(context.Rsp), copy, size, &copied);
+    }
+    ResumeThread(thread);
+    if (copied) {
+        const auto original = context.Rsp;
+        context.Rsp = reinterpret_cast<uintptr_t>(copy);
+        unwindStack(&context, &sample, context.Rsp, original, copied);
+    }
+    return sample;
+}
+
+uint64_t awakeMs() {
+    ULONGLONG ticks = 0;
+    QueryUnbiasedInterruptTime(&ticks);
+    return ticks / 10000;
 }
 
 uint64_t threadCpuMs(HANDLE thread) {
@@ -169,6 +204,44 @@ bool writeDump(const char* category, bool captureDriver) {
     return ok != FALSE;
 }
 } // namespace
+
+void UiWatchdog::beat() {
+    const auto now = awakeMs();
+    const auto previous = lastBeat_.exchange(now, std::memory_order_relaxed);
+    if (previous && now - previous >= 1000)
+        log::warn("ui-stall", std::format("resumed gapMs={}", now - previous));
+}
+
+UiWatchdog::UiWatchdog() {
+    ULONG_PTR bottom = 0, top = 0;
+    GetCurrentThreadStackLimits(&bottom, &top);
+    monitor_ = std::jthread([this, top, id = GetCurrentThreadId()](std::stop_token stop) {
+        const auto thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (!thread) return;
+        std::condition_variable_any wake;
+        std::mutex mutex;
+        std::unique_lock lock(mutex);
+        uint64_t reported = 0, cpu = threadCpuMs(thread);
+        for (int reports = 0; reports < 4;) {
+            wake.wait_for(lock, stop, std::chrono::milliseconds(200), [] { return false; });
+            if (stop.stop_requested()) break;
+            const auto beat = lastBeat_.load(std::memory_order_relaxed);
+            if (!beat) continue;
+            const auto stalled = awakeMs() - beat;
+            if (stalled < 300) cpu = threadCpuMs(thread);
+            if (stalled < 1000 || beat == reported) continue;
+            const auto sample = sampleUi(thread, top);
+            if (lastBeat_.load(std::memory_order_relaxed) != beat) continue;
+            reported = beat;
+            ++reports;
+            log::warn("ui-stall", std::format("owner={} stalledMs={} cpuMs={} frames={}",
+                      id, stalled, threadCpuMs(thread) - cpu, sample.count));
+            for (unsigned i = 0; i < sample.count; ++i)
+                log::warn("ui-stall", std::format("frame={} {}", i, describe(sample.pc[i])));
+        }
+        CloseHandle(thread);
+    });
+}
 
 struct EngineWatchdog::State {
     Notify notify;

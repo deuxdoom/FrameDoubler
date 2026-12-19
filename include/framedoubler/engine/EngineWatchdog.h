@@ -8,10 +8,20 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "framedoubler/source/CaptureDriverStage.h"
 
 namespace framedoubler::engine {
+class UiWatchdog {
+public:
+    UiWatchdog();
+    void beat();
+private:
+    std::atomic<uint64_t> lastBeat_{0};
+    std::jthread monitor_;
+};
+
 // Engine status while a stall is being reported (the bridge raises it once).
 inline constexpr wchar_t kEngineHangStatus[] = L"画面引擎无响应，已记录诊断信息；如画面未恢复，请关闭软件后重新打开";
 // Field logs(15), 2026-10-10: the engine owner thread stopped without a single

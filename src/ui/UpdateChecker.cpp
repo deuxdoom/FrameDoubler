@@ -4,6 +4,7 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/Brand.h"
 #include "framedoubler/ui/UpdateChecker.h"
+#include "UpdateRequest.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -23,15 +24,15 @@ namespace framedoubler::ui {
 namespace {
 constexpr qsizetype maxBody = 128 * 1024;
 
-qint64 rateLimitDelay(const QNetworkReply& reply, int status, const QByteArray& body, qint64 nowMs) {
+qint64 rateLimitDelay(const UpdateRequest& reply, int status, const QByteArray& body, qint64 nowMs) {
     if (status != 403 && status != 429) return 0;
-    const bool primary = reply.rawHeader("X-RateLimit-Remaining").trimmed() == "0";
-    const auto retryHeader = reply.rawHeader("Retry-After");
+    const bool primary = reply.remaining.trimmed() == "0";
+    const auto retryHeader = reply.retryAfter;
     if (status == 403 && !primary && retryHeader.isEmpty() &&
         !body.toLower().contains("secondary rate limit")) return 0;
     qint64 seconds = retryHeader.toLongLong();
     if (primary) {
-        const auto reset = reply.rawHeader("X-RateLimit-Reset").toLongLong();
+        const auto reset = reply.reset.toLongLong();
         if (reset > nowMs / 1000)
             seconds = std::max(seconds, reset - nowMs / 1000 + 1);
     }
@@ -48,10 +49,6 @@ QVersionNumber versionNumber(const QString& text, bool local) {
 }
 UpdateChecker::UpdateChecker(QString currentVersion, QObject* parent, QUrl endpoint, int timeoutMs)
     : QObject(parent), currentVersion_(std::move(currentVersion)), endpoint_(std::move(endpoint)), timeoutMs_(timeoutMs) {
-    deadline_.setSingleShot(true);
-    connect(&deadline_, &QTimer::timeout, this, [this] {
-        if (reply_) { failure_ = QStringLiteral("timeout"); reply_->abort(); }
-    });
     rateLimitRetry_.setSingleShot(true);
     rateLimitRetry_.setTimerType(Qt::PreciseTimer);
     connect(&rateLimitRetry_, &QTimer::timeout, this, [this] {
@@ -79,11 +76,7 @@ void UpdateChecker::clearRateLimit() {
     emit rateLimitChanged();
 }
 UpdateChecker::~UpdateChecker() {
-    deadline_.stop();
-    if (reply_) {
-        reply_->disconnect(this);
-        reply_->abort();
-    }
+    if (reply_) reply_->cancel();
 }
 void UpdateChecker::startAutomaticCheck() {
     if (automaticScheduled_) return;
@@ -129,24 +122,21 @@ void UpdateChecker::request(const QUrl& url) {
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setMaximumRedirectsAllowed(3);
     request.setTransferTimeout(timeoutMs_);
-    reply_ = network_.get(request);
+    reply_ = new UpdateRequest(this, request, maxBody);
+    reply_->deadlineMs = timeoutMs_;
+    connect(reply_, &UpdateRequest::finished, this, &UpdateChecker::finish);
+    reply_->start(updateWorkers().app);
     qInfo().noquote() << "[update-check-start]" << (manual_ ? "manual" : "automatic") << url.host();
-    reply_->setReadBufferSize(maxBody + 1);
-    connect(reply_, &QIODevice::readyRead, this, [this] {
-        body_ += reply_->read(maxBody + 1 - body_.size());
-        if (body_.size() > maxBody) { failure_ = QStringLiteral("response-too-large"); reply_->abort(); }
-    });
-    connect(reply_, &QNetworkReply::finished, this, &UpdateChecker::finish);
-    deadline_.start(timeoutMs_);
 }
+
 void UpdateChecker::finish() {
-    deadline_.stop();
     auto* reply = reply_;
-    if (reply->isOpen()) body_ += reply->read(maxBody + 1 - body_.size());
-    if (body_.size() > maxBody) failure_ = QStringLiteral("response-too-large");
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (failure_.isEmpty() && (reply->error() != QNetworkReply::NoError || status != 200))
-        failure_ = QStringLiteral("http-%1-network-%2").arg(status).arg(int(reply->error()));
+    body_ = std::move(reply->body);
+    const int status = reply->status;
+    if (reply->failure == UpdateRequest::Failure::Timeout) failure_ = QStringLiteral("timeout");
+    else if (reply->failure == UpdateRequest::Failure::Size) failure_ = QStringLiteral("response-too-large");
+    else if (reply->failure != UpdateRequest::Failure::None || status != 200)
+        failure_ = QStringLiteral("http-%1-network-%2").arg(status).arg(int(reply->error));
     const auto now = QDateTime::currentMSecsSinceEpoch();
     if (const auto delay = rateLimitDelay(*reply, status, body_, now); delay > 0) {
         retryAtMs_ = now + delay;

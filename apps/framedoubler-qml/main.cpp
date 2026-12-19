@@ -963,7 +963,8 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
 
     const auto testCache = qEnvironmentVariable("FRAMEDOUBLER_TEST_QML_CACHE_ROOT");
     const auto cacheRoot = testCache.isEmpty() ? QString::fromStdWString((dataDirectory / L"cache").wstring()) : testCache;
-    const bool managedCache = ui::configureQmlDiskCache(cacheRoot);
+    if (ui::configureQmlDiskCache(cacheRoot)) ui::cleanLegacyQmlCache(cacheRoot);
+    bridge.startGpuSampler();
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("vySoftwareUi"), softwareUi);
@@ -1165,21 +1166,22 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     framedoubler::log::info("qml-window", std::format("probe mode={}", videoProbeName()));
     engine.rootContext()->setContextProperty(QStringLiteral("vyTest"), testOptions);
     if (testOptions.isEmpty()) bridge.createDesktopShortcutOnFirstRun();
+    auto watchdog = std::make_unique<framedoubler::engine::UiWatchdog>();
     engine.loadFromModule(qmlModuleName(), "Main");
     const auto loadedMs = elapsed();
-    windowReady.set_value();
-
-    if (engine.rootObjects().isEmpty()) {
-        framedoubler::log::error("qml", "no root object: the QML module failed to load");
-        return 1;
-    }
-
-    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    const auto roots = engine.rootObjects();
+    auto* window = roots.isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(roots.first());
     if (!window) {
-        framedoubler::log::error("qml", "root object is not a window");
+        windowReady.set_value();
+        framedoubler::log::error("qml", roots.isEmpty() ? "no root object: the QML module failed to load" : "root object is not a window");
         return 1;
     }
     if (testSize.isValid()) window->resize(testSize);
+    // Starting a thread can itself block on Windows. Finish startup dispatch before showing the window.
+    ui::playStartupSound(bridge);
+    window->show();
+    windowReady.set_value();
+    watchdog->beat();
     // Fullscreen must own the whole monitor. Without telling the shell, the taskbar
     // stayed above the fullscreen picture on some systems (field report with the
     // control pill showing behind it): the shell decides "fullscreen application"
@@ -1449,12 +1451,9 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
     bool startupCancelled = false;
     QObject::connect(window, &QQuickWindow::frameSwapped, &startupOpen, [&] {
         const auto firstFrameMs = elapsed();
-        bridge.startGpuSampler();
         QMetaObject::invokeMethod(window, "completeStartup", Qt::DirectConnection);
         framedoubler::log::info("startup", std::format("applicationMs={} bridgeMs={} qmlMs={} windowMs={} firstFrameMs={} pageReadyMs={}",
             applicationMs, bridgeMs, loadedMs, shownMs, firstFrameMs, elapsed()));
-        if (managedCache) ui::cleanLegacyQmlCache(cacheRoot);
-        ui::playStartupSound(bridge);
         if (!startupCancelled) startupOpen.start(0);
     }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
     app.setQuitOnLastWindowClosed(false);
@@ -1474,7 +1473,12 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
             }
         });
     });
+    QTimer heartbeat;
+    QObject::connect(&heartbeat, &QTimer::timeout, &heartbeat, [&] { watchdog->beat(); });
+    heartbeat.start(100);
     const int rc = app.exec();
+    heartbeat.stop();
+    watchdog.reset();
     // End output before tearing down its native window and QML controls.
     controller.virtualCamera().stop();
     controller.stop();
