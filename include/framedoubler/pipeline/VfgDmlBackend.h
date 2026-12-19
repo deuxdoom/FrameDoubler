@@ -82,6 +82,7 @@ public:
     void shutdown();
 
 private:
+    bool initializeResources(gfx::D3D12DeviceContext&, const std::filesystem::path& modelPath);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

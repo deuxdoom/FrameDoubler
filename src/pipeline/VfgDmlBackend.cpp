@@ -279,6 +279,8 @@ struct VfgDmlBackend::Impl {
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     vfg_dml_detail::FgxFlowGeometry geo{};
     bool profileMedium = false;
+    bool graphReplay = false;
+    bool replayRejected = false;
 
     ComPtr<IDMLDevice> dmlDevice;
     OrtMemoryInfo* dmlMemInfo = nullptr;
@@ -605,7 +607,7 @@ struct VfgDmlBackend::Impl {
             ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16, &out.val), "CreateTensorWithDataAsOrtValue");
     }
 
-    bool createSessionFromBytes(const char* tag, const std::vector<uint8_t>& bytes, OrtSession*& outSession, bool enableGraphCapture = false) {
+    bool createSessionFromBytes(const char* tag, const std::vector<uint8_t>& bytes, OrtSession*& outSession) {
         auto tryCreate = [&](bool noFusion) -> bool {
             OrtSessionOptions* opts = nullptr;
             if (!checkOrt(rt.ort->CreateSessionOptions(&opts), "CreateSessionOptions")) return false;
@@ -620,9 +622,10 @@ struct VfgDmlBackend::Impl {
             }
             if (OrtStatus* st = rt.ort->AddSessionConfigEntry(opts, "session.intra_op.allow_spinning", "0"))
                 rt.ort->ReleaseStatus(st);
-            if (enableGraphCapture) {
-                if (OrtStatus* st = rt.ort->AddSessionConfigEntry(opts, "ep.dml.enable_graph_capture", "1"))
-                    rt.ort->ReleaseStatus(st);
+            if (graphReplay && !checkOrt(rt.ort->AddSessionConfigEntry(opts, "ep.dml.enable_graph_capture", "1"),
+                                         "Enable DirectML graph capture")) {
+                cleanup();
+                return false;
             }
             if (noFusion) {
                 if (OrtStatus* st = rt.ort->AddSessionConfigEntry(opts, "ep.dml.disable_graph_fusion", "1"))
@@ -638,8 +641,29 @@ struct VfgDmlBackend::Impl {
             return ok;
         };
         if (tryCreate(false)) return true;
+        if (graphReplay) {
+            replayRejected = true;
+            return false;
+        }
+        if (FAILED(device->GetDeviceRemovedReason())) return false;
         log::warn("vfg-dml", std::format("retrying session {} without DML graph fusion", tag));
         return tryCreate(true);
+    }
+
+    bool primeGraphs() {
+        // All tensors are fixed, zero-initialized buffers on the preprocessing queue.
+        hasGpuWork = true;
+        const auto run = [&](OrtSession* session, OrtIoBinding* binding) {
+            return checkOrt(rt.ort->RunWithBinding(session, runOpts, binding), "Capture DirectML graph");
+        };
+        const auto segments = [&](const auto& sessions, const auto& bindings) {
+            for (size_t i = 0; i < sessions.size(); ++i)
+                if (!run(sessions[i], bindings[i])) return false;
+            return true;
+        };
+        if (quality == 1u)
+            return segments(medSegSess, medSegBind) && run(medS1Session, medS1Binding) && run(medS2Session, medS2Binding);
+        return segments(bbSegSess, bbSegBind) && run(fb0Session, fb0Binding) && run(fb1Session, fb1Binding);
     }
 
     bool createPipelineFromDxil(const char* dxilName, uint32_t numConsts, uint32_t numSrvs, uint32_t numUavs,
@@ -1103,27 +1127,43 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
         return false;
     }
 
-    impl_ = std::make_unique<Impl>();
-    auto& p = *impl_;
-    const auto fail = [this]() {
-        shutdown();
-        return false;
+    const auto attempt = [&](bool replay) {
+        impl_ = std::make_unique<Impl>();
+        auto& p = *impl_;
+        p.graphReplay = replay;
+        p.device = context.device();
+        p.queue = queue;
+        p.width = width;
+        p.height = height;
+        p.format = format;
+        p.maxMultiplier = multiplier;
+        p.flowResolution = targetFlowRes;
+        p.quality = quality;
+        return initializeResources(context, modelPath);
     };
+    if (attempt(true)) return true;
+    const bool retry = impl_->replayRejected;
+    shutdown();
+    if (!retry || !context.device() || FAILED(context.device()->GetDeviceRemovedReason()) || !Impl::reapDeferred())
+        return false;
+    log::warn("vfg-dml", "Graph capture unavailable, retrying with standard DirectML sessions");
+    if (attempt(false)) return true;
+    shutdown();
+    return false;
+}
+
+bool VfgDmlBackend::initializeResources(gfx::D3D12DeviceContext& context, const fs::path& modelPath) {
+    auto& p = *impl_;
+    const auto width = p.width, height = p.height, multiplier = p.maxMultiplier;
+    const auto targetFlowRes = p.flowResolution, quality = p.quality;
+    const auto format = p.format;
     p.rt = acquireSharedRuntime();
     if (!p.rt.ort) {
         log::error("vfg-dml", std::format("DirectML/ORT runtime unavailable: {}", p.rt.error));
-        return fail();
+        return false;
     }
 
     const auto startTime = std::chrono::steady_clock::now();
-    p.device = context.device();
-    p.queue = queue;
-    p.width = width;
-    p.height = height;
-    p.format = format;
-    p.maxMultiplier = multiplier;
-    p.flowResolution = targetFlowRes;
-    p.quality = quality;
     p.geo = (quality == 1u)
         ? vfg_dml_detail::computeFgxMediumGeometry(width, height, targetFlowRes)
         : vfg_dml_detail::computeFgxFlowGeometry(width, height, targetFlowRes);
@@ -1133,24 +1173,20 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
     }
 
     if (!checkHr(p.rt.createDevice(p.device.Get(), DML_CREATE_DEVICE_FLAG_NONE, IID_PPV_ARGS(&p.dmlDevice)), "DMLCreateDevice")) {
-        return fail();
+        return false;
     }
     if (!p.checkOrt(p.rt.ort->CreateMemoryInfo("DML", OrtDeviceAllocator, 0, OrtMemTypeDefault, &p.dmlMemInfo), "CreateMemoryInfo(DML)") ||
         !p.checkOrt(p.rt.ort->CreateRunOptions(&p.runOpts), "CreateRunOptions")) {
-        return fail();
+        return false;
     }
 
     std::string builderErr;
     vfg_dml_detail::FgxHybridBackbonePlan hybridPlan;
     vfg_dml_detail::FgxMediumHybridBackbonePlan medHybridPlan;
     if (quality == 1u) {
-        bool medGraphCapture = false;
         bool medHlslGelu = true; // Default: in-place HLSL ExactGelu (testable with FRAMEDOUBLER_TEST_MED_HLSL_GELU=0)
         {
             wchar_t envBuf[16]{};
-            if (GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_MED_GRAPH_CAPTURE", envBuf, 16) > 0 && envBuf[0] == L'1') {
-                medGraphCapture = true;
-            }
             if (GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_MED_HLSL_GELU", envBuf, 16) > 0 && envBuf[0] == L'0') {
                 medHlslGelu = false;
             }
@@ -1164,27 +1200,27 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
                 !vfg_dml_detail::buildFgxMediumStage1Onnx(weights, p.geo.padH, p.geo.padW, s1Bytes, builderErr) ||
                 !vfg_dml_detail::buildFgxMediumStage2Onnx(weights, p.geo.padH, p.geo.padW, s2Bytes, builderErr)) {
                 log::error("vfg-dml", std::format("FGX_Medium model setup failed: {}", builderErr));
-                return fail();
+                return false;
             }
         } catch (const std::bad_alloc&) {
             log::error("vfg-dml", "Insufficient memory for FGX_Medium model setup");
-            return fail();
+            return false;
         }
         log::info("vfg-dml", std::format("loaded FGX_Medium weights & built {} hybrid ONNX graphs for {}x{} flow={}p (pad={}x{}, hlslGelu={}, graphCapture={})",
             medHybridPlan.segOnnx.size() + 2u, width, height, targetFlowRes, p.geo.padW, p.geo.padH,
-            medHlslGelu ? 1 : 0, medGraphCapture ? 1 : 0));
+            medHlslGelu ? 1 : 0, p.graphReplay ? 1 : 0));
         p.medSegSess.assign(medHybridPlan.segOnnx.size(), nullptr);
         for (size_t i = 0; i < medHybridPlan.segOnnx.size(); ++i) {
             const std::string tag = std::format("med_seg{}", i);
-            if (!p.createSessionFromBytes(tag.c_str(), medHybridPlan.segOnnx[i], p.medSegSess[i], medGraphCapture)) {
-                return fail();
+            if (!p.createSessionFromBytes(tag.c_str(), medHybridPlan.segOnnx[i], p.medSegSess[i])) {
+                return false;
             }
             medHybridPlan.segOnnx[i].clear();
             medHybridPlan.segOnnx[i].shrink_to_fit();
         }
-        if (!p.createSessionFromBytes("med_s1", s1Bytes, p.medS1Session, medGraphCapture) ||
-            !p.createSessionFromBytes("med_s2", s2Bytes, p.medS2Session, medGraphCapture)) {
-            return fail();
+        if (!p.createSessionFromBytes("med_s1", s1Bytes, p.medS1Session) ||
+            !p.createSessionFromBytes("med_s2", s2Bytes, p.medS2Session)) {
+            return false;
         }
         s1Bytes.clear(); s1Bytes.shrink_to_fit();
         s2Bytes.clear(); s2Bytes.shrink_to_fit();
@@ -1194,7 +1230,7 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.createPipelineFromDxil("VfgDmlMedMidWarp.dxil", 2u, 2u, 1u, false, p.midWarpRootSig, p.midWarpPso) ||
             !p.createPipelineFromDxil("VfgDmlMedFinalWarp.dxil", 10u, 5u, 1u, true, p.mergeRootSig, p.mergePso) ||
             !p.createPipelineFromDxil("VfgDmlShotChange.dxil", kShotChangeConstants, 2u, 1u, false, p.cutRootSig, p.cutPso)) {
-            return fail();
+            return false;
         }
     } else {
         // Read FGXEMA32 FP16 weights in read-only mode directly from untouched DLL and build static FP16 ONNX models in RAM.
@@ -1206,11 +1242,11 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
                 !vfg_dml_detail::buildFgxEma32FlowB0Onnx(weights, p.geo.padH, p.geo.padW, fb0Bytes, builderErr) ||
                 !vfg_dml_detail::buildFgxEma32FlowB1Onnx(weights, p.geo.padH, p.geo.padW, fb1Bytes, builderErr)) {
                 log::error("vfg-dml", std::format("FGXEMA32 model setup failed: {}", builderErr));
-                return fail();
+                return false;
             }
         } catch (const std::bad_alloc&) {
             log::error("vfg-dml", "Insufficient memory for FGXEMA32 model setup");
-            return fail();
+            return false;
         }
 
         log::info("vfg-dml", std::format("loaded weights & built 11 ONNX graphs for {}x{} flow={}p (pad={}x{})",
@@ -1218,14 +1254,14 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
         for (int i = 0; i < 9; ++i) {
             const std::string tag = std::format("bb_s{}", i);
             if (!p.createSessionFromBytes(tag.c_str(), hybridPlan.segOnnx[i], p.bbSegSess[i])) {
-                return fail();
+                return false;
             }
             hybridPlan.segOnnx[i].clear();
             hybridPlan.segOnnx[i].shrink_to_fit();
         }
         if (!p.createSessionFromBytes("flow_b0", fb0Bytes, p.fb0Session) ||
             !p.createSessionFromBytes("flow_b1", fb1Bytes, p.fb1Session)) {
-            return fail();
+            return false;
         }
         fb0Bytes.clear(); fb0Bytes.shrink_to_fit();
         fb1Bytes.clear(); fb1Bytes.shrink_to_fit();
@@ -1237,7 +1273,7 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.createPipelineFromDxil("VfgDmlFlowMidWarp.dxil", 2u, 2u, 1u, false, p.midWarpRootSig, p.midWarpPso) ||
             !p.createPipelineFromDxil("VfgDmlFinalMerge.dxil", 10u, 5u, 1u, true, p.mergeRootSig, p.mergePso) ||
             !p.createPipelineFromDxil("VfgDmlShotChange.dxil", kShotChangeConstants, 2u, 1u, false, p.cutRootSig, p.cutPso)) {
-            return fail();
+            return false;
         }
     }
 
@@ -1248,47 +1284,47 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
         hd.NumDescriptors = Impl::kTotalDescSlots * Impl::kDescsPerSlot;
         hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         if (!checkHr(p.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&p.descHeap)), "CreateDescriptorHeap")) {
-            return fail();
+            return false;
         }
         p.descStride = p.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         if (!p.stager.initialize(p.device.Get(), 32u)) {
             log::error("vfg-dml", "DescriptorStager init failed");
-            return fail();
+            return false;
         }
     }
 
     // Create mini command allocator ring & timestep upload ring
     for (uint32_t i = 0; i < Impl::kCmdRingSlots; ++i) {
         if (!checkHr(p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&p.miniAllocs[i])), "CreateCommandAllocator")) {
-            return fail();
+            return false;
         }
         p.miniFences[i] = 0;
     }
     if (!checkHr(p.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, p.miniAllocs[0].Get(), nullptr, IID_PPV_ARGS(&p.miniList)), "CreateCommandList")) {
-        return fail();
+        return false;
     }
-    if (!checkHr(p.miniList->Close(), "Close initial DirectML VFG command list")) return fail();
+    if (!checkHr(p.miniList->Close(), "Close initial DirectML VFG command list")) return false;
 
     p.tUploadBuf = makeUploadBuffer(p.device.Get(), uint64_t(Impl::kCmdRingSlots) * 256u);
     if (!p.tUploadBuf || !checkHr(p.tUploadBuf->Map(0, nullptr, reinterpret_cast<void**>(&p.tUploadMapped)), "Map(tUploadBuf)")) {
-        return fail();
+        return false;
     }
     std::memset(p.tUploadMapped, 0, size_t(Impl::kCmdRingSlots) * 256u);
 
     if (!checkHr(p.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&p.fence)), "CreateFence")) {
-        return fail();
+        return false;
     }
     p.fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!p.fenceEvent) {
         log::error("vfg-dml", "CreateEventW failed");
-        return fail();
+        return false;
     }
 
     // Input pair textures & shot-change buffer
     for (unsigned i = 0; i < 2; ++i) {
         p.inputs[i] = makeTexture(p.device.Get(), width, height, format, false);
         p.inputStates[i] = D3D12_RESOURCE_STATE_COMMON;
-        if (!p.inputs[i]) { return fail(); }
+        if (!p.inputs[i]) { return false; }
     }
     {
         D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
@@ -1299,7 +1335,7 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
         rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         if (!checkHr(p.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
                 D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&p.cutResults)), "Create shot-change buffer")) {
-            return fail();
+            return false;
         }
         p.cutState = D3D12_RESOURCE_STATE_COMMON;
     }
@@ -1331,18 +1367,18 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.allocFp16Tensor(p.tMedA2Attn,  {n2, 256}) ||
             (p.medHlslGelu && (!p.allocFp16Tensor(p.tMedA1Mlp, {n1, 512}) ||
                                !p.allocFp16Tensor(p.tMedA2Mlp, {n2, 1024})))) {
-            return fail();
+            return false;
         }
         for (int bi = 0; bi < 4; ++bi) {
             if (!p.uploadStaticBuffer(medHybridPlan.a1RpbScaled[bi].data(), medHybridPlan.a1RpbScaled[bi].size() * 2u, p.medA1Rpb[bi]) ||
                 !p.uploadStaticBuffer(medHybridPlan.a2RpbScaled[bi].data(), medHybridPlan.a2RpbScaled[bi].size() * 2u, p.medA2Rpb[bi])) {
-                return fail();
+                return false;
             }
         }
         p.medSegBind.assign(p.medSegSess.size(), nullptr);
         for (size_t i = 0; i < p.medSegSess.size(); ++i) {
             if (!p.checkOrt(p.rt.ort->CreateIoBinding(p.medSegSess[i], &p.medSegBind[i]), "CreateIoBinding(med_seg)")) {
-                return fail();
+                return false;
             }
         }
         auto bindIn = [&](size_t seg, const char* nm, const DmlTensorBuf& b) {
@@ -1352,31 +1388,31 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             return p.checkOrt(p.rt.ort->BindOutput(p.medSegBind[seg], nm, b.val), nm);
         };
         if (!bindIn(0, "img_1x", p.tMedImg1x) || !bindOut(0, "x_out", p.tMedA1X[0]) || !bindOut(0, "qkv_out", p.tMedA1Qkv)) {
-            return fail();
+            return false;
         }
         if (!p.medHlslGelu) {
             for (int k = 1; k <= 3; ++k) {
                 const int inSlot = (k - 1) & 1, outSlot = k & 1;
                 if (!bindIn(size_t(k), "x_in", p.tMedA1X[inSlot]) || !bindIn(size_t(k), "attn_in", p.tMedA1Attn) ||
                     !bindOut(size_t(k), "x_out", p.tMedA1X[outSlot]) || !bindOut(size_t(k), "qkv_out", p.tMedA1Qkv)) {
-                    return fail();
+                    return false;
                 }
             }
             if (!bindIn(4, "x_in", p.tMedA1X[1]) || !bindIn(4, "attn_in", p.tMedA1Attn) ||
                 !bindOut(4, "attn1_ps", p.tMedAttn1Ps) || !bindOut(4, "x_out", p.tMedA2X[0]) || !bindOut(4, "qkv_out", p.tMedA2Qkv)) {
-                return fail();
+                return false;
             }
             for (int k = 1; k <= 3; ++k) {
                 const size_t seg = size_t(4 + k);
                 const int inSlot = (k - 1) & 1, outSlot = k & 1;
                 if (!bindIn(seg, "x_in", p.tMedA2X[inSlot]) || !bindIn(seg, "attn_in", p.tMedA2Attn) ||
                     !bindOut(seg, "x_out", p.tMedA2X[outSlot]) || !bindOut(seg, "qkv_out", p.tMedA2Qkv)) {
-                    return fail();
+                    return false;
                 }
             }
             if (!bindIn(8, "x_in", p.tMedA2X[1]) || !bindIn(8, "attn_in", p.tMedA2Attn) ||
                 !bindOut(8, "attn2_ps", p.tMedAttn2Ps)) {
-                return fail();
+                return false;
             }
         } else {
             for (int b = 0; b < 8; ++b) {
@@ -1390,17 +1426,17 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
                 const auto& qkvBuf  = isA2 ? p.tMedA2Qkv  : p.tMedA1Qkv;
                 if (!bindIn(segA, "x_in", xArr[0]) || !bindIn(segA, "attn_in", attnBuf) ||
                     !bindOut(segA, "x1_out", xArr[1]) || !bindOut(segA, "mlp_out", mlpBuf)) {
-                    return fail();
+                    return false;
                 }
                 if (!bindIn(segB, "x1_in", xArr[1]) || !bindIn(segB, "mlp_in", mlpBuf)) {
-                    return fail();
+                    return false;
                 }
                 if (bi < 3) {
-                    if (!bindOut(segB, "x_out", xArr[0]) || !bindOut(segB, "qkv_out", qkvBuf)) return fail();
+                    if (!bindOut(segB, "x_out", xArr[0]) || !bindOut(segB, "qkv_out", qkvBuf)) return false;
                 } else if (!isA2) {
-                    if (!bindOut(segB, "attn1_ps", p.tMedAttn1Ps) || !bindOut(segB, "x_out", p.tMedA2X[0]) || !bindOut(segB, "qkv_out", p.tMedA2Qkv)) return fail();
+                    if (!bindOut(segB, "attn1_ps", p.tMedAttn1Ps) || !bindOut(segB, "x_out", p.tMedA2X[0]) || !bindOut(segB, "qkv_out", p.tMedA2Qkv)) return false;
                 } else {
-                    if (!bindOut(segB, "attn2_ps", p.tMedAttn2Ps)) return fail();
+                    if (!bindOut(segB, "attn2_ps", p.tMedAttn2Ps)) return false;
                 }
             }
         }
@@ -1409,7 +1445,7 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.checkOrt(p.rt.ort->BindInput(p.medS1Binding, "img_4x", p.tMedImg4x.val), "BindInput(med_s1.img_4x)") ||
             !p.checkOrt(p.rt.ort->BindInput(p.medS1Binding, "timestep", p.tTimestep.val), "BindInput(med_s1.timestep)") ||
             !p.checkOrt(p.rt.ort->BindOutput(p.medS1Binding, "stage1_out", p.tMedStage1.val), "BindOutput(med_s1.stage1_out)")) {
-            return fail();
+            return false;
         }
         if (!p.checkOrt(p.rt.ort->CreateIoBinding(p.medS2Session, &p.medS2Binding), "CreateIoBinding(med_s2)") ||
             !p.checkOrt(p.rt.ort->BindInput(p.medS2Binding, "attn1_ps", p.tMedAttn1Ps.val), "BindInput(med_s2.attn1_ps)") ||
@@ -1417,7 +1453,7 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.checkOrt(p.rt.ort->BindInput(p.medS2Binding, "mid_warp", p.tMedMidWarp.val), "BindInput(med_s2.mid_warp)") ||
             !p.checkOrt(p.rt.ort->BindInput(p.medS2Binding, "timestep", p.tTimestep.val), "BindInput(med_s2.timestep)") ||
             !p.checkOrt(p.rt.ort->BindOutput(p.medS2Binding, "stage2_out", p.tMedStage2.val), "BindOutput(med_s2.stage2_out)")) {
-            return fail();
+            return false;
         }
     } else {
         const int64_t H4 = H / 8, W4 = W / 8;
@@ -1452,26 +1488,26 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.allocFp16Tensor(p.tB5MotAcc[0],  {2, H5 * W5, 128}) ||
             !p.allocFp16Tensor(p.tB5MotAcc[1],  {2, H5 * W5, 128}) ||
             !p.allocFp16Tensor(p.tB5MotAcc[2],  {2, H5 * W5, 128})) {
-            return fail();
+            return false;
         }
 
         for (int s = 0; s < 2; ++s) {
             if (!p.uploadStaticBuffer(hybridPlan.b4MaskBits[s].data(), hybridPlan.b4MaskBits[s].size() * 4u, p.b4MaskBuf[s]) ||
                 !p.uploadStaticBuffer(hybridPlan.b5MaskBits[s].data(), hybridPlan.b5MaskBits[s].size() * 4u, p.b5MaskBuf[s])) {
-                return fail();
+                return false;
             }
         }
         for (int bi = 0; bi < 4; ++bi) {
             if (!p.uploadStaticBuffer(hybridPlan.b4CorFp16[bi].data(), hybridPlan.b4CorFp16[bi].size() * 2u, p.b4CorBuf[bi]) ||
                 !p.uploadStaticBuffer(hybridPlan.b5CorFp16[bi].data(), hybridPlan.b5CorFp16[bi].size() * 2u, p.b5CorBuf[bi])) {
-                return fail();
+                return false;
             }
         }
 
         // Bind 9 hybrid backbone segments + split flow head
         for (int i = 0; i < 9; ++i) {
             if (!p.checkOrt(p.rt.ort->CreateIoBinding(p.bbSegSess[i], &p.bbSegBind[i]), "CreateIoBinding(bb_seg)")) {
-                return fail();
+                return false;
             }
         }
         auto bindIn = [&](int seg, const char* nm, const DmlTensorBuf& b) {
@@ -1482,32 +1518,32 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
         };
 
         if (!bindIn(0, "imgs_pad", p.tImgsPad) || !bindOut(0, "xn1_out", p.tB4Xn1[0]) || !bindOut(0, "qkv_out", p.tB4Qkv)) {
-            return fail();
+            return false;
         }
         for (int k = 1; k <= 3; ++k) {
             const int inSlot = (k - 1) & 1, outSlot = k & 1;
             if (!bindIn(k, "xn1_in", p.tB4Xn1[inSlot]) || !bindIn(k, "app_win", p.tB4AppWin) || !bindIn(k, "mot_diff", p.tB4MotDiff) ||
                 !bindOut(k, "mot_out", p.tB4MotAcc[k - 1]) || !bindOut(k, "xn1_out", p.tB4Xn1[outSlot]) || !bindOut(k, "qkv_out", p.tB4Qkv)) {
-                return fail();
+                return false;
             }
         }
         if (!bindIn(4, "xn1_in", p.tB4Xn1[1]) || !bindIn(4, "app_win", p.tB4AppWin) || !bindIn(4, "mot_diff", p.tB4MotDiff) ||
             !bindIn(4, "mot0", p.tB4MotAcc[0]) || !bindIn(4, "mot1", p.tB4MotAcc[1]) || !bindIn(4, "mot2", p.tB4MotAcc[2]) ||
             !bindOut(4, "b4_mot_ps", p.tB4Mot) || !bindOut(4, "b4_app_ps", p.tB4App) ||
             !bindOut(4, "xn1_out", p.tB5Xn1[0]) || !bindOut(4, "qkv_out", p.tB5Qkv)) {
-            return fail();
+            return false;
         }
         for (int k = 1; k <= 3; ++k) {
             const int seg = 4 + k, inSlot = (k - 1) & 1, outSlot = k & 1;
             if (!bindIn(seg, "xn1_in", p.tB5Xn1[inSlot]) || !bindIn(seg, "app_win", p.tB5AppWin) || !bindIn(seg, "mot_diff", p.tB5MotDiff) ||
                 !bindOut(seg, "mot_out", p.tB5MotAcc[k - 1]) || !bindOut(seg, "xn1_out", p.tB5Xn1[outSlot]) || !bindOut(seg, "qkv_out", p.tB5Qkv)) {
-                return fail();
+                return false;
             }
         }
         if (!bindIn(8, "xn1_in", p.tB5Xn1[1]) || !bindIn(8, "app_win", p.tB5AppWin) || !bindIn(8, "mot_diff", p.tB5MotDiff) ||
             !bindIn(8, "mot0", p.tB5MotAcc[0]) || !bindIn(8, "mot1", p.tB5MotAcc[1]) || !bindIn(8, "mot2", p.tB5MotAcc[2]) ||
             !bindOut(8, "b5_mot_ps", p.tB5Mot) || !bindOut(8, "b5_app_ps", p.tB5App)) {
-            return fail();
+            return false;
         }
 
         if (!p.checkOrt(p.rt.ort->CreateIoBinding(p.fb0Session, &p.fb0Binding), "CreateIoBinding(flow_b0)") ||
@@ -1516,7 +1552,7 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.checkOrt(p.rt.ort->BindInput(p.fb0Binding, "b5_app_ps", p.tB5App.val), "BindInput(fb0.b5_app_ps)") ||
             !p.checkOrt(p.rt.ort->BindInput(p.fb0Binding, "timestep", p.tTimestep.val), "BindInput(fb0.timestep)") ||
             !p.checkOrt(p.rt.ort->BindOutput(p.fb0Binding, "b0_out", p.tB0Out.val), "BindOutput(fb0.b0_out)")) {
-            return fail();
+            return false;
         }
         if (!p.checkOrt(p.rt.ort->CreateIoBinding(p.fb1Session, &p.fb1Binding), "CreateIoBinding(flow_b1)") ||
             !p.checkOrt(p.rt.ort->BindInput(p.fb1Binding, "b4_mot_ps", p.tB4Mot.val), "BindInput(fb1.b4_mot_ps)") ||
@@ -1526,22 +1562,26 @@ bool VfgDmlBackend::initialize(gfx::D3D12DeviceContext& context,
             !p.checkOrt(p.rt.ort->BindInput(p.fb1Binding, "timestep", p.tTimestep.val), "BindInput(fb1.timestep)") ||
             !p.checkOrt(p.rt.ort->BindOutput(p.fb1Binding, "flow", p.tFlow.val), "BindOutput(fb1.flow)") ||
             !p.checkOrt(p.rt.ort->BindOutput(p.fb1Binding, "mask", p.tMask.val), "BindOutput(fb1.mask)")) {
-            return fail();
+            return false;
         }
     }
 
     p.populateStaticDescriptors();
+    if (p.graphReplay && !p.primeGraphs()) {
+        p.replayRejected = true;
+        return false;
+    }
     p.ready = true;
     p.failed = false;
 
     const double initMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTime).count();
     log::info("vfg-dml", std::format(
-        "VFG DirectML+HLSL ready ({}) vendor={} adapter={} size={}x{} flow={}x{} pad={}x{} format={} maxMult={}X flowShort={}p initMs={:.0f}",
+        "VFG DirectML+HLSL ready ({}) vendor={} adapter={} size={}x{} flow={}x{} pad={}x{} format={} maxMult={}X flowShort={}p initMs={:.0f} graphReplay={}",
         quality == 1u ? "FGX_Medium" : "FGXEMA32 High",
         context.adapter().vendorIdHex,
         runtime::pathText(fs::path(context.adapter().description)),
         width, height, p.geo.flowW, p.geo.flowH, p.geo.padW, p.geo.padH,
-        unsigned(format), multiplier, targetFlowRes, initMs));
+        unsigned(format), multiplier, targetFlowRes, initMs, p.graphReplay));
     return true;
 }
 
