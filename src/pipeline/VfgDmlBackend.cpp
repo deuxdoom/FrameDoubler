@@ -52,9 +52,13 @@ bool regularFile(const fs::path& path) {
 
 fs::path dmlRuntimeDirectory() {
     const auto root = runtime::applicationRoot();
-    for (const auto& dir : {root / L"lib" / L"vfg-dml", root / L"runtime" / L"vfg-dml"}) {
-        if (regularFile(dir / L"DirectML.dll") && regularFile(dir / L"onnxruntime.dll") &&
-            regularFile(dir / L"onnxruntime_providers_shared.dll")) return dir;
+    for (const auto* folder : {L"lib", L"runtime"}) {
+        const auto dir = root / folder / L"vfg-dml";
+        // Separate checks keep each temporary path local to one statement.
+        if (!regularFile(dir / L"DirectML.dll")) continue;
+        if (!regularFile(dir / L"onnxruntime.dll")) continue;
+        if (!regularFile(dir / L"onnxruntime_providers_shared.dll")) continue;
+        return dir;
     }
     return {};
 }
@@ -102,23 +106,13 @@ void transitionBarrier(D3D12_RESOURCE_BARRIER& b, ID3D12Resource* r,
 
 } // namespace
 
-fs::path VfgDmlBackend::findDirectMlDll() {
-    const auto dir = dmlRuntimeDirectory();
-    return dir.empty() ? fs::path{} : dir / L"DirectML.dll";
-}
-
-fs::path VfgDmlBackend::findOrtDll() {
-    const auto dir = dmlRuntimeDirectory();
-    return dir.empty() ? fs::path{} : dir / L"onnxruntime.dll";
-}
-
 fs::path VfgDmlBackend::findModelDll(const std::wstring& runtimeRoot) {
     const auto path = fs::path(VfgBackend::runtimeDirectory(runtimeRoot)) / L"nvVFXVideoFrameGeneration.dll";
     return regularFile(path) ? path : fs::path{};
 }
 
 bool VfgDmlBackend::dmlRuntimeAvailable() {
-    return !findDirectMlDll().empty() && !findOrtDll().empty();
+    return !dmlRuntimeDirectory().empty();
 }
 
 bool VfgDmlBackend::modelDllAvailable(const std::wstring& runtimeRoot) {
@@ -177,13 +171,14 @@ SharedDmlRuntime acquireSharedRuntime() {
     if (rt.ort) return rt;
     rt.error.clear();
 
-    const auto dmlPath = VfgDmlBackend::findDirectMlDll();
-    const auto ortPath = VfgDmlBackend::findOrtDll();
-    if (dmlPath.empty() || ortPath.empty()) {
+    const auto dir = dmlRuntimeDirectory();
+    if (dir.empty()) {
         rt.error = "DirectML.dll or onnxruntime.dll not found";
         return rt;
     }
 
+    const auto dmlPath = dir / L"DirectML.dll";
+    const auto ortPath = dir / L"onnxruntime.dll";
     constexpr DWORD kFlags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
     using Module = std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)>;
     Module hDml(LoadLibraryExW(dmlPath.c_str(), nullptr, kFlags), FreeLibrary);

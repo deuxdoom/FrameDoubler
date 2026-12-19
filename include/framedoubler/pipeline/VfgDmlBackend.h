@@ -30,8 +30,6 @@ public:
     static bool mediumShadersAvailable();
     static bool runtimeAvailable(const std::wstring& runtimeRoot);
     static bool mediumRuntimeAvailable(const std::wstring& runtimeRoot);
-    static std::filesystem::path findDirectMlDll();
-    static std::filesystem::path findOrtDll();
     static std::filesystem::path findModelDll(const std::wstring& runtimeRoot);
 
     // Supports NVIDIA D3D12 adapters.
