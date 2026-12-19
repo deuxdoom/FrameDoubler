@@ -1801,19 +1801,24 @@ VPage {
                                 }
                             }
                             VRow {
+                                id: vfgEngineRow
+                                // Keep filesystem checks off the snapshot refresh path.
+                                readonly property bool dmlAvailable: framedoubler.vfgDirectMlAvailable
+                                readonly property bool dmlFallback: framedoubler.vfgDirectMlFallback
+                                readonly property bool useDml: framedoubler.vfgDirectMl && dmlAvailable && !dmlFallback
                                 favoriteKey: "fg.vfg-engine"
                                 helpTopic: "fg-quality"
                                 label: qsTr("VFG 처리 방식")
                                 visible: framedoubler.fgBackendName === "vfg"
                                 hint: ![1, 2].includes(framedoubler.vfgQuality) ? qsTr("DirectML + HLSL은 보통과 높음 품질에서 사용할 수 있습니다.")
-                                      : !framedoubler.vfgDirectMlAvailable ? qsTr("DirectML 구성 요소가 필요합니다. 현재 CUDA를 사용합니다.")
-                                      : framedoubler.vfgDirectMlFallback ? qsTr("DirectML을 시작하지 못해 CUDA로 처리 중입니다.")
+                                      : !vfgEngineRow.dmlAvailable ? qsTr("DirectML 구성 요소가 필요합니다. 현재 CUDA를 사용합니다.")
+                                      : vfgEngineRow.dmlFallback ? qsTr("DirectML을 시작하지 못해 CUDA로 처리 중입니다.")
                                       : ""
                                 VSeg {
                                     objectName: "list-vfg-engine"
                                     options: [{id: "cuda", label: "CUDA"},
-                                              {id: "dml", label: "DirectML + HLSL", disabled: !framedoubler.vfgDirectMlAvailable}]
-                                    current: framedoubler.vfgDirectMl && framedoubler.vfgDirectMlAvailable && !framedoubler.vfgDirectMlFallback ? "dml" : "cuda"
+                                              {id: "dml", label: "DirectML + HLSL", disabled: !vfgEngineRow.dmlAvailable}]
+                                    current: vfgEngineRow.useDml ? "dml" : "cuda"
                                     onPicked: id => framedoubler.vfgDirectMl = id === "dml"
                                 }
                             }
@@ -1821,8 +1826,7 @@ VPage {
                                 favoriteKey: "fg.vfg-flow-res"
                                 helpTopic: "fg-quality"
                                 id: flowResolutionRow
-                                readonly property bool highDml: framedoubler.vfgQuality === 2 && framedoubler.vfgDirectMl
-                                    && framedoubler.vfgDirectMlAvailable && !framedoubler.vfgDirectMlFallback
+                                readonly property bool highDml: framedoubler.vfgQuality === 2 && vfgEngineRow.useDml
                                 label: qsTr("VFG 흐름 해상도")
                                 visible: framedoubler.fgBackendName === "vfg" && (highDml || [1, 3, 5].includes(framedoubler.vfgQuality))
                                 hint: highDml ? qsTr("낮추면 GPU 부하가 줄지만 빠른 움직임의 윤곽이 흐려질 수 있습니다.")
@@ -1842,7 +1846,7 @@ VPage {
                                 label: qsTr("VFG 自动调控")
                                 visible: framedoubler.fgBackendName === "vfg"
                                 enabled: framedoubler.vfgAutoRegulate
-                                    || ((!framedoubler.vfgDirectMl || !framedoubler.vfgDirectMlAvailable || framedoubler.vfgDirectMlFallback)
+                                    || (!vfgEngineRow.useDml
                                         && (([1, 2].includes(framedoubler.vfgQuality) && framedoubler.fgMultiplier === 2)
                                             || (framedoubler.vfgQuality === 2 && framedoubler.fgMultiplier === 3)))
                                 opacity: enabled ? 1 : 0.5
