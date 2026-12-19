@@ -206,7 +206,7 @@ void EngineController::stop(){
      if(!busy_)pending_=[this]{prewarmed_.reset();};}
     wake_.notify_one();
 }
-void EngineController::pause(bool p){paused_=p;std::lock_guard lock(mutex_);if(snapshot_.running)snapshot_.transport=p?TransportState::Paused:TransportState::Playing;}
+void EngineController::pause(bool p){paused_=p;std::lock_guard lock(mutex_);if(snapshot_.running)snapshot_.transport=p?TransportState::Paused:TransportState::Playing;wakeIdleLocked();}
 void EngineController::setVolume(float gain,bool mute){if(!std::isfinite(gain))return;volume_=sink::clampAudioGain(gain);muted_=mute;}
 void EngineController::setCaptureAudioMonitoring(bool enabled){
     if(captureAudioMonitoring_.exchange(enabled)!=enabled)
@@ -216,7 +216,7 @@ bool EngineController::selectAudioTrack(uint64_t session,int streamIndex){
     std::lock_guard lock(mutex_);
     if(session!=snapshot_.sessionId||!snapshot_.running||snapshot_.failed||snapshot_.capture||snapshot_.image)return false;
     if(std::none_of(snapshot_.audioTracks.begin(),snapshot_.audioTracks.end(),[&](const auto& t){return t.streamIndex==streamIndex;}))return false;
-    pendingAudioSession_=session;pendingAudioTrack_=streamIndex;return true;
+    pendingAudioSession_=session;pendingAudioTrack_=streamIndex;wakeIdleLocked();return true;
 }
 bool EngineController::requestSettings(EnhancementSettings s,std::optional<ChainRuntimeOrder> order,uint64_t* acceptedRevision){
     if(!s.validate().empty()){framedoubler::log::warn("settings","invalid whole settings transaction rejected");status(L"整套设置无效，未应用任何字段",false);return false;}
@@ -247,14 +247,16 @@ bool EngineController::requestSettings(EnhancementSettings s,std::optional<Chain
     s.revision=desired_.revision;if(s==desired_&&order==desiredNodeOrder_){if(acceptedRevision)*acceptedRevision=desired_.revision;return true;}
     if(!s.sameVideoConfiguration(desired_)||order!=desiredNodeOrder_)s.revision=++nextRevision_;
     desiredNodeOrder_=order;desired_=s;snapshot_.desired=s;snapshot_.applying=snapshot_.applied!=desired_;
+    wakeIdleLocked();
     if(acceptedRevision)*acceptedRevision=s.revision;return true;
 }
 // FrameDoubler (from PushFPS): a new revision of the same settings makes the engine describe the graph again.
 void EngineController::refreshGraph(){
     std::lock_guard lock(mutex_);
     desired_.revision=++nextRevision_;snapshot_.desired=desired_;snapshot_.applying=snapshot_.applied!=desired_;
+    wakeIdleLocked();
 }
-void EngineController::saveFrame(const std::wstring& path,bool pair){std::lock_guard lock(mutex_);savePath_=path;savePair_=pair;snapshot_.savedFramePath.clear();}
+void EngineController::saveFrame(const std::wstring& path,bool pair){std::lock_guard lock(mutex_);savePath_=path;savePair_=pair;snapshot_.savedFramePath.clear();wakeIdleLocked();}
 bool EngineController::requestRecording(const RecordingSettings& options,std::wstring& error){
     quality_->cancel();
     if(!recorder_->start(options,error))return false;
@@ -293,7 +295,7 @@ RecordingStatus EngineController::replaySnapshot()const{return replay_->status()
 void EngineController::requestPresentation(PresentationSettings settings){
     if(!settings.valid())return;
     std::lock_guard lock(mutex_);if(presentation_==settings)return;
-    presentation_=settings;++presentationRevision_;
+    presentation_=settings;++presentationRevision_;wakeIdleLocked();
 }
 PlayerSnapshot EngineController::snapshot()const{
     // The flow window has its own mutex and percentile work; take it after
@@ -1989,11 +1991,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     }
                 }else if(audioGateNotified)audioGateNotified=false;
                 if(captureWork){
-                    const auto result=captureDriver->takeResult();
+                    const auto result=captureDriver->takeResult(std::chrono::milliseconds(10));
                     publishCaptureDriverWait(result?0:captureDriver->stalledMs());
                     if(!result){
                         capturePreviewWindow.dispatchMessages();
-                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
                         continue;
                     }
                     if(stop_)break;
@@ -2014,7 +2015,12 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     }
                 }
                 if(captureRetryAt){
-                    if(Clock::now()<*captureRetryAt){std::this_thread::sleep_for(std::chrono::milliseconds(20));continue;}
+                    const auto now=Clock::now();
+                    if(now<*captureRetryAt){
+                        std::unique_lock lock(mutex_);
+                        wake_.wait_until(lock,std::min(*captureRetryAt,now+std::chrono::milliseconds(20)),[&]{return stop_.load();});
+                        continue;
+                    }
                     captureRetryAt.reset();
                     captureRetries.attemptStarted();
                     {std::lock_guard lock(mutex_);snapshot_.captureReconnectAttempts=captureRetries.attempts();}
@@ -2456,7 +2462,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options){
                     // Poll live view/size changes at 50 ms; unchanged flip
                     // buffers are retained without commands or another Present.
                     const auto idleStarted=Clock::now();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(refreshPausedFrame_?1:50));
+                    {
+                        std::unique_lock lock(mutex_);
+                        wake_.wait_for(lock,std::chrono::milliseconds(refreshPausedFrame_?1:50),[&]{return stop_||idleChanged_;});
+                        idleChanged_=false;
+                    }
                     loopTrace.excludeIdle(Clock::now()-idleStarted);
                     continue;
                 }

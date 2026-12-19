@@ -22,7 +22,11 @@ QtObject {
 
     function retarget() {
         if (!ready) return
-        if (!animate || duration <= 0 || Math.abs(targetValue - value) < 0.00001) {
+        // The ring displays whole percentages. A return to the last tick
+        // must not cancel a pending move to a different percentage.
+        const sameTick = Math.round(targetValue * 100) === Math.round(value * 100)
+        const sameGoal = !tick.running || Math.round(targetValue * 100) === Math.round(toValue * 100)
+        if (!animate || duration <= 0 || (sameTick && sameGoal)) {
             tick.stop()
             value = targetValue
             return

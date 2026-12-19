@@ -15,6 +15,19 @@ bool VideoPresenter::beginSourceInput(uint64_t stallUs){
     return true;
 }
 namespace {
+bool fullscreenAfterMove(HWND window, HWND root, const RECT& client) {
+    GUITHREADINFO info{sizeof(info)};
+    const DWORD thread=GetWindowThreadProcessId(root?root:window,nullptr);
+    if(!thread||!GetGUIThreadInfo(thread,&info)||(info.flags&GUI_INMOVESIZE))return false;
+    POINT origin{};
+    MONITORINFO monitor{sizeof(monitor)};
+    if(!ClientToScreen(window,&origin)||
+       !GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor))return false;
+    RECT bounds=client;
+    OffsetRect(&bounds,origin.x,origin.y);
+    return EqualRect(&bounds,&monitor.rcMonitor);
+}
+
 bool createPresentationPasses(gfx::D3D12DeviceContext& ctx,pipeline::EnhanceGraph& graph,
                              VideoPresenter::PreparedOpening& opening){
     std::vector<uint8_t> vs,ps;
@@ -290,7 +303,11 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         return true;
     }
     retainedFrame_.reset(); // A failed present never seeds an idle cache.
-    if(!windowChanging&&(targetWidth!=sink_.width()||targetHeight!=sink_.height())&&GetTickCount64()>=deferUntil&&now-lastResize_>=std::chrono::milliseconds(100)&&sink_.resizeDue()) {
+    // A cancelled drag can leave the move mark on a borderless fullscreen window.
+    if(drawable&&(targetWidth!=sink_.width()||targetHeight!=sink_.height())&&GetTickCount64()>=deferUntil&&
+       now-lastResize_>=std::chrono::milliseconds(100)&&sink_.resizeDue()&&
+       (!windowChanging||fullscreenAfterMove(window_,root,rc))) {
+        const auto oldWidth=sink_.width(),oldHeight=sink_.height();
         sink_.resize(targetWidth,targetHeight);
         // A capture hook may temporarily retain a DXGI buffer. Keep the old
         // valid buffers and let DXGI scale them until a later resize succeeds.
@@ -298,6 +315,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         resized=sink_.width()==targetWidth&&sink_.height()==targetHeight;
         lastResize_=now;
         if(resized){
+            log::info("present-resize",std::format("{}x{} -> {}x{} staleMove={}",oldWidth,oldHeight,targetWidth,targetHeight,windowChanging));
             if(!refresh(ctx.device()))return false;
             metadataDirty_=true;
         }
