@@ -23,6 +23,7 @@ public:
         int64_t pts;
         bool corrected;
         bool discontinuity;
+        bool retimed = false;
     };
 
     bool correcting() const { return correcting_; }
@@ -41,7 +42,8 @@ public:
         if (std::llabs(arrivalSpan - expected) > slack) {
             // Sequence gaps can come from a late reader. Only excess wall time
             // establishes a source stall when the driver's PTS hides it.
-            return restart(sample, correcting_ || arrivalSpan - expected > 1000000);
+            if (arrivalSpan - expected > 1000000) return restart(sample, true);
+            return resumeDriver(sample, period, expected);
         }
 
         bool changed = false;
@@ -53,7 +55,7 @@ public:
             const bool stable = std::llabs(hostSpan - expectedSpan) <= expectedSpan / 40;
             const int64_t error = std::llabs(ptsSpan - hostSpan);
             if (correcting_ && (!stable || error <= hostSpan / 20))
-                return restart(sample, true);
+                return resumeDriver(sample, period, expected);
             if (!correcting_ && stable && error >= hostSpan / 8) {
                 correcting_ = changed = true;
                 anchorPts_ = correctedPts_ = previous_.pts + expected;
@@ -71,10 +73,23 @@ public:
             const auto phaseError = anchorPts_ + arrival - anchorArrival_ - correctedPts_;
             correctedPts_ += std::clamp(phaseError / 16, -period / 64, period / 64);
         }
-        return {correctedPts_, true, changed};
+        // Correction starts exactly one scheduled step after the previous driver PTS.
+        const bool gap = changed && expected > maxHistoryGap;
+        return {correctedPts_, true, gap, changed && !gap};
     }
 
 private:
+    static constexpr int64_t maxHistoryGap = 2500000; // 250 ms, same as preview skips
+
+    Result resumeDriver(Sample sample, int64_t period, int64_t expected) {
+        const auto step = sample.pts - correctedPts_;
+        const bool continuous = correcting_ && step >= period / 2 &&
+                                step <= expected + 2 * period && step <= maxHistoryGap;
+        auto result = restart(sample, correcting_ && !continuous);
+        result.retimed = continuous;
+        return result;
+    }
+
     Result restart(Sample sample, bool discontinuity) {
         previous_ = window_ = sample;
         correcting_ = false;
