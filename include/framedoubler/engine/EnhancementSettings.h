@@ -219,6 +219,10 @@ constexpr int32_t nrRenderPreset(NrRuntime runtime,const NrSettings& model) {
 constexpr bool nrUsesPerformanceModel(NrRuntime runtime) {
     return currentNrRuntime(runtime)==NrRuntime::Ampere;
 }
+// NR ignores SkinStructureStrength unless DLSSNR.UseAutoMask is on.
+constexpr bool nrEffectiveAutoMask(const NrSettings& model) {
+    return model.autoMask!=0||model.skin>=0;
+}
 constexpr int32_t nrModelSelection(NrRuntime runtime,const NrSettings& model) {
     return nrUsesPerformanceModel(runtime) ? (model.performance?2:1) : 0;
 }

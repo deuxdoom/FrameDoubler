@@ -76,7 +76,7 @@ ColumnLayout {
         VSlider {
             objectName: "nr-" + valueRow.spec.key
             valueFromModel: true
-            resettable: true; defaultValue: valueRow.spec.defaultValue ?? (valueRow.spec.key === "skin" ? -1 : 1)
+            resettable: true; defaultValue: valueRow.spec.defaultValue ?? 1
             implicitWidth: 110
             from: valueRow.spec.min; to: valueRow.spec.max
             value: valueRow.amount
@@ -216,12 +216,34 @@ ColumnLayout {
         text: Support.reason(framedoubler, "nr" + editor.layerData.runtime)
         color: Theme.t3; font.pixelSize: 11; wrapMode: Text.WordWrap
     }
+    // skin -1 leaves skin to the model; a value also turns on NR's auto mask (nrEffectiveAutoMask).
+    VRow {
+        objectName: "nr-portrait-row"
+        label: qsTr("인물 피부 보정")
+        helpTopic: "nr-portrait"
+        hint: qsTr("자동 마스크로 인물 피부를 찾아 질감을 조절합니다.")
+        enabled: Support.available(framedoubler, "nr" + editor.layerData.runtime)
+        opacity: enabled ? 1 : 0.4
+        VSwitch {
+            objectName: "nr-portrait"
+            checked: editor.layerData.skin >= 0
+            onToggled: checked => editor.edited(editor.layerData.index, "skin", checked ? 1 : -1)
+        }
+    }
+    NrValueRow {
+        visible: editor.layerData.skin >= 0
+        enabled: Support.available(framedoubler, "nr" + editor.layerData.runtime)
+        opacity: enabled ? 1 : 0.4
+        spec: ({key:"skin",label:qsTr("피부 질감 강도"),hint:qsTr("낮추면 피부가 부드러워지고 높이면 피부결이 살아납니다. 기본 1.00"),min:0,max:2,defaultValue:1})
+        amount: Math.max(0, editor.layerData.skin)
+        onEdited: amount => editor.edited(editor.layerData.index, "skin", amount)
+    }
     VSubGroup {
         objectName: "nr-model-group"
         enabled: Support.available(framedoubler, "nr" + editor.layerData.runtime)
         opacity: enabled ? 1 : 0.4
         Layout.fillWidth: true
-        label: qsTr("模型参数"); count: 6
+        label: qsTr("模型参数"); count: 5
         Repeater {
             model: [{key:"tone",label:qsTr("局部明暗"),min:0,max:1},
                     {key:"structure",label:qsTr("局部结构"),min:0,max:1}]
@@ -230,21 +252,6 @@ ColumnLayout {
                 spec: modelData; amount: editor.layerData[modelData.key]
                 onEdited: amount => editor.edited(editor.layerData.index, modelData.key, amount)
             }
-        }
-        VRow {
-            label: qsTr("肤质 · 未证实")
-            VSelect {
-                objectName: "nr-skin-mode"
-                value: editor.layerData.skin < 0 ? qsTr("未指定") : qsTr("自定义")
-                options: [{id:"-1",label:qsTr("未指定")},{id:"0",label:qsTr("自定义")}]
-                onPicked: id => editor.edited(editor.layerData.index,"skin",Number(id))
-            }
-        }
-        NrValueRow {
-            visible: editor.layerData.skin >= 0
-            spec: ({key:"skin",label:qsTr("肤质数值"),min:0,max:2})
-            amount: Math.max(0,editor.layerData.skin)
-            onEdited: amount => editor.edited(editor.layerData.index,"skin",amount)
         }
         VRow {
             label: qsTr("风格 · 实验")
@@ -257,9 +264,12 @@ ColumnLayout {
         }
         VRow {
             label: qsTr("自动遮罩 · 实验")
+            hint: editor.layerData.skin >= 0 ? qsTr("인물 피부 보정을 켜면 함께 켜집니다.") : ""
             VSwitch {
                 objectName: "nr-autoMask"
-                checked: editor.layerData.autoMask
+                checked: editor.layerData.autoMask || editor.layerData.skin >= 0
+                enabled: editor.layerData.skin < 0
+                opacity: enabled ? 1 : 0.65
                 onToggled: checked => editor.edited(editor.layerData.index,"autoMask",checked?1:0)
             }
         }

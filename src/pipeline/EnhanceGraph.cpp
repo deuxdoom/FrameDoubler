@@ -4184,7 +4184,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
                 pb.setF32(p::kLocalToneStrength, model.tone);
                 pb.setF32(p::kLocalStructureStrength, model.structure);
                 pb.setF32(p::kSkinStructureStrength, model.skin);
-                pb.setI32(p::kUseAutoMask, model.autoMask);
+                pb.setI32(p::kUseAutoMask, engine::nrEffectiveAutoMask(model) ? 1 : 0);
                 pb.setI32(p::kUICorrection, model.uiCorrection);
                 if (desc_.nrParameterProbe) desc_.nrParameterProbe(layer->parameters(), layer->proxy(), layer->neural(), nrW, nrH);
                 static bool injectedFailureConsumed = false;
