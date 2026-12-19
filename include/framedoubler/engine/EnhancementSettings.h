@@ -275,6 +275,7 @@ struct NrLayerSettings {
     NrAntiFlicker antiFlicker=NrAntiFlicker::Flow;
     pipeline::NrSizePolicy sizePolicy=pipeline::NrSizePolicy::Realtime;
     bool operator==(const NrLayerSettings&) const = default;
+    NrAntiFlicker temporalTier() const {return residual.correction.enabled?NrAntiFlicker::Flow:antiFlicker;}
     bool usesTemporal() const {return residual.correction.enabled?residual.correction.usesHistory():temporal;}
 };
 enum class ExclusionContent : uint8_t { All, FrameGeneration, Hud };
@@ -378,11 +379,13 @@ struct EnhancementSettings {
     }
     bool sameNrTopology(const EnhancementSettings& other) const {
         if(nrLayerCount!=other.nrLayerCount)return false;
+        if(!nrLayerCount&&nrTemporal&&!residual.correction.enabled&&nrAntiFlicker!=other.nrAntiFlicker)return false;
         if(nrModelSelection(nrRuntime,model)!=nrModelSelection(other.nrRuntime,other.model))return false;
         if(residual.correction.enabled!=other.residual.correction.enabled||usesNrTemporal()!=other.usesNrTemporal())return false;
         for(uint32_t i=0;i<nrLayerCount&&i<nrLayers.size();++i){
             const auto& a=nrLayers[i]; const auto& b=other.nrLayers[i];
             if(a.enabled!=b.enabled||a.temporal!=b.temporal||a.usesTemporal()!=b.usesTemporal()||
+               (a.enabled&&a.usesTemporal()&&a.temporalTier()!=b.temporalTier())||
                a.residual.correction.enabled!=b.residual.correction.enabled||a.runtime!=b.runtime||
                a.lowLatencyPairing!=b.lowLatencyPairing||a.sizePolicy!=b.sizePolicy||
                nrModelSelection(a.runtime,a.model)!=nrModelSelection(b.runtime,b.model))return false;

@@ -946,7 +946,12 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc)
     for(size_t i=0;i<desc_.nrLayersExtent.size();++i){
         const auto full=desc_.nrFullExtent(i);const uint64_t pixels=uint64_t(full.width)*full.height;
         fullLayerBytes+=pixels*8;
-        if(i<desc_.nrLayersTemporal.size()?desc_.nrLayersTemporal[i]:desc_.nrTemporal)temporalBytes+=pixels*40;
+        if(i<desc_.nrLayersTemporal.size()?desc_.nrLayersTemporal[i]:desc_.nrTemporal){
+            temporalBytes+=pixels*40;
+            const auto tier=i<desc_.nrLayersAntiFlicker.size()?desc_.nrLayersAntiFlicker[i]:desc_.nrAntiFlicker;
+            if(tier==engine::NrAntiFlicker::LowFrequency)
+                temporalBytes+=uint64_t((full.width+1)/2)*((full.height+1)/2)*16;
+        }
     }
     uint64_t tailColorBytes=0;
     for(uint32_t i=0;i<engine::kMaxColorInstances;++i)if(desc_.nodeColor(i))tailColorBytes+=uint64_t(workW_)*workH_*8;

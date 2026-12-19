@@ -16,6 +16,7 @@
 // Route 2 is byte-for-byte the behaviour that existed before the tiers, so a
 // preset that only ever knew "temporal on" keeps producing what it produced.
 #include "NrProtection.hlsli"
+#include "NrTemporalGuide.hlsli"
 #include "NrCorrection.hlsli"
 Texture2D<float4> Base:register(t0);
 Texture2D<float4> Raw:register(t1);
@@ -29,21 +30,12 @@ RWTexture2D<float4> NextHistory:register(u1);
 RWTexture2D<float4> NextGuide:register(u2);
 cbuffer Settings:register(b0){
     uint2 Size;float HistoryWeight;float Total;float ProtectionEnabled;float Feather;float2 reserved;float4 Regions[4];
-    uint Route;float2 LowSize;float RoutePad;
+    uint Route;uint2 LowSize;float RoutePad;
     float CorrectionEnabled;float HueProtection;float ChromaProtection;float HighlightProtection;
     float LocalCompression;float TemporalStability;float CorrectionAutomatic;float CorrectionHdr;
     float NeutralProtection;float ColorRetention;float LuminanceRetention;float ShadowProtection;
     float4 CorrectionReserved;
 }
-float GuideChannel(float c){
-    // The matching tolerance must distinguish visible changes in shadows,
-    // not treat a several-fold linear-light change as the same observation.
-    // Retain the bounded signed HDR mapping, then use the sRGB transfer for
-    // guide distance only. Residuals and the output remain signed linear.
-    float mapped=abs(c)/(1+abs(c));
-    return sign(c)*(mapped<=.0031308?12.92*mapped:1.055*pow(mapped,1.0/2.4)-.055);
-}
-float3 Guide(float3 c){return float3(GuideChannel(c.r),GuideChannel(c.g),GuideChannel(c.b));}
 float RebaseResidual(float base,float raw,float correction){
     // A valid old residual can exceed a darker current base. As in
     // NrResidualComposite::shadowSafe, compress extra darkening smoothly
@@ -134,7 +126,7 @@ groupshared float TileError[100];
                 float4 inputN=Base[n],old=Bilinear(PreviousGuide,oldPosition);
                 float3 residualN=Raw[n].rgb-inputN.rgb;
                 bool valid=all(isfinite(inputN))&&all(isfinite(old))&&old.a>=.999&&all(isfinite(residualN));
-                float3 delta=abs(Guide(inputN.rgb)-old.rgb);
+                float3 delta=abs(NrTemporalGuide(inputN.rgb)-old.rgb);
                 error=max(delta.r,max(delta.g,delta.b));
                 residual=float4(residualN,valid?1:0);
                 position=float4(oldPosition,1,0);
@@ -145,7 +137,7 @@ groupshared float TileError[100];
     GroupMemoryBarrierWithGroupSync();
     int2 p=id.xy;if(any(id.xy>=Size))return;
     float4 base=Base[p],raw=Raw[p];bool finite=all(isfinite(base))&&all(isfinite(raw));
-    NextGuide[p]=all(isfinite(base))?float4(Guide(base.rgb),1):0;
+    NextGuide[p]=all(isfinite(base))?float4(NrTemporalGuide(base.rgb),1):0;
     if(!finite){NextHistory[p]=0;Output[p]=all(isfinite(base))?base:float4(0,0,0,1);return;}
     // Optional control must not keep an old correction after the current NR
     // produces an exact identity. The original temporal path stays unchanged.
@@ -156,7 +148,7 @@ groupshared float TileError[100];
     float3 detail=0;
     if(Route==4){
         float3 low;
-        if(!Reconstruct(p,Guide(base.rgb),low)){NextHistory[p]=0;Output[p]=raw;return;}
+        if(!Reconstruct(p,NrTemporalGuide(base.rgb),low)){NextHistory[p]=0;Output[p]=raw;return;}
         detail=(raw.rgb-base.rgb)-low;
         // `result` below now accumulates the low-frequency observation, so the
         // residual used for the guide/box comparison must be the same signal.
@@ -178,9 +170,9 @@ groupshared float TileError[100];
     float3 result=current;float2 previous;
     // Route 3 carries a support channel in history alpha: the residual is only
     // applied in proportion to how strongly the source is currently observed.
-    float support=saturate(smoothstep(.005,.02,max(abs(Guide(raw.rgb)-Guide(base.rgb)).r,
-                                                 max(abs(Guide(raw.rgb)-Guide(base.rgb)).g,
-                                                     abs(Guide(raw.rgb)-Guide(base.rgb)).b))));
+    float support=saturate(smoothstep(.005,.02,max(abs(NrTemporalGuide(raw.rgb)-NrTemporalGuide(base.rgb)).r,
+                                                 max(abs(NrTemporalGuide(raw.rgb)-NrTemporalGuide(base.rgb)).g,
+                                                     abs(NrTemporalGuide(raw.rgb)-NrTemporalGuide(base.rgb)).b))));
     uint center=(local.y+1)*10+local.x+1;
     if(observesCorrection&&HistoryWeight>0&&TilePosition[center].z>0){
         previous=TilePosition[center].xy;
@@ -196,7 +188,7 @@ groupshared float TileError[100];
             // residual is not the quantity being filtered. Its spatial agreement
             // still gates motion validity, but the box must come from the
             // reconstructed low-frequency observation instead.
-            if(Route==4){float3 lowN;if(!Reconstruct(n,Guide(Base[n].rgb),lowN)){valid=false;continue;}residualN=lowN;}
+            if(Route==4){float3 lowN;if(!Reconstruct(n,NrTemporalGuide(Base[n].rgb),lowN)){valid=false;continue;}residualN=lowN;}
             float e=TileError[tap];error+=e/9;maximumError=max(maximumError,e);lo=min(lo,residualN);hi=max(hi,residualN);
         }
         float q=(1-smoothstep(.008,.04,error))*(1-smoothstep(.025,.10,maximumError));
@@ -206,7 +198,7 @@ groupshared float TileError[100];
         if(Route==1)q=maximumError<.008?1:0;
         if(valid&&q>0){
             float4 old=0;bool historyValid=true;
-            if(Route==4)historyValid=GatherHistory(previous,Guide(base.rgb),old);
+            if(Route==4)historyValid=GatherHistory(previous,NrTemporalGuide(base.rgb),old);
             else old=Bilinear(History,previous);
             if(historyValid&&all(isfinite(old))&&old.a>=.999){
                 // A fixed 0.02 floor (about sRGB 38 at black) exceeded the whole
