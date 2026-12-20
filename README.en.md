@@ -317,27 +317,29 @@ FrameDoubler doesn't support AMD or Intel GPUs. The app shows the effects and mu
 
 ## 📊 4K60 capture performance
 
-**All three apps used CUDA** for this comparison. FrameDoubler 3.2.7 averaged **25.5 ms** of PC latency with NR off and **30.7 ms** with NR on. Average submission rates were 59.9 and 59.9 fps, respectively. Parentheses show the range of run means.
+**All three apps used CUDA** for this comparison. FrameDoubler 3.2.11 averaged **29.2 ms** of PC latency with NR off and **34.6 ms** with NR on. Average submission rates were 59.9 and 59.9 fps, respectively. Parentheses show the range of run means.
 
-| Metric | FrameDoubler 3.2.7 | Veyra 2.2.5 | PushFPS 4.8.0 |
+| Metric | FrameDoubler 3.2.11 | Veyra 2.2.6 | PushFPS 4.8.0 |
 | --- | ---: | ---: | ---: |
-| Average latency · NR off (ms) | 25.5 (25.4–25.6) | 42.0 (41.9–42.1) | 38.7 (38.4–39.1) |
-| Average latency · NR on (ms) | 30.7 (30.5–31.0) | 33.2 (31.4–35.5) | 31.4 (30.9–31.8) |
+| Average latency · NR off (ms) | 29.2 (28.9–29.6) | 26.3 (25.4–27.8) | 41.1 (40.7–41.9) |
+| Average latency · NR on (ms) | 34.6 (34.4–34.9) | 32.5 (30.1–36.3) | 34.7 (33.8–35.9) |
 | Average submission rate · NR off (fps) | 59.9 | 59.8 | 59.9 |
-| Average submission rate · NR on (fps) | 59.9 | 59.7 | 59.9 |
+| Average submission rate · NR on (fps) | 59.9 | 59.8 | 59.9 |
 
 <details>
 <summary><b>Test setup and how to read the results</b></summary>
 
-All three apps processed the GTA VI character selection screen with Lucia selected on an RTX 4080 SUPER and a 144 Hz display. Each app ran five times with NR off and five times with NR on. Each run lasted 50 seconds with 4K60 NV12 input, NVIDIA VFG High at 2× and automatic duplicate removal.
+All three apps processed the GTA VI character selection screen with Lucia selected on the same PC and a 144 Hz display. Each app ran five times with NR off and five times with NR on. Each run lasted 50 seconds with 4K60 NV12 input, NVIDIA VFG High at 2× and automatic duplicate removal.
 
 Measurements exclude the first 10 seconds. Timing starts when the app receives a captured frame and ends when `Present` returns. It excludes latency inside the capture card and the monitor.
 
-**GPU clocks differed with NR off.** Run medians were 2,820 MHz for FrameDoubler, 1,200–1,215 MHz for Veyra and 1,260–1,275 MHz for PushFPS. With NR on, all three ranged from 2,805 to 2,820 MHz. Latency differences reflect these operating conditions. See the reports for timing and uncertainty.
+**GPU clocks differed with NR off.** Run medians were 2,820 MHz for FrameDoubler and Veyra and 1,440–1,485 MHz for PushFPS. With NR on, all three ranged from 2,805 to 2,820 MHz. Latency differences reflect these operating conditions. See the reports for timing and uncertainty.
+
+**Compare apps measured on the same day.** FrameDoubler latency came out about 4 ms higher than in the 3.2.7 round (25.5 / 30.7 ms). Alternating 3.2.7 and 3.2.11 on the same day gave the same result, so the shift reflects the PC state on the test day rather than the app version.
 
 </details>
 
-The [English report](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-en.pdf) and [Korean report](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-ko.pdf) cover the 30 CUDA runs, with **20 separate DirectML runs for FrameDoubler and Veyra** in the appendix. [Download the raw data and calculation scripts (ZIP, 14.7 MB)](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-data.zip) to reproduce the results.
+The [English report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-en.pdf) and [Korean report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-ko.pdf) cover the 30 CUDA runs, with **20 separate DirectML runs for FrameDoubler and Veyra** in the appendix. With DirectML, FrameDoubler averaged 23.5 / 31.6 ms and Veyra 25.4 / 34.2 ms with NR off / on. [Download the raw data and calculation scripts (ZIP, 15.0 MB)](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-data.zip) to reproduce the results.
 
 <a id="shortcuts"></a>
 

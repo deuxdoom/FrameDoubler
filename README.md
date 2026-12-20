@@ -315,27 +315,29 @@ AMD·Intel GPU는 지원하지 않습니다. 사용할 수 있는 효과와 배�
 
 ## 📊 4K60 캡처 성능 비교
 
-**세 앱 모두 CUDA**로 측정했습니다. FrameDoubler 3.2.7의 평균 PC 내부 지연은 NR을 끄면 **25.5ms**, 켜면 **30.7ms**였습니다. 같은 순서로 평균 제출 프레임률은 59.9fps와 59.9fps였습니다. 표에서 괄호 안은 각 조건의 최솟값과 최댓값입니다.
+**세 앱 모두 CUDA**로 측정했습니다. FrameDoubler 3.2.11의 평균 PC 내부 지연은 NR을 끄면 **29.2ms**, 켜면 **34.6ms**였습니다. 같은 순서로 평균 제출 프레임률은 59.9fps와 59.9fps였습니다. 표에서 괄호 안은 각 조건의 최솟값과 최댓값입니다.
 
-| 지표 | FrameDoubler 3.2.7 | Veyra 2.2.5 | PushFPS 4.8.0 |
+| 지표 | FrameDoubler 3.2.11 | Veyra 2.2.6 | PushFPS 4.8.0 |
 | --- | ---: | ---: | ---: |
-| 평균 지연 · NR 끔 (ms) | 25.5 (25.4–25.6) | 42.0 (41.9–42.1) | 38.7 (38.4–39.1) |
-| 평균 지연 · NR 켬 (ms) | 30.7 (30.5–31.0) | 33.2 (31.4–35.5) | 31.4 (30.9–31.8) |
+| 평균 지연 · NR 끔 (ms) | 29.2 (28.9–29.6) | 26.3 (25.4–27.8) | 41.1 (40.7–41.9) |
+| 평균 지연 · NR 켬 (ms) | 34.6 (34.4–34.9) | 32.5 (30.1–36.3) | 34.7 (33.8–35.9) |
 | 평균 제출 프레임률 · NR 끔 (fps) | 59.9 | 59.8 | 59.9 |
-| 평균 제출 프레임률 · NR 켬 (fps) | 59.9 | 59.7 | 59.9 |
+| 평균 제출 프레임률 · NR 켬 (fps) | 59.9 | 59.8 | 59.9 |
 
 <details>
 <summary><b>측정 환경과 결과를 읽는 법</b></summary>
 
-세 앱 모두 RTX 4080 SUPER와 144Hz 모니터에서 GTA VI 캐릭터 선택 메뉴의 루시아 화면을 처리했습니다. 4K60 NV12 입력에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했습니다. 앱마다 NR 끔·켬을 각각 5회씩, 회차당 50초 동안 측정했습니다.
+세 앱 모두 같은 PC와 144Hz 모니터에서 GTA VI 캐릭터 선택 메뉴의 루시아 화면을 처리했습니다. 4K60 NV12 입력에 NVIDIA VFG 높음 2배와 자동 중복 제거를 적용했습니다. 앱마다 NR 끔·켬을 각각 5회씩, 회차당 50초 동안 측정했습니다.
 
 처음 10초를 제외하고 앱이 캡처 프레임을 받은 시점부터 화면 제출이 끝난 시점(Present 반환)까지 쟀습니다. 캡처 카드와 모니터 자체 지연은 포함하지 않습니다.
 
-**GPU 클럭 차이도 함께 봐 주세요.** NR을 끄면 회차별 GPU 클럭 중앙값은 FrameDoubler 2,820MHz, Veyra 1,200~1,215MHz, PushFPS 1,260~1,275MHz였습니다. NR을 켜면 세 앱 모두 2,805~2,820MHz였습니다. 앱별 지연 차이에는 이런 작동 상태의 차이도 반영됩니다.
+**GPU 클럭 차이도 함께 봐 주세요.** NR을 끄면 회차별 GPU 클럭 중앙값은 FrameDoubler와 Veyra 2,820MHz, PushFPS 1,440~1,485MHz였습니다. NR을 켜면 세 앱 모두 2,805~2,820MHz였습니다. 앱별 지연 차이에는 이런 작동 상태의 차이도 반영됩니다.
+
+**같은 날 측정한 앱끼리 비교해 주세요.** FrameDoubler의 지연이 지난 3.2.7 측정(25.5ms·30.7ms)보다 약 4ms 길게 나왔습니다. 같은 날 3.2.7과 3.2.11을 번갈아 실행했을 때 결과가 같았으므로, 앱 버전이 아니라 측정 날의 PC 상태 차이로 판단했습니다.
 
 </details>
 
-CUDA 본 비교 30회와 **FrameDoubler·Veyra의 DirectML 별첨 20회**를 구분해 [한국어 보고서](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-ko.pdf)와 [영어 보고서](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-en.pdf)에 정리했습니다. [원자료와 계산 스크립트(ZIP, 14.7MB)](docs/benchmark/FrameDoubler-3.2.7-4K60-benchmark-data.zip)로 결과를 재현할 수 있습니다.
+CUDA 본 비교 30회와 **FrameDoubler·Veyra의 DirectML 별첨 20회**를 구분해 [한국어 보고서](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-ko.pdf)와 [영어 보고서](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-en.pdf)에 정리했습니다. DirectML에서는 NR 끔·켬 순으로 FrameDoubler 23.5ms·31.6ms, Veyra 25.4ms·34.2ms였습니다. [원자료와 계산 스크립트(ZIP, 15.0MB)](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-data.zip)로 결과를 재현할 수 있습니다.
 
 <a id="shortcuts"></a>
 
