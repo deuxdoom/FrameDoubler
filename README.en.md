@@ -317,29 +317,29 @@ FrameDoubler doesn't support AMD or Intel GPUs. The app shows the effects and mu
 
 ## 📊 4K60 capture performance
 
-**All three apps used CUDA** for this comparison. FrameDoubler 3.2.11 averaged **29.2 ms** of PC latency with NR off and **34.6 ms** with NR on. Average submission rates were 59.9 and 59.9 fps, respectively. Parentheses show the range of run means.
+**All three apps used NVIDIA VFG DirectML + HLSL**, with the same GPU priority, NVIDIA power management, display output and capture audio settings. FrameDoubler 3.2.11 averaged **22.4 ms** of PC latency with NR off and **25.7 ms** with NR on. Average submission rates were 59.9 and 59.9 fps, respectively. Parentheses show the range of run means.
 
 | Metric | FrameDoubler 3.2.11 | Veyra 2.2.6 | PushFPS 4.8.0 |
 | --- | ---: | ---: | ---: |
-| Average latency · NR off (ms) | 29.2 (28.9–29.6) | 26.3 (25.4–27.8) | 41.1 (40.7–41.9) |
-| Average latency · NR on (ms) | 34.6 (34.4–34.9) | 32.5 (30.1–36.3) | 34.7 (33.8–35.9) |
+| Average latency · NR off (ms) | 22.4 (22.3–22.4) | 23.0 (22.9–23.2) | 24.6 (23.8–25.1) |
+| Average latency · NR on (ms) | 25.7 (25.7–25.7) | 26.9 (26.3–27.9) | 27.4 (27.1–27.9) |
 | Average submission rate · NR off (fps) | 59.9 | 59.8 | 59.9 |
 | Average submission rate · NR on (fps) | 59.9 | 59.8 | 59.9 |
 
 <details>
 <summary><b>Test setup and how to read the results</b></summary>
 
-All three apps processed the GTA VI character selection screen with Lucia selected on the same PC and a 144 Hz display. Each app ran five times with NR off and five times with NR on. Each run lasted 50 seconds with 4K60 NV12 input, NVIDIA VFG High at 2× and automatic duplicate removal.
+All three apps processed the GTA VI character selection screen with Lucia selected on the same PC and a 4K 144 Hz display. Each app ran three times with NR off and three times with NR on. Each run lasted 50 seconds with 4K60 NV12 input, NVIDIA VFG DirectML + HLSL High at 2× (540p flow resolution) and automatic duplicate removal.
 
 Measurements exclude the first 10 seconds. Timing starts when the app receives a captured frame and ends when `Present` returns. It excludes latency inside the capture card and the monitor.
 
-**GPU clocks differed with NR off.** Run medians were 2,820 MHz for FrameDoubler and Veyra and 1,440–1,485 MHz for PushFPS. With NR on, all three ranged from 2,805 to 2,820 MHz. Latency differences reflect these operating conditions. See the reports for timing and uncertainty.
+**Every condition that affects the result was matched.** All three apps ran at High GPU priority with the same NVIDIA power management profile (prefer maximum performance). Output was 4K fullscreen, and capture audio, start-up sounds and update checks were off. Only the frame generation and NR settings were changed from each app's defaults, to the same values. Median GPU clocks ranged from 2,595 to 2,835 MHz across all runs.
 
-**Compare apps measured on the same day.** FrameDoubler latency came out about 4 ms higher than in the 3.2.7 round (25.5 / 30.7 ms). Alternating 3.2.7 and 3.2.11 on the same day gave the same result, so the shift reflects the PC state on the test day rather than the app version.
+**This replaces the earlier results.** The CUDA comparison published earlier the same day used different GPU priorities (High for FrameDoubler and PushFPS, realtime for Veyra), NVIDIA power management (prefer maximum performance for Veyra only), output sizes and capture audio (FrameDoubler only), so it was not a fair comparison. With three runs per condition, small differences may fall within measurement error.
 
 </details>
 
-The [English report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-en.pdf) and [Korean report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-ko.pdf) cover the 30 CUDA runs, with **20 separate DirectML runs for FrameDoubler and Veyra** in the appendix. With DirectML, FrameDoubler averaged 23.5 / 31.6 ms and Veyra 25.4 / 34.2 ms with NR off / on. [Download the raw data and calculation scripts (ZIP, 15.0 MB)](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-data.zip) to reproduce the results.
+The [English report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-en.pdf) and [Korean report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-ko.pdf) cover confidence intervals, frame distributions and GPU state for all 18 runs. [Download the raw data and calculation scripts (ZIP, 5.3 MB)](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-data.zip) to reproduce the results.
 
 <a id="shortcuts"></a>
 
