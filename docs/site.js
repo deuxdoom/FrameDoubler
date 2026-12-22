@@ -60,6 +60,7 @@ const english = {
   "gpuNotice": "AMD and Intel GPUs are not supported.",
   "gpuRequired": "NVIDIA GeForce RTX only",
   "openSource": "Free and open source",
+  "coffee": "Buy me a coffee",
   "drive": "The 30 fps view is recreated by reducing the recorded frame rate.",
   "original": "Original",
   "withFg": "FG enabled",
@@ -208,6 +209,7 @@ const labels = {
   prev: "Previous screen",
   next: "Next screen",
   discord: "Discord community",
+  coffee: "Buy me a coffee to support FrameDoubler",
   github: "GitHub repository",
   top: "Back to top"
 };

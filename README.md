@@ -22,6 +22,7 @@
 <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=for-the-badge&label=Windows%20%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&labelColor=2f353a&color=FF6B3D" alt="Windows용 최신 버전 다운로드"></a>
 <a href="https://deuxdoom.github.io/FrameDoubler/"><img src="https://img.shields.io/badge/%EA%B3%B5%EC%8B%9D%20%ED%99%88%ED%8E%98%EC%9D%B4%EC%A7%80-2f353a?style=for-the-badge&logo=github&logoColor=white" alt="공식 홈페이지"></a>
 <a href="https://discord.gg/G6PteTNTqg"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="FrameDoubler 디스코드 참여"></a>
+<a href="https://litt.ly/deuxdoom"><img src="https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%EC%9E%90%EC%97%90%EA%B2%8C%20%EC%BB%A4%ED%94%BC%20%ED%95%9C%20%EC%9E%94-b94622?style=for-the-badge&logo=buymeacoffee&logoColor=white" alt="개발자에게 커피 한 잔 후원하기"></a>
 
 <a href="assets/screenshots/pro-mode.webp?raw=true"><img src="assets/screenshots/pro-mode.webp" width="880" alt="FrameDoubler 프로 모드에서 왼쪽에 게임을 띄우고 오른쪽에서 NVIDIA VFG 배율과 중복 제거를 조정하는 화면"></a><br>
 <sub>프로 모드 · GTA 6 예시 이미지 · 하단 수치는 촬영 당시 캡처 상태</sub>

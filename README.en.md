@@ -22,6 +22,7 @@ HDMI capture · RTX frame generation · Recording
 <a href="https://github.com/deuxdoom/FrameDoubler/releases/latest"><img src="https://img.shields.io/github/v/release/deuxdoom/FrameDoubler?sort=semver&style=for-the-badge&label=Windows%20Download&labelColor=2f353a&color=FF6B3D" alt="Download the latest release for Windows"></a>
 <a href="https://deuxdoom.github.io/FrameDoubler/?lang=en"><img src="https://img.shields.io/badge/Website-2f353a?style=for-the-badge&logo=github&logoColor=white" alt="Official website"></a>
 <a href="https://discord.gg/G6PteTNTqg"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the FrameDoubler Discord"></a>
+<a href="https://litt.ly/deuxdoom"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-b94622?style=for-the-badge&logo=buymeacoffee&logoColor=white" alt="Buy me a coffee to support FrameDoubler"></a>
 
 <a href="docs/img/en-pro-fav.webp?raw=true"><img src="docs/img/en-pro-fav.webp" width="880" alt="Pro mode with the game preview on the left and NVIDIA VFG, multiplier and duplicate removal controls on the right"></a><br>
 <sub>Pro mode with a sample GTA 6 image. The meters show capture statistics at the time of the screenshot.</sub>
