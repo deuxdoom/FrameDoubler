@@ -15,13 +15,10 @@ struct PreviewView {
     // Container display rotation, clockwise. View centers live in the oriented
     // picture; processing/protection and estimated motion keep coded coordinates.
     int rotationDegrees=0;
-    // Session-local user offset; source DAR already includes container rotation.
-    unsigned userQuarterTurns=0;
     unsigned quarterTurns()const {
         const int angle=((rotationDegrees%360)+360)%360;
-        return ((angle%90==0?unsigned(angle/90):0)+userQuarterTurns)%4;
+        return angle%90==0?unsigned(angle/90):0;
     }
-    void rotateClockwise(){userQuarterTurns=(userQuarterTurns+1)%4;zoom=1;centerX=centerY=.5f;}
     float cropLeft=0,cropTop=0,cropRight=0,cropBottom=0;
     bool cropped()const{return cropLeft>0||cropTop>0||cropRight>0||cropBottom>0;}
     float keptWidth()const{return 1-cropLeft-cropRight;}
@@ -43,10 +40,9 @@ struct PreviewView {
     }
     bool operator==(const PreviewView&)const=default;
     double aspect(float iw,float ih)const{
-        const auto oriented=[this](double a){return userQuarterTurns&1?1/a:a;};
-        if(mode==4)return oriented(16.0/9);if(mode==5)return oriented(4.0/3);if(mode==6)return oriented(21.0/9);
+        if(mode==4)return 16.0/9;if(mode==5)return 4.0/3;if(mode==6)return 21.0/9;
         if(quarterTurns()&1)std::swap(iw,ih);
-        return mode!=1&&std::isfinite(displayAspect)&&displayAspect>0?oriented(displayAspect):ih>0?double(iw)/ih:0;
+        return mode!=1&&std::isfinite(displayAspect)&&displayAspect>0?displayAspect:ih>0?double(iw)/ih:0;
     }
     std::pair<float,float> renderedSize(float cw,float ch,float iw,float ih)const{
         if(cw<=0||ch<=0||iw<=0||ih<=0)return {0,0};
@@ -70,11 +66,6 @@ struct PreviewView {
         centerX+=(x-clientW*.5f)/rw*(1-zoom/next);
         centerY+=(y-clientH*.5f)/rh*(1-zoom/next);
         zoom=next;
-    }
-    void pan(float dx,float dy,float clientW,float clientH,float imageW,float imageH){
-        if(clientW<=0||clientH<=0||imageW<=0||imageH<=0)return;
-        const auto [rw,rh]=renderedSize(clientW,clientH,imageW,imageH);
-        centerX-=dx/rw;centerY-=dy/rh;
     }
 };
 }

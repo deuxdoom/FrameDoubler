@@ -159,8 +159,6 @@ QtObject {
     function d(ms) { return reduced ? 0 : ms }
 
     readonly property int durFast: 150
-    readonly property int durNormal: 240
-    readonly property int durSlow: 450
     function linearEasing(stops) {
         var out = []
         for (var i = 1; i < stops.length; ++i) {
@@ -186,7 +184,6 @@ QtObject {
 
     readonly property string fontUi: Qt.application.font.family
     readonly property var axesDemiBold: ({ "wght": 600 })
-    readonly property var axesMedium: ({ "wght": 500 })
     readonly property real fsEyebrow: 11
     readonly property real fsSmall: 11.5
     readonly property real fsBody: 12.5
@@ -203,5 +200,4 @@ QtObject {
     readonly property int sliderKnob: 13
     readonly property int tagHeight: 20
     readonly property int dialogWidth: 640
-    readonly property int popoverMinWidth: 220
 }

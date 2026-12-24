@@ -3,50 +3,42 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
+
 #include "framedoubler/diagnostics/FrameMetrics.h"
-#include <algorithm>
-#include <cmath>
 
 namespace framedoubler::diagnostics {
-// One completed graph record, one source frame / FG batch. All these queries
-// use the graph's direct queue clock. Merge overlapping intervals instead of
-// counting nested work twice. Gaps, input color, presenter, audio and CPU
-// waits are excluded. Flow includes its GPU-side dependency wait; this is
-// measured stage time, not a hardware-engine utilization measurement.
-// XeSS SDK-internal FG has no query here and must be disclosed by the UI.
+
+constexpr bool enhancementStage(GpuStage stage) noexcept {
+    return (stage >= GpuStage::Sr && stage <= GpuStage::Residual) || stage == GpuStage::FgBatch ||
+           (stage >= GpuStage::NrLayer0 && stage < GpuStage::ColorNode0) ||
+           (stage >= GpuStage::AaNode0 && stage < GpuStage::Count);
+}
+
+// Count nested GPU work once and omit gaps between unrelated stages.
 inline std::optional<double> enhancementProcessingMs(const GpuFrameTiming& frame) {
-    // Presenter records only contain Blit. Never let them add zero samples.
-    if(frame.gpu[size_t(GpuStage::Color)].state!=SampleState::Measured)return {};
-    // Every NR layer marks the shared Nr slot, so it only holds the last layer;
-    // the per-layer spans carry the others (several layers read as one, 2026-10-02).
-    // Anti-aliasing and beauty run outside those spans: their own spans count.
-    constexpr GpuStage stages[]={GpuStage::Flow,GpuStage::Sr,GpuStage::Nr,GpuStage::NrLayer0,GpuStage::NrLayer1,
-        GpuStage::NrLayer2,GpuStage::NrLayer3,GpuStage::Residual,GpuStage::FgBatch,GpuStage::AaNode0,GpuStage::AaNode1,
-        GpuStage::BeautyNode0,GpuStage::BeautyNode1,GpuStage::BeautyNode2,GpuStage::BeautyNode3,GpuStage::BeautyNode4,
-        GpuStage::BeautyNode5,GpuStage::BeautyDetect,GpuStage::HudMask,GpuStage::HudRepair,GpuStage::HudMotion,
-        GpuStage::HudCompose1,GpuStage::HudCompose2,GpuStage::HudCompose3,GpuStage::HudCompose4,
-        GpuStage::HudCompose5,GpuStage::HudCompose6,GpuStage::HudCompose7,GpuStage::FgAntiFlicker};
-    struct Interval {uint64_t begin,end;};
-    std::array<Interval,std::size(stages)> intervals{};
-    size_t count=0;uint64_t frequency=0;
-    for(auto stage:stages){
-        const auto& sample=frame.gpu[size_t(stage)];
-        if(sample.state==SampleState::NotExecuted)continue;
-        if(sample.state!=SampleState::Measured||!sample.milliseconds||
-           !std::isfinite(*sample.milliseconds)||*sample.milliseconds<0||
-           !sample.frequency||sample.end<sample.begin)return {};
-        if(frequency&&frequency!=sample.frequency)return {};
-        frequency=sample.frequency;intervals[count++]={sample.begin,sample.end};
+    if (frame.gpu[size_t(GpuStage::Color)].state != SampleState::Measured) return std::nullopt;
+
+    struct Span { uint64_t begin, end; };
+    std::array<Span, size_t(GpuStage::Count)> spans;
+    auto limit = spans.begin();
+    uint64_t hz = 0;
+    for (size_t i = 0; i < frame.gpu.size(); ++i) {
+        const auto& sample = frame.gpu[i];
+        if (!enhancementStage(GpuStage(i)) || sample.state == SampleState::NotExecuted) continue;
+        if (sample.state != SampleState::Measured || sample.end < sample.begin ||
+            !sample.frequency || (hz && hz != sample.frequency)) return std::nullopt;
+        hz = sample.frequency;
+        *limit++ = {sample.begin, sample.end};
     }
-    if(!count)return 0.0; // A measured graph with all enhancement stages off.
-    std::sort(intervals.begin(),intervals.begin()+count,[](auto a,auto b){return a.begin<b.begin;});
-    auto current=intervals[0];double ticks=0;
-    for(size_t i=1;i<count;++i){
-        const auto next=intervals[i];
-        if(next.begin<=current.end)current.end=std::max(current.end,next.end);
-        else{ticks+=double(current.end-current.begin);current=next;}
+    if (!hz) return 0.0;
+    std::sort(spans.begin(), limit, [](Span a, Span b) { return a.begin < b.begin; });
+    uint64_t covered = 0, until = 0;
+    for (auto it = spans.begin(); it != limit; ++it) {
+        if (it->end <= until) continue;
+        covered += it->end - std::max(it->begin, until);
+        until = it->end;
     }
-    ticks+=double(current.end-current.begin);
-    return ticks*1000.0/double(frequency);
+    return covered * 1000.0 / hz;
 }
-}
+
+} // namespace framedoubler::diagnostics

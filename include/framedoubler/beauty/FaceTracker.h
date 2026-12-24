@@ -34,7 +34,6 @@ public:
         uint64_t frameId = 0;               // the same source frame is never detected twice
         double ptsMs = 0.0;
         bool reset = false;                 // seek, scene cut, timeline break, new source
-        bool still = false;                 // a picture: fresh faces, no smoothing
     };
 
     bool initialize(ID3D12Device* device, const std::filesystem::path& model, uint32_t ringSlots, std::string& error);
@@ -48,13 +47,10 @@ public:
     // Face outlines (FaceMeshGpu layout); all "no mesh" when the mesh model is missing.
     ID3D12Resource* shapes() const { return shapes_.Get(); }
     bool meshReady() const { return meshReady_; }
-    const std::string& meshDescription() const { return mesh_.description(); }
     // Reads the status this slot carried last time (its fence has completed when the ring hands the slot out).
     void collect(uint32_t slot);
     uint32_t faceCount() const { return faceCount_; }
     uint32_t rawCandidates() const { return candidates_; }
-    uint64_t detections() const { return detections_; }
-    bool detectedThisFrame() const { return detectedNow_; }
     const std::string& description() const { return detector_.modelDescription(); }
     static constexpr uint32_t kFaceEntries = 9;   // header + eight faces, 64 bytes each
 

@@ -10,9 +10,7 @@ namespace framedoubler::ui {
 // The settings the UI is showing: the facade's pending copy, which the engine
 // has been asked to apply. One accessor so every property reads the same value.
 engine::EnhancementSettings QmlPlayerBridge::settings() const {
-    auto result = impl_->facade.pendingSettings();
-    if (impl_->chain.mode == engine::ChainMode::Node) impl_->draftGlobals.apply(result);
-    return result;
+    return impl_->facade.pendingSettings();
 }
 
 QVariantList QmlPlayerBridge::chain() const {
@@ -24,7 +22,6 @@ QVariantList QmlPlayerBridge::chain() const {
         const auto& info = engine::effectInfo(node.type);
         QVariantMap item;
         item["index"] = int(i);
-        item["id"] = c.mode == engine::ChainMode::Node ? impl_->layout.ids[i] : i + 2;
         item["type"] = utf8Of(info.id);
         item["label"] = uiText(info.label);
         if(node.type==engine::EffectType::FrameGeneration)
@@ -34,12 +31,6 @@ QVariantList QmlPlayerBridge::chain() const {
             }
         if(node.type==engine::EffectType::NrEnhance)item["label"]=tr("NR 画面增强 · 第 %1 层").arg(++nrOrdinal);
         item["enabled"] = node.enabled;
-        item["x"] = double(node.viewX);
-        item["y"] = double(node.viewY);
-        item["mustBeLast"] = info.mustBeLast;
-        item["justBeforeLast"] = info.justBeforeLast;
-        item["experimental"] = info.experimental;
-        item["changesResolution"] = info.changesResolution;
         out << item;
     }
     return out;
@@ -68,27 +59,6 @@ QVariantList QmlPlayerBridge::nrLayers() const {
             {"correctionAmount",n.residual.correction.autoAmount}};
     }
     return out;
-}
-
-QString QmlPlayerBridge::nrAutoSelectionReason(int index) const {
-    const auto cap=effectCapabilities().value("nrAuto").toMap();
-    if(!cap.value("available").toBool())return cap.value("reason").toString();
-    const auto& s=settings();const auto& snapshot=impl_->snapshot;
-    int first=-1;unsigned count=0;bool temporal=false,otherAuto=false;
-    for(uint32_t i=0;i<impl_->chain.nodeCount;++i){const auto& node=impl_->chain.nodes[i];
-        if(node.type!=engine::EffectType::NrEnhance)continue;
-        if(first<0)first=int(i);
-        ++count;temporal|=node.enabled&&(node.nr.residual.correction.enabled?
-            node.nr.residual.correction.usesHistory():node.nr.temporal);
-        otherAuto|=int(i)!=index&&node.enabled&&node.nr.sizePolicy==pipeline::NrSizePolicy::Auto;
-    }
-    if(first!=index||count>2||otherAuto)return tr("自动 NR 仅支持一至两层列表的第一层");
-    if(impl_->chain.mode!=engine::ChainMode::List||engine::currentNrRuntime(s.nrRuntime)!=engine::NrRuntime::Ampere||s.sr||s.multiplier>1||temporal||
-       s.nrHoldStrength>0||s.color.enabled||s.additionalColorCount||s.videoDenoiseEnabled||s.antiAlias.enabled||s.additionalAntiAliasCount||s.beautyEnabled()||s.videoHdr.enabled||
-       s.opticalFlowBackend!=engine::OpticalFlowBackend::Nvidia||s.nrMotion!=engine::MotionSource::OpticalFlow||snapshot.capture||snapshot.image||snapshot.sourceHdr||
-       (snapshot.sourceWidth&& (snapshot.sourceWidth!=1920||snapshot.sourceHeight!=1080)))
-        return tr("需 1080p SDR 文件、SF 和 NVIDIA 光流；关闭超分、补帧、抗闪烁、调色、美颜及 HDR");
-    return {};
 }
 
 bool QmlPlayerBridge::setNrLayerParameter(int index,const QString& key,double value){
@@ -135,7 +105,6 @@ bool QmlPlayerBridge::setNrLayerParameter(int index,const QString& key,double va
         if(value!=std::floor(value)||value<0||value>int(pipeline::NrSizePolicy::Manual))return false;
         const auto policy=static_cast<pipeline::NrSizePolicy>(int(value));
         if(!pipeline::validNrSizePolicy(policy))return false;
-        if(policy==pipeline::NrSizePolicy::Auto){const auto reason=nrAutoSelectionReason(index);if(!reason.isEmpty()){emit notice(reason,true);return false;}}
         n.sizePolicy=policy;
     }
     else {
@@ -180,47 +149,10 @@ bool QmlPlayerBridge::setStabilizerParameter(int index,const QString& key,double
     emit settingsChanged();emitParameterChanged(&QmlPlayerBridge::nrStabilizerChanged,wasValid);return true;
 }
 
-QVariantList QmlPlayerBridge::effectCatalog() const {
-    QVariantList out;
-    for (const auto& info : engine::effectCatalog()) {
-        if (info.hidden||(impl_->chain.mode==engine::ChainMode::List&&info.type==engine::EffectType::NrStabilizer))continue;
-        if (impl_->chain.mode == engine::ChainMode::Node && info.type == engine::EffectType::FrameGeneration) {
-            for(const auto& choice : fgBackendChoices()) {
-                const auto option=choice.toMap();const auto backend=option.value("id").toString();
-                QVariantMap fg;
-                fg["id"]=backend+QStringLiteral("-fg");
-                fg["label"]=option.value("label");
-                fg["maxInstances"]=1;fg["repeatable"]=false;fg["mustBeLast"]=true;
-                fg["justBeforeLast"]=false;fg["experimental"]=backend!=QLatin1String("dlss");
-                fg["disabled"]=option.value("disabled");fg["note"]=option.value("note");
-                out<<fg;
-            }
-            continue;
-        }
-        QVariantMap item;
-        item["id"] = utf8Of(info.id);
-        item["label"] = uiText(info.label);
-        item["maxInstances"] = int(info.maxInstances);
-        item["repeatable"] = info.repeatable;
-        item["mustBeLast"] = info.mustBeLast;
-        item["justBeforeLast"] = info.justBeforeLast;
-        item["experimental"] = info.experimental;
-        auto cap = effectAvailability(utf8Of(info.id));
-        if(info.type==engine::EffectType::FrameGeneration)
-            for(const auto& choice:fgBackendChoices())if(!choice.toMap().value("disabled").toBool()){
-                cap=QVariantMap{{"available",true},{"reason",QString{}}};break;
-            }
-        item["disabled"] = !cap.value("available").toBool();
-        item["note"] = cap.value("reason");
-        out << item;
-    }
-    return out;
-}
-
 QString QmlPlayerBridge::chainError() const { return uiText(impl_->validation.message); }
 void QmlPlayerBridge::emitChainChanged() {
-    // A pending drawing belongs to the old document. A mode/preset change or
-    // node deletion must not commit it into another mask or recreate that node.
+    // A pending drawing belongs to the old chain. A preset change or a removed
+    // layer must not commit it into another mask or recreate that layer.
     if(!impl_->protDraw.isEmpty())beginProtectionDraw(QString{});
     endExclusionMove(false);
     impl_->exclusionSelected=-1;
@@ -228,57 +160,13 @@ void QmlPlayerBridge::emitChainChanged() {
     emit videoDenoiseChanged(); emit antiAliasChanged(); emit beautyChanged(); emit colourParamsChanged(); emit protectionChanged();
     emit nrStabilizerChanged();
 }
-// Every chainChanged re-evaluated all chain-bound bindings on every page (the pro
-// and node pages stay loaded) and repainted the node wires: 65-80 ms of interface
-// thread per 40 ms slider step with six effects (audit 2026-10-15).
+// chainChanged re-evaluates every chain-bound binding, so a slider step only
+// notifies its own group.
 void QmlPlayerBridge::emitParameterChanged(void (QmlPlayerBridge::*group)(), bool wasValid) {
     if (chainValid() != wasValid) { emitChainChanged(); return; }
     (this->*group)();
 }
 bool QmlPlayerBridge::chainValid() const { return impl_->validation.accepted; }
-int QmlPlayerBridge::nodeMode() const { return impl_->chain.mode == engine::ChainMode::Node ? 1 : 0; }
-void QmlPlayerBridge::setNodeMode(int mode) {
-    if (mode < 0 || mode > 1) { emit notice(tr("无效编辑模式"), true); return; }
-    const auto want = mode ? engine::ChainMode::Node : engine::ChainMode::List;
-    if (impl_->chain.mode == want) return;
-    const auto previousSession = impl_->currentSession();
-    auto candidate = previousSession;
-    const bool freshNode = want == engine::ChainMode::Node && !candidate.initialized[size_t(want)];
-    if (!candidate.select(want)) { emit notice(tr("模式配置无效，未切换"), true); return; }
-    if (freshNode) {
-        // The first visit to the node editor starts from an empty graph (input
-        // straight to output), not a copy of the list's effects.
-        auto& fresh = candidate.configurations[size_t(want)];
-        auto empty = std::make_unique<engine::EffectChain>();
-        empty->mode = engine::ChainMode::Node;
-        empty->fgMultiplier = fresh.chain.fgMultiplier;
-        fresh.chain = *empty;
-        fresh.editor.reset();
-        fresh.selectedNr = fresh.selectedColour = -1;
-    }
-    const auto previousSettings = impl_->facade.pendingSettings();
-    auto next = previousSettings;
-    auto& configuration = candidate.configurations[size_t(want)];
-    disableUnavailableEffects(configuration);
-    configuration.apply(next);
-    if (!next.validate().empty()) { emit notice(tr("模式参数无效，未切换"), true); return; }
-    // Save before changing the live mode; an unwritable/corrupt file cannot
-    // silently discard the configuration the user is about to leave.
-    if (!impl_->facade.saveChainSession(candidate)) { emit notice(uiText(impl_->facade.error()), true); return; }
-    if (!impl_->facade.applySettings(next,engine::runtimeOrder(configuration.chain))) {
-        impl_->facade.setPending(previousSettings);
-        if (!impl_->facade.saveChainSession(previousSession))
-            emit notice(tr("引擎拒绝切换，存档回退失败：") + uiText(impl_->facade.error()), true);
-        emit notice(tr("引擎未接受模式设置，当前配置不变"), true); return;
-    }
-    impl_->session = impl_->savedSession = candidate;
-    impl_->restoreConfiguration(configuration);
-    impl_->revalidate();
-    impl_->options = engine::PlayerOptions::from(next,engine::runtimeOrder(impl_->activeRuntime()));
-    emitChainChanged();
-    emit settingsChanged();
-}
-
 QVariantList QmlPlayerBridge::presets() const {
     QVariantList out;
     const auto& entries = impl_->facade.presets().entries();
@@ -288,8 +176,6 @@ QVariantList QmlPlayerBridge::presets() const {
         item["index"] = int(i);
         item["name"] = utf8Of(e.name);
         item["note"] = uiText(e.note);
-        item["builtin"] = e.builtin;
-        item["nodeMode"] = e.kind == engine::ChainMode::Node;
         item["contents"] = int(e.contents);
         out << item;
     }
@@ -300,39 +186,22 @@ QString QmlPlayerBridge::currentPresetName() const {
     const auto& entries = impl_->facade.presets().entries();
     const auto current = settings();
     const auto match = [&](const engine::PresetEntry& entry) {
-        if (entry.kind != impl_->chain.mode) return false;
         if (entry.pro) {
             auto options = captureProOptions(entry.contents);
-            // Track numbers only have meaning when the source offers the saved track.
-            const int track = entry.pro->audioTrack;
-            if (track < 0 || !std::ranges::any_of(impl_->snapshot.audioTracks,
-                    [track](const auto& t) { return t.streamIndex == track; }))
-                options.audioTrack = track;
+            options.audioTrack = entry.pro->audioTrack; // a number of older versions, never applied
             if (options != *entry.pro) return false;
         }
-        if (entry.kind == engine::ChainMode::List)
-            return engine::PresetLibrary::matches(entry, impl_->chain, current, impl_->presentation);
-        if (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration)) {
-            if (entry.fg.multiplier != current.multiplier || entry.fg.backend != current.frameGenerationBackend) return false;
-            if (entry.fg.backend == engine::FrameGenerationBackend::Vfg && entry.fg.vfgQuality != current.vfgQuality) return false;
-        }
-        if(entry.nodeConfiguration&&entry.nodeConfiguration->editor){
-            const auto& document=*entry.nodeConfiguration->editor;
-            if(document.layout!=impl_->layout)return false;
-            return engine::PresetLibrary::matchesChain(document.nodes,impl_->chain);
-        }
-        return engine::PresetLibrary::matchesChain(entry.chain,impl_->chain);
+        return engine::PresetLibrary::matches(entry, impl_->chain, current, impl_->presentation);
     };
     const auto preferred = std::find_if(entries.begin(), entries.end(), [&](const auto& e) {
-        return e.name == impl_->lastAppliedPresetName && e.kind == impl_->chain.mode;
+        return e.name == impl_->lastAppliedPresetName;
     });
     if (preferred != entries.end()) {
         if (impl_->partialPresetBaseline && !match(*impl_->partialPresetBaseline)) return {};
         return match(*preferred) ? utf8Of(preferred->name) : QString{};
     }
     const auto exact=std::find_if(entries.rbegin(),entries.rend(),[&](const auto& e){
-        const auto& chain=e.nodeConfiguration&&e.nodeConfiguration->editor?e.nodeConfiguration->editor->nodes:e.chain;
-        return chain==impl_->chain&&match(e);
+        return e.chain==impl_->chain&&match(e);
     });
     if(exact!=entries.rend())return utf8Of(exact->name);
     const auto compatible=std::find_if(entries.rbegin(),entries.rend(),match);
@@ -340,27 +209,6 @@ QString QmlPlayerBridge::currentPresetName() const {
     return {};
 }
 
-QVariantList QmlPlayerBridge::audioTracks() const {
-    QVariantList out;
-    for (const auto& track : impl_->snapshot.audioTracks) {
-        // The track struct carries raw fields; the UI shows the ones that are
-        // actually present rather than a synthesized name.
-        QStringList parts;
-        if (!track.language.empty()) parts << utf8Of(track.language);
-        if (!track.title.empty()) parts << utf8Of(track.title);
-        if (!track.codec.empty()) parts << utf8Of(track.codec);
-        QVariantMap item;
-        item["index"] = track.streamIndex;
-        item["label"] = parts.isEmpty() ? tr("音轨 %1").arg(track.streamIndex) : parts.join(QStringLiteral(" · "));
-        item["channels"] = int(track.channels);
-        out << item;
-    }
-    return out;
-}
-int QmlPlayerBridge::selectedAudioTrack() const { return impl_->snapshot.selectedAudioTrack; }
-void QmlPlayerBridge::setSelectedAudioTrack(int index) {
-    impl_->engine.selectAudioTrack(impl_->snapshot.sessionId, index);
-}
 bool QmlPlayerBridge::hasCaptureSession() const { return impl_->facade.hasCaptureSession(); }
 
 QString QmlPlayerBridge::captureSessionSummary() const {
@@ -417,121 +265,12 @@ QString QmlPlayerBridge::videoHdrStatus() const { return uiText(impl_->snapshot.
 // RTX Video HDR where the pipeline cannot honour them is refused with a reason,
 // not silently dropped.
 int QmlPlayerBridge::addEffect(const QString& type) {
-    // The generic list entry means "add an available FG stage".
-    if(type==QLatin1String("frame-generation")&&
-       !effectAvailability(type).value("available").toBool()){
-        for(const auto& choice:fgBackendChoices()){
-            const auto row=choice.toMap();if(row.value("disabled").toBool()||row.value("download").toBool())continue;
-            return addEffect(row.value("id").toString()+QStringLiteral("-fg"));
-        }
-    }
     const auto cap = effectAvailability(type);
     if (!cap.value("available").toBool()) { emit notice(cap.value("reason").toString(), true); return -1; }
-    const bool fgType=type==QLatin1String("dlss-fg")||type==QLatin1String("vfg-fg")||type==QLatin1String("anr-fg");
-    const auto fgBackend=type==QLatin1String("anr-fg")?engine::FrameGenerationBackend::Anr:type==QLatin1String("vfg-fg")?engine::FrameGenerationBackend::Vfg:
-        engine::FrameGenerationBackend::Dlss;
-    const auto fgCeiling=engine::kFgMultiplierMax;
-    if(fgType&&fgBackend==engine::FrameGenerationBackend::Vfg&&(!vfgHardwarePossible()||!pipeline::VfgBackend::runtimeAvailable(runtime::localRuntimeDirectory().wstring()))){
-        emit notice(!vfgHardwarePossible()?tr("VFG 需要 NVIDIA RTX 30 / 40 / 50（30 系为实验兼容）"):tr("未找到 VFG 运行组件，请在组件页核对路径"),true);return -1;
-    }
-    if (impl_->chain.mode == engine::ChainMode::Node) {
-        const bool fg = fgType;
-        const engine::EffectInfo* info = nullptr;
-        for (const auto& item : engine::effectCatalog())
-            if ((fg && item.type == engine::EffectType::FrameGeneration) || utf8Of(item.id) == type) info = &item;
-        if (!info || info->hidden) {
-            emit notice(tr("节点模式不支持该效果类型"), true); return -1;
-        }
-        auto& c = impl_->chain;
-        auto before = std::make_unique<engine::EffectChain>(c);
-        const auto oldLayout = impl_->layout; const auto previous = impl_->facade.pendingSettings();
-        const auto oldGlobals = impl_->draftGlobals;
-        auto pending = settings();
-        if (fg){pending.frameGenerationBackend=fgBackend;c.fgMultiplier=normalizeFgMultiplier(c.fgMultiplier,fgBackend,fgCeiling);}
-        int index = -1;
-        if (fg) for (uint32_t i = 0; i < c.nodeCount; ++i)
-            if (c.nodes[i].type == engine::EffectType::FrameGeneration) index = int(i);
-        if (index < 0) {
-            if (c.nodeCount >= engine::kMaxChainNodes || c.countOf(info->type) >= info->maxInstances ||
-                impl_->layout.nextId == std::numeric_limits<uint32_t>::max()) {
-                emit notice(tr("该类型节点已达上限（含禁用和未连接节点）"), true); return -1;
-            }
-            index = int(c.nodeCount++);
-            auto& node = c.nodes[index]; node = engine::ChainNode{}; node.type = info->type;
-            node.enabled = info->type != engine::EffectType::Beauty;   // beauty starts switched off
-            node.viewX = float(index % 4) * 260; node.viewY = float(index / 4) * 300;
-            if (info->type == engine::EffectType::NrEnhance) {
-                node.nr.runtime = previous.nrRuntime; node.nr.lowLatencyPairing = previous.lowLatency;
-            }
-            const uint32_t id = impl_->layout.nextId++; impl_->layout.ids[index] = id; impl_->layout.next[index] = 0;
-            auto projected = std::make_unique<engine::EffectChain>();
-            if (oldLayout.project(*before, *projected).accepted) {
-                uint32_t predecessor = 0, next = impl_->layout.inputNext;
-                while (next > 1 && info->type!=engine::EffectType::VideoDenoise) {
-                    const int at = impl_->layout.indexOf(c, next);
-                    const auto t = c.nodes[at].type;
-                    if (t == engine::EffectType::FrameGeneration ||
-                        (info->type==engine::EffectType::NrEnhance&&
-                         (t==engine::EffectType::Protection||t==engine::EffectType::NrStabilizer))||
-                        (info->type!=engine::EffectType::FrameGeneration&&info->type!=engine::EffectType::Exclusion&&
-                         (t==engine::EffectType::VideoHdr||t==engine::EffectType::Exclusion)))break;
-                    predecessor = next; next = impl_->layout.next[at];
-                }
-                if(info->type==engine::EffectType::NrStabilizer||info->type==engine::EffectType::Protection){
-                    uint32_t current=impl_->layout.inputNext;
-                    while(current>1){
-                        const auto at=impl_->layout.indexOf(c,current);
-                        const auto type=c.nodes[size_t(at)].type;
-                        if(type==engine::EffectType::NrEnhance||
-                           (info->type==engine::EffectType::NrStabilizer&&type==engine::EffectType::Protection)){
-                            predecessor=current;next=impl_->layout.next[size_t(at)];
-                        }
-                        current=impl_->layout.next[size_t(at)];
-                    }
-                }
-                if (predecessor == 0) impl_->layout.inputNext = id;
-                else impl_->layout.next[size_t(impl_->layout.indexOf(c, predecessor))] = id;
-                impl_->layout.next[index] = next;
-            }
-        } else c.nodes[index].enabled = true;
-        impl_->draftGlobals = engine::ChainGlobalSettings::capture(pending);
-        if (!impl_->revalidate(true, &previous)) {
-            const auto error = impl_->validation.message; c = *before; impl_->layout = oldLayout;
-            impl_->draftGlobals = oldGlobals;
-            impl_->facade.setPending(previous); impl_->revalidate(); emit notice(uiText(error), true); return -1;
-        }
-        if (info->type == engine::EffectType::NrEnhance) impl_->selectedNr = index;
-        if (info->type == engine::EffectType::Color) impl_->selectedColour = index;
-        emitChainChanged(); emit settingsChanged(); return index;
-    }
-    if(fgType) {
-        const auto before=impl_->chain;const auto previous=settings();
-        auto& c=impl_->chain;
-        int slot=-1;
-        for(uint32_t i=0;i<c.nodeCount;++i)if(c.nodes[i].type==engine::EffectType::FrameGeneration)slot=int(i);
-        if(slot<0) {
-            if(c.nodeCount>=engine::kMaxChainNodes){emit notice(tr("效果链已满"),true);return -1;}
-            slot=int(c.nodeCount++);c.nodes[slot]={};c.nodes[slot].type=engine::EffectType::FrameGeneration;
-            c.nodes[slot].viewX=float(slot%4)*260;c.nodes[slot].viewY=float(slot/4)*300;
-        }
-        c.nodes[slot].enabled=true;
-        c.fgMultiplier=normalizeFgMultiplier(c.fgMultiplier,fgBackend,fgCeiling);
-        auto next=previous;engine::fromChain(c,next);
-        next.frameGenerationBackend=fgBackend;
-        impl_->validation=engine::validateChain(c);
-        if(!impl_->validation.accepted||!next.validate().empty()||
-           !unavailableEffects(next).isEmpty()||
-           !impl_->facade.applySettings(next,engine::runtimeOrder(c))) {
-            c=before;impl_->facade.setPending(previous);impl_->validation=engine::validateChain(c);
-            emit notice(tr("补帧选择未被接受，保留原设置；请检查倍率和后端能力"),true);return -1;
-        }
-        impl_->options=engine::PlayerOptions::from(next,engine::runtimeOrder(c));
-        emit settingsChanged();emitChainChanged();return slot;
-    }
     engine::EffectType wanted = engine::EffectType::NrEnhance;
     bool found = false;
     for (const auto& info : engine::effectCatalog()) {
-        if (!info.hidden && utf8Of(info.id) == type) {
+        if (utf8Of(info.id) == type) {
             wanted = info.type;
             found = true;
             break;
@@ -568,24 +307,18 @@ int QmlPlayerBridge::addEffect(const QString& type) {
     if(impl_->selectedColour>=int(insertAt))++impl_->selectedColour;
     c.nodes[insertAt] = engine::ChainNode{};
     c.nodes[insertAt].type = wanted;
-    // A new list-mode NR layer arrives switched off: adding a layer must not
-    // change the picture until the user turns it on.
-    c.nodes[insertAt].enabled = !(wanted == engine::EffectType::NrEnhance && c.mode == engine::ChainMode::List);
-    // A beauty layer arrives with its switch and both sub-functions off: adding one
-    // never changes the picture (its presets turn it on).
-    if (wanted == engine::EffectType::Beauty) c.nodes[insertAt].enabled = false;
+    // NR and beauty layers arrive switched off: adding one must not change the
+    // picture until the user turns it on.
+    c.nodes[insertAt].enabled = wanted != engine::EffectType::NrEnhance && wanted != engine::EffectType::Beauty;
     if(wanted==engine::EffectType::Color)impl_->selectedColour=int(insertAt);
     if(wanted==engine::EffectType::NrEnhance){
         c.nodes[insertAt].nr.runtime=settings().nrRuntime;
         c.nodes[insertAt].nr.lowLatencyPairing=settings().lowLatency;
         impl_->selectedNr=int(insertAt);
     }
-    // A new node lands below the others in node mode, in a stable column.
-    c.nodes[insertAt].viewX = 40.0f + float(insertAt % 4) * 260.0f;
-    c.nodes[insertAt].viewY = 40.0f + float(insertAt / 4) * 200.0f;
     ++c.nodeCount;
 
-    const bool live=c.mode==engine::ChainMode::Node||wanted==engine::EffectType::NrEnhance||
+    const bool live=wanted==engine::EffectType::NrEnhance||
         wanted==engine::EffectType::Color||wanted==engine::EffectType::VideoDenoise;
     if(!impl_->revalidate(live)){
         const auto error=impl_->validation.message;c=before;impl_->selectedNr=selected;
@@ -601,115 +334,7 @@ int QmlPlayerBridge::addEffect(const QString& type) {
     return int(insertAt);
 }
 
-QVariantList QmlPlayerBridge::nodeConnections() const {
-    QVariantList out;
-    if (impl_->chain.mode != engine::ChainMode::Node) return out;
-    const auto add = [&](uint32_t from, uint32_t to) {
-        if (to != engine::NodeGraphLayout::Input)
-            out << QVariantMap{{"from", from}, {"to", to}};
-    };
-    add(0, impl_->layout.inputNext);
-    for (uint32_t i = 0; i < impl_->chain.nodeCount; ++i)
-        add(impl_->layout.ids[i], impl_->layout.next[i]);
-    return out;
-}
-
-int QmlPlayerBridge::nodeIndexForId(uint id) const {
-    return impl_->chain.mode == engine::ChainMode::Node ? impl_->layout.indexOf(impl_->chain, id) : -1;
-}
-
-int QmlPlayerBridge::duplicateNode(uint id) {
-    if (impl_->chain.mode != engine::ChainMode::Node) return -1;
-    auto before = std::make_unique<engine::EffectChain>(impl_->chain);
-    const auto layout = impl_->layout;
-    uint32_t created = 0;
-    const auto result = impl_->layout.duplicate(impl_->chain, id, created);
-    if (!result.accepted) { emit notice(uiText(result.message), true); return -1; }
-    if (!impl_->revalidate(true)) {
-        const auto error = impl_->validation.message;
-        impl_->chain = *before; impl_->layout = layout; impl_->revalidate();
-        emit notice(uiText(error), true); return -1;
-    }
-    const int index = nodeIndexForId(created);
-    if (impl_->chain.nodes[index].type == engine::EffectType::NrEnhance) impl_->selectedNr = index;
-    if (impl_->chain.nodes[index].type == engine::EffectType::Color) impl_->selectedColour = index;
-    emitChainChanged(); emit settingsChanged(); return index;
-}
-
-bool QmlPlayerBridge::resetNode(uint id) {
-    const int index = nodeIndexForId(id);
-    if (index < 0) return false;
-    auto& node = impl_->chain.nodes[index];
-    const auto before = node; const auto multiplier = impl_->chain.fgMultiplier;
-    const auto strict = impl_->chain.fgStrictAdmission;
-    const auto previous = impl_->facade.pendingSettings();
-    const auto oldGlobals = impl_->draftGlobals;
-    node = engine::ChainNode{};
-    node.type = before.type; node.enabled = before.enabled;
-    node.viewX = before.viewX; node.viewY = before.viewY;
-    if (node.type == engine::EffectType::FrameGeneration) {
-        impl_->chain.fgMultiplier = 2; impl_->chain.fgStrictAdmission = false;
-    }
-    if (node.type == engine::EffectType::SuperResolution) {
-        const engine::EnhancementSettings defaults;
-        impl_->draftGlobals.srTarget = defaults.srTarget;
-        impl_->draftGlobals.videoSrQuality = defaults.videoSrQuality;
-        impl_->draftGlobals.vsrStrength = defaults.vsrStrength;
-        impl_->draftGlobals.nisSharpness = defaults.nisSharpness;
-        impl_->draftGlobals.dlssSrModel = defaults.dlssSrModel;
-        impl_->draftGlobals.srPrescale = defaults.srPrescale;
-        impl_->draftGlobals.srOutput = defaults.srOutput;
-        impl_->draftGlobals.dualSrEnabled=false;impl_->draftGlobals.dualSrTarget=defaults.dualSrTarget;impl_->draftGlobals.dualSrQuality=defaults.dualSrQuality;
-    }
-    if (!impl_->revalidate(true, &previous)) {
-        const auto error = impl_->validation.message; node = before;
-        impl_->draftGlobals = oldGlobals;
-        impl_->facade.setPending(previous);
-        impl_->chain.fgMultiplier = multiplier; impl_->chain.fgStrictAdmission = strict; impl_->revalidate();
-        emit notice(uiText(error), true); return false;
-    }
-    emitChainChanged(); emit settingsChanged(); return true;
-}
-
-bool QmlPlayerBridge::connectNodes(uint from, uint to) {
-    if (impl_->chain.mode != engine::ChainMode::Node) return false;
-    const auto before = impl_->layout;
-    const auto result = impl_->layout.connect(impl_->chain, from, to);
-    if (!result.accepted) { emit notice(uiText(result.message), true); return false; }
-    if (!impl_->revalidate(true)) {
-        const auto error = impl_->validation.message; impl_->layout = before; impl_->revalidate();
-        emit notice(uiText(error), true); return false;
-    }
-    emitChainChanged(); emit settingsChanged(); return true;
-}
-
-bool QmlPlayerBridge::disconnectNode(uint from) {
-    if (impl_->chain.mode != engine::ChainMode::Node) return false;
-    const auto before = impl_->layout;
-    const auto result = impl_->layout.disconnect(impl_->chain, from);
-    if (!result.accepted) { emit notice(uiText(result.message), true); return false; }
-    if (!impl_->revalidate(true)) {
-        const auto error = impl_->validation.message; impl_->layout = before; impl_->revalidate();
-        emit notice(uiText(error), true); return false;
-    }
-    emitChainChanged(); emit settingsChanged(); return true;
-}
-
-bool QmlPlayerBridge::insertNodeAfter(uint id, uint after) {
-    if (impl_->chain.mode != engine::ChainMode::Node) return false;
-    const auto before = impl_->layout;
-    const auto result = impl_->layout.insertAfter(impl_->chain, id, after);
-    if (!result.accepted) { emit notice(uiText(result.message), true); return false; }
-    if (!impl_->revalidate(true)) {
-        const auto error = impl_->validation.message; impl_->layout = before; impl_->revalidate();
-        emit notice(uiText(error), true); return false;
-    }
-    emitChainChanged(); emit settingsChanged(); return true;
-}
-
 int QmlPlayerBridge::duplicateNrLayer(int index){
-    if (impl_->chain.mode == engine::ChainMode::Node)
-        return index >= 0 && uint32_t(index) < impl_->chain.nodeCount ? duplicateNode(impl_->layout.ids[index]) : -1;
     auto& c=impl_->chain;
     if(index<0||uint32_t(index)>=c.nodeCount||c.nodes[index].type!=engine::EffectType::NrEnhance||
        c.countOf(engine::EffectType::NrEnhance)>=engine::kMaxNrInstances||c.nodeCount>=engine::kMaxChainNodes)return -1;
@@ -732,65 +357,17 @@ bool QmlPlayerBridge::removeEffect(int index) {
     const auto& info = engine::effectInfo(c.nodes[index].type);
     if (info.mustBeLast) { emit notice(tr("补帧固定为最后一步，不能删除"), true); return false; }
     const auto before=c; const int selected=impl_->selectedNr,colourSelected=impl_->selectedColour;
-    const auto previousLayout = impl_->layout;
-    if (c.mode == engine::ChainMode::Node) {
-        const auto result = impl_->layout.remove(c, impl_->layout.ids[index]);
-        if (!result.accepted) { emit notice(uiText(result.message), true); return false; }
-    } else {
-        for (uint32_t i = uint32_t(index); i + 1 < c.nodeCount; ++i) c.nodes[i] = c.nodes[i + 1];
-        --c.nodeCount;
-    }
+    for (uint32_t i = uint32_t(index); i + 1 < c.nodeCount; ++i) c.nodes[i] = c.nodes[i + 1];
+    --c.nodeCount;
     if(impl_->selectedNr==index)impl_->selectedNr=-1;
     else if(impl_->selectedNr>index)--impl_->selectedNr;
     if(impl_->selectedColour==index)impl_->selectedColour=-1;
     else if(impl_->selectedColour>index)--impl_->selectedColour;
-    // All removals must update the running graph, including list-mode beauty.
     if(!impl_->revalidate(true)){
-        const auto error=impl_->validation.message;c=before;impl_->layout=previousLayout;impl_->selectedNr=selected;
+        const auto error=impl_->validation.message;c=before;impl_->selectedNr=selected;
         impl_->selectedColour=colourSelected;
         impl_->revalidate();emit notice(uiText(error),true);return false;
     }
-    emitChainChanged();
-    emit settingsChanged();
-    return true;
-}
-
-bool QmlPlayerBridge::moveEffect(int from, int to) {
-    auto& c = impl_->chain;
-    if (from < 0 || to < 0 || uint32_t(from) >= c.nodeCount || uint32_t(to) >= c.nodeCount) return false;
-    if (c.mode == engine::ChainMode::Node) {
-        if (from == to) return true;
-        return insertNodeAfter(impl_->layout.ids[from], impl_->layout.ids[to]);
-    }
-    // The two pinned stages cannot be dragged; the UI greys them, and the
-    // engine refuses them too so a script cannot route around the UI.
-    if (engine::effectInfo(c.nodes[from].type).mustBeLast ||
-        engine::effectInfo(c.nodes[to].type).mustBeLast) {
-        emit notice(tr("补帧固定为最后一步，不能拖动"), true);
-        return false;
-    }
-    const auto before = c;
-    const auto moving = c.nodes[from];
-    if (from < to) for (int i = from; i < to; ++i) c.nodes[i] = c.nodes[i + 1];
-    else for (int i = from; i > to; --i) c.nodes[i] = c.nodes[i - 1];
-    c.nodes[to] = moving;
-
-    impl_->revalidate(true);
-    if (!impl_->validation.accepted) {
-        const auto error=impl_->validation.message;
-        impl_->chain = before;
-        impl_->revalidate();
-        emit notice(uiText(error), true);
-        return false;
-    }
-    const auto remap=[&](int i){
-        if(i==from)return to;
-        if(from<to&&i>from&&i<=to)return i-1;
-        if(from>to&&i>=to&&i<from)return i+1;
-        return i;
-    };
-    impl_->selectedNr=remap(impl_->selectedNr);
-    impl_->selectedColour=remap(impl_->selectedColour);
     emitChainChanged();
     emit settingsChanged();
     return true;
@@ -881,68 +458,16 @@ bool QmlPlayerBridge::setAllNrEnabled(bool enabled) {
     return true;
 }
 
-bool QmlPlayerBridge::setEffectPosition(int index, double x, double y) {
-    auto& c = impl_->chain;
-    if (index < 0 || uint32_t(index) >= c.nodeCount || !std::isfinite(x) || !std::isfinite(y) ||
-        std::abs(x) > 1000000 || std::abs(y) > 1000000) return false;
-    c.nodes[index].viewX = float(x);
-    c.nodes[index].viewY = float(y);
-    // Positions never affect the picture, so this deliberately does not
-    // revalidate or touch the engine: dragging a node must not cost a rebuild.
-    emitChainChanged();
-    return true;
-}
-
-QVariantMap QmlPlayerBridge::effectDescriptor(const QString& type) const {
-    for (const auto& info : engine::effectCatalog()) {
-        if (utf8Of(info.id) != type) continue;
-        QVariantMap out;
-        out["id"] = utf8Of(info.id);
-        out["label"] = uiText(info.label);
-        out["maxInstances"] = int(info.maxInstances);
-        out["repeatable"] = info.repeatable;
-        out["mustBeLast"] = info.mustBeLast;
-        out["justBeforeLast"] = info.justBeforeLast;
-        out["changesResolution"] = info.changesResolution;
-        out["experimental"] = info.experimental;
-        return out;
-    }
-    return {};
-}
-
 // --- presets ----------------------------------------------------------------
 bool QmlPlayerBridge::applyPresetIndex(int index) {
     if (index < 0 || size_t(index) >= impl_->facade.presets().entries().size()) return false;
-    const auto mode = impl_->chain.mode;
     const auto& entry = impl_->facade.presets().entries()[size_t(index)];
-    if (entry.kind != mode) { emit notice(tr("请先切换到预设对应的编辑模式"), true); return false; }
     const auto previous = impl_->facade.pendingSettings();
-    const auto oldGlobals = impl_->draftGlobals;
-    auto nextGlobals = oldGlobals;
     auto settings = previous;
     auto candidate = impl_->chain;
-    const auto oldLayout = impl_->layout;
-    auto nextLayout = oldLayout;
-    engine::ChainValidation validation;
-    if (mode == engine::ChainMode::Node) {
-        auto document = std::make_unique<engine::NodeEditorDocument>();
-        document->nodes = candidate; document->layout = nextLayout; document->globals = oldGlobals;
-        validation = engine::PresetLibrary::applyToEditor(entry, *document, settings);
-        candidate = document->nodes; nextLayout = document->layout;
-        nextGlobals = document->globals.value_or(engine::ChainGlobalSettings::capture(settings));
-        // Keep the facade on accepted values until revalidate projects the new
-        // document. Audio/non-chain preset fields are retained in this copy.
-        engine::fromChain(impl_->activeRuntime(), settings);
-        // Custom: the static HDR output tuning rides in the globals block this call
-        // re-derives, so preserve the values this commit is carrying.
-        const auto keepCurve = settings.hdrCurve;
-        const auto keepMetadata = settings.hdrMetadata;
-        engine::ChainGlobalSettings::capture(previous).apply(settings);
-        settings.hdrCurve = keepCurve; settings.hdrMetadata = keepMetadata;
-    } else validation = engine::PresetLibrary::applyToChain(entry, candidate, settings);
+    const auto validation = engine::PresetLibrary::applyToChain(entry, candidate, settings);
     if (!validation.accepted) { emit notice(uiText(validation.message), true); return false; }
     settings.opticalFlowBackend = restoredOpticalFlow(settings.opticalFlowBackend);
-    nextGlobals.opticalFlowBackend = restoredOpticalFlow(nextGlobals.opticalFlowBackend);
     if (const auto error = settings.validate(); !error.empty()) {
         framedoubler::log::error("qml-preset", error);
         emit notice(tr("预设参数无效，已保留原状态"), true); return false;
@@ -965,22 +490,12 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
     const int selectedColour = remapSelection(impl_->colourIndex(), engine::EffectType::Color);
     auto oldChain = std::make_unique<engine::EffectChain>(impl_->chain);
     impl_->chain = candidate;
-    impl_->layout = nextLayout;
-    if (mode == engine::ChainMode::Node) {
-        impl_->draftGlobals = nextGlobals;
-        engine::ChainGlobalSettings::capture(previous).apply(settings);
-    }
     impl_->facade.setPending(settings);
     if (!impl_->revalidate(true, &previous)) {
-        const auto error = impl_->validation.message; impl_->chain = *oldChain; impl_->layout = oldLayout;
-        impl_->draftGlobals = oldGlobals;
+        const auto error = impl_->validation.message; impl_->chain = *oldChain;
         impl_->facade.setPending(previous); impl_->revalidate();
         emit notice(uiText(error), true); return false;
     }
-    if (mode == engine::ChainMode::List)
-        impl_->draftGlobals = engine::ChainGlobalSettings::capture(impl_->facade.pendingSettings());
-    if (entry.contents & engine::presetContentMask(engine::PresetContent::Chain))
-        impl_->srDefaultPending = false;
     if ((entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration)) && candidate.fgAutoMultiplier)
         impl_->fgAutoSession = 0;
     impl_->selectedNr = selectedNr;
@@ -998,10 +513,6 @@ bool QmlPlayerBridge::applyPresetIndex(int index) {
     return true;
 }
 
-void QmlPlayerBridge::enqueueExportFile(const QString& input,const QString& output) {
-    if(!QFileInfo(input).isFile()){emit notice(tr("队列输入文件不存在"),true);return;}
-    impl_->exportQueue.addFile(input,output);emit exportChanged();
-}
 void QmlPlayerBridge::addExportFiles(const QStringList& paths) {
     for(const auto& path:paths){const auto url=QUrl(path);const QString file=url.isLocalFile()?url.toLocalFile():path;
         if(QFileInfo(file).isFile())impl_->exportQueue.addFile(file);
@@ -1018,7 +529,7 @@ bool QmlPlayerBridge::selectExportPreset(int index) {
         impl_->exportPresetName.clear();
     } else {
         const auto& entries = impl_->facade.presets().entries();
-        if (index < 0 || size_t(index) >= entries.size() || entries[size_t(index)].kind == engine::ChainMode::Node)
+        if (index < 0 || size_t(index) >= entries.size())
             return false;
         impl_->exportPresetName = entries[size_t(index)].name;
     }
@@ -1026,11 +537,8 @@ bool QmlPlayerBridge::selectExportPreset(int index) {
     return true;
 }
 
-bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask, bool nodeMode) {
+bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask) {
     if (name.isEmpty()) { emit notice(tr("预设需要一个名字"), true); return false; }
-    if (nodeMode != (impl_->chain.mode == engine::ChainMode::Node)) {
-        emit notice(tr("请先切换到要保存的编辑模式"), true); return false;
-    }
     engine::PresetEntry entry;
     entry.name = wideOf(name);
     capturePreset(entry, uint32_t(contentsMask));
@@ -1046,8 +554,6 @@ bool QmlPlayerBridge::savePresetAs(const QString& name, int contentsMask, bool n
 }
 
 void QmlPlayerBridge::capturePreset(engine::PresetEntry& entry, uint32_t contents) const {
-    entry.kind = impl_->chain.mode;
-    const bool nodeMode = entry.kind == engine::ChainMode::Node;
     entry.contents = contents;
     entry.chain = impl_->chain;
     entry.globals=engine::ChainGlobalSettings::capture(impl_->facade.pendingSettings());
@@ -1057,17 +563,6 @@ void QmlPlayerBridge::capturePreset(engine::PresetEntry& entry, uint32_t content
     entry.fg.vfgQuality = impl_->facade.pendingSettings().vfgQuality;
     entry.audioSync = impl_->facade.pendingSettings().audioSync;
     entry.audioOffsetMs = impl_->facade.pendingSettings().audioOffsetMs;
-    if (nodeMode) {
-        entry.nodeConfiguration = impl_->currentSession().configurations[1];
-        entry.chain = entry.nodeConfiguration->chain;
-        if (const auto* color = impl_->chain.firstOf(engine::EffectType::Color)) {
-            entry.color = color->color; entry.color.enabled = color->enabled;
-        }
-        entry.fg.multiplier = uint32_t(fgMultiplier());
-        entry.fg.backend = impl_->draftGlobals.fgBackend;
-        entry.fg.vfgQuality = impl_->draftGlobals.vfgQuality;
-        entry.globals=impl_->draftGlobals;
-    }
     entry.flow = engine::PresetFlowSettings::capture(settings());
     if (entry.contents & engine::presetContentMask(engine::PresetContent::FrameGeneration))
         entry.fgOptions = engine::PresetFgOptions::capture(settings());
@@ -1075,12 +570,12 @@ void QmlPlayerBridge::capturePreset(engine::PresetEntry& entry, uint32_t content
         entry.videoOutput = engine::PresetVideoOutput::capture(impl_->presentation);
     if (entry.contents & engine::presetContentMask(engine::PresetContent::HudProtection))
         entry.hudProtection = engine::PresetHudProtection::capture(settings());
-    if (!nodeMode) entry.pro = captureProOptions(entry.contents);
+    entry.pro = captureProOptions(entry.contents);
 }
 
 void QmlPlayerBridge::resetPartialPresetBaseline() {
     impl_->partialPresetBaseline.reset();
-    if (impl_->lastAppliedPresetName.empty() || impl_->chain.mode != engine::ChainMode::List) return;
+    if (impl_->lastAppliedPresetName.empty()) return;
     const auto& entries = impl_->facade.presets().entries();
     const auto it = std::ranges::find(entries, impl_->lastAppliedPresetName, &engine::PresetEntry::name);
     if (it == entries.end() || (it->pro && it->contents == engine::kPresetAllContent)) return;
@@ -1092,7 +587,6 @@ void QmlPlayerBridge::resetPartialPresetBaseline() {
 bool QmlPlayerBridge::deletePreset(int index) {
     if (index < 0 || size_t(index) >= impl_->facade.presets().entries().size()) return false;
     const auto& entry = impl_->facade.presets().entries()[size_t(index)];
-    if (entry.builtin) { emit notice(tr("内置预设不能删除，可以另存一份"), true); return false; }
     const bool selected = impl_->exportPresetName == entry.name;
     const bool applied = impl_->lastAppliedPresetName == entry.name;
     const bool ok = impl_->facade.presets().erase(size_t(index));
@@ -1182,7 +676,5 @@ bool QmlPlayerBridge::duplicatePreset(int index) {
     if (ok) emit presetsChanged();
     return ok;
 }
-
-
 
 } // namespace framedoubler::ui

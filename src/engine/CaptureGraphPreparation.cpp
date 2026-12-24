@@ -70,8 +70,6 @@ bool CaptureGraphPreparation::start(gfx::D3D12DeviceContext& ctx,const gfx::Comm
             auto r=std::make_unique<Result>();
             log::info("capture-startup",std::format("event=load-start revision={}",desc.settingsRevision));
             try{
-                uint64_t budget=0,before=0,after=0;
-                const auto measured=ctx.videoMemoryInfo(budget,before);
                 Status status=Status::Ok;
                 const auto hr=ctx.device()->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&r->fence));
                 if(SUCCEEDED(hr))r->event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
@@ -91,7 +89,7 @@ bool CaptureGraphPreparation::start(gfx::D3D12DeviceContext& ctx,const gfx::Comm
                             if(r->ready&&finalWindow&&!stop){
                                 log::info("capture-startup","event=prepare-final-surface");
                                 r->presenter=std::make_unique<VideoPresenter>();
-                                r->ready=r->presenter->open(ctx,finalWindow,*r->graph,captureCompatible,false,std::move(r->opening));
+                                r->ready=r->presenter->open(ctx,finalWindow,*r->graph,captureCompatible,std::move(r->opening));
                             }
                             if(!r->ready)r->failure=FailedBackend::Infrastructure;
                         }
@@ -99,7 +97,6 @@ bool CaptureGraphPreparation::start(gfx::D3D12DeviceContext& ctx,const gfx::Comm
                     r->vfgMediumFault=r->graph->vfgAdaMediumMemoryFault();
                     r->vfgMediumBlocked=r->graph->vfgMediumBlocked();
                     r->maxGeneratedFrames=r->graph->fgMultiFrameCountMax();
-                    if(r->ready&&measured&&ctx.videoMemoryInfo(budget,after)&&after>before)r->bytes=after-before;
                 }else log::warn("capture-startup",std::format("preparation ring failed hr=0x{:X} status={}",unsigned(hr),unsigned(status)));
             }catch(const std::exception& e){log::error("capture-startup",std::format("preparation failed: {}",e.what()));}
             if(!r->ready){r->presenter.reset();r->opening.reset();r->graph.reset();}

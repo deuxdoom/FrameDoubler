@@ -28,6 +28,7 @@ Item {
     property bool ready: false
     readonly property string singleLine: text.replace(/[\r\n]+/g, " ")
     readonly property real naturalWidth: Math.ceil(fullLine.advanceWidth)
+    readonly property real lineHeight: metrics.height
     readonly property real overflow: wrapLines ? 0 : Math.max(0, naturalWidth-width)
     readonly property bool motionAllowed: !ticker.panel.reducedMotion
     readonly property var pages: motionAllowed || overflow <= 0 ? [singleLine] : PoliceText.tickerPages(singleLine, width, metrics)

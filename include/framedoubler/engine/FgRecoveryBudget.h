@@ -17,13 +17,6 @@ class FgRecoveryBudget {
     struct Sample {int64_t time;double ms;};
     static constexpr size_t kMaxSamples=64;
     std::deque<Sample> base_,fg_,warmup_;
-    bool limited_=false;
-    unsigned recoveryPairs_=0;
-    bool recordAdmission(bool fits){
-        if(!fits){limited_=true;recoveryPairs_=0;return false;}
-        if(limited_&&++recoveryPairs_>=2){limited_=false;recoveryPairs_=0;}
-        return true;
-    }
     static void add(std::deque<Sample>& values,int64_t now,double ms){
         if(!std::isfinite(ms)||ms<0)return;
         while(!values.empty()&&(values.size()>=kMaxSamples||values.front().time<now-10000000))values.pop_front();
@@ -40,16 +33,10 @@ class FgRecoveryBudget {
         return current[index];
     }
 public:
-    void reset(){base_.clear();fg_.clear();warmup_.clear();limited_=false;recoveryPairs_=0;}
+    void reset(){base_.clear();fg_.clear();warmup_.clear();}
     void fgCost(double ms,int64_t now){add(fg_,now,ms);}
-    // fgCostComparable=false marks a group whose FG stage did less work than a
-    // full group (a reduced 2X group): its FG time must not lower the
-    // full-group FG estimate. Its BASE cost is still recorded - the base work
-    // is per source frame and does not depend on the multiplier. Excluding the
-    // base cost too starved the model: with ~40% of groups reduced, base_ and
-    // fg_ only ever saw the expensive full groups, the estimate stayed high,
-    // more groups were rejected, and more reductions followed (measured
-    // 2026-09-22: full admissions halved, 550 -> 348, net -10% presented).
+    // fgCostComparable=false: the pair ran a faster or mixed VFG model, so its FG
+    // time must not lower the estimate of the chosen one. Its base cost still counts.
     void complete(std::optional<double> measuredMs,bool evaluated,bool warmup,int64_t now,std::optional<double> measuredFg={},bool fgCostComparable=true){
         // Missing GPU timestamps are unknown, not CPU polling delay. Let old
         // samples expire; admission still checks each batch's real deadline.
@@ -92,55 +79,15 @@ public:
     }
     // The minimal signed deadline lead, in host-clock ticks, with the
     // same grace and CPU/queue accounting as the capture admission check.
-    int64_t requiredDeadlineLead(int64_t now,double elapsed,double present,bool warmingHistory=false,double queuedMs=0)const{
+    int64_t requiredDeadlineLead(int64_t now,double elapsed,double present,bool warmingHistory=false)const{
         const auto cost=predicted(now,warmingHistory);
         // FG has not been submitted at admission. CPU time can at most cover
         // the base work; it must never erase the cost of future FG calls.
-        const double queued=std::isfinite(queuedMs)?std::max(0.0,queuedMs):0.0;
-        const double progress=std::clamp(std::isfinite(elapsed)?elapsed:0.0,0.0,queued+baseCost(now).value_or(0));
-        const double need=std::max(0.0,queued+cost.value_or(0)-progress)+std::max(0.0,present);
+        const double progress=std::clamp(std::isfinite(elapsed)?elapsed:0.0,0.0,baseCost(now).value_or(0));
+        const double need=std::max(0.0,cost.value_or(0)-progress)+std::max(0.0,present);
         return int64_t(std::ceil((need-10.0)*10000));
     }
-    bool canAdmit(int64_t now,int64_t deadline,double elapsed,double present,bool warmingHistory=false,double queuedMs=0)const{
-        return deadline-now>=requiredDeadlineLead(now,elapsed,present,warmingHistory,queuedMs);
-    }
-    bool admit(int64_t now,int64_t deadline,double elapsed,double present,bool warmingHistory=false,double queuedMs=0){
-        return admitBy(deadline,now+requiredDeadlineLead(now,elapsed,present,warmingHistory,queuedMs));
-    }
-    bool admitBy(int64_t deadline,int64_t earliestDeadline){
-        return recordAdmission(deadline>=earliestDeadline);
-    }
-    // strictFirstOutput=false reproduces the 1.4.0 rule: only the whole group
-    // against its last deadline. true additionally requires the first output to
-    // reach its own deadline; see EnhancementSettings::fgStrictAdmission.
-    bool admitFile(int64_t now,int64_t firstDeadline,int64_t lastDeadline,int64_t outputInterval,
-                   double elapsed,double present,std::optional<double> firstFgMs,bool warmingHistory,double queuedMs,
-                   bool strictFirstOutput=true){
-        const auto whole=predicted(now,warmingHistory),base=baseCost(now);
-        if(warmingHistory||!whole||!base||!firstFgMs||!std::isfinite(*firstFgMs)||*firstFgMs<0)
-            return admit(now,lastDeadline,elapsed,present,warmingHistory,queuedMs);
-        const double queued=std::isfinite(queuedMs)?std::max(0.0,queuedMs):0.0;
-        const double progress=std::clamp(elapsed,0.0,queued+*base);
-        const double blit=std::max(0.0,present),grace=double(std::max<int64_t>(0,outputInterval))/10000;
-        const auto fits=[&](int64_t deadline,double cost){
-            return double(deadline-now)/10000+grace>=std::max(0.0,queued+cost-progress)+blit;
-        };
-        // The first output must be reachable too: the last deadline alone can
-        // admit a whole MFG group whose early outputs are already doomed.
-        return recordAdmission((!strictFirstOutput||fits(firstDeadline,*base+*firstFgMs))&&fits(lastDeadline,*whole));
-    }
-    // Reduced-group affordability: base work plus ONE measured first
-    // interpolation must reach the pair midpoint. Does not touch recovery
-    // state; the caller decides between Reduced and Seed/Skip.
-    bool canAdmitReduced(int64_t now,int64_t midpointDeadline,int64_t outputInterval,double elapsed,double present,std::optional<double> firstFgMs,double queuedMs)const{
-        const auto base=baseCost(now);
-        if(!base||!firstFgMs||!std::isfinite(*firstFgMs)||*firstFgMs<0)return false;
-        const double queued=std::isfinite(queuedMs)?std::max(0.0,queuedMs):0.0;
-        const double progress=std::clamp(elapsed,0.0,queued+*base);
-        const double grace=double(std::max<int64_t>(0,outputInterval))/10000;
-        return double(midpointDeadline-now)/10000+grace>=std::max(0.0,queued+*base+*firstFgMs-progress)+std::max(0.0,present);
-    }
-    bool recovering()const{return limited_&&recoveryPairs_>0;}
+    bool admitBy(int64_t deadline,int64_t earliestDeadline)const{return deadline>=earliestDeadline;}
 };
 // Live VFG keeps its A/B history across skipped pairs, so the evaluation that
 // ends a long skip is no DLSS-style warmup, and it is not a steady sample either.

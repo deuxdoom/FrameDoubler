@@ -40,14 +40,13 @@
   <a href="https://www.qt.io/"><img src="https://img.shields.io/badge/QT%206-QML-41cd52?style=flat&logo=qt&logoColor=white&labelColor=2f353a" alt="Qt 6 QML"></a>
   <img src="https://img.shields.io/badge/GPU-NVIDIA%20RTX-76b900?style=flat&logo=nvidia&logoColor=white&labelColor=2f353a" alt="NVIDIA RTX">
   <a href="https://ffmpeg.org/"><img src="https://img.shields.io/badge/MADE%20WITH-FFmpeg-007808?style=flat&logo=ffmpeg&logoColor=white&labelColor=2f353a" alt="Made with FFmpeg"></a>
-  <a href="https://github.com/Likely7/Veyra-NRVideo"><img src="https://img.shields.io/badge/BASED%20ON-Veyra-f97316?style=flat&labelColor=2f353a" alt="Based on Veyra"></a>
 </p>
 
+<a href="#benchmark"><img src="https://img.shields.io/badge/%EC%84%B1%EB%8A%A5%20%EB%B9%84%EA%B5%90-2f353a?style=flat" alt="성능 비교"></a>
 <a href="#usage"><img src="https://img.shields.io/badge/%EB%B9%A0%EB%A5%B8%20%EC%8B%9C%EC%9E%91-b94622?style=flat" alt="빠른 시작"></a>
 <a href="#how-it-works"><img src="https://img.shields.io/badge/%ED%94%84%EB%A0%88%EC%9E%84%20%EC%83%9D%EC%84%B1-2f353a?style=flat" alt="프레임 생성"></a>
 <a href="#features"><img src="https://img.shields.io/badge/%ED%99%94%EB%A9%B4%EB%B3%84%20%EA%B8%B0%EB%8A%A5-2f353a?style=flat" alt="화면별 기능"></a>
 <a href="#gta6"><img src="https://img.shields.io/badge/GTA%206%20%EC%9E%90%EB%A7%89-2f353a?style=flat" alt="GTA 6 자막"></a>
-<a href="#benchmark"><img src="https://img.shields.io/badge/%EC%84%B1%EB%8A%A5%20%EB%B9%84%EA%B5%90-2f353a?style=flat" alt="성능 비교"></a>
 <a href="#shortcuts"><img src="https://img.shields.io/badge/%EB%8B%A8%EC%B6%95%ED%82%A4-2f353a?style=flat" alt="단축키"></a>
 <a href="#faq"><img src="https://img.shields.io/badge/FAQ-2f353a?style=flat" alt="FAQ"></a>
 
@@ -64,13 +63,39 @@
 | GTA 6 자막 | [자막 자료 설치](#gta6) → **CC** |
 | 녹화본 변환 | [파일 변환](#conversion) → 60fps |
 
+<a id="benchmark"></a>
+
+## 📊 4K60 캡처 성능 비교
+
+FrameDoubler 3.3.0과 Veyra 2.2.6의 PC 내부 지연을 비교했습니다. 평균 지연 차이(FrameDoubler − Veyra)는 NR 끔 −1.14ms, 켬 −0.95ms였습니다. 음수는 FrameDoubler의 지연이 더 짧다는 뜻입니다.
+
+| 지표 | FrameDoubler 3.3.0 | Veyra 2.2.6 |
+| --- | ---: | ---: |
+| 평균 지연 · NR 끔 (ms) | 24.70 (24.56–24.82) | 25.84 (25.38–26.42) |
+| 평균 지연 · NR 켬 (ms) | 26.11 (25.84–26.57) | 27.06 (26.75–27.46) |
+| 평균 제출 프레임률 · NR 끔 (fps) | 59.93 | 59.82 |
+| 평균 제출 프레임률 · NR 켬 (fps) | 59.92 | 59.81 |
+
+<details>
+<summary><b>측정 환경과 결과를 읽는 법</b></summary>
+
+같은 PC에서 GTA VI 루시아 선택 장면을 4K60 NV12로 입력하고 4K 144Hz 전체 화면으로 출력했습니다. 두 앱 모두 NVIDIA VFG DirectML + HLSL 높음 2배, 흐름 960×540, 중복 프레임 제거 자동, 초해상도 끔으로 설정했습니다.
+
+앱별로 NR 끔·켬을 각각 5회씩, 총 20회 측정했습니다. 한 번에 50초씩 실행하고 첫 캡처 후 10초부터 집계했습니다. 지연은 캡처 콜백부터 화면 제출 함수(Present)가 반환할 때까지입니다. 괄호 안 숫자는 각 회차에서 구한 평균 지연의 최솟값과 최댓값입니다.
+
+GPU 우선순위는 높음, 캡처 오디오는 끔으로 맞췄습니다. 두 실행 파일에 최대 성능 선호를 지정했고, 실행 중 정책 적용 여부는 별도로 확인하지 못했습니다. 네 조건의 순서를 묶음마다 뒤집었습니다. 이 측정에는 콘솔, 캡처 카드 내부, 모니터의 지연이 포함되지 않습니다. 전원 설정 확인 범위와 오차는 보고서에 있습니다.
+
+</details>
+
+[한국어 보고서](docs/benchmark/FrameDoubler-3.3.0-4K60-benchmark-ko.pdf) · [영어 보고서](docs/benchmark/FrameDoubler-3.3.0-4K60-benchmark-en.pdf) · [원자료·계산 스크립트 (ZIP, 5.9 MB)](docs/benchmark/FrameDoubler-3.3.0-4K60-benchmark-data.zip)
+
 <a id="usage"></a>
 
 ## 🚀 처음 연결하기
 
 **준비물**　Windows 10·11 64비트 PC · GeForce RTX · HDMI 캡처 카드　[지원 장치 확인](#requirements)
 
-1. [최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 받은 `FrameDoubler_v3211.zip`을 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. 첫 실행 때 안내에 따라 NVIDIA 런타임을 설치합니다.
+1. [최신 릴리스](https://github.com/deuxdoom/FrameDoubler/releases/latest)에서 받은 `FrameDoubler_v330.zip`을 새 폴더에 풀고 `FrameDoubler.exe`를 실행하세요. 첫 실행 때 안내에 따라 NVIDIA 런타임을 설치합니다.
 2. 콘솔의 HDMI 출력을 캡처 카드에 연결하고, 카드가 연결된 PC에서 **홈 → 자동 연결**을 누르세요. 영상이나 소리가 나오지 않으면 **캡처 카드 설정**에서 장치와 오디오 입력을 직접 고르세요.
 3. **프로 모드 → ⭐ 즐겨찾기**에서 프레임 생성을 켜세요. 30fps 게임은 **NVIDIA VFG · 2X**로 시작하고 **중복 프레임 제거 → 자동 제거**를 켜세요. 새 프로필에서는 두 기능 모두 꺼져 있습니다.
 4. `V`를 누르고 있으면 원본이 보입니다. 카메라를 천천히 돌리며 차이를 확인하고, `F12`로 전체 화면을 여세요.
@@ -86,7 +111,7 @@
 </tr>
 </table>
 
-3.1.0~3.2.10에서는 앱의 업데이트 알림으로 설치하면 기존 설정과 NVIDIA 런타임이 유지됩니다. 2.x 사용자는 새 폴더에 설치하세요.
+3.1.0~3.2.11에서는 앱의 업데이트 알림으로 설치하면 기존 설정과 NVIDIA 런타임이 유지됩니다. 2.x 사용자는 새 폴더에 설치하세요.
 
 <a id="how-it-works"></a>
 
@@ -152,7 +177,7 @@
 - 즐겨찾기 상단의 **처리 순서**에 켜진 효과가 한 줄로 표시됩니다. 누르면 꺼진 단계까지 펼쳐지고 다시 누르면 닫힙니다. 단계를 선택하면 해당 설정으로 이동합니다.
 - **프리셋**이나 **게임 프리셋**에 이름을 입력하고 `Enter`를 누르면 저장됩니다. `F1`·`F2`로 저장한 설정을 바꿀 수 있습니다.
 - **프레임 생성**에서 NVIDIA VFG와 DLSS 프레임 생성을 선택합니다. 1X는 끄기이며 2X·3X·4X는 지원되는 배율만 선택할 수 있습니다. VFG의 기본 처리 방식은 CUDA입니다. 보통·높음 품질에서는 DirectML + HLSL도 고를 수 있습니다. DirectML 높음에서는 **VFG 흐름 해상도**를 기본 540p에서 448p나 384p로 낮춰 GPU 부하를 줄일 수 있습니다.
-- **DLSS 프레임 생성**의 윤곽 보호는 기본으로 꺼져 있습니다. RTX 40에서는 2X 성능 모드(베타)도 사용할 수 있습니다.
+- **DLSS 프레임 생성**의 윤곽 보호는 기본으로 꺼져 있습니다. RTX 40에서는 2X 성능 모드도 사용할 수 있습니다.
 
 [프로 모드 전체 화면 보기](assets/screenshots/pro-mode.webp?raw=true)
 
@@ -165,7 +190,7 @@
 - **초해상도**에서 AI 디블러·DLSS SR·RTX Video SR·NIS를 고릅니다. RTX Video HDR, 색 보정과 안티에일리어싱도 지원합니다.
 - **AI 디블러**는 영상 크기를 유지하며 흐린 윤곽을 복원합니다. GPU 사용량이 높고 윤곽이 지나치게 강조될 수 있으므로 낮은 단계에서 시작하세요.
 - 화면을 돌릴 때 작은 점이 흔들리면 **조준점 및 HUD 보호 → 자동 · 화면 중앙**을 선택하세요. 점수판 등은 사각형과 타원으로 최대 네 곳을 지정해 게임별 프리셋에 저장할 수 있습니다. 화질 효과를 제외할 영역은 **화질** 탭에서 따로 지정합니다.
-- HDR 영상이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 자동으로 켜려면 **설정 → 재생**에서 지정하세요.
+- HDR 영상이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 자동으로 켜려면 **설정 → 캡쳐**에서 지정하세요.
 
 </details>
 
@@ -249,7 +274,7 @@ FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선
 1. **설정 → 자막 강화 → GTA 6**에서 **GitHub**를 선택하고 **GTA 6 자막 자료 → 다운로드 및 설치**를 누르세요.
 2. 캡처 중 프로 모드에서 **CC**를 누르거나 `Shift+F7`을 누르세요. CC가 녹색이면 켜진 상태, 사선이 있으면 꺼진 상태입니다.
 3. **경찰 무전 · 온디맨드(팟캐스트) · 노래 가사 · 주변 인물 대사**에서 각 채널을 켜고 **한국어** 또는 **원어**를 고르세요. 원어 자료가 없다는 안내가 나오면 **업데이트로 이동**을 누르고 아래 **기본 자막 업데이트**에서 새 자료를 적용하세요. 일부 곡은 원어 가사가 없습니다.
-4. **채널별 → 자막 위치**에서 채널을 고르고 미리보기의 **여덟 구역** 중 한 곳을 누르세요. 왼쪽 하단은 미니맵 위, 오른쪽 하단은 조작 안내 위입니다. 가운데 시야는 비워 뒀습니다. 경찰 무전은 왼쪽·오른쪽 상단에만 놓을 수 있고, 그 바로 아래 구역은 상황 카드가 펼쳐질 공간으로 비워 둡니다. **한곳에 모아 보기**를 사용해도 채널별 언어와 크기는 유지됩니다.
+4. 위치를 바꾸려면 **자막 위치와 색 → 편집 창 열기**를 누르고 예시 화면의 자막을 원하는 자리로 끌어 놓으세요. 채널마다 글자 색, 진하기, 크기와 최대 가로 폭도 바꿀 수 있습니다. **빠른 위치**에서 미리 정한 구역을 골라도 됩니다.
 
 <table>
 <tr>
@@ -261,7 +286,7 @@ FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선
 <td><a href="docs/img/gta6/lyrics.webp?raw=true"><img src="docs/img/gta6/lyrics.webp" alt="Kenya Grace의 Mr. Cool에서 지금 부르는 가사를 밝게 강조한 화면"></a></td>
 </tr>
 <tr>
-<td>상황 카드에는 차량과 마지막 위치가 남습니다. 장소·차량·복장 이름은 한국어로, 용의자 키는 cm로 표시합니다. 상세 보기는 글자 크기를 유지한 채 카드를 내용만큼 펼치고, 무전 대사 상자는 문장 길이에 맞춰 늘어납니다. <b>경찰 무전 표시</b>를 <b>간편</b>으로 바꾸면 화자와 최신 무전만 한 줄로 봅니다.</td>
+<td>상황 카드에는 차량과 마지막 위치가 남습니다. 장소·차량·복장 이름은 한국어로, 용의자 키는 cm로 표시합니다. 상황 카드와 무전 대사 상자는 글자 크기를 유지한 채 내용 길이에 맞춰 늘어나고 줄어듭니다. <b>경찰 무전</b>의 <b>표시</b>를 <b>간편</b>으로 바꾸면 화자와 최신 무전만 한 줄로 봅니다.</td>
 <td>곡명은 녹색, 가수는 하늘색입니다. 앞뒤 가사 사이에서 지금 부르는 줄이 밝게 보입니다.</td>
 </tr>
 </table>
@@ -270,7 +295,7 @@ FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선
 
 [![호텔 로비에서 오가는 주변 인물의 대화](docs/img/gta6/npc.webp)](docs/img/gta6/npc.webp?raw=true)
 
-<strong>온디맨드(팟캐스트)</strong>는 라디오 진행 멘트와 팟캐스트 대사를 기본으로 화면 하단 중앙에 표시합니다. 화자 정보가 있으면 이름도 보여 줍니다. 하단 양옆에 다른 자막이 없고 보호 영역과 겹치지 않으면 화면 너비의 60%까지 넓혀 긴 멘트를 더 적은 줄로 보여 줍니다. **노래 가사**를 따로 켜면 방송 대사를 끈 상태에서도 곡 정보와 가사를 볼 수 있습니다.
+<strong>온디맨드(팟캐스트)</strong>는 라디오 진행 멘트와 팟캐스트 대사를 기본으로 화면 하단 중앙에 표시합니다. 화자 정보가 있으면 이름도 보여 줍니다. 어느 위치에 두든 화면 너비의 80%까지 넓혀 긴 멘트를 더 적은 줄로 보여 줍니다. **노래 가사**를 따로 켜면 방송 대사를 끈 상태에서도 곡 정보와 가사를 볼 수 있습니다.
 
 [![팟캐스트 진행자가 에디 로우를 소개하는 대목](docs/img/gta6/podcast.webp)](docs/img/gta6/podcast.webp?raw=true)
 
@@ -281,11 +306,11 @@ FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선
 
 **설정 → 자막 강화**에서 SUITE(기본)·나눔스퀘어 네오·프리텐다드·맑은 고딕을 미리 보고 선택할 수 있습니다. 업데이트 전에 직접 고른 글꼴은 유지됩니다.
 
-**하단 중앙 자막 위치**는 **−8%~15%** 범위이며 기본값은 <strong>10%</strong>입니다. 세로 막대를 올리면 자막이 위로 움직입니다. 숫자 칸에 직접 입력하거나 ↑·↓ 키로 1%씩 조절하세요. 미리보기의 게임 자체 자막은 고정돼 있어 겹치는지 확인할 수 있습니다.
+GTA 6 자막이 게임 자체 자막과 겹치면 **자막 위치와 색** 편집 창에서 자막을 위나 아래로 끌어 옮기세요. 예시 화면에 게임 자체 자막 자리도 표시되어 겹치는지 바로 확인할 수 있습니다. 자막을 누른 뒤 방향키로 조금씩 옮길 수도 있습니다.
 
 **자막 크기**는 아주 작게·작게·보통·크게·TV 모드 중에서 고릅니다. 기본값은 **보통**이며, 보통을 기준으로 60%·80%·100%·120%·140% 크기로 표시합니다. 채널별 크기를 **공통**으로 두면 공통 설정을 따릅니다. TV에서 멀리 앉아 있다면 팟캐스트만 TV 모드로 키워 보세요. 같은 단계에서는 노래 가사가 경찰 무전보다 크고 팟캐스트와 주변 인물 대사보다 작습니다.
 
-경찰 무전의 상세 보기는 모든 크기에서 글자 크기를 유지한 채 상황 카드를 내용만큼 펼치고, 비워 둔 아래 구역까지 사용합니다. 공간이 모자라면 최신 무전부터 들어갈 만큼 표시합니다.
+게임 중에 자막끼리 겹치거나 HUD 보호 영역에 걸리면 경찰 무전을 먼저 두고 나머지가 가까운 빈 자리로 비켜납니다. 무전을 모두 표시할 공간이 없으면 최신 무전부터 들어갈 만큼 표시합니다.
 
 밝은 장면에서는 더 두꺼워진 **외곽선**을 사용해 보세요. **그림자**는 불투명도 80%로 글자 오른쪽 아래에 드리웁니다.
 
@@ -306,39 +331,20 @@ FrameDoubler에 캡처 카드를 연결한 뒤 OBS에서 가상 카메라를 선
 | 항목 | 지원 범위 |
 | --- | --- |
 | 운영체제 | Windows 10·11 64비트 |
-| 그래픽 카드 | NVIDIA GeForce RTX 전용. VFG는 RTX 40·50에서 지원하며 RTX 30은 실험 단계입니다. DLSS 프레임 생성은 GPU와 드라이버가 지원할 때 사용할 수 있습니다. |
+| 그래픽 카드 | **NVIDIA GeForce RTX 전용** · AMD·Intel GPU 미지원 |
 | 캡처 장치 | AVerMedia(에버미디어)·Elgato(엘가토) 등 Windows에서 인식하는 HDMI 캡처 카드(UVC·DirectShow) |
-| 다운로드 용량 | 첫 실행 시 앱 ZIP과 별도로 NVIDIA 런타임을 받습니다. Veyra GitHub는 약 800MB, FrameDoubler 백업은 약 600MB입니다. |
+| 다운로드 용량 | 첫 실행 시 앱 ZIP과 별도로 NVIDIA 런타임 약 600MB를 받습니다. |
 
-AMD·Intel GPU는 지원하지 않습니다. 사용할 수 있는 효과와 배율은 GPU, 드라이버, 입력 해상도에 맞춰 앱에 표시됩니다.
+### GeForce RTX 시리즈별 권장 설정
 
-<a id="benchmark"></a>
+| 그래픽 카드 | 권장 수준 | 30fps 게임을 60fps로 즐기는 설정 |
+| --- | --- | --- |
+| **RTX 20 시리즈** | ❌ **비추천** | 프레임 생성 부하가 커서 60fps를 유지하기 어려울 수 있습니다. |
+| **RTX 30 시리즈** | ⚠️ **조건부 사용** | 앱에서 선택할 수 있다면 **DLSS FG 2배**부터 시험하세요. VFG는 실험 단계입니다. |
+| **RTX 40 시리즈** | ✅ **권장** | **VFG 2배**로 시작하세요. 4K에서 프레임이 떨어지면 **DLSS FG 2배**의 성능 모드를 써 보세요. |
+| **RTX 50 시리즈** | ✅ **4K 권장** | 4K에서 **VFG 2배**로 시작하세요. NR과 초해상도는 하나씩 켜면서 지연을 확인하세요. |
 
-## 📊 4K60 캡처 성능 비교
-
-**세 앱 모두 NVIDIA VFG DirectML + HLSL**로 측정했습니다. GPU 우선순위, NVIDIA 전원 관리, 화면 출력, 캡처 오디오 조건도 세 앱에 똑같이 맞췄습니다. FrameDoubler 3.2.11의 평균 PC 내부 지연은 NR을 끄면 **22.4ms**, 켜면 **25.7ms**였습니다. 같은 순서로 평균 제출 프레임률은 59.9fps와 59.9fps였습니다. 표에서 괄호 안은 각 조건의 최솟값과 최댓값입니다.
-
-| 지표 | FrameDoubler 3.2.11 | Veyra 2.2.6 | PushFPS 4.8.0 |
-| --- | ---: | ---: | ---: |
-| 평균 지연 · NR 끔 (ms) | 22.4 (22.3–22.4) | 23.0 (22.9–23.2) | 24.6 (23.8–25.1) |
-| 평균 지연 · NR 켬 (ms) | 25.7 (25.7–25.7) | 26.9 (26.3–27.9) | 27.4 (27.1–27.9) |
-| 평균 제출 프레임률 · NR 끔 (fps) | 59.9 | 59.8 | 59.9 |
-| 평균 제출 프레임률 · NR 켬 (fps) | 59.9 | 59.8 | 59.9 |
-
-<details>
-<summary><b>측정 환경과 결과를 읽는 법</b></summary>
-
-세 앱 모두 같은 PC와 4K 144Hz 모니터에서 GTA VI 캐릭터 선택 메뉴의 루시아 화면을 처리했습니다. 4K60 NV12 입력에 NVIDIA VFG DirectML + HLSL 높음 2배(흐름 해상도 540p)와 자동 중복 제거를 적용했습니다. 앱마다 NR 끔·켬을 각각 3회씩, 회차당 50초 동안 측정했습니다.
-
-처음 10초를 제외하고 앱이 캡처 프레임을 받은 시점부터 화면 제출이 끝난 시점(Present 반환)까지 쟀습니다. 캡처 카드와 모니터 자체 지연은 포함하지 않습니다.
-
-**결과에 영향을 주는 조건을 모두 맞췄습니다.** 세 앱 모두 GPU 우선순위를 높음으로 지정하고 같은 NVIDIA 전원 관리 프로필(최대 성능 선호)을 적용했습니다. 화면은 4K 전체 화면으로 출력하고 캡처 오디오, 시작음, 업데이트 확인은 껐습니다. 각 앱의 기본값에서 프레임 생성과 NR 항목만 같은 값으로 바꿨습니다. 모든 회차의 GPU 클럭 중앙값은 2,595~2,835MHz였습니다.
-
-**이전 결과를 대체합니다.** 같은 날 먼저 공개한 CUDA 비교는 GPU 우선순위(FrameDoubler·PushFPS 높음, Veyra 실시간), NVIDIA 전원 관리(Veyra만 최대 성능 선호), 출력 크기, 캡처 오디오(FrameDoubler만 사용)가 앱마다 달라 공정한 비교가 아니었습니다. 조건당 3회만 측정했으므로 작은 차이는 측정 오차 안에 있을 수 있습니다.
-
-</details>
-
-[한국어 보고서](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-ko.pdf)와 [영어 보고서](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-en.pdf)에 18회 측정의 신뢰구간, 프레임 분포, GPU 상태를 정리했습니다. [원자료와 계산 스크립트(ZIP, 5.3MB)](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-data.zip)로 결과를 재현할 수 있습니다.
+30fps 게임은 중복 프레임 제거를 ‘자동’으로 설정하세요. 사용 가능한 방식과 배율은 GPU, 드라이버, 입력 해상도에 따라 달라집니다.
 
 <a id="shortcuts"></a>
 
@@ -433,9 +439,9 @@ ZIP과 분할 파일을 모두 원래 이름 그대로 `runtime_local/gamesub`�
 </details>
 
 <details>
-<summary><b>하단 중앙 자막을 내려도 게임 자체 자막과 겹치면 어떻게 하나요?</b></summary>
+<summary><b>GTA 6 자막이 게임 자체 자막과 겹치면 어떻게 하나요?</b></summary>
 
-게임 자체 자막 위치는 자동으로 감지하지 않습니다. 화면 아래로 글자가 잘리지 않도록 이동 거리가 제한되므로 두 줄 이상이면 **자막 크기**를 줄여 보세요. GTA 6에서는 **채널별 → 자막 위치**에서 다른 구역으로 옮길 수도 있습니다.
+게임 자체 자막 위치는 자동으로 감지하지 않습니다. **자막 위치와 색** 편집 창에서 겹치는 자막을 다른 자리로 끌어 옮기세요. 자막이 여러 줄로 나와 자리가 부족하면 **자막 크기**를 줄이거나 최대 가로 폭을 넓혀 보세요.
 
 </details>
 
@@ -449,14 +455,18 @@ FrameDoubler 앱을 3.2.7 이상으로 업데이트하세요. RTX Video HDR로 �
 <details>
 <summary><b>다른 게임에서도 음성 자막을 볼 수 있나요?</b></summary>
 
-**설정 → 자막 강화 → 모든 게임**에서 음성 모델을 설치하고 음성 자막을 켜세요. 원문, 번역 또는 두 언어를 함께 표시할 수 있습니다. [GTA 6 전용 자막](#gta6)은 별도로 설치하고 켭니다.
+**설정 → 자막**에서 음성 모델을 설치하고 음성 자막을 켜세요. 원문, 번역 또는 두 언어를 함께 표시할 수 있습니다. [GTA 6 전용 자막](#gta6)은 별도로 설치하고 켭니다.
 
 </details>
 
 <details>
 <summary><b>NVIDIA 런타임을 따로 받을 수 있나요?</b></summary>
 
-첫 실행 때 앱이 파일을 검증한 뒤 `runtime`에 설치합니다. **설정 → 구성 요소와 라이선스**에서 내려받기 경로와 업데이트를 확인할 수 있습니다. 3.0.1 이상에서 수동으로 설치하려면 [NVIDIA-runtime-310.9.16.zip](https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip)을 `FrameDoubler.exe`가 있는 폴더에 푸세요.
+첫 실행 때 앱이 파일을 검증한 뒤 `runtime`에 설치합니다. **설정 → 구성 요소와 라이선스**에서 설치된 버전과 업데이트를 확인할 수 있습니다.
+
+GitHub에서 받는 속도가 느리거나 연결이 끊기면 런타임 창에서 **Google Drive 열기**를 누르세요. [Google Drive](https://drive.google.com/file/d/1PSZHoYHRMK9Gfx6jOy19o3NyPwU_CI5-/view)에서 ZIP을 모두 받은 뒤 **받은 ZIP 설치**로 그 파일을 고르면 앱이 확인하고 설치합니다. 압축은 풀지 않아도 됩니다.
+
+앱을 거치지 않고 설치하려면 [NVIDIA-runtime-310.9.16.zip](https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip)을 `FrameDoubler.exe`가 있는 폴더에 푸세요.
 
 </details>
 
@@ -490,19 +500,10 @@ FrameDoubler 앱을 3.2.7 이상으로 업데이트하세요. RTX Video HDR로 �
 
 | 항목 | 내용 |
 | --- | --- |
-| 라이선스 | 오픈 소스 · [GNU GPL v3.0 전문](LICENSE) |
+| 라이선스 | 오픈 소스 · [GNU GPL v3.0 전문](LICENSE) · [저작권 고지](licenses/CREDITS.txt) |
 | 이용 | 무료 사용·복제·수정·배포와 상업적 이용이 가능합니다. |
 | 배포 | 수정본을 포함해 배포할 때는 GPL-3.0 조건에 따라 소스 코드를 제공하고 저작권 표시와 라이선스 전문을 유지해야 합니다. |
 | 보증 | 소프트웨어는 어떠한 보증 없이 있는 그대로 제공됩니다. |
-
-### 기반 프로젝트
-
-FrameDoubler 3.0은 아래 GPL-3.0 프로젝트를 수정한 저작물입니다. 원저작자의 저작권 표시와 크레딧은 소스 코드와 프로그램 정보 화면에 남아 있습니다.
-
-| 프로젝트 | 저작권 | 가져온 부분 |
-| --- | --- | --- |
-| [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 and the Veyra contributors | 영상 엔진, CFR 녹화 경로, 가상 카메라 출력 |
-| [PushFPS](https://github.com/DosukaSOL/PushFPS) | DosukaSOL and the PushFPS contributors | 캡처 진단, HUD 보호, 녹화 편의 기능 |
 
 ### 제3자 구성 요소
 

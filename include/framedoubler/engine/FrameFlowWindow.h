@@ -8,6 +8,7 @@
 #include "framedoubler/engine/FrameRateWindow.h"
 #include "framedoubler/engine/FrameLineage.h"
 #include "framedoubler/engine/FdBenchmarkProbe.h"
+#include <deque>
 #include <mutex>
 #include <memory>
 #include <cmath>
@@ -20,13 +21,12 @@ namespace framedoubler::engine {
 class FrameCompletionRates {
     mutable std::mutex mutex_;
     FrameRateWindow generated_,presented_,source_,output_;
-    CountedFrameRateWindow xess_;
     FrameRateWindow realPresented_,generatedPresented_;
     FramePaceWindow presentPace_;
     int64_t start_;
 public:
     explicit FrameCompletionRates(int64_t now):start_(now){
-        generated_.reset(now);presented_.reset(now);source_.reset(now);output_.reset(now);xess_.reset(now);
+        generated_.reset(now);presented_.reset(now);source_.reset(now);output_.reset(now);
         realPresented_.reset(now);generatedPresented_.reset(now);
     }
     void ready(bool real,unsigned valid,int64_t now){
@@ -37,10 +37,9 @@ public:
     // paceAt: when the Present call began (0 = now). The 1% low spaces presents
     // by that time, as RTSS and PresentMon do; rates count completions at now.
     void presented(bool generated,int64_t now,int64_t paceAt=0){std::lock_guard lock(mutex_);presented_.complete(now);presentPace_.complete(paceAt>0&&paceAt<=now?paceAt:now);(generated?generatedPresented_:realPresented_).complete(now);}
-    void xess(uint64_t count,int64_t now){std::lock_guard lock(mutex_);xess_.complete(now,count);}
     void snapshot(diagnostics::FrameFlowMetrics& m,int64_t now,bool includePresentPace=true)const{
         std::lock_guard lock(mutex_);m.validGeneratedFps=generated_.rate(now);m.presentSubmitFps=presented_.rate(now);
-        m.sourceCompletedFps=source_.rate(now);m.outputCompletedFps=output_.rate(now);m.xessSdkSubmitFps=xess_.rate(now);m.rateWindowReady=now-start_>=10000000;
+        m.sourceCompletedFps=source_.rate(now);m.outputCompletedFps=output_.rate(now);m.rateWindowReady=now-start_>=10000000;
         m.realPresentFps=realPresented_.rate(now);m.generatedPresentFps=generatedPresented_.rate(now);
         m.presentLow1Fps=includePresentPace?presentPace_.lowFps(now):std::nullopt;
         if(includePresentPace)std::tie(m.presentHitches,m.presentMaxIntervalMs)=presentPace_.hitches(now);
@@ -57,9 +56,6 @@ class FrameFlowWindow {
     std::array<uint64_t,8192> readyBatches_{};
     struct Latency {int64_t time;double ms;};
     std::deque<Latency> latency_;
-    mutable int64_t latencyRefresh_=0;
-    mutable std::optional<double> latencyMean_,latencyP95_;
-    mutable uint64_t latencyCount_=0;
     struct StageTiming {int64_t time;double ms;unsigned stage;};
     static constexpr unsigned gpuCount=unsigned(diagnostics::GpuStage::Count),pairBegin=gpuCount+unsigned(diagnostics::CpuStage::Count),enhancementIndex=pairBegin+unsigned(diagnostics::PairTiming::Count),stageCount=enhancementIndex+1;
     std::vector<StageTiming> timing_=std::vector<StageTiming>(8192);size_t timingHead_=0,timingSize_=0;
@@ -131,10 +127,6 @@ public:
         if(real)++metrics_.counters.realReady;
         rates_->ready(real,valid,now);
     }
-    void xessSubmitted(uint64_t count,uint64_t generated,int64_t now){
-        std::lock_guard lock(mutex_);metrics_.counters.xessSdkPresented+=count;metrics_.counters.xessSdkGenerated+=generated;
-        rates_->xess(count,now);
-    }
     void latency(int64_t begin,int64_t end){
         if(begin<=0||end<begin)return;
         fdBenchmarkProbe().latency(double(end-begin)/10000);
@@ -148,26 +140,64 @@ public:
         metrics_.latest.consumerFence=fence;rates_->presented(generated,now,paceAt);
         metrics_.lastPresent100ns=now;
     }
-    diagnostics::FrameFlowMetrics snapshot(int64_t now,bool includePresentPace=true)const{
-        std::lock_guard lock(mutex_);auto m=metrics_;rates_->snapshot(m,now,includePresentPace);
-        if(now>=latencyRefresh_){
-            std::vector<double> values;double sum=0;
-            for(const auto& sample:latency_)if(sample.time>now-10000000){values.push_back(sample.ms);sum+=sample.ms;}
-            latencyCount_=values.size();latencyMean_.reset();latencyP95_.reset();
-            if(!values.empty()){latencyMean_=sum/values.size();const size_t p=(values.size()*95+99)/100-1;std::nth_element(values.begin(),values.begin()+p,values.end());latencyP95_=values[p];}
-            latencyRefresh_=now+2500000;
+    // UI readers of this window can share a snapshot without blocking another session.
+    diagnostics::FrameFlowMetrics recentSnapshot(int64_t now) const {
+        std::lock_guard lock(readers_);
+        if (!published_ || now - publishedAt_ > 500000) {
+            published_ = snapshot(now);
+            publishedAt_ = now;
         }
-        if(now>=timingRefresh_){
-            std::array<std::vector<double>,stageCount> values;
-            for(size_t i=0;i<timingSize_;++i){const auto& s=timing_[(timingHead_+i)%timing_.size()];if(s.time>now-10000000)values[s.stage].push_back(s.ms);}
-            for(unsigned i=0;i<stageCount;++i){auto& a=aggregates_[i];auto& v=values[i];a={};a.samples=v.size();if(v.empty())continue;double sum=0;for(auto ms:v)sum+=ms;a.mean=sum/v.size();const auto p=(v.size()*95+99)/100-1;std::nth_element(v.begin(),v.begin()+p,v.end());a.p95=v[p];}
-            timingRefresh_=now+2500000;
-        }
-        for(unsigned i=0;i<gpuCount;++i)m.gpuTiming[i]=aggregates_[i];
-        for(unsigned i=0;i<unsigned(diagnostics::CpuStage::Count);++i)m.cpuTiming[i]=aggregates_[gpuCount+i];
-        for(unsigned i=0;i<unsigned(diagnostics::PairTiming::Count);++i)m.pairTiming[i]=aggregates_[pairBegin+i];
-        m.enhancementProcessing=aggregates_[enhancementIndex];
-        m.softwareLatencyMs=latencyMean_;m.softwareLatencyP95Ms=latencyP95_;m.latencySamples=latencyCount_;return m;
+        return *published_;
     }
+
+    diagnostics::FrameFlowMetrics snapshot(int64_t now, bool includePresentPace = true) const {
+        std::lock_guard lock(mutex_);
+        auto result = metrics_;
+        rates_->snapshot(result, now, includePresentPace);
+        if (now >= timingRefresh_) refreshStatistics(now);
+        std::copy_n(aggregates_.begin(), result.gpuTiming.size(), result.gpuTiming.begin());
+        std::copy_n(aggregates_.begin() + gpuCount, result.cpuTiming.size(), result.cpuTiming.begin());
+        std::copy_n(aggregates_.begin() + pairBegin, result.pairTiming.size(), result.pairTiming.begin());
+        result.enhancementProcessing = aggregates_[enhancementIndex];
+        result.softwareLatencyMs = latencyStats_.mean;
+        result.softwareLatencyP95Ms = latencyStats_.p95;
+        result.latencySamples = latencyStats_.samples;
+        return result;
+    }
+
+private:
+    using Values = std::vector<double>;
+    static diagnostics::TimingAggregate statistics(Values& values) {
+        if (values.empty()) return {};
+        double total = 0;
+        for (double value : values) total += value;
+        const size_t n = values.size();
+        auto rank = values.begin() + (n * 95 - 1) / 100;
+        std::nth_element(values.begin(), rank, values.end());
+        return {total / n, *rank, n};
+    }
+
+    void refreshStatistics(int64_t now) const {
+        const int64_t cutoff = now - 10000000;
+        for (auto& group : groups_) group.clear();
+        for (const auto& entry : latency_)
+            if (entry.time > cutoff) groups_.back().push_back(entry.ms);
+        latencyStats_ = statistics(groups_.back());
+
+        size_t pos = timingHead_;
+        for (size_t i = 0; i < timingSize_; ++i) {
+            const auto& entry = timing_[pos];
+            if (entry.time > cutoff) groups_[entry.stage].push_back(entry.ms);
+            if (++pos == timing_.size()) pos = 0;
+        }
+        for (size_t i = 0; i < stageCount; ++i) aggregates_[i] = statistics(groups_[i]);
+        timingRefresh_ = now + 2500000;
+    }
+
+    mutable std::array<Values, stageCount + 1> groups_;
+    mutable diagnostics::TimingAggregate latencyStats_;
+    mutable std::mutex readers_;
+    mutable std::optional<diagnostics::FrameFlowMetrics> published_;
+    mutable int64_t publishedAt_ = 0;
 };
 }

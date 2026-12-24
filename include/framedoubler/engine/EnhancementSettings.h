@@ -47,15 +47,12 @@ inline bool validNrReuseMode(NrReuseMode v) {
     return v>=NrReuseMode::Off&&v<=NrReuseMode::Quarter;
 }
 // Persisted IDs stay stable. Retired IDs 1-3 (XeSS, FSR 3.1, FSR 4) and 6-7
-// (AMD FRC, RIFE) read as VFG.
-enum class FrameGenerationBackend { Dlss = 0, Vfg = 4, Anr = 5 };
+// (AMD FRC, RIFE) read as VFG, 5 (ANR FG) as DLSS.
+enum class FrameGenerationBackend { Dlss = 0, Vfg = 4 };
 
 constexpr FrameGenerationBackend frameGenerationBackendFromSavedId(int id) {
+    if (id == 5) return FrameGenerationBackend::Dlss;
     return (id >= 1 && id <= 3) || id == 6 || id == 7 ? FrameGenerationBackend::Vfg : static_cast<FrameGenerationBackend>(id);
-}
-// Providers available on non-NVIDIA adapters.
-constexpr bool crossVendorFrameGeneration(FrameGenerationBackend backend) {
-    return backend == FrameGenerationBackend::Anr;
 }
 // Multipliers the UI offers; 1 = generation off. FrameDoubler stops at 4X.
 inline constexpr uint32_t kFgMultiplierMax=4;
@@ -84,13 +81,11 @@ inline constexpr size_t kFgMultiplierChoiceCount=sizeof(kFgMultiplierChoices)/si
 inline constexpr uint32_t kExportBitrateChoices[]={0,6,10,16,24,40,60,100,150,200};
 inline constexpr size_t kExportBitrateChoiceCount=sizeof(kExportBitrateChoices)/sizeof(kExportBitrateChoices[0]);
 inline constexpr const wchar_t* kExportBitrateLabels[]={L"自动 · 恒定质量",L"6 Mbps",L"10 Mbps",L"16 Mbps",L"24 Mbps",L"40 Mbps",L"60 Mbps",L"100 Mbps",L"150 Mbps",L"200 Mbps"};
-inline size_t exportBitrateIndex(uint32_t mbps){for(size_t i=0;i<kExportBitrateChoiceCount;++i)if(kExportBitrateChoices[i]==mbps)return i;return 0;}
 // videoSrQuality values: 0 = DLSS SR, 1..4 = RTX video SR quality steps.
 inline constexpr uint32_t kVideoSrNis=24;
 // Fresh SR selections use RTX Video SR medium; explicit saved selections retain
 // their numeric IDs.
 inline constexpr uint32_t kDefaultVideoSrQuality=2;
-inline constexpr uint32_t kDefaultVideoSrDeblurQuality=12;
 // RTX Video SR comes in three model families, each chosen by tier (1 low,
 // 2 medium, 3 high, 4 ultra). Stored values keep the SDK numbers:
 // - standard 1..4: RTX Video SDK through NGX, trained on compressed video;
@@ -117,7 +112,6 @@ constexpr bool videoSrRunsOn(uint32_t q,bool nvidia){
 }
 // DLSS SR is temporal: it reads the SR motion source. RTX Video SR is spatial.
 constexpr bool temporalVideoSr(uint32_t q){return q==0;}
-inline constexpr uint32_t kVfxVideoSrQualities[]={16,17,18,19,21,23};
 constexpr VideoSrFamily videoSrFamily(uint32_t q){
     return deblurVideoSr(q)?VideoSrFamily::Deblur:q>=16&&q<=19?VideoSrFamily::HighBitrate:q==21||q==23?VideoSrFamily::Streaming:VideoSrFamily::Standard;
 }
@@ -137,14 +131,6 @@ inline constexpr uint32_t kDlssSrModelCount=3;
 // negotiation depends on the device and the console, and users reported that
 // "let the capture card decide" is not reliable in practice.
 enum class CaptureAudioIngress { Auto, PcmOnly, BitstreamPreferred };
-constexpr std::wstring_view captureAudioIngressName(CaptureAudioIngress mode) {
-    switch(mode) {
-    case CaptureAudioIngress::PcmOnly: return L"强制线性 PCM";
-    case CaptureAudioIngress::BitstreamPreferred: return L"位流优先（Dolby/DTS 直通解码）";
-    case CaptureAudioIngress::Auto: break;
-    }
-    return L"自动（优先 PCM，必要时位流解码）";
-}
 // Retired IDs 0, 1 and 4 (AMD) stay decodable and read as the SF runtime.
 enum class NrRuntime { Original = 0, Community = 1, Ampere = 2, NvidiaOriginal = 3, RetiredAmd = 4 };
 constexpr bool validNrRuntime(NrRuntime runtime) {
@@ -197,7 +183,6 @@ constexpr std::string_view frameGenerationBackendName(FrameGenerationBackend bac
     switch(backend) {
     case FrameGenerationBackend::Dlss: return "DLSS";
     case FrameGenerationBackend::Vfg: return "NVIDIA-VFG";
-    case FrameGenerationBackend::Anr: return "ANR-FG";
     }
     return "unknown";
 }
@@ -310,8 +295,7 @@ struct ProtectionSettings {
     std::array<ProtectionRect,4> regions{};
     bool operator==(const ProtectionSettings&)const=default;
     std::string validate()const{
-        // Upper bound is 64 px at the working extent; TiledImageProcessor keeps
-        // its tile halo above this value so export tiles cannot clip the ramp.
+        // Upper bound is 64 px at the working extent.
         if(!std::isfinite(featherPixels)||featherPixels<0||featherPixels>64)return "invalid protection feather";
         // An ellipse may extend past the frame: a tiled export maps it into
         // tile space without clipping, since clipping would change its shape.
@@ -378,14 +362,6 @@ struct EnhancementSettings {
         for(uint32_t i=0;i<nrLayerCount&&i<nrLayers.size();++i)if(nrLayers[i].enabled)++count;
         return count;
     }
-    uint32_t activeAutoNrLayerCount() const {
-        if(!nr)return 0;
-        if(!nrLayerCount)return nrPolicy==pipeline::NrSizePolicy::Auto?1:0;
-        uint32_t count=0;
-        for(uint32_t i=0;i<nrLayerCount&&i<nrLayers.size();++i)
-            count+=nrLayers[i].enabled&&nrLayers[i].sizePolicy==pipeline::NrSizePolicy::Auto;
-        return count;
-    }
     bool sameNrTopology(const EnhancementSettings& other) const {
         if(nrLayerCount!=other.nrLayerCount)return false;
         if(!nrLayerCount&&nrTemporal&&!residual.correction.enabled&&nrAntiFlicker!=other.nrAntiFlicker)return false;
@@ -411,7 +387,6 @@ struct EnhancementSettings {
     //     but fewer frames are generated - measured 3.75 generated per source
     //     frame at 6X against 1.4.0 hitting the full 3.0 of 3 at 4X.
     // Users reported 1.4.0 feeling better, so the looser rule is the default.
-    bool fgStrictAdmission=false;
     // 自动选择倍率开关（2026-10-24）：开启时 multiplier 只是占位/上次手动值，
     // 实际档位在运行期由 displayFgAutoMultiplier(backend, 源帧率, 输出上限) 算出；
     // 关闭时按 multiplier 走作者原版逻辑。只对 DLSS 和 VFG 开放。
@@ -439,33 +414,6 @@ struct EnhancementSettings {
     // live: the curve reaches the present blit and the metadata the display.
     HdrCurveSettings hdrCurve;
     HdrMetadataSettings hdrMetadata;
-    // Custom: follow the Dolby Vision RPU level 1 for the highlight start. Live,
-    // and deliberately a separate switch: it only moves where the curve's
-    // roll-off starts per frame, so the user keeps every other dial. Meaningless
-    // while `hdrCurve.enabled` is off, which is why the UI pairs the two.
-    //
-    // Kept off by default on purpose. A static curve is the predictable baseline;
-    // the follow re-derives the highlight start from each frame's L1, and FrameDoubler only
-    // has L1 (no L2 trim passes, no CM v4.0 L8), so it is an approximation of what a
-    // Dolby display would do. Users who want it can turn both switches on; leaving it
-    // on by default would silently re-shade every Dolby Vision film.
-    bool doviFollow=false;
-    // Custom: also let the frame's average brightness move the knee, the way
-    // libplacebo's st2094_pick_knee does. Off keeps the previous peak-only curve.
-    bool doviFollowAverage=false;
-    // Custom (P5): decode and composite the Dolby Vision profile 7 enhancement
-    // layer instead of playing the base layer alone.
-    //
-    // Off by default: turning it on changes the picture, adds a second software
-    // decoder (4-8 ms per frame at 1080p) and only means anything for a source that
-    // reports profile 7 with an enhancement layer present - everything else never
-    // enters the path. Measured on a real UHD remux, 98.5% of frames carry a mapping
-    // this build can evaluate; the rest keep the base layer for that frame instead of
-    // being approximated. (An earlier note here claimed the layer only decodes "a few
-    // percent" of frames and that no frame matched its base frame - both were
-    // measured before the splitter moved to FFmpeg's dovi_split, and neither is true
-    // now.)
-    bool doviP7Compose=false;
     bool useHdrPreview(bool hdrInput,bool hdrDisplayActive)const{return (hdrInput||videoHdr.enabled)&&hdrDisplayActive&&!forceSdrPreview;}
     pipeline::SrTarget srTarget=pipeline::SrTarget::Uhd4K;
     uint32_t videoSrQuality=kDefaultVideoSrQuality; // DLSS SR, RTX Video SR family/tier, or NIS
@@ -536,7 +484,7 @@ struct EnhancementSettings {
     FlowQuality flow=FlowQuality::Balanced;
     OpticalFlowBackend opticalFlowBackend=OpticalFlowBackend::Nvidia;
     // UI "边缘神盾": refined optical-flow motion for frame generation (edge refinement and
-    // the uncovered-background fill): DLSS and ANR (VFG estimates its own motion). A global
+    // the uncovered-background fill): DLSS only (VFG estimates its own motion). A global
     // control kept in shell preferences.
     bool fgMotionRefine=false;
     // UI "DLSS 性能模式": NVIDIA's DLSS-G performance mode (ngx/DlssgLite.h),
@@ -619,7 +567,7 @@ struct EnhancementSettings {
         if(!sr||!rtxVideoSr(videoSrQuality)||dualSrEnabled||deblur)active.srOutput=defaults.srOutput;
         if(multiplier<=1){
             active.frameGenerationBackend=defaults.frameGenerationBackend;active.vfgQuality=defaults.vfgQuality;
-            active.fgMotion=defaults.fgMotion;active.fgStrictAdmission=defaults.fgStrictAdmission;
+            active.fgMotion=defaults.fgMotion;
         }else if(frameGenerationBackend!=FrameGenerationBackend::Vfg)active.vfgQuality=defaults.vfgQuality;
         if(!color.enabled)active.color=defaults.color;
         for(size_t i=0;i<active.additionalColors.size();++i)
@@ -649,7 +597,7 @@ struct EnhancementSettings {
             (multiplier>1&&motionUsesFlow(fgMotion,frameGenerationBackend));
         if(!flowUsed){active.flow=defaults.flow;active.opticalFlowBackend=defaults.opticalFlowBackend;}
         // Every frame generation that takes its motion from optical flow reads the refined
-        // vectors (DLSS, ANR; never VFG).
+        // vectors (DLSS; never VFG).
         if(!(multiplier>1&&motionUsesFlow(fgMotion,frameGenerationBackend)))
             active.fgMotionRefine=defaults.fgMotionRefine;
         if(!(multiplier>1&&frameGenerationBackend==FrameGenerationBackend::Dlss))active.dlssgLite=defaults.dlssgLite;
@@ -773,8 +721,7 @@ struct EnhancementSettings {
                 return "active NR layers must share runtime and NR/SR order";
         }
         if(nr&&nrLayerCount&&!activeNrLayerCount())return "enabled NR stack has no active layer";
-        if(frameGenerationBackend!=FrameGenerationBackend::Dlss&&frameGenerationBackend!=FrameGenerationBackend::Vfg&&
-           frameGenerationBackend!=FrameGenerationBackend::Anr)return "invalid frame generation backend";
+        if(frameGenerationBackend!=FrameGenerationBackend::Dlss&&frameGenerationBackend!=FrameGenerationBackend::Vfg)return "invalid frame generation backend";
         if(vfgQuality>=kVfgQualityCount)return "invalid VFG quality";
         if(!validVfgFlowResolution(vfgFlowResolution)||!validVfgHighFlowResolution(vfgHighFlowResolution))return "invalid VFG flow resolution";
         if(!validVideoSrQuality(videoSrQuality))return "invalid video SR quality";

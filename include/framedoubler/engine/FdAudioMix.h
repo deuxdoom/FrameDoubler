@@ -95,8 +95,6 @@ public:
         for (int f = 0; f < count_; ++f) db += filters_[size_t(f)].responseDb(kRate, hz);
         return db;
     }
-    // Whether the gate is open now (tests, the interface).
-    bool gateOpen() const { return gateGain_ > 0.5; }
 
     void process(float* stereo, size_t frames) {
         if (!stereo || !frames) return;
@@ -209,11 +207,7 @@ private:
 void setPushMix(const FdMixSettings& settings);
 FdMixSettings fdMix();
 uint64_t fdMixVersion();
-// Gain for the game sound in recordings and streams (0 when muted).
-// A card scene (Streaming mode) silences the game while the card is the picture. That is its own
-// state, never saved: until 3.2.3 a card wrote the mixer's mute preference instead, so closing PushFPS
-// on a card left the game muted in every later recording, and a comparison clip, which never shows the
-// card, was silent whenever one was selected (field report, 19 November 2026).
+
 FdLevelMeter& fdMicMeter();
 // Microphone capture thread: runs the filter chain on a packet in place and meters it.
 void fdProcessMicrophone(float* stereo, size_t frames);

@@ -165,7 +165,7 @@ inline bool doviP7PackCurve(const AVDOVIReshapingCurve& curve, int coefLog2Denom
 // Supported so far: LINEAR_DZ quantisation on every component and an inverse
 // mapping this shader can evaluate (identity or single-piece MMR). Anything else
 // reports not-ready so the caller keeps the plain base-layer path instead of
-// guessing; the CPU reference in DoviBlElCompose.h covers the general case.
+// guessing.
 // `reportOut` is diagnostic only and never changes the decision.
 inline bool doviP7ConstantsSupported(const AVDOVIDataMapping& mapping,
                                      const AVDOVIRpuDataHeader& header,

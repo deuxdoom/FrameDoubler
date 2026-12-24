@@ -6,10 +6,10 @@
 // Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
 // Ported from PushFPS 4.5.5 (qml/FrameDoubler/FdLatencyGuideDialog.qml) on 2026-11-27.
 //
-// How to measure the whole delay, from the console to the monitor. PushFPS measures only its own
+// How to measure the whole delay, from the console to the monitor. FrameDoubler measures only its own
 // part (the latency readout); the capture card, the console and the monitor add theirs. A phone's
 // slow-motion camera filming the TV (the capture card's HDMI passthrough) next to the PC monitor
-// shows the extra delay of the PushFPS path directly: count the frames between the two pictures.
+// shows the extra delay of the FrameDoubler path directly: count the frames between the two pictures.
 // Dialog key "latencyguide"; opened from the quick setup's latency row.
 import QtQuick
 import QtQuick.Layouts

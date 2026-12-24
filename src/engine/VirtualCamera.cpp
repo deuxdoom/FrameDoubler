@@ -6,7 +6,7 @@
 #include "framedoubler/engine/VirtualCamera.h"
 #include "framedoubler/pipeline/GpuPassUtils.h"
 #include "framedoubler/Log.h"
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "../virtualcam/CameraRegistration.h"
 #include "shared-memory-queue.h"
 #include "framedoubler/engine/CameraGrid.h"
@@ -36,20 +36,19 @@ std::filesystem::path cameraModule(){
 // Browsers can keep the registered filter loaded across app updates.
 std::filesystem::path stageCamera(const std::filesystem::path& dataDir){
     const auto source=cameraModule();
-    std::string hash,verified;
-    uint64_t bytes=0,actual=0;
     std::error_code ec;
-    if(dataDir.empty()||!std::filesystem::is_regular_file(source,ec)||
-       !computeFileSha256(source.wstring(),hash,bytes)||!bytes)return {};
+    if(dataDir.empty()||!std::filesystem::is_regular_file(source,ec))return {};
+    const auto original=hashFile(source);
+    if(!original||!original->bytes)return {};
     const auto dir=std::filesystem::absolute(dataDir/L"virtualcam",ec);
     if(ec)return {};
     std::filesystem::create_directories(dir,ec);
     if(ec)return {};
-    const auto path=dir/("framedoubler-camera-"+hash+".dll");
+    const auto path=dir/("framedoubler-camera-"+original->sha256+".dll");
     if(!std::filesystem::exists(path,ec)&&
        !std::filesystem::copy_file(source,path,std::filesystem::copy_options::none,ec))return {};
-    if(!computeFileSha256(path.wstring(),verified,actual)||verified!=hash||bytes!=actual)return {};
-    return path;
+    const auto copy=hashFile(path);
+    return copy&&copy->sha256==original->sha256?path:std::filesystem::path{};
 }
 // Only remove our own verified cache entry. A receiver may still have the file open.
 void retireModule(const std::filesystem::path& prior,const std::filesystem::path& dataDir){
@@ -59,8 +58,8 @@ void retireModule(const std::filesystem::path& prior,const std::filesystem::path
     if(ec||prior.parent_path()!=dir)return;
     const auto name=prior.filename().wstring();
     if(!name.starts_with(L"framedoubler-camera-")||!name.ends_with(L".dll"))return;
-    std::string hash;uint64_t bytes=0;
-    if(computeFileSha256(prior.wstring(),hash,bytes)&&prior==dir/("framedoubler-camera-"+hash+".dll"))
+    const auto file=hashFile(prior);
+    if(file&&prior==dir/("framedoubler-camera-"+file->sha256+".dll"))
         std::filesystem::remove(prior,ec);
 }
 struct Surfaces {

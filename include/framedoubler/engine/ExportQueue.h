@@ -53,7 +53,7 @@ public:
     const ExportJobSnapshot& snapshot()const{return snapshot_;}
     uint64_t successEvent()const{return successEvent_;}
     uint64_t batchId()const{return batch_;}
-    unsigned successes()const{return successes_;}unsigned failures()const{return failures_;}
+    unsigned failures()const{return failures_;}
     const std::wstring& status()const{return status_;}
 private:
     ExportQueueItem* mutableItem(uint64_t id);

@@ -12,15 +12,13 @@
 namespace framedoubler::ui {
 // --- frame generation --------------------------------------------------------
 QString QmlPlayerBridge::fgBackendName() const {
-    switch(settings().frameGenerationBackend){
+    switch(impl_->readOption(&Impl::Options::frameGenerationBackend)){
     case engine::FrameGenerationBackend::Dlss:return QStringLiteral("dlss");
     case engine::FrameGenerationBackend::Vfg:return QStringLiteral("vfg");
-    case engine::FrameGenerationBackend::Anr:return QStringLiteral("anr");
     }
     return {};
 }
 QVariantList QmlPlayerBridge::fgBackendChoices() const {
-    // FrameDoubler: NVIDIA backends only; ANR FG was removed (user request 2026-11-27).
     QVariantList choices = {
         QVariantMap{{"id","dlss"},{"label",tr("DLSS 帧生成")}},
         QVariantMap{{"id","vfg"},{"label",tr("NVIDIA VFG")},{"gold",true}}
@@ -45,7 +43,6 @@ QString QmlPlayerBridge::fgProviderText() const {
     return tr("NVIDIA RTX 补帧；倍率以运行库实际能力为准");
 }
 void QmlPlayerBridge::setFgBackendName(const QString& value) {
-    // FrameDoubler: ANR FG is not offered (user request 2026-11-27); "anr" is rejected like any unknown name.
     if(value!=QLatin1String("dlss")&&value!=QLatin1String("vfg")){emit notice(tr("未知补帧后端"),true);return;}
     const auto availability = effectCapabilities().value(value).toMap();
     if (!availability.value("available").toBool()) { emit notice(availability.value("reason").toString(), true); emit settingsChanged(); return; }
@@ -120,25 +117,12 @@ void QmlPlayerBridge::retryVfgMedium() {
     setVfgQuality(1);
 }
 
-int QmlPlayerBridge::vfgQuality()const{return int(settings().vfgQuality);}
+int QmlPlayerBridge::vfgQuality()const{return int(impl_->readOption(&Impl::Options::vfgQuality));}
 void QmlPlayerBridge::setVfgQuality(int value){
     if(value<0||uint32_t(value)>=engine::kVfgQualityCount)return;auto s=settings();if(s.vfgQuality==uint32_t(value))return;
     s.vfgQuality=uint32_t(value);
     if(!impl_->commit(s)){emit notice(tr("VFG 质量设置未被接受，原设置保留"),true);return;}
     emit settingsChanged();emitChainChanged();
-}
-
-bool QmlPlayerBridge::fgStrict() const { return impl_->chain.fgStrictAdmission; }
-void QmlPlayerBridge::setFgStrict(bool value) {
-    if (impl_->chain.fgStrictAdmission == value) return;
-    impl_->chain.fgStrictAdmission = value;
-    if (!impl_->revalidate(true)) {
-        const auto error = impl_->validation.message;
-        impl_->chain.fgStrictAdmission = !value; impl_->revalidate();
-        emit notice(uiText(error), true);
-    }
-    emit settingsChanged();
-    emitChainChanged();
 }
 
 // 低延迟队列 is the presentation queue (1.4.4 PresentationSettings.enabled),
@@ -163,15 +147,19 @@ void QmlPlayerBridge::setNvidiaLowLatency(int value){
 }
 
 // --- design gap A1-A5: flow, cadence, presentation ----------------------------
-int QmlPlayerBridge::hdrOutputMode()const{return int(settings().hdrOutputMode);}
+int QmlPlayerBridge::hdrOutputMode()const{return int(impl_->readOption(&Impl::Options::hdrOutputMode));}
 void QmlPlayerBridge::setHdrOutputMode(int value){if(value<0||value>1)return;auto s=settings();if(int(s.hdrOutputMode)==value)return;s.hdrOutputMode=engine::HdrOutputMode(value);if(impl_->commit(std::move(s)))emit settingsChanged();}
-int QmlPlayerBridge::fgMotionSource()const{return engine::motionUsesFlow(settings().fgMotion,settings().frameGenerationBackend)?1:0;}
+int QmlPlayerBridge::fgMotionSource() const {
+    return impl_->readOption([](const auto& s) {
+        return engine::motionUsesFlow(s.fgMotion, s.frameGenerationBackend) ? 1 : 0;
+    });
+}
 void QmlPlayerBridge::setFgMotionSource(int value){if(value<0||value>1)return;auto s=settings();s.fgMotion=engine::MotionSource(value);if(impl_->commit(std::move(s)))emit settingsChanged();}
-int QmlPlayerBridge::srMotionSource()const{return engine::motionUsesFlow(settings().srMotion)?1:0;}
+int QmlPlayerBridge::srMotionSource()const{return engine::motionUsesFlow(impl_->readOption(&Impl::Options::srMotion))?1:0;}
 void QmlPlayerBridge::setSrMotionSource(int value){if(value<0||value>1)return;auto s=settings();s.srMotion=engine::MotionSource(value);if(impl_->commit(std::move(s)))emit settingsChanged();}
-int QmlPlayerBridge::nrMotionSource()const{return engine::motionUsesFlow(settings().nrMotion)?1:0;}
+int QmlPlayerBridge::nrMotionSource()const{return engine::motionUsesFlow(impl_->readOption(&Impl::Options::nrMotion))?1:0;}
 void QmlPlayerBridge::setNrMotionSource(int value){if(value<0||value>1)return;auto s=settings();s.nrMotion=engine::MotionSource(value);if(impl_->commit(std::move(s)))emit settingsChanged();}
-int QmlPlayerBridge::flowQuality() const { return int(settings().flow); }
+int QmlPlayerBridge::flowQuality() const { return int(impl_->readOption(&Impl::Options::flow)); }
 void QmlPlayerBridge::setFlowQuality(int value) {
     if (value < 0 || value > 2) return;
     auto s = settings();
@@ -180,28 +168,20 @@ void QmlPlayerBridge::setFlowQuality(int value) {
     if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受运动估算质量，原设置保留"), true); return; }
     emit settingsChanged();
 }
-bool QmlPlayerBridge::edgeAegis() const { return settings().fgMotionRefine; }
+bool QmlPlayerBridge::edgeAegis() const { return impl_->readOption(&Impl::Options::fgMotionRefine); }
 void QmlPlayerBridge::setEdgeAegis(bool value) {
-    auto s = settings();
-    if (s.fgMotionRefine == value) return;
-    s.fgMotionRefine = value;
-    if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受边缘神盾，原设置保留"), true); return; }
-    impl_->prefs[QStringLiteral("edgeAegis")] = value;
-    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "edge aegis not saved");
-    emit settingsChanged();
+    if (!impl_->setFrameSwitch(*this, &Impl::Options::fgMotionRefine, value,
+                               QStringLiteral("edgeAegis"), "edge aegis not saved"))
+        emit notice(tr("引擎未接受边缘神盾，原设置保留"), true);
 }
-bool QmlPlayerBridge::dlssgLite() const { return settings().dlssgLite; }
+bool QmlPlayerBridge::dlssgLite() const { return impl_->readOption(&Impl::Options::dlssgLite); }
 void QmlPlayerBridge::setDlssgLite(bool value) {
-    auto s = settings();
-    if (s.dlssgLite == value) return;
-    s.dlssgLite = value;
-    if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受 DLSS 性能模式，原设置保留"), true); return; }
-    impl_->prefs[QStringLiteral("dlssgPerformance")] = value;
-    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "DLSS performance mode not saved");
-    emit settingsChanged();
+    if (!impl_->setFrameSwitch(*this, &Impl::Options::dlssgLite, value,
+                               QStringLiteral("dlssgPerformance"), "DLSS performance mode not saved"))
+        emit notice(tr("引擎未接受 DLSS 性能模式，原设置保留"), true);
 }
-bool QmlPlayerBridge::vfgAutoRegulate() const { return settings().vfgAutoRegulate; }
-bool QmlPlayerBridge::vfgDirectMl() const { return settings().vfgDirectMl; }
+bool QmlPlayerBridge::vfgAutoRegulate() const { return impl_->readOption(&Impl::Options::vfgAutoRegulate); }
+bool QmlPlayerBridge::vfgDirectMl() const { return impl_->readOption(&Impl::Options::vfgDirectMl); }
 void QmlPlayerBridge::setVfgDirectMl(bool value) {
     auto s = settings();
     if (s.vfgDirectMl == value || (value && !vfgDirectMlAvailable())) return;
@@ -223,15 +203,13 @@ bool QmlPlayerBridge::vfgDirectMlFallback() const {
            s.applied.frameGenerationBackend == engine::FrameGenerationBackend::Vfg && !s.vfgDirectMlActive;
 }
 void QmlPlayerBridge::setVfgAutoRegulate(bool value) {
-    auto s = settings();
-    if (s.vfgAutoRegulate == value) return;
-    s.vfgAutoRegulate = value;
-    if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受 VFG 自动调控，原设置保留"), true); return; }
-    impl_->prefs[QStringLiteral("vfgAutoRegulate")] = value;
-    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "VFG auto regulation not saved");
-    emit settingsChanged();
+    if (!impl_->setFrameSwitch(*this, &Impl::Options::vfgAutoRegulate, value,
+                               QStringLiteral("vfgAutoRegulate"), "VFG auto regulation not saved"))
+        emit notice(tr("引擎未接受 VFG 自动调控，原设置保留"), true);
 }
-int QmlPlayerBridge::vfgFlowResolution() const { return int(settings().selectedVfgFlowResolution()); }
+int QmlPlayerBridge::vfgFlowResolution() const {
+    return impl_->readOption([](const auto& s) { return int(s.selectedVfgFlowResolution()); });
+}
 void QmlPlayerBridge::setVfgFlowResolution(int value) {
     auto s = settings();
     const bool high = s.usesHighDmlFlow();
@@ -244,50 +222,34 @@ void QmlPlayerBridge::setVfgFlowResolution(int value) {
     if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "VFG flow resolution not saved");
     emit settingsChanged();
 }
-bool QmlPlayerBridge::fgAntiFlicker() const { return settings().fgAntiFlicker; }
+bool QmlPlayerBridge::fgAntiFlicker() const { return impl_->readOption(&Impl::Options::fgAntiFlicker); }
 void QmlPlayerBridge::setFgAntiFlicker(bool value) {
-    auto s = settings();
-    if (s.fgAntiFlicker == value) return;
-    s.fgAntiFlicker = value;
-    if (!impl_->commit(std::move(s))) { emit notice(tr("엔진이 디테일 깜빡임 억제를 받지 않아 이전 설정을 유지합니다"), true); return; }
-    impl_->prefs[QStringLiteral("fgAntiFlicker")] = value;
-    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "FG anti-flicker not saved");
-    emit settingsChanged();
+    if (!impl_->setFrameSwitch(*this, &Impl::Options::fgAntiFlicker, value,
+                               QStringLiteral("fgAntiFlicker"), "FG anti-flicker not saved"))
+        emit notice(tr("엔진이 디테일 깜빡임 억제를 받지 않아 이전 설정을 유지합니다"), true);
 }
 // Ported from PushFPS (GPL-3.0-or-later): adaptive multiplier, frame pacing repair and Live
 // HUD Lock. The first two only change what the engine loop reads per pair; HUD Lock
 // rebuilds the graph (EffectChain.cpp) because its passes exist only when it is on.
-bool QmlPlayerBridge::fgAdaptive() const { return settings().fgAdaptive; }
+bool QmlPlayerBridge::fgAdaptive() const { return impl_->readOption(&Impl::Options::fgAdaptive); }
 void QmlPlayerBridge::setFgAdaptive(bool value) {
-    auto s = settings();
-    if (s.fgAdaptive == value) return;
-    s.fgAdaptive = value;
-    if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受自适应倍率，原设置保留"), true); return; }
-    impl_->prefs[QStringLiteral("fgAdaptive")] = value;
-    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "adaptive multiplier not saved");
-    emit settingsChanged();
+    if (!impl_->setFrameSwitch(*this, &Impl::Options::fgAdaptive, value,
+                               QStringLiteral("fgAdaptive"), "adaptive multiplier not saved"))
+        emit notice(tr("引擎未接受自适应倍率，原设置保留"), true);
 }
-bool QmlPlayerBridge::pacingRepair() const { return settings().pacingRepair; }
+bool QmlPlayerBridge::pacingRepair() const { return impl_->readOption(&Impl::Options::pacingRepair); }
 void QmlPlayerBridge::setPacingRepair(bool value) {
-    auto s = settings();
-    if (s.pacingRepair == value) return;
-    s.pacingRepair = value;
-    if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受帧节奏修复，原设置保留"), true); return; }
-    impl_->prefs[QStringLiteral("pacingRepair")] = value;
-    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "frame pacing repair not saved");
-    emit settingsChanged();
+    if (!impl_->setFrameSwitch(*this, &Impl::Options::pacingRepair, value,
+                               QStringLiteral("pacingRepair"), "frame pacing repair not saved"))
+        emit notice(tr("引擎未接受帧节奏修复，原设置保留"), true);
 }
-bool QmlPlayerBridge::hudLock() const { return settings().hudLock; }
+bool QmlPlayerBridge::hudLock() const { return impl_->readOption(&Impl::Options::hudLock); }
 void QmlPlayerBridge::setHudLock(bool value) {
-    auto s = settings();
-    if (s.hudLock == value) return;
-    s.hudLock = value;
-    if (!impl_->commit(std::move(s))) { emit notice(tr("引擎未接受 HUD 自动锁定，原设置保留"), true); return; }
-    impl_->prefs[QStringLiteral("hudLock")] = value;
-    if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "HUD lock not saved");
-    emit settingsChanged();
+    if (!impl_->setFrameSwitch(*this, &Impl::Options::hudLock, value,
+                               QStringLiteral("hudLock"), "HUD lock not saved"))
+        emit notice(tr("引擎未接受 HUD 自动锁定，原设置保留"), true);
 }
-int QmlPlayerBridge::hudProtect() const { return int(settings().hudProtect); }
+int QmlPlayerBridge::hudProtect() const { return int(impl_->readOption(&Impl::Options::hudProtect)); }
 void QmlPlayerBridge::setHudProtect(int value) {
     if(value<0||value>int(engine::HudProtectMode::Manual))return;
     auto s=settings();
@@ -310,10 +272,10 @@ QString QmlPlayerBridge::dlssgLiteHint() const {
         return tr("RTX 40은 2X에서만 성능 모드를 씁니다. 3X 이상과 RTX 30은 기본 런타임을 씁니다.");
     if (s.running && s.dlssgLiteState == ngx::kDlssgLiteRejectedUseStock)
         return tr("이 GPU에서 성능 모드 런타임을 시작하지 못해 기본 DLSS 프레임 생성을 씁니다.");
-    if (s.running && s.dlssgLiteState == ngx::kDlssgLiteActive) return tr("生效中：NVIDIA DLSS 帧生成性能模式（测试版）");
-    return tr("NVIDIA 新增的性能模式（测试版）：补帧更省 GPU，高倍率更稳，画质可能略降；导出仍用标准模式");
+    if (s.running && s.dlssgLiteState == ngx::kDlssgLiteActive) return tr("生效中：NVIDIA DLSS 帧生成性能模式");
+    return tr("NVIDIA 新增的性能模式：补帧更省 GPU，高倍率更稳，画质可能略降；导出仍用标准模式");
 }
-int QmlPlayerBridge::contentRate() const { return int(engine::currentContentRate(settings().content)); }
+int QmlPlayerBridge::contentRate() const { return int(engine::currentContentRate(impl_->readOption(&Impl::Options::content))); }
 int QmlPlayerBridge::lastDedupMode() const {
     if (const int active = contentRate()) return active;
     const int saved = impl_->prefInt("lastDedupMode", int(engine::ContentRate::Auto));
@@ -483,15 +445,9 @@ void QmlPlayerBridge::setFgAutoMultiplier(bool value) {
     if (impl_->chain.fgAutoMultiplier == value) return;
     const auto before = impl_->chain.fgAutoMultiplier;
     impl_->chain.fgAutoMultiplier = value;
-    // 两条链都要改：currentSession() 用的是 activeRuntime()，节点模式下那是 acceptedChain。
-    // 只改 chain 会让 persistSession() 认为「没变化」而提前返回，重启后自动档退回手动。
-    // Both chains: currentSession() reads activeRuntime(), which is acceptedChain in node
-    // mode; changing only `chain` made persistSession() take its early return.
-    impl_->acceptedChain.fgAutoMultiplier = value;
     if (!impl_->revalidate(true)) {
         const auto error = impl_->validation.message;
         impl_->chain.fgAutoMultiplier = before;
-        impl_->acceptedChain.fgAutoMultiplier = before;
         impl_->revalidate();
         emit notice(uiText(error), true); return;
     }

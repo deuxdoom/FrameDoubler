@@ -84,7 +84,7 @@ DialogLayer {
 
     // --- configurations ------------------------------------------------------
     function saveOriginal() {
-        return { fgEnabled: framedoubler.fgEnabled === true, backend: framedoubler.fgBackendName, multiplier: framedoubler.fgMultiplier,
+        return { fgEnabled: framedoubler.fgEnabled === true, backend: framedoubler.fgBackendName, multiplier: framedoubler.configuredFgMultiplier(),
                  rateMode: framedoubler.outputRateMode, customFps: framedoubler.outputCustomFps, nr: framedoubler.nrAnyEnabled === true,
                  sr: framedoubler.srEnabled === true, srQuality: framedoubler.videoSrQuality, gameFps: Number(framedoubler.preferences.fdGameFps || 30),
                  nrLayers: framedoubler.nrLayers.map(layer => ({ index: layer.index, enabled: layer.enabled })),
@@ -104,9 +104,9 @@ DialogLayer {
             }
         }
         if (o.backend && framedoubler.fgBackendName !== o.backend) framedoubler.fgBackendName = o.backend
-        if (o.multiplier >= 2) framedoubler.fgMultiplier = o.multiplier
-        framedoubler.fgEnabled = o.fgEnabled
-        if (o.rateMode === 2) framedoubler.outputCustomFps = o.customFps
+        if (o.multiplier >= 2) framedoubler.restoreFgState(o.fgEnabled === true, o.multiplier)
+        else framedoubler.fgEnabled = o.fgEnabled === true
+        if (Number.isFinite(o.customFps)) framedoubler.outputCustomFps = o.customFps
         framedoubler.outputRateMode = o.rateMode
         framedoubler.setPreference("fdGameFps", o.gameFps === 40 || o.gameFps === 60 ? o.gameFps : 30)
         if (o.contentRate !== undefined && Number(framedoubler.contentRate) !== o.contentRate) framedoubler.contentRate = o.contentRate
@@ -156,8 +156,8 @@ DialogLayer {
         else if (c.sr) s += " · " + qsTr("RTX 视频超分")
         return s
     }
-    // Methods PushFPS stopped in while this version was testing them (preference fdOptimizeSkip,
-    // written at the next start from the step that was running): not tested again until PushFPS is
+    // Methods FrameDoubler stopped in while this version was testing them (preference fdOptimizeSkip,
+    // written at the next start from the step that was running): not tested again until FrameDoubler is
     // updated, so one method that crashes on this PC cannot crash every optimisation.
     function crashed() {
         let list = []
@@ -165,7 +165,7 @@ DialogLayer {
         const version = String(framedoubler.version || "")
         return (Array.isArray(list) ? list : []).filter(e => e && typeof e.backend === "string" && String(e.version || "") === version).map(e => e.backend)
     }
-    // What a step adds over the steps before it, and so what is blamed if PushFPS stops in it: the
+    // What a step adds over the steps before it, and so what is blamed if FrameDoubler stops in it: the
     // frame generation method, or the extra put on top ("+enhance", "+sr2", "+sr6").
     function blame(c) {
         if (!c || !c.backend) return ""
@@ -222,10 +222,14 @@ DialogLayer {
         if (framedoubler.recording) { opt.failure = qsTr("녹화를 마친 뒤 최적화를 시작하세요."); opt.phase = "failed"; return }
         opt.original = opt.saveOriginal()
         opt.captureSession = Number(s.sessionId)
-        // Crash safety: the settings to put back are kept on disk while the tests run. If PushFPS stops
+        // Crash safety: the settings to put back are kept on disk while the tests run. If FrameDoubler stops
         // halfway (a crash in one of the tested methods), the next start restores them instead of
         // loading the combination that crashed (field report 2026-11-17: every connect crashed after).
-        framedoubler.setPreference("fdOptimizeRestore", JSON.stringify(opt.original))
+        if (!framedoubler.setPreference("fdOptimizeRestore", JSON.stringify(opt.original))) {
+            opt.failure = qsTr("无法测量")
+            opt.phase = "failed"
+            return
+        }
         opt.refreshHz = Number(s.displayRefreshHz) > 0 ? Number(s.displayRefreshHz) : (framedoubler.displayRefreshHz > 0 ? framedoubler.displayRefreshHz : 60)
         opt.gameFps = opt.original.gameFps === 40 || opt.original.gameFps === 60 ? opt.original.gameFps : 30
         opt.baselineResult = null
@@ -242,7 +246,7 @@ DialogLayer {
         let saved = null
         try { saved = JSON.parse(String(framedoubler.preferences.fdOptimizeRestore || "{}")) } catch (e) { saved = null }
         if (!saved || saved.backend === undefined) return
-        // The method that was being tested when PushFPS stopped is remembered for this version.
+        // The method that was being tested when FrameDoubler stopped is remembered for this version.
         const testing = typeof saved.testing === "string" ? saved.testing : ""
         if (testing.length > 0) {
             let list = []
@@ -270,8 +274,11 @@ DialogLayer {
     function beginStep(i) {
         opt.current = i
         const step = opt.steps[i]
-        // On disk before the method starts: which one was running, should PushFPS stop in it.
-        if (opt.original) framedoubler.setPreference("fdOptimizeRestore", JSON.stringify(Object.assign({}, opt.original, { testing: opt.blame(step.config) })))
+        // On disk before the method starts: which one was running, should FrameDoubler stop in it.
+        if (opt.original && !framedoubler.setPreference("fdOptimizeRestore", JSON.stringify(Object.assign({}, opt.original, { testing: opt.blame(step.config) })))) {
+            opt.abort(qsTr("无法测量"))
+            return
+        }
         if (!opt.apply(step.config)) { opt.finishStep({ ok: false, reason: qsTr("这台电脑不支持此组合") }); return }
         step.label = opt.describe(step.config)
         opt.steps = opt.steps.slice()
@@ -467,8 +474,7 @@ DialogLayer {
         const confirmed = opt.steps.filter(s => s.config.kind === "confirm" && s.result && s.result.ok)
         const winner = confirmed.length ? confirmed[confirmed.length - 1] : null
         opt.best = winner
-        if (winner) {
-            opt.apply(winner.config)
+        if (winner && opt.apply(winner.config)) {
             framedoubler.setPreference("fdGameFps", opt.gameFps)
             opt.applied = true
             opt.phase = "done"
@@ -490,7 +496,10 @@ DialogLayer {
         opt.phase = "failed"
     }
     function undo() {
-        opt.restoreOriginal(); opt.applied = false
+        opt.restoreOriginal()
+        opt.applied = false
+        opt.phase = "idle"
+        opt.steps = []
         opt.dialogHost.close()
     }
 
@@ -499,7 +508,7 @@ DialogLayer {
 
     foot: phase === "running" ? qsTr("测试中请不要切换画面；可以继续玩") : ""
     actions: phase === "running" ? [{ label: qsTr("取消") }]
-           : phase === "done" ? [{ label: qsTr("撤销") }, { label: qsTr("保留"), primary: true }]
+           : phase === "done" ? [{ label: qsTr("撤销") }, { label: qsTr("开始优化") }, { label: qsTr("保留"), primary: true }]
            : [{ label: qsTr("关闭") }, { label: qsTr("开始优化"), primary: true }]
     onActionTriggered: label => {
         if (label === qsTr("开始优化")) opt.start()
@@ -522,7 +531,7 @@ DialogLayer {
             }
             RowLayout {
                 Layout.fillWidth: true
-                visible: opt.phase === "idle"
+                visible: opt.phase !== "running"
                 spacing: 10
                 Text { text: qsTr("目标"); color: Theme.t1; font.family: Theme.fontUi; font.pixelSize: 13 }
                 VSeg {

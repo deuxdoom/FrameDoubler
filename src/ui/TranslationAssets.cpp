@@ -5,7 +5,7 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "TranslationAssets.h"
 #include "framedoubler/Log.h"
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "framedoubler/RuntimePaths.h"
 
 #include <QDir>
@@ -13,13 +13,13 @@
 #include <QFileInfo>
 #include <QLockFile>
 #include <QNetworkReply>
-#include <QSaveFile>
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QThread>
 #include <windows.h>
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <string_view>
 #include <format>
 #include <utility>
@@ -102,11 +102,9 @@ bool regularTree(const QString& path) {
 bool verifyFile(const QString& path, qint64 bytes, const char* sha256, bool contents) {
     if (!regularPath(path, false) || (bytes >= 0 && QFileInfo(path).size() != bytes)) return false;
     if (!contents) return true;
-    std::string hash;
-    uint64_t hashedBytes = 0;
-    return computeFileSha256(QDir::toNativeSeparators(path).toStdWString(), hash, hashedBytes)
-        && (bytes < 0 || hashedBytes == uint64_t(bytes))
-        && QByteArray::fromStdString(hash).toLower() == sha256;
+    const auto file = hashFile(QDir::toNativeSeparators(path).toStdWString());
+    return file && (bytes < 0 || file->bytes == uint64_t(bytes))
+        && QByteArray::fromStdString(file->sha256).toLower() == sha256;
 }
 
 QString localArchivePath(const QString& root, const QUrl& url) {
@@ -149,7 +147,7 @@ bool verifyMembers(const QString& directory, const ModelAsset& asset, bool conte
         dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).size()
         != qsizetype(asset.members.size())) return false;
     return std::ranges::all_of(asset.members, [&](const ModelFile& file) {
-        if (asset.ownedDirectory && contents && QThread::currentThread()->isInterruptionRequested()) return false;
+        if (contents && QThread::currentThread()->isInterruptionRequested()) return false;
         const auto name = QString::fromLatin1(file.name);
         for (auto parent = name.lastIndexOf(u'/'); parent >= 0; parent = name.lastIndexOf(u'/', parent - 1)) {
             if (!parent || !regularPath(dir.filePath(name.left(parent)), true)) return false;
@@ -260,7 +258,9 @@ QString ModelAssets::path(const QString& root, const ModelAsset& asset) {
 }
 bool ModelAssets::verify(const QString& root, const ModelAsset& asset, bool contents) {
     const QString target = path(root, asset);
-    if (!asset.members.empty()) return verifyMembers(target, asset, contents);
+    // Sizes first: a different version is ruled out without reading every file.
+    if (!asset.members.empty())
+        return verifyMembers(target, asset, false) && (!contents || verifyMembers(target, asset, true));
     if (verifyFile(target, asset.bytes, asset.sha256, contents)) return true;
     return std::ranges::any_of(asset.fallbacks, [&](const ModelSource& source) {
         return source.bytes >= 0 && source.sha256[0]
@@ -338,9 +338,44 @@ void ModelAssets::download(bool replaceExisting, bool localOnly) {
         finish(tr("另一个 FrameDoubler 窗口正在下载模型"));
         return;
     }
-    qint64 required = 0;
+    cancelled_ = false;
+    localOnly_ = localOnly;
+    asset_ = 0;
+    complete_ = received_ = 0;
+    reusable_.clear();
+    bool checkContents = false;
     for (const auto& asset : assets_) {
-        if (!replaceExisting && verify(root_, asset, asset.verifyExisting)) continue;
+        const bool present = !replaceExisting && verify(root_, asset, false);
+        reusable_.append(present);
+        checkContents |= present && asset.verifyExisting;
+    }
+    if (!checkContents) {
+        prepareDownload();
+        return;
+    }
+    status_ = tr("正在解压并验证模型…");
+    verification_.reset(QThread::create([this, ready = reusable_]() mutable {
+        for (size_t i = 0; i < assets_.size(); ++i) {
+            if (QThread::currentThread()->isInterruptionRequested()) break;
+            if (ready[i] && assets_[i].verifyExisting) ready[i] = verify(root_, assets_[i], true);
+        }
+        QMetaObject::invokeMethod(this, [this, ready = std::move(ready)] {
+            verification_->wait();
+            verification_.reset();
+            if (cancelled_) { finish(tr("模型下载已取消")); return; }
+            reusable_ = ready;
+            prepareDownload();
+        }, Qt::QueuedConnection);
+    }));
+    verification_->start();
+    emit changed();
+}
+
+void ModelAssets::prepareDownload() {
+    qint64 required = 0;
+    for (size_t i = 0; i < assets_.size(); ++i) {
+        if (reusable_[i]) continue;
+        const auto& asset = assets_[i];
         qint64 archiveBytes = asset.bytes;
         for (const auto& source : asset.fallbacks) archiveBytes = std::max(archiveBytes, source.bytes);
         required += archiveBytes;
@@ -366,16 +401,25 @@ void ModelAssets::download(bool replaceExisting, bool localOnly) {
         finish(tr("无法创建模型下载目录"));
         return;
     }
-    cancelled_ = false;
-    replaceExisting_ = replaceExisting;
-    localOnly_ = localOnly;
-    asset_ = 0;
-    complete_ = received_ = 0;
+    next();
+}
+
+void ModelAssets::installFrom(const QString& archive) {
+    if (downloading()) return;
+    archive_ = archive;
+    download(false, true);
+}
+
+void ModelAssets::advance() {
+    // The staging directory cleans up completed payloads after the last commit.
+    transfer_->setAutoRemove(false);
+    transfer_.reset();
+    complete_ += assets_[asset_++].bytes;
     next();
 }
 
 void ModelAssets::next() {
-    while (!replaceExisting_ && asset_ < assets_.size() && verify(root_, assets_[asset_], assets_[asset_].verifyExisting))
+    while (asset_ < assets_.size() && reusable_[asset_])
         complete_ += assets_[asset_++].bytes;
     if (asset_ == assets_.size()) {
         succeeded_ = true;
@@ -431,8 +475,6 @@ void ModelAssets::startFile() {
         target = transfer_->filePath(QStringLiteral("model/") + QString::fromLatin1(member.name));
         expectedBytes_ = member.bytes;
         expectedSha_ = member.sha256;
-    } else if (asset.members.empty()) {
-        target = path(root_, asset);
     } else {
         target = transfer_->filePath(QStringLiteral("archive"));
     }
@@ -451,11 +493,15 @@ void ModelAssets::startFile() {
             finish(tr("无法创建模型下载目录"));
             return;
         }
-        file_ = std::make_unique<QSaveFile>(target);
+        file_ = std::make_unique<QFile>(target);
         if (!file_->open(QIODevice::WriteOnly)) {
             finish(tr("无法保存模型下载文件"));
             return;
         }
+    }
+    if (!archive_.isEmpty()) {
+        copyLocal(archive_);
+        return;
     }
     if (!importDirectory_.isEmpty() && !alternate && !downloadsMembers() && regularPath(importDirectory_, true)) {
         const auto source = localArchivePath(importDirectory_, QUrl(url));
@@ -581,7 +627,7 @@ void ModelAssets::copyLocal(const QString& source) {
         rejectLocal();
         return;
     }
-    status_ = tr("로컬 자막 ZIP을 확인하고 있습니다…");
+    status_ = archive_.isEmpty() ? tr("로컬 자막 ZIP을 확인하고 있습니다…") : tr("받은 ZIP을 확인하고 있습니다…");
     localPump_.start(0);
     emit changed();
 }
@@ -612,7 +658,8 @@ void ModelAssets::rejectLocal() {
     rejectedLocal_.append(std::exchange(local_, {}));
     localFile_.reset();
     if (localOnly_) {
-        finish(tr("로컬 자막 ZIP의 검증에 실패했습니다."));
+        finish(archive_.isEmpty() ? tr("로컬 자막 ZIP의 검증에 실패했습니다.")
+                                  : tr("받은 ZIP을 읽을 수 없거나 SHA-256이 맞지 않습니다. 파일을 다시 받아 주세요."));
         return;
     }
     file_.reset();
@@ -656,19 +703,26 @@ void ModelAssets::completeFile() {
         retry(tr("다운로드 파일 검증에 실패했습니다."));
         return;
     }
-    if (!file_->commit()) {
+    if (!file_->flush()) {
         finish(tr("无法保存模型下载文件"));
         return;
     }
+    const std::filesystem::path stored(file_->fileName().toStdWString());
     file_.reset();
     if (downloadsMembers()) {
         verifiedBytes_ += expectedBytes_;
         if (++member_ < asset.members.size()) startFile();
         else installDirectory();
     } else if (asset.members.empty()) {
-        transfer_.reset();
-        complete_ += assets_[asset_++].bytes;
-        next();
+        const std::filesystem::path target(path(root_, asset).toStdWString());
+        std::error_code error;
+        std::filesystem::create_directories(target.parent_path(), error);
+        if (!error) std::filesystem::rename(stored, target, error);
+        if (error) {
+            finish(tr("无法保存模型下载文件"));
+            return;
+        }
+        advance();
     } else if (rewrittenArchive_) {
         verifyRewrittenArchive();
     } else {
@@ -773,26 +827,19 @@ void ModelAssets::installDirectory(bool prepare) {
     auto asset = assets_[asset_];
     if (prepare) asset.members = asset.archiveMembers;
     const QString unpacked = transfer_->filePath(prepare ? QStringLiteral("compact") : QStringLiteral("model"));
-    if (asset.ownedDirectory) {
-        verification_.reset(QThread::create([this, unpacked, asset, prepare] {
-            const bool valid = verifyMembers(unpacked, asset, true) && regularTree(unpacked);
-            QMetaObject::invokeMethod(this, [this, valid, prepare] {
-                verification_->wait();
-                verification_.reset();
-                if (cancelled_) finish(tr("模型下载已取消"));
-                else if (!valid) retry(tr("解压后的模型文件校验失败"));
-                else if (prepare) prepareDirectory();
-                else commitDirectory();
-            }, Qt::QueuedConnection);
-        }));
-        verification_->start();
-        return;
-    }
-    if (!verifyMembers(unpacked, asset, asset.verifyExisting)) {
-        retry(tr("解压后的模型文件校验失败"));
-        return;
-    }
-    commitDirectory();
+    verification_.reset(QThread::create([this, unpacked, asset, prepare] {
+        const bool valid = verifyMembers(unpacked, asset, asset.ownedDirectory || asset.verifyExisting)
+            && (!asset.ownedDirectory || regularTree(unpacked));
+        QMetaObject::invokeMethod(this, [this, valid, prepare] {
+            verification_->wait();
+            verification_.reset();
+            if (cancelled_) finish(tr("模型下载已取消"));
+            else if (!valid) retry(tr("解压后的模型文件校验失败"));
+            else if (prepare) prepareDirectory();
+            else commitDirectory();
+        }, Qt::QueuedConnection);
+    }));
+    verification_->start();
 }
 
 void ModelAssets::commitDirectory() {
@@ -818,9 +865,7 @@ void ModelAssets::commitDirectory() {
         }
         if (asset_ + 1 < assets_.size() && assets_[asset_ + 1].groupedDirectory &&
             QByteArrayView(asset.destination) == QByteArrayView(assets_[asset_ + 1].destination)) {
-            transfer_.reset();
-            complete_ += assets_[asset_++].bytes;
-            next();
+            advance();
             return;
         }
         unpacked = merged.absolutePath();
@@ -838,9 +883,7 @@ void ModelAssets::commitDirectory() {
             finish(tr("无法保存模型下载文件"));
             return;
         }
-        transfer_.reset();
-        complete_ += assets_[asset_++].bytes;
-        next();
+        advance();
         return;
     }
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
@@ -860,9 +903,7 @@ void ModelAssets::commitDirectory() {
         finish(tr("无法保存模型下载文件"));
         return;
     }
-    transfer_.reset();
-    complete_ += assets_[asset_++].bytes;
-    next();
+    advance();
 }
 
 void ModelAssets::clearReply() {
@@ -880,8 +921,25 @@ void ModelAssets::finish(QString status) {
     localFile_.reset();
     local_.clear();
     file_.reset();
-    transfer_.reset();
-    stage_.reset();
+    if (!stage_) {
+        finishCleanup(std::move(status));
+        return;
+    }
+    // Keep the install lock until the old version and staged archives are gone.
+    verification_.reset(QThread::create([this, stage = std::move(stage_), payload = std::move(transfer_),
+                                         status = std::move(status)]() mutable {
+        payload.reset();
+        stage.reset();
+        QMetaObject::invokeMethod(this, [this, status = std::move(status)]() mutable {
+            verification_->wait();
+            verification_.reset();
+            finishCleanup(std::move(status));
+        }, Qt::QueuedConnection);
+    }));
+    verification_->start();
+}
+
+void ModelAssets::finishCleanup(QString status) {
     lock_.reset();
     received_ = 0;
     status_ = std::move(status);

@@ -47,9 +47,9 @@ public:
     // --- commands ----------------------------------------------------------
     // Applied to the engine's desired settings, keeping the facade's copy in
     // step so the UI can show the pending value before the engine confirms it.
-    bool applySettings(const framedoubler::engine::EnhancementSettings& settings,
-                       std::optional<framedoubler::engine::ChainRuntimeOrder> order = std::nullopt);
+    bool applySettings(const framedoubler::engine::EnhancementSettings& settings);
     framedoubler::engine::EnhancementSettings pendingSettings() const { return pending_; }
+    const framedoubler::engine::EnhancementSettings& pendingView() const & noexcept { return pending_; }
     void setPending(framedoubler::engine::EnhancementSettings settings) {
         settings.content=framedoubler::engine::currentContentRate(settings.content);
         pending_ = std::move(settings);

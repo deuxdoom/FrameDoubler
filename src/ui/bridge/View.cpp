@@ -211,25 +211,6 @@ bool QmlPlayerBridge::removeMaskRegion(bool allEffects,int index) {
     },allEffects);
 }
 
-bool QmlPlayerBridge::removeProtectionRegion(int index) {
-    if (index < 0 || index >= int(engine::ProtectionSettings{}.regions.size())) return false;
-    return editProtection([&](engine::ChainNode& node) {
-        // Keep the remaining regions packed in order.
-        auto& regions = node.protection.regions;
-        for (int k = index; k + 1 < int(regions.size()); ++k) regions[size_t(k)] = regions[size_t(k + 1)];
-        regions.back() = {};
-        return true;
-    });
-}
-bool QmlPlayerBridge::clearProtectionRegions() {
-    return editProtection([](engine::ChainNode& node) { node.protection.regions = {}; return true; });
-}
-bool QmlPlayerBridge::setProtectionFeather(double pixels) {
-    if (!std::isfinite(pixels) || pixels < 0 || pixels > 64) return false;
-    return editProtection([&](engine::ChainNode& node) { node.protection.featherPixels = float(pixels); return true; });
-}
-
-
 // Persistent editor overlay: deliberately outside the processing/presentation textures.
 bool QmlPlayerBridge::exclusionOverlayVisible() const {return impl_->prefBool("exclusionOverlay",false);}
 void QmlPlayerBridge::setExclusionOverlayVisible(bool visible) {
@@ -425,8 +406,7 @@ QString QmlPlayerBridge::exportSizeEstimate() const {
             return tr("预计约 %1（按已写入 %2 推算）").arg(gb(partial.size() / progress)).arg(gb(double(partial.size())));
         return tr("开始写入后按已写入量推算");
     }
-    const double end = impl_->exportTrimEndSeconds > 0 ? impl_->exportTrimEndSeconds : impl_->snapshot.duration;
-    const double seconds = std::max(0.0, end - impl_->exportTrimStartSeconds);
+    const double seconds = std::max(0.0, impl_->exportTrimEndSeconds - impl_->exportTrimStartSeconds);
     if (seconds <= 0) return QString();
     if (impl_->exportBitrateMbps > 0)
         return tr("约 %1（视频 %2 Mbps × %3，音轨另计）").arg(gb(impl_->exportBitrateMbps * 1e6 / 8.0 * seconds))
@@ -489,7 +469,7 @@ void QmlPlayerBridge::resumeLastSource() {
 
 bool QmlPlayerBridge::resetNrLayer(int index) {
     auto& c = impl_->chain;
-    if (c.mode != engine::ChainMode::List || index < 0 || index >= int(c.nodeCount) ||
+    if (index < 0 || index >= int(c.nodeCount) ||
         c.nodes[size_t(index)].type != engine::EffectType::NrEnhance) return false;
     auto& node = c.nodes[size_t(index)];
     const auto before = node;

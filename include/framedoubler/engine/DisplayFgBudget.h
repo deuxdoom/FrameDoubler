@@ -66,7 +66,6 @@ private:
 constexpr bool displayFgMultiplierSelectable(FrameGenerationBackend backend,unsigned multiplier){
     switch(backend){
     case FrameGenerationBackend::Dlss: return multiplier==2||multiplier==3||multiplier==4||multiplier==6;
-    case FrameGenerationBackend::Anr: return multiplier>=2&&multiplier<=6;
     case FrameGenerationBackend::Vfg: return multiplier>=2&&multiplier<=8;
     }
     return false;

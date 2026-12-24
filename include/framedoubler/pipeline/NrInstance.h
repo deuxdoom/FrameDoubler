@@ -41,7 +41,10 @@ public:
     bool create(ID3D12Device* device, uint32_t width, uint32_t height,
                 uint32_t fullWidth, uint32_t fullHeight,
                 ID3D12Resource* zeroMotion, ID3D12Resource* zeroDepth,
-                ID3D12Resource* borrowedInput = nullptr, ID3D12Resource* borrowedMotion = nullptr);
+                ID3D12Resource* borrowedInput = nullptr, ID3D12Resource* borrowedMotion = nullptr,
+                ID3D12Resource* sharedTarget = nullptr);
+    bool writeCreation(NVSDK_NGX_Parameter* params, int32_t preset) const;
+    bool writeEvaluation(bool useMotion, bool reset) const;
     void close();
 
     bool created() const { return proxy_ != nullptr; }
@@ -58,17 +61,8 @@ public:
     ID3D12Resource* residual() const { return residual_.Get(); }
     ID3D12Resource* zeroMotion() const { return zeroMotion_; }
     ID3D12Resource* motion() const { return motion_.Get(); }
-    // The full-extent image this layer composites onto, and the full-extent
-    // result it produces (except for the last layer, which the graph owns).
-    ID3D12Resource* baseFull() const { return baseFull_; }
-    void setBaseFull(ID3D12Resource* resource) { baseFull_ = resource; }
-    ID3D12Resource* outputFull() const { return outputFull_.Get(); }
-    // The finished full-extent image for this layer: the graph's residual
-    // texture for the last layer, the layer's own otherwise. A downstream layer
-    // reads this rather than `outputFull()` so a stabilised layer hands on the
-    // temporal pass's result instead of the pre-stabilisation composite.
-    ID3D12Resource* fullTarget() const { return fullTarget_ ? fullTarget_ : outputFull_.Get(); }
-    void setFullTarget(ID3D12Resource* resource) { fullTarget_ = resource; }
+    // The full-extent result this layer produces.
+    ID3D12Resource* fullTarget() const { return outputFull_.Get(); }
     uint32_t fullWidth() const { return fullWidth_; }
     uint32_t fullHeight() const { return fullHeight_; }
     ID3D12Resource* zeroDepth() const { return zeroDepth_; }
@@ -101,10 +95,6 @@ public:
 private:
     ComPtr<ID3D12Resource> input_, proxy_, neural_, finalRgba_, residual_, outputFull_;
     ComPtr<ID3D12Resource> motion_; // same-size shared guidance or own adapted texture
-    ID3D12Resource* baseFull_ = nullptr;
-    // Not owned: either this layer's `outputFull_` or the graph's residual
-    // texture. Set when views are created.
-    ID3D12Resource* fullTarget_ = nullptr;
     uint32_t fullWidth_ = 0, fullHeight_ = 0;
     bool inputIsBorrowed_ = false;
     ID3D12Resource* zeroMotion_ = nullptr;

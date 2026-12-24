@@ -7,6 +7,224 @@
 `새 기능` · `변경` · `수정`으로 나눠 적습니다. 아직 배포하지 않은 변경은 맨 위에 다음 버전
 번호로 모으고 `[배포 예정]`을 붙여 두었다가, 배포할 때 그 자리에 배포일을 적습니다.
 
+This file records every notable change to FrameDoubler. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/). The newest version comes first. Starting with 3.3.0,
+each version is written in Korean and English; earlier entries are in Korean only.
+`[배포 예정]` marks a version that has not been released yet.
+
+## [3.3.0] - 2026-12-24
+
+### 한국어
+
+#### 새 기능
+
+- GTA 6 자막의 위치와 색을 직접 바꾸는 편집 창을 추가했습니다. 설정 → 자막 강화 → GTA 6 → ‘자막 위치와 색’에서 예시 자막을 끌어 옮기고, 채널마다 글자 색·진하기·크기·맞춤·최대 가로 폭을 고를 수 있습니다. 캡처 중이면 현재 게임 화면을 배경으로 놓고 맞출 수 있습니다.
+- GitHub에서 NVIDIA 런타임을 받는 속도가 느리거나 연결이 끊기면 설치 창에서 Google Drive를 안내합니다. 직접 받은 ZIP을 ‘받은 ZIP 설치’에서 고르면 앱이 파일을 확인하고 설치합니다.
+- 설정 → 정보 맨 아래에 후원 항목을 추가했습니다.
+
+#### 변경
+
+- 처음 설치했을 때 초해상도의 기본 방식을 AI 디블러에서 ‘RTX 비디오 SR · 표준’으로 바꿨습니다. 낮은 해상도의 화면을 대상 크기까지 키웁니다. 이전 버전에서 저장된 방식은 그대로 유지합니다.
+- 캡처 카드에서 동작하지 않던 항목을 없앴습니다. 설정 → 성능의 ‘시작 시 보정 구성 요소 미리 준비’는 켜도 캡처를 여는 시간이 줄지 않고 그래픽 메모리만 사용했습니다. NR 레이어의 크기 ‘자동(부하별)’은 항상 1080p로 처리되었으므로 저장된 값도 1080p로 불러옵니다. 오디오 화면의 음성 트랙 목록은 캡처에서 늘 비어 있었습니다.
+- 캡처 화면에는 영향을 주지 않던 설정을 없앴습니다. 화면 탭의 ‘Dolby Vision / HDR10+ 설정’, 설정 → 캡쳐의 ‘디코딩’과 ‘자동 디인터레이스’는 영상 파일을 재생할 때만 쓰던 항목입니다. HDR 출력과 화질은 그대로입니다.
+- RGB 캡처 화면을 GPU로 보낼 때 색상 변환과 프레임 복사에 드는 CPU 사용량을 줄였습니다.
+- 프레임 생성과 화질 옵션을 표시할 때 설정 전체를 반복해서 복사하는 작업을 줄였습니다.
+- 자막의 투명 여백을 더 빠르게 찾고 자막과 HUD를 한 번에 전송하도록 개선했습니다.
+- 색상 조절 중 바뀐 커브만 다시 계산합니다. 초해상도 품질 목록도 영상 처리 엔진과 같은 기준으로 표시합니다.
+- 여러 영상 효과를 함께 쓸 때 처리 순서를 더 빨리 계산하고 색상 보정용 GPU 버퍼를 줄였습니다. LUT를 바꿀 때 새 데이터를 준비한 뒤에만 교체합니다.
+- 인물 보정에서 모델을 GPU에 올린 뒤 CPU에 남던 가중치를 해제하고, 얼굴 추적에 필요한 상태만 읽도록 개선했습니다.
+- 인물 보정 모델을 더 빠르게 불러옵니다. 파일의 크기나 내부 참조가 잘못된 경우 모델 적용을 중단합니다.
+- NR 화질 개선을 한 레이어로 사용할 때 출력 텍스처를 중복 할당하지 않도록 해 GPU 메모리 사용량을 줄였습니다.
+- 캡처 카드의 일반 스테레오 소리와 Dolby·DTS 신호를 구분하는 데 드는 CPU 사용량을 줄였습니다.
+- 압축 영상 입력에서 쓰지 않는 프레임 버퍼를 줄이고 연결 종료 시 디코딩 대기열과 버퍼를 함께 정리합니다.
+- 캡처 카드가 지원하는 형식을 중복 조회하지 않도록 해 해상도·프레임률·픽셀 형식 목록을 더 빨리 준비합니다.
+- MJPEG 등 압축 영상으로 연결된 캡처 카드에서 프레임마다 반복하던 입력 버퍼 할당과 색 변환 설정을 줄였습니다.
+- 녹화와 즉시 리플레이의 오디오를 처리할 때 변환용 메모리와 AAC 패킷을 재사용하도록 개선했습니다.
+- Windows 시스템 인코더로 실시간 녹화할 때 영상 처리가 끝나면 즉시 다음 프레임을 받을 수 있도록 대기 시간을 줄였습니다.
+- 음량이 설정값에 도달하면 불필요한 계산을 건너뛰고, 준비가 끝난 출력 장치만 활성 장치로 표시합니다.
+- 캡처 오디오의 음량과 비정상 샘플을 검사할 때 CPU 사용량을 줄였습니다.
+- 녹화와 즉시 리플레이에 소리를 전달할 때 오디오 처리 스레드의 작업량을 줄였습니다.
+- NVIDIA VFG의 DirectML + HLSL 보통·높음 품질에서 모델 생성 시간을 줄이고, GPU에 필요한 고정 데이터를 한 번에 전송합니다. 프레임 합성 시 보간에 쓰는 주소 계산을 공유합니다.
+- 여러 효과를 함께 사용할 때 처리 순서와 단계별 해상도를 계산하는 시간을 줄였습니다.
+- 색상 보정표(.cube)를 더 빠르게 읽고, 색상 프리셋을 저장하거나 삭제할 때 중복된 파일 쓰기를 줄였습니다.
+- NVIDIA 런타임을 FrameDoubler 릴리스 한 곳에서 받습니다. 설정의 ‘내려받기 경로’ 선택은 없앴으며, 이미 설치한 런타임은 다시 받지 않고 그대로 사용합니다.
+- 캡처 카드 설정의 ‘캡처 형식은 어떻게 고르나요?’를 누르면 도움말이 열립니다. NV12, YUY2, RGB, P010 가운데 무엇을 골라야 하는지 새로 정리했습니다.
+- 모든 게임에서 쓰는 음성 자막과 번역 설정을 새 ‘자막’ 탭으로 옮겼습니다. ‘자막 강화’ 탭에는 표시 방법과 GTA 6 설정만 있습니다.
+- GTA 6 자막 구역은 이제 자막을 놓을 위치만 정하며 크기와 길이를 제한하지 않습니다. 자막끼리 겹치거나 HUD 보호 영역에 걸리면 가까운 빈 자리로 비켜납니다.
+- 자막마다 자리를 직접 정할 수 있게 되어 설정 → 자막 강화의 ‘하단 중앙 자막 위치’와 ‘GTA 6 자막 배치’를 없앴습니다. GTA 6 자막은 항상 채널별로 표시합니다. ‘한곳에 모아 보기’를 쓰던 경우 업데이트하면 채널별 배치로 바뀌고, 직접 조절한 하단 높이는 기본 높이로 돌아갑니다.
+- ‘경찰 무전 표시’ 설정을 ‘경찰 무전’ 행으로 합쳐 표시 방식·크기·언어를 한 줄에서 고를 수 있습니다.
+- 온디맨드(팟캐스트) 자막은 어느 위치에서나 화면 너비의 80%까지 넓게 펼쳐 줄 수를 줄입니다.
+- 앱에 남아 있던 ‘Beta’와 ‘실험 기능’ 표시를 없앴습니다. NR 레이어의 ‘실험 기능’ 묶음은 ‘기타’로 이름을 바꿨습니다.
+- 설정의 ‘재생’을 ‘캡쳐’로 바꾸고 화면 아이콘을 적용했습니다. HDR 출력과 스크린샷 설정은 같은 위치에 있습니다.
+- 설정 → 정보에서 제품 소개를 한 줄로 줄이고, 원저작자 표시는 배포 폴더의 `licenses/CREDITS.txt`로 옮겼습니다.
+- 설정 → 정보 아래쪽에 표시하던 진단 내용 상자를 없앴습니다. 같은 내용은 ‘진단’ 항목의 복사 버튼으로 복사할 수 있습니다.
+- 업데이트 창의 변경 내용을 앱 언어에 맞춰 보여 줍니다. 한국어에서는 한국어로, 다른 언어에서는 영어로 표시합니다.
+- GPU 우선순위에 ‘자동’을 추가했습니다. 30fps 게임을 CUDA 방식의 NVIDIA VFG 높음 2배로 플레이할 때 GPU에 여유가 있으면 우선순위를 높여 지연을 줄입니다. 과부하가 이어지거나 생성 프레임이 반복해서 늦으면 ‘높음’으로 돌아갑니다. 기존에 직접 선택한 값은 유지합니다.
+
+#### 수정
+
+- 런타임 설치 때 기존 파일을 확인하거나 이전 버전과 임시 파일을 정리하는 동안 창이 잠시 멈추는 문제를 수정했습니다.
+- 내 PC 최적화를 취소하거나 되돌릴 때 이전에 입력한 FPS를 복원합니다. 프레임 생성이 꺼져 있어도 최적화나 신호 제안을 되돌리면 마지막 배율이 유지됩니다. 빠른 설정에서 최적화 적용 여부를 확인하고 다시 측정할 수 있습니다.
+- 빠른 설정과 캡처 진단에서 최저 지연을 서로 번갈아 켜고 꺼도 이전 화면 동기화, 출력 제한, 자동 전체 화면 설정이 복원됩니다.
+- 녹화에서 NVENC 적응형 양자화(AQ)를 켜도 선택이 저장되지 않던 문제를 고쳤습니다. 즉시 리플레이에도 같은 설정을 적용합니다.
+- 캡처 시작 시 표시되는 SDR·HDR과 입력 해상도 글자를 키우고, 전체 화면으로 전환하면 표시 크기도 화면에 맞게 바뀌도록 수정했습니다.
+- 상세 프레임 로그에서 각 GPU 처리 단계의 소요 시간이 누락되던 문제를 고쳤습니다.
+- 캡처 중에는 화면 탭의 ‘지연 P95’와 복사한 진단 정보의 지연 시간이 항상 0으로 나오던 문제를 수정했습니다. 이제 프리뷰 아래 그래프와 같은 PC 내부 지연을 표시합니다.
+- 중국어 간체의 RTSS·수직 동기화 안내에 실제와 다른 실행 파일 이름이 나오던 문제를 수정했습니다.
+- 프리셋 이름을 `原画`, `流畅`, `均衡`, `极致` 가운데 하나로 저장하면 앱을 다시 시작할 때 프리셋이 사라지던 문제를 수정했습니다.
+- 압축 영상으로 연결된 캡처 카드에서 소리를 다시 연결할 때마다 디코딩용 버퍼가 하나씩 줄어, 여러 번 반복되면 화면이 멈출 수 있던 문제를 수정했습니다.
+- 설치 경로에 이모지처럼 Windows 언어 설정으로 표현할 수 없는 글자가 있으면 RTX 30·40 시리즈에서 DLSS 프레임 생성을 준비하지 못하던 문제를 수정했습니다.
+- NVIDIA 런타임 설치를 백그라운드로 돌리면 설치가 끝나거나 실패해도 알 수 없던 문제를 수정했습니다. 이제 창을 다시 보여 주며, 다시 시작을 나중으로 미룰 수 있습니다.
+- NVIDIA 런타임과 음성 모델을 설치할 때 파일을 확인하고 저장하는 동안 창이 잠시 멈추던 현상을 줄였습니다.
+- LUT 파일(.cube)의 입력 범위가 0~1이 아닐 때 색이 틀리게 적용되던 문제를 수정했습니다. `LUT_3D_INPUT_RANGE`가 있거나 BOM이 붙은 파일도 가져올 수 있습니다.
+- 이름이 긴 프리셋을 복제하지 못하던 문제를 수정했습니다.
+- Windows 오디오 입력이 여러 번 끊긴 뒤에는 다시 연결할 때까지 최대 5초를 기다리던 문제를 수정했습니다. 소리가 정상으로 돌아온 뒤에는 1초 만에 다시 연결합니다.
+- 프리셋이나 색상 설정을 저장하는 도중 전원이 꺼지면 빈 파일이 남을 수 있던 문제를 수정했습니다.
+- RTX 비디오 초해상도 강도나 NIS 선명도만 조절한 뒤 다시 시작하면 변경한 값이 저장되지 않는 문제를 수정했습니다.
+- 자막과 HUD 크기가 바뀌는 중 화면 제출이 반복해서 취소되면 이전 자막 텍스처가 쌓여 GPU 메모리 사용량이 증가하는 문제를 수정했습니다.
+- 설정 바로가기가 늦게 표시되는 항목도 찾도록 수정했습니다. 다른 탭을 열거나 직접 스크롤하면 자동 이동이 멈춥니다. 작은 창에서도 선택한 탭이 보이도록 했습니다. HDR 고급 설정은 펼칠 때만 불러옵니다.
+- DeckLink 입력 이름과 프리셋 저장 실패 안내가 선택한 언어로 표시되도록 수정했습니다.
+- 캡처 세션이 빠르게 바뀌면 직전 세션의 프레임 통계가 잠시 표시될 수 있는 문제를 수정했습니다. 지연 통계를 계산할 때 임시 메모리를 재사용합니다.
+- CUDA 프레임 생성에서 같은 출력 위치에 여러 작업이 대기할 때 이전 작업의 완료를 최신 프레임의 성공으로 잘못 판단할 수 있는 문제를 수정했습니다.
+- NR의 설정을 그래픽 드라이버에 전달하다 오류가 발생하면 해당 처리를 중단하고 복구 경로로 돌아가도록 했습니다.
+- NVIDIA 광학 흐름 초기화 실패 후 재시도할 때 이전 세션이 남는 문제를 고치고, 장치에서 출력 버퍼를 해제한 뒤 해당 버퍼를 다시 사용하지 않도록 했습니다.
+- DLSS 프레임 생성과 초해상도에서 초기화가 실패했는데도 기능이 준비된 것으로 처리하거나 잘못된 핸들을 해제할 수 있는 문제를 수정했습니다.
+- RTX Video 초해상도와 HDR 초기화가 실패할 때 확보한 자원을 즉시 반환하고, 재시도 중 같은 자원을 두 번 해제하지 않도록 수정했습니다.
+- 영상 창을 다시 만든 뒤 입력 형식 배지가 표시되지 않는 문제를 고치고, 배지를 그릴 때 쓰는 메모리를 줄였습니다.
+- 캡쳐 재연결 시 이전 오디오 장치 정보와 프레임 알림이 남는 문제를 수정했습니다. 오디오 복구 여부를 확인할 때 장치 경로를 반복해서 분석하는 작업도 줄였습니다.
+- Elgato 캡쳐 장치를 바꿀 때 이전 장치의 톤 매핑 설정을 잘못 복원할 수 있는 문제를 수정했습니다. 4K X에서 전용 속성 인터페이스를 제공하지 않아도 USB 영상 제어를 통해 HDR 정보를 확인합니다.
+- Magewell 저지연 캡처에서 프레임을 전달할 수 없는 경우 전송 버퍼와 장치를 정리한 뒤 일반 캡처로 복귀하도록 개선했습니다.
+- DeckLink 캡처를 중지했거나 신호 준비에 실패한 뒤 이전 연결 정보로 캡처를 시작하지 않도록 수정했습니다.
+- WASAPI 입력을 열거나 다시 연결하는 동안 음량 조절과 영상 동기화가 장치 응답을 기다리는 현상을 줄였습니다.
+- AVerMedia 장치 전환에 실패한 뒤 이전 장치를 다시 선택했을 때, 실제로 연결되지 않았는데도 연결된 것으로 판단하는 문제를 수정했습니다.
+- 같은 이름의 캡처 카드가 여러 대일 때 AVerMedia 오디오 장치를 정확한 경로로 찾고, 오디오 형식 변경에 실패한 뒤 원래 형식이 돌아오면 소리를 다시 연결합니다.
+- 캡처 장치 연결을 끊은 뒤 늦게 도착한 오디오를 무시하고, Y210·P210 캡처 해상도를 바꿀 때 필요한 버퍼 크기를 올바르게 계산합니다.
+- GPU가 캡처 영상을 읽는 동안 임시 메모리가 부족하면 해당 프레임을 건너뛰어 화면 손상을 방지합니다.
+- 압축 캡처에서 시각 정보가 없는 프레임은 디코더의 시간 통계에서 제외합니다. D3D11 영상의 해상도가 바뀌면 공유 화면도 새 크기에 맞춰 준비합니다.
+- 실시간 NVENC 녹화 시작 시 영상 크기와 색 형식을 먼저 확인하고, 초기화에 실패하면 다음 시도 전에 할당한 자원을 정리합니다.
+- 구형 프리셋을 가져오다가 저장에 실패해도 저장되지 않은 항목이 목록에 남던 문제를 수정했습니다.
+- 경찰 무전의 상황 카드와 무전 대사 배경이 내용과 관계없이 구역 너비만큼 넓게 표시되던 문제를 고쳤습니다. 이제 글자 길이에 맞춰 줄어듭니다.
+- 영어처럼 이름표가 긴 언어에서 상황 카드의 항목 이름이 잘리던 문제를 고쳤습니다.
+- 일부 언어에서 자막 설정, 자막 채널과 설정 메뉴 이름이 엉뚱한 뜻으로 번역되어 있던 문제를 고쳤습니다.
+- 아랍어에서 설정 이름이 도움말 표시와 떨어지거나 겹치던 문제를 고쳤습니다.
+- 도움말에서 DLSS 성능 모드가 RTX 50 시리즈에서만 동작한다고 잘못 안내하던 내용을 바로잡았습니다. RTX 40 시리즈의 2X에서도 쓸 수 있습니다.
+- GTA 6 채널별 자막을 처음 표시할 때 창이 잠시 멈추거나 짧은 자막이 보이지 않던 문제를 줄였습니다.
+- GPU로 화면을 그릴 때 자막용 그래픽 장치가 응답을 잃으면 앱이 종료될 수 있던 문제를 수정했습니다. 자막 표시를 한 번 복구하고 실패하면 대체 방식으로 표시합니다.
+- 전체 화면에서 프로 모드로 돌아올 때 영상 크기를 두 번 바꾸면서 생기던 지연을 줄였습니다.
+- 캡처 오디오 형식을 바꿀 때 이전 형식의 대기 데이터가 섞이지 않게 하고, 샘플 크기나 채널 정보가 잘못된 입력을 처리 전에 걸러냅니다.
+- 압축 오디오 출력 장치를 다시 연결할 때 이전 연결의 소리 조각과 오류 표시가 남을 수 있던 문제를 고쳤습니다.
+- 일부 캡처 카드에서 압축 오디오의 길이를 잘못 읽어 Dolby 소리가 나오지 않던 문제와 오디오 형식 재시도 중 종료될 수 있던 문제를 고쳤습니다.
+- 캡처 카드에서 Dolby·DTS 신호가 나뉘거나 늦게 도착할 때 압축된 데이터가 순간적으로 큰 잡음으로 재생될 수 있던 문제를 고쳤습니다.
+- 캡처 카드가 소리를 긴 단위로 모아서 보낼 때 재생 버퍼가 비어 소리가 튀거나 끊길 수 있던 문제를 줄였습니다.
+- PC 듣기 음량을 100%보다 높였을 때 소리가 출력 범위를 넘어 잘려도 진단 로그에 항상 0으로 기록되던 문제를 고쳤습니다.
+
+### English
+
+#### New features
+
+- Added an editor for the position and color of GTA 6 subtitles. In Settings → Enhanced Sub → GTA 6 → “Subtitle position and color”, drag the sample subtitles into place and set the text color, strength, size, alignment and maximum width of each channel. While capturing, you can use the current game picture as the background.
+- When the NVIDIA runtime downloads slowly from GitHub or the connection drops, the setup window points you to Google Drive. Choose the ZIP you downloaded with “Install downloaded ZIP” and the app checks and installs it.
+- Added a support link at the bottom of Settings → About.
+
+#### Changes
+
+- New installations now use ‘RTX Video SR · Standard’ for super resolution instead of AI deblur. It upscales lower-resolution pictures to the target size. A method saved by an earlier version is kept.
+- Removed options that did nothing with a capture card. “Prewarm enhancement components at startup” in Settings → Performance used graphics memory without making capture open faster. The NR layer size “Auto (by load)” always ran at 1080p, so saved values now load as 1080p. The audio track list was always empty for capture.
+- Removed settings that had no effect on captured video: Dolby Vision / HDR10+ settings on the Display tab, and Decode and Automatic deinterlacing in Settings → Capture. They applied only to video file playback. HDR output and picture quality are unchanged.
+- Reduced CPU work when converting and copying RGB capture frames for the GPU.
+- Reduced repeated copying of settings when displaying frame generation and image quality controls.
+- Sped up transparent border detection and combined subtitle and HUD uploads into one staging buffer.
+- The color controls recalculate only edited curves. Super resolution quality choices now use the same tier mapping as the video engine.
+- Multiple effects now resolve their processing order faster. Color grading uses fewer GPU upload buffers and keeps the previous LUT until its replacement is ready.
+- Face enhancement releases CPU weights after upload and reads back only the status needed for tracking.
+- Face enhancement models load faster. Loading stops if a model has invalid sizes or references.
+- Reduced GPU memory usage for single-layer NR by reusing the existing output texture.
+- Reduced CPU work when distinguishing stereo PCM from Dolby and DTS signals on capture cards.
+- Compressed capture now uses fewer frame buffers and releases queued packets and buffers together on disconnect.
+- Fewer repeated format checks speed up resolution, frame rate, and pixel format lists for capture cards that offer many modes.
+- Compressed capture, including MJPEG, now reuses input buffers and color conversion settings between frames.
+- Recording and instant replay now reuse audio conversion buffers and AAC packet storage.
+- Live recording with the Windows system encoder now responds to completion events directly, reducing the wait between frames.
+- Reduced audio processing once the target volume is reached and show an output device as active only after it opens successfully.
+- Reduced CPU work when measuring capture audio levels and checking for invalid samples.
+- Audio delivery to recording and instant replay takes less work on the audio thread.
+- NVIDIA VFG builds DirectML + HLSL models faster at Medium and High quality and uploads static data to the GPU in one batch. Frame synthesis also reuses sampling coordinates across channels.
+- Calculating the order and resolution of processing steps takes less time when several effects are in use.
+- Color lookup tables (.cube) load faster. Saving or deleting a color preset now writes the file only once.
+- The NVIDIA runtime is now downloaded from the FrameDoubler release only. The “Download source” choice in Settings is gone. A runtime you already installed keeps working without another download.
+- “How do I choose a capture format?” in the capture card settings now opens Help, which explains when to pick NV12, YUY2, RGB or P010.
+- Speech subtitles and translation for any game moved to the new “Subtitles” tab. “Enhanced Sub” now holds only the display and GTA 6 settings.
+- A GTA 6 subtitle zone now only sets where subtitles appear and does not limit their size or length. Subtitles that would overlap each other or a protected HUD area move to the nearest free spot.
+- Removed “Bottom-center caption position” and “GTA 6 Subtitle Layout” from Settings → Enhanced Sub, because you can now place each subtitle yourself. GTA 6 subtitles are always shown by channel. If you used “Group Together”, updating switches you to the by-channel layout, and a custom bottom height returns to the default.
+- Merged the police radio display setting into the “Police radio” row, so view, size and language are on one line.
+- On demand (podcast) subtitles spread up to 80% of the screen width in any position, so they take fewer lines.
+- Removed the remaining “Beta” and “Experimental” labels from the app. The “Experimental” group in the NR layers is now called “Other”.
+- Renamed Playback to Capture in Settings and replaced the play icon with a display icon. HDR output and screenshot settings remain in the same place.
+- Shortened the product description in Settings → About and moved project credits to `licenses/CREDITS.txt` in the portable package.
+- Removed the diagnostics box at the bottom of Settings → About. The Copy button next to “Diagnostics” copies the same information.
+- The update window now shows what changed in your language: Korean when the app is in Korean, English in every other language.
+- Added “Auto” to GPU priority. When you play a 30fps game with NVIDIA VFG High 2X on CUDA and the GPU has headroom, FrameDoubler raises its priority to reduce latency. It goes back to “High” if the GPU stays overloaded or generated frames keep arriving late. A value you picked yourself is kept.
+
+#### Fixes
+
+- Kept the window responsive while checking existing runtime files and cleaning up temporary files and the previous version.
+- Canceling or undoing PC optimization restores your custom FPS. Undoing optimization or a signal suggestion restores the previous multiplier even if frame generation was off. Quick settings shows the applied state and lets you run optimization again.
+- Switching lowest latency on in quick settings and off in capture diagnostics, or vice versa, now restores the previous display sync, frame cap and automatic fullscreen settings.
+- The NVENC adaptive quantization (AQ) switch now saves its state and updates instant replay as well as recording.
+- Enlarged the SDR/HDR and resolution label shown when capture starts. It now resizes when you enter or leave full screen.
+- Restored per-stage GPU timings in verbose frame logs.
+- Fixed “Latency P95” on the Display tab and the latency in copied diagnostics always showing 0 during capture. They now show the PC latency used by the chart below the preview.
+- Fixed a wrong program file name in the Simplified Chinese hints for RTSS and vertical sync.
+- Fixed presets named `原画`, `流畅`, `均衡` or `极致` disappearing when the app restarted.
+- Fixed the picture freezing after the sound was reconnected several times on capture cards that send compressed video. Each reconnection used to lose one decoding buffer.
+- Fixed DLSS Frame Generation failing to start on RTX 30 and 40 Series cards when the install path has characters that the Windows language setting cannot represent, such as emoji.
+- Fixed missing notices when an NVIDIA runtime installation finished or failed in the background. The window now comes back, and you can restart later.
+- Reduced the pauses in the window while the NVIDIA runtime and speech models are being checked and saved.
+- Fixed wrong colors from LUT files (.cube) whose input range is not 0 to 1. Files with `LUT_3D_INPUT_RANGE` or a BOM can now be imported too.
+- Fixed presets with long names that could not be duplicated.
+- Fixed a wait of up to 5 seconds before a Windows audio input reconnected after several earlier drops. Once the sound has recovered, the next reconnection starts after 1 second.
+- Fixed a case where a power loss while saving presets or color settings could leave an empty file.
+- Fixed changes to RTX Video Super Resolution strength or NIS sharpness being lost on restart when no other setting changed.
+- Fixed GPU memory growth when frames were repeatedly cancelled while subtitles or the HUD changed size.
+- Settings shortcuts now wait for controls to load. Switching tabs or scrolling manually cancels automatic scrolling, and the selected tab stays visible in smaller windows. Advanced HDR controls load only when expanded.
+- DeckLink input names and preset save errors now use the selected language.
+- Fixed a brief display of stale frame statistics when capture sessions changed rapidly. Latency calculations now reuse temporary storage.
+- Fixed a CUDA frame generation issue where an earlier job could mark a newer frame as ready when multiple jobs shared an output slot.
+- NR now stops and enters recovery if the graphics driver fails while applying its settings.
+- Fixed leftover NVIDIA optical flow sessions after initialization retries and prevented submissions after output buffers were unregistered.
+- Fixed DLSS Frame Generation and Super Resolution treating failed initialization as a usable feature or releasing an invalid handle.
+- RTX Video Super Resolution and HDR now clean up resources immediately after initialization failures and avoid duplicate releases during retries.
+- Fixed the input format badge disappearing after video window recreation and reduced the memory needed to draw it.
+- Cleared stale audio device details and frame notifications on capture reconnect. Audio recovery checks now reuse the input selection made at connection time.
+- Fixed tone mapping being restored to the wrong Elgato device when switching inputs. The 4K X can now report HDR through USB video controls even when its dedicated property interface is unavailable.
+- Magewell low-latency capture now releases its transfer buffers and device before falling back to normal capture if frame delivery throws an exception.
+- DeckLink capture no longer starts with stale signal information after a stop or failed signal setup.
+- Volume changes and video sync no longer wait for a WASAPI input session to finish opening or reconnecting.
+- Fixed AVerMedia audio reporting a successful connection when returning to the previous device after a failed switch.
+- When multiple capture cards share a name, AVerMedia audio now prefers the exact device path. If a format change fails, audio reconnects when the original format returns.
+- Late audio samples are ignored after a capture device disconnects. Buffer sizes are now calculated correctly when switching Y210 or P210 capture resolutions.
+- If temporary memory runs out while the GPU is reading a capture frame, the incoming frame is skipped to prevent image corruption.
+- Compressed capture now ignores missing timestamps in decoder statistics and refreshes shared D3D11 textures when the input resolution changes.
+- Live NVENC recording now checks the input dimensions and pixel format before starting and releases resources after a failed start so the next attempt can start cleanly.
+- Fixed an issue where importing legacy presets could leave unsaved entries in the list if saving failed.
+- Fixed the police radio situation card and radio line filling the whole width of their zone regardless of content. They now shrink to fit the text.
+- Fixed item names being cut off in the situation card in languages with longer labels, such as English.
+- Fixed wrong translations for subtitle settings, subtitle channels and settings menu names in some languages.
+- Fixed setting names drifting away from or overlapping the help mark in Arabic.
+- Corrected the help text that said DLSS performance mode works only on the RTX 50 series. It also works at 2X on the RTX 40 series.
+- Reduced the brief freeze, and short subtitles that never appeared, when GTA 6 channel subtitles are first shown.
+- Fixed a problem that could close the app when the subtitle graphics device stopped responding while the window was drawn by the GPU. The app restores the subtitle display once and switches to a fallback if that fails.
+- Reduced the delay when returning from full screen to Pro mode, caused by resizing the picture twice.
+- Fixed stale audio data during format changes and rejected inconsistent sample sizes or channel layouts before processing capture audio.
+- Fixed leftover audio fragments and stale errors when reconnecting a compressed audio output device.
+- Fixed missing Dolby audio on some capture cards when reading encoded packet lengths, and a crash when retrying an unsupported audio format.
+- Fixed compressed Dolby or DTS data that could play as a burst of loud noise when it arrived split or late from the capture card.
+- Reduced crackling and dropouts caused by an empty playback buffer when a capture card sends audio in long blocks.
+- Fixed the diagnostic log always recording 0 for clipped audio when local monitoring was louder than 100%.
+
+---
+
 ## [3.2.11] - 2026-12-20
 
 ### 변경

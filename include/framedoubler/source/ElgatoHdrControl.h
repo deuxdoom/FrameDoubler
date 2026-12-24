@@ -35,6 +35,7 @@ public:
     bool configure(IUnknown* filter,std::wstring_view name,bool p010,
                    unsigned overrideValue,pipeline::ColorDescription& color);
 private:
+    void release() noexcept;
     // strict: a failed or contradicted write fails the connection (MK.2 P010).
     bool setTonemap(DWORD desired,bool strict);
     Microsoft::WRL::ComPtr<IKsPropertySet> properties_;

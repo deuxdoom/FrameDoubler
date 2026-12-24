@@ -12,13 +12,19 @@ VGroup {
     signal showPackages(bool installed)
     readonly property var assets: framedoubler.gameSubAssets
     readonly property var captions: framedoubler.gameSub
-    readonly property bool grouped: framedoubler.preferences.gameSubLayout === "center"
     readonly property int commonSize: Sizes.selected(framedoubler.preferences.gameSubSize, Sizes.defaultSize)
     readonly property var sizeOptions: {
         const choices = Sizes.options()
         const common = choices.find(option => option.id === String(commonSize))
         return [{ id: String(Sizes.inheritSize), label: qsTr("全局") + " (" + common.label + ")" }, ...choices]
     }
+    // 긴 언어에서도 채널 행이 한 줄에 들어가도록 글자 폭에 맞춘다.
+    readonly property int sizeWidth: {
+        if (!optionMetrics.font.family) return 184
+        const widths = sizeOptions.map(option => optionMetrics.advanceWidth(option.label))
+        return Math.min(184, Math.ceil(Math.max(...widths)) + 42)
+    }
+    FontMetrics { id: optionMetrics; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody; font.weight: Font.Medium }
     VRow {
         label: qsTr("GTA 6 게임 자막")
         hint: group.captions.status || (group.captions.available
@@ -34,37 +40,15 @@ VGroup {
         }
     }
     VRow {
-        label: qsTr("GTA 6 자막 배치")
-        helpTopic: "sub-layout"
-        hint: group.grouped ? qsTr("모든 자막을 영상의 가로 중앙에 모읍니다.") : ""
-        hintBelow: true
-        VSeg {
-            objectName: "settings-gamesub-layout"
-            options: [{ id: "channels", label: qsTr("채널별") }, { id: "center", label: qsTr("한곳에 모아 보기") }]
-            current: framedoubler.preferences.gameSubLayout || "channels"
-            onPicked: id => framedoubler.setPreference("gameSubLayout", id)
-        }
-    }
-    Loader {
-        active: !group.grouped
-        visible: active
-        Layout.fillWidth: true
-        Layout.maximumWidth: 620
-        Layout.alignment: Qt.AlignHCenter
-        Layout.topMargin: 8
-        Layout.bottomMargin: 10
-        sourceComponent: FdGameSubZonePicker {}
-    }
-    VRow {
-        visible: group.grouped
-        label: qsTr("모아 본 자막 높이")
-        helpTopic: "sub-height"
-        VSeg {
-            objectName: "settings-gamesub-position"
-            options: [{ id: "top", label: qsTr("화면 상단") }, { id: "middle", label: qsTr("화면 중앙") },
-                { id: "bottom", label: qsTr("화면 하단") }]
-            current: framedoubler.preferences.gameSubGroupedPosition ?? framedoubler.preferences.gameSubPosition ?? "middle"
-            onPicked: id => framedoubler.setPreference("gameSubGroupedPosition", id)
+        objectName: "settings-gamesub-zones"
+        label: qsTr("자막 위치와 색")
+        helpTopic: "sub-zones"
+        hint: qsTr("예시 화면에서 자막을 끌어 옮기고 채널마다 색과 진하기를 바꿉니다.")
+        VButton {
+            objectName: "settings-gamesub-editor"
+            iconName: "palette"
+            text: qsTr("편집 창 열기")
+            onClicked: framedoubler.navigate("subtitles")
         }
     }
     VRow {
@@ -99,11 +83,35 @@ VGroup {
         readonly property string toggleKey: "gameSubShow" + channelName
         readonly property string displayKey: "gameSub" + channelName + "Display"
         readonly property string sizeKey: "gameSub" + channelName + "Size"
+        readonly property bool hasMode: channelName === "Police"
         Grid {
-            columns: channel.width > 0 && channel.width < sizes.implicitWidth + language.implicitWidth + columnSpacing ? 1 : 2
-            columnSpacing: 16
+            x: channel.stacked ? channel.width - implicitWidth : 0
+            columns: channel.width > 0 && channel.width < (channel.hasMode ? mode.implicitWidth + columnSpacing : 0)
+                + sizes.implicitWidth + language.implicitWidth + columnSpacing ? 1 : channel.hasMode ? 3 : 2
+            columnSpacing: 12
             rowSpacing: 6
             verticalItemAlignment: Grid.AlignVCenter
+            horizontalItemAlignment: Grid.AlignRight
+            Row {
+                id: mode
+                visible: channel.hasMode
+                spacing: 8
+                enabled: toggle.checked
+                opacity: enabled ? 1 : .65
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("표시")
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fsBody
+                    color: Theme.t2
+                }
+                VSeg {
+                    objectName: toggle.objectName + "-mode"
+                    options: [{ id: "detailed", label: qsTr("상세") }, { id: "compact", label: qsTr("간편") }]
+                    current: framedoubler.preferences.gameSubPoliceCompact === true ? "compact" : "detailed"
+                    onPicked: id => framedoubler.setPreference("gameSubPoliceCompact", id === "compact")
+                }
+            }
             Row {
                 id: sizes
                 spacing: 8
@@ -111,7 +119,7 @@ VGroup {
                 opacity: enabled ? 1 : .65
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("자막 크기")
+                    text: qsTr("크기")
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fsBody
                     color: Theme.t2
@@ -124,7 +132,7 @@ VGroup {
                         const selected = Sizes.selected(framedoubler.preferences[channel.sizeKey])
                         return options.find(option => option.id === String(selected)).label
                     }
-                    implicitWidth: 144
+                    implicitWidth: group.sizeWidth
                     onPicked: id => framedoubler.setPreference(channel.sizeKey, Number(id))
                 }
             }
@@ -161,19 +169,6 @@ VGroup {
         label: qsTr("경찰 무전")
         helpTopic: "sub-police"
         channelName: "Police"
-    }
-    VRow {
-        label: qsTr("경찰 무전 표시")
-        helpTopic: "sub-police"
-        hint: qsTr("간편은 상황 카드 없이 화자와 최신 무전을 한 줄로 표시합니다.")
-        VSeg {
-            objectName: "settings-gamesub-police-mode"
-            enabled: framedoubler.preferences.gameSubShowPolice !== false
-            opacity: enabled ? 1 : .65
-            options: [{ id: "detailed", label: qsTr("상세") }, { id: "compact", label: qsTr("간편") }]
-            current: framedoubler.preferences.gameSubPoliceCompact === true ? "compact" : "detailed"
-            onPicked: id => framedoubler.setPreference("gameSubPoliceCompact", id === "compact")
-        }
     }
     ChannelSwitch {
         label: qsTr("온디맨드(팟캐스트)")

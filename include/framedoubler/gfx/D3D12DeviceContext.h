@@ -67,20 +67,14 @@ public:
     void shutdown(); // reverse-order teardown
 
     bool initialized() const { return initialized_; }
-    bool debugLayerEnabled() const { return debugLayerEnabled_; }
 
     ID3D12Device* device() const { return device_.Get(); }
     ID3D12CommandQueue* directQueue() const { return queue_.Get(); }
+    // Only CommandSlotRing may signal this fence; every other user waits on it.
     ID3D12Fence* fence() const { return fence_.Get(); }
     HANDLE fenceEvent() const { return fenceEvent_; }
-    uint64_t fenceCompletedValue() const { return fence_->GetCompletedValue(); }
 
-    // Fence-timeline ownership: CommandSlotRing is the ONLY component allowed
-    // to Signal this fence. The device context provides the fence/event and
-    // waits; a second independent counter here previously risked duplicate or
-    // non-monotonic values once Evaluate loops arrive (Phase 1 Reviewer P2).
     const AdapterInfo& adapter() const { return adapterInfo_; }
-    const std::string& featureLevelString() const { return featureLevel_; }
     uint32_t commandSlotCount() const { return commandSlotCount_; }
     bool videoMemoryInfo(uint64_t& budget,uint64_t& usage) const;
 

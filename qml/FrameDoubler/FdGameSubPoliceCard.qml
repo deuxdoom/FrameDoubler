@@ -19,8 +19,8 @@ Item {
     objectName: "policeStatusCard"
     x: statusWrapper.slotItem.x
     y: statusWrapper.slotItem.y + (statusWrapper.hud.bottomRight ? statusWrapper.slotItem.height-height : 0)
-    width: statusWrapper.hud.statusWidthLimit
-    readonly property real room: Math.min(statusWrapper.stackItem.reportRoom, statusWrapper.hud.hasZone ? statusWrapper.hud.reportHeight : statusWrapper.hud.statusMaxHeight)
+    width: Math.min(statusWrapper.hud.statusWidthLimit, cardW.value)
+    readonly property real room: Math.min(statusWrapper.stackItem.reportSpace, statusWrapper.hud.hasZone ? statusWrapper.hud.reportHeight : statusWrapper.hud.statusMaxHeight)
     height: Math.min(cardH.value, room)
     visible: statusPresence.shown
     property bool entryLayoutReady: true
@@ -32,7 +32,7 @@ Item {
         interval: statusWrapper.hud.reducedMotion ? 0 : 32
         onTriggered: {
             statusWrapper.hud.arrangeStatusContent()
-            cardH.snap()
+            cardW.snap(); cardH.snap()
             statusWrapper.entryLayoutReady = true
         }
     }
@@ -42,7 +42,7 @@ Item {
         revealReady: statusWrapper.entryLayoutReady && statusWrapper.slotItem.height+0.5 >= statusWrapper.height
         onPreparingEntry: {
             statusWrapper.entryLayoutReady = false
-            cardH.snap()
+            cardW.snap(); cardH.snap()
             statusEntryMeasure.restart()
         }
         onRetired: {
@@ -60,7 +60,7 @@ Item {
     Rectangle {
         id: statusCard
         objectName: "policeStatusPanel"
-        // Veyra native D3D12 video-cutout integration (passive = never eats clicks)
+        // Native D3D12 video-cutout integration (passive = never eats clicks)
         readonly property bool videoCover: statusWrapper.visible && statusWrapper.opacity > 0.01
         readonly property bool passiveVideoCover: true
         readonly property real coverRadius: radius
@@ -70,6 +70,7 @@ Item {
         readonly property real contentHeight: Math.ceil(statusContent.implicitHeight + 2 * statusWrapper.hud.statusVerticalPadding)
         readonly property real targetHeight: statusWrapper.hud.hasAnyStatus || statusPresence.shown
             ? (statusWrapper.hud.hasZone ? statusWrapper.room : Math.min(statusWrapper.hud.statusHeightLimit, contentHeight)) : 0
+        readonly property alias suspectsText: susText.text
         readonly property bool compact: compactBody.notice || contentHeight > targetHeight
         readonly property bool inlineFacts: compact && headerRow.visible
             && statusWrapper.room < headerRow.height + compactBody.height + 8
@@ -77,6 +78,7 @@ Item {
         y: (statusWrapper.height-height)/2
         width: statusWrapper.hud.revealWidth(statusWrapper.width,statusPresence.progress)
         height: statusWrapper.hud.revealHeight(statusWrapper.height,statusPresence.progress)
+        FdGameSubPoliceParts.DampedScalar { panel: statusWrapper.hud; id: cardW; objectName: "policeCardWidthMotion"; target: statusWrapper.hud.desiredStatusWidth; deferred: statusWrapper.hud.geometryHolding && target < value; settleHidden: !statusPresence.shown || statusPresence.progress === 0 }
         FdGameSubPoliceParts.DampedScalar { panel: statusWrapper.hud; id: cardH; objectName: "policeCardHeightMotion"; target: statusCard.targetHeight; deferred: statusWrapper.hud.geometryHolding && target < value; settleHidden: !statusPresence.shown || statusPresence.progress === 0 }
         radius: statusWrapper.hud.statusCornerRadius
         color: statusWrapper.hud.cPlateBg
@@ -93,7 +95,8 @@ Item {
             readonly property real extraHeight: (compactBody.visible ? compactBody.height + 3 : 0)
                 + (compactLocation.visible ? compactLocation.height + 3 : 0)
             y: Math.max(0,(statusWrapper.height - height - extraHeight)/2)
-            width: Math.max(0,statusWrapper.width-statusCard.leftPadding-statusCard.rightPadding)
+            // 카드 폭이 변하는 동안에도 글자는 도착할 폭으로 배치한다.
+            width: Math.max(0,statusWrapper.hud.desiredStatusWidth-statusCard.leftPadding-statusCard.rightPadding)
             spacing: 0
             Behavior on opacity { NumberAnimation { duration: statusWrapper.hud.dur(statusWrapper.hud.animEnterMs) } }
 
@@ -101,12 +104,14 @@ Item {
                 id: statusBody
                 objectName: "policeStatusBody"
                 width: parent.width
-                spacing: statusWrapper.hud.hasZone ? 3 : 7
+                spacing: 7
 
                 // --- ROW A: Primary Visual Status (First-Glance #1) ---
                 RowLayout {
                     id: headerRow
-                    readonly property real edgeWidth: statusWrapper.hud.ageColumnWidth
+                    readonly property real edgeWidth: statusWrapper.hud.headerEdge
+                    // 자리가 남을 때만 시각 칸과 같은 폭을 비워 제목을 카드 가운데에 둔다.
+                    readonly property real leadWidth: Math.max(18, Math.min(edgeWidth, width - headline.naturalWidth - edgeWidth - 2 * spacing))
                     width: parent.width
                     spacing: 7
                     visible: statusWrapper.hud.visualObj !== null || statusWrapper.hud.searchObj !== null || statusWrapper.hud.wantedStyleObj !== null
@@ -121,9 +126,9 @@ Item {
                     }
 
                     Item {
-                        Layout.preferredWidth: headerRow.edgeWidth
-                        Layout.minimumWidth: headerRow.edgeWidth
-                        Layout.maximumWidth: headerRow.edgeWidth
+                        Layout.preferredWidth: headerRow.leadWidth
+                        Layout.minimumWidth: headerRow.leadWidth
+                        Layout.maximumWidth: headerRow.leadWidth
                         Layout.preferredHeight: 18
                         // Crisp vector glyph drawn in Canvas (color-independent shape!)
                         FdGameSubPoliceParts.HudCanvas {
@@ -221,6 +226,7 @@ Item {
                     }
 
                     FdGameSubPoliceTicker {
+                        id: headline
                         panel: statusWrapper.hud
                         Layout.alignment: Qt.AlignVCenter
                         Layout.minimumWidth: 0
@@ -308,7 +314,7 @@ Item {
                     id: factsCol
                     transform: LayoutShift { item: factsCol }
                     width: parent.width
-                    spacing: statusWrapper.hud.hasZone ? 3 : 5
+                    spacing: 5
                     visible: !statusWrapper.hud.isStandDown
 
                 MotionBlock {
@@ -614,8 +620,7 @@ Item {
                                     id: identityText
                                     objectName: "policeIdentityLabel"
                                     anchors.centerIn: parent
-                                    text: statusWrapper.hud.suspectsObj ? (PoliceText.label(statusWrapper.hud.suspectsObj.label) || qsTr("신원 확인"))
-                                        : qsTr("신원 확인")
+                                    text: statusWrapper.hud.identityLabel
                                     color: statusWrapper.hud.cInkSecondary
                                     font.pixelSize: Math.max(11, statusWrapper.hud.pxMeta - 1)
                                 }

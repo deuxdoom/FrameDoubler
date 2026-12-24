@@ -12,7 +12,6 @@ namespace asr {
 
 inline constexpr int sampleRate = 16000;
 inline constexpr int inputRate = 48000;
-inline constexpr int modelCount = 2;
 
 enum Model { Parakeet, Whisper };
 QString root(const QString& dataDirectory);

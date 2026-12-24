@@ -15,85 +15,137 @@
 
 namespace framedoubler::source {
 using Microsoft::WRL::ComPtr;
-std::function<HRESULT(IMediaSample*)> timedCaptureDelivery(std::function<HRESULT(double,IMediaSample*)> deliver){
-    return [deliver=std::move(deliver),untimed=uint64_t{0},pending=uint64_t{0},recoveries=uint64_t{0}](IMediaSample* sample) mutable -> HRESULT {
-        if(!sample)return E_POINTER;
-        REFERENCE_TIME begin=0,end=0;
-        const auto hr=sample->GetTime(&begin,&end);
-        if(hr==VFW_E_SAMPLE_TIME_NOT_SET){
-            ++untimed;++pending;
-            if(untimed==1||untimed%300==0)
-                log::warn("capture-video-time",std::format("untimedSamples={} GetTime hr=0x{:08X} bytes={} acknowledged=1 delivered=0 (waiting for real video timestamps)",untimed,uint32_t(hr),sample->GetActualDataLength()));
-            return S_OK;
+CaptureSampleHandler timedCaptureDelivery(std::function<HRESULT(double, IMediaSample*)> deliver) {
+    struct Counts {
+        uint64_t missing = 0, streak = 0, restored = 0;
+        static bool report(uint64_t n) { return n == 1 || n % 300 == 0; }
+    };
+    return [callback = std::move(deliver), stats = Counts{}](IMediaSample* sample) mutable -> HRESULT {
+        if (sample == nullptr) return E_POINTER;
+        REFERENCE_TIME start{}, finish{};
+        const auto result = sample->GetTime(&start, &finish);
+        if (SUCCEEDED(result)) {
+            if (stats.streak) {
+                const auto gap = std::exchange(stats.streak, 0);
+                if (Counts::report(++stats.restored)) {
+                    log::info("capture-video-time", std::format(
+                        "timed video resumed after {} untimed samples firstPts100ns={} recoveries={} fabricatedPts=0",
+                        gap, start, stats.restored));
+                }
+            }
+            return callback(double(start) / 10'000'000, sample);
         }
-        if(FAILED(hr)){
-            log::error("capture-video-time",std::format("GetTime hr=0x{:08X}",uint32_t(hr)));
-            return hr;
+        if (result != VFW_E_SAMPLE_TIME_NOT_SET) {
+            log::error("capture-video-time", std::format("GetTime hr=0x{:08X}", uint32_t(result)));
+            return result;
         }
-        if(pending){
-            ++recoveries;
-            if(recoveries==1||recoveries%300==0)
-                log::info("capture-video-time",std::format("timed video resumed after {} untimed samples firstPts100ns={} recoveries={} fabricatedPts=0",pending,begin,recoveries));
-            pending=0;
+        ++stats.streak;
+        if (Counts::report(++stats.missing)) {
+            log::warn("capture-video-time", std::format(
+                "untimedSamples={} GetTime hr=0x{:08X} bytes={} acknowledged=1 delivered=0 (waiting for real video timestamps)",
+                stats.missing, uint32_t(result), sample->GetActualDataLength()));
         }
-        return deliver(double(begin)/1e7,sample);
+        return S_OK;
     };
 }
-bool nativeCaptureContractsMatch(const AM_MEDIA_TYPE& a,const AM_MEDIA_TYPE& b){
-    if(a.subtype!=b.subtype||!equivalentCaptureTypes(a,b))return false;
-    const auto fields=[](const AM_MEDIA_TYPE& t){return t.formattype==FORMAT_VideoInfo2&&t.pbFormat&&t.cbFormat>=sizeof(VIDEOINFOHEADER2)?reinterpret_cast<const VIDEOINFOHEADER2*>(t.pbFormat)->dwInterlaceFlags:DWORD(0);};
-    return fields(a)==fields(b);
+bool nativeCaptureContractsMatch(const AM_MEDIA_TYPE& a, const AM_MEDIA_TYPE& b) {
+    if (a.subtype != b.subtype) return false;
+    const auto scan = [](const auto& type) {
+        const auto flags = dshow::inspect(type).scan;
+        return flags ? *flags : DWORD{};
+    };
+    return scan(a) == scan(b) && equivalentCaptureTypes(a, b);
 }
+
 namespace {
-LONG audioBlockBytes(const WAVEFORMATEX& f){
-    // Round up to whole sample frames, including uncommon rates such as 11025.
-    return LONG(((uint64_t(f.nSamplesPerSec)+99)/100)*f.nBlockAlign);
+LONG audioBlockBytes(const WAVEFORMATEX& wave) {
+    const auto samples = (wave.nSamplesPerSec + 99ull) / 100;
+    return LONG(samples * wave.nBlockAlign);
 }
-void clearType(AM_MEDIA_TYPE& t){CoTaskMemFree(t.pbFormat);if(t.pUnk)t.pUnk->Release();t={};}
-HRESULT copyType(AM_MEDIA_TYPE& dst,const AM_MEDIA_TYPE& src){
-    dst=src;dst.pbFormat=nullptr;dst.pUnk=nullptr;
-    if(src.cbFormat){if(!src.pbFormat)return E_INVALIDARG;dst.pbFormat=static_cast<BYTE*>(CoTaskMemAlloc(src.cbFormat));if(!dst.pbFormat)return E_OUTOFMEMORY;memcpy(dst.pbFormat,src.pbFormat,src.cbFormat);}
-    dst.pUnk=src.pUnk;if(dst.pUnk)dst.pUnk->AddRef();return S_OK;
+
+bool audioType(const AM_MEDIA_TYPE& media) {
+    if (media.majortype != MEDIATYPE_Audio || media.formattype != FORMAT_WaveFormatEx) return false;
+    sink::WavePcmFormat pcm;
+    return media.pbFormat && media.cbFormat >= sizeof(WAVEFORMATEX) &&
+           sink::parseWavePcm(media.pbFormat, media.cbFormat, pcm);
 }
-bool audioType(const AM_MEDIA_TYPE& t){
-    if(t.majortype!=MEDIATYPE_Audio||t.formattype!=FORMAT_WaveFormatEx||!t.pbFormat||t.cbFormat<sizeof(WAVEFORMATEX))return false;
-    sink::WavePcmFormat parsed;return sink::parseWavePcm(t.pbFormat,t.cbFormat,parsed);
+
+bool samePayload(const AM_MEDIA_TYPE& expected, const AM_MEDIA_TYPE& offered) {
+    if (expected.majortype != offered.majortype || expected.subtype != offered.subtype ||
+        expected.formattype != offered.formattype || expected.cbFormat != offered.cbFormat) return false;
+    return !expected.cbFormat || (offered.pbFormat && expected.pbFormat &&
+        std::memcmp(offered.pbFormat, expected.pbFormat, offered.cbFormat) == 0);
 }
-bool sameAudio(const AM_MEDIA_TYPE& a,const AM_MEDIA_TYPE& b){
-    return audioType(a)&&audioType(b)&&a.subtype==b.subtype&&
-        a.cbFormat==b.cbFormat&&std::memcmp(a.pbFormat,b.pbFormat,a.cbFormat)==0;
-}
-bool sameCompressed(const AM_MEDIA_TYPE& a,const AM_MEDIA_TYPE& b){
-    return a.majortype==b.majortype&&a.subtype==b.subtype&&a.formattype==b.formattype&&a.cbFormat==b.cbFormat&&
-        (a.cbFormat==0||(a.pbFormat&&b.pbFormat&&std::memcmp(a.pbFormat,b.pbFormat,a.cbFormat)==0));
-}
-class PinEnum final:public IEnumPins {
-    std::atomic<ULONG> refs_{1};ComPtr<IPin> pin_;bool used_=false;
-public:
-    explicit PinEnum(IPin* p,bool used=false):pin_(p),used_(used){}
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** p)override{if(!p)return E_POINTER;*p=nullptr;if(id!=IID_IUnknown&&id!=IID_IEnumPins)return E_NOINTERFACE;*p=static_cast<IEnumPins*>(this);AddRef();return S_OK;}
-    ULONG STDMETHODCALLTYPE AddRef()override{return ++refs_;}ULONG STDMETHODCALLTYPE Release()override{auto n=--refs_;if(!n)delete this;return n;}
-    HRESULT STDMETHODCALLTYPE Next(ULONG n,IPin** p,ULONG* fetched)override{if(!p||(!fetched&&n!=1))return E_POINTER;if(fetched)*fetched=0;if(!n)return S_OK;if(used_)return S_FALSE;*p=pin_.Get();(*p)->AddRef();used_=true;if(fetched)*fetched=1;return n==1?S_OK:S_FALSE;}
-    HRESULT STDMETHODCALLTYPE Skip(ULONG n)override{if(!n)return S_OK;const bool one=!used_&&n==1;used_=true;return one?S_OK:S_FALSE;}
-    HRESULT STDMETHODCALLTYPE Reset()override{used_=false;return S_OK;}
-    HRESULT STDMETHODCALLTYPE Clone(IEnumPins** p)override{if(!p)return E_POINTER;*p=new PinEnum(pin_.Get(),used_);return S_OK;}
+
+struct SinglePin {
+    using Element = IPin;
+    using Interface = IEnumPins;
+    ComPtr<IPin> value;
+    HRESULT fetch(IPin** out) const { return value.CopyTo(out); }
 };
-class TypeEnum final:public IEnumMediaTypes {
-    std::atomic<ULONG> refs_{1};AM_MEDIA_TYPE type_{};bool used_=false;
-public:
-    TypeEnum(const AM_MEDIA_TYPE& type,bool used=false):used_(used){if(FAILED(copyType(type_,type)))throw std::bad_alloc();}
-    ~TypeEnum(){clearType(type_);}
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** p)override{if(!p)return E_POINTER;*p=nullptr;if(id!=IID_IUnknown&&id!=IID_IEnumMediaTypes)return E_NOINTERFACE;*p=static_cast<IEnumMediaTypes*>(this);AddRef();return S_OK;}
-    ULONG STDMETHODCALLTYPE AddRef()override{return ++refs_;}ULONG STDMETHODCALLTYPE Release()override{auto n=--refs_;if(!n)delete this;return n;}
-    HRESULT STDMETHODCALLTYPE Next(ULONG n,AM_MEDIA_TYPE** p,ULONG* fetched)override{if(!p||(!fetched&&n!=1))return E_POINTER;if(fetched)*fetched=0;if(!n)return S_OK;if(used_)return S_FALSE;*p=static_cast<AM_MEDIA_TYPE*>(CoTaskMemAlloc(sizeof(AM_MEDIA_TYPE)));if(!*p)return E_OUTOFMEMORY;const auto hr=copyType(**p,type_);if(FAILED(hr)){CoTaskMemFree(*p);*p=nullptr;return hr;}used_=true;if(fetched)*fetched=1;return n==1?S_OK:S_FALSE;}
-    HRESULT STDMETHODCALLTYPE Skip(ULONG n)override{if(!n)return S_OK;const bool one=!used_&&n==1;used_=true;return one?S_OK:S_FALSE;}
-    HRESULT STDMETHODCALLTYPE Reset()override{used_=false;return S_OK;}
-    HRESULT STDMETHODCALLTYPE Clone(IEnumMediaTypes** p)override{if(!p)return E_POINTER;try{*p=new TypeEnum(type_,used_);return S_OK;}catch(...){*p=nullptr;return E_OUTOFMEMORY;}}
+
+struct SingleType {
+    using Element = AM_MEDIA_TYPE;
+    using Interface = IEnumMediaTypes;
+    dshow::OwnedCaptureType value;
+    HRESULT fetch(AM_MEDIA_TYPE** out) const { return dshow::duplicateMedia(*value, out); }
 };
+
+template<class Item>
+class Enumerator final : public Item::Interface {
+    using Api = typename Item::Interface;
+    std::atomic<ULONG> references{1};
+    Item item;
+    bool pending;
+
+public:
+    Enumerator(Item value, bool available = true) : item(std::move(value)), pending(available) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** result) override {
+        if (!result) return E_POINTER;
+        *result = nullptr;
+        if (id != IID_IUnknown && id != __uuidof(Api)) return E_NOINTERFACE;
+        *result = static_cast<Api*>(this);
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG count = --references;
+        if (!count) delete this;
+        return count;
+    }
+    HRESULT STDMETHODCALLTYPE Next(ULONG requested, typename Item::Element** output, ULONG* count) override {
+        if (!output || (requested != 1 && !count)) return E_POINTER;
+        if (count) *count = 0;
+        if (!requested) return S_OK;
+        if (!pending) return S_FALSE;
+        const auto hr = item.fetch(output);
+        if (FAILED(hr)) return hr;
+        pending = false;
+        if (count) *count = 1;
+        return requested > 1 ? S_FALSE : S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Skip(ULONG count) override {
+        if (!count) return S_OK;
+        return std::exchange(pending, false) && count == 1 ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE Reset() override {
+        pending = true;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Clone(Api** copy) override {
+        if (!copy) return E_POINTER;
+        *copy = new (std::nothrow) Enumerator(item, pending);
+        return *copy ? S_OK : E_OUTOFMEMORY;
+    }
+};
+
 class NativeSink final:public IBaseFilter,public IPin,public IMemInputPin,public IAMFilterMiscFlags {
     std::atomic<ULONG> refs_{1};std::recursive_mutex mutex_;
     FILTER_STATE state_=State_Stopped;bool flushing_=false;
-    AM_MEDIA_TYPE desired_{},connected_{};CaptureMediaLayout layout_;
+    dshow::StoredMedia desired_, connected_;
+    CaptureMediaLayout layout_;
     ComPtr<IPin> peer_;ComPtr<IMemAllocator> allocator_;ComPtr<IReferenceClock> clock_;
     IFilterGraph* graph_=nullptr;std::wstring name_=L"Native capture mailbox";
     std::function<HRESULT(IMediaSample*)> callback_;
@@ -102,16 +154,12 @@ class NativeSink final:public IBaseFilter,public IPin,public IMemInputPin,public
     uint64_t videoSamples_=0;
     CaptureAllocatorMode allocatorMode_=CaptureAllocatorMode::SinkDefault;
 public:
-    NativeSink(const AM_MEDIA_TYPE& type,std::function<HRESULT(IMediaSample*)> cb,bool compressed=false,CaptureAllocatorMode allocatorMode=CaptureAllocatorMode::SinkDefault):callback_(std::move(cb)),allocatorMode_(allocatorMode){
-        compressed_=compressed;audio_=!compressed&&audioType(type);
-        if(compressed_){
-            if(FAILED(copyType(desired_,type)))throw std::bad_alloc();
-        }else{
-            if((!audio_&&!captureMediaLayout(type,layout_))||FAILED(copyType(desired_,type)))throw std::bad_alloc();
-            if(audio_)layout_.sampleBytes=reinterpret_cast<const WAVEFORMATEX*>(type.pbFormat)->nBlockAlign;
-        }
+    NativeSink(const AM_MEDIA_TYPE& type, CaptureSampleHandler callback, bool compressed,
+               CaptureAllocatorMode allocatorMode, const CaptureMediaLayout& layout)
+        : layout_(layout), callback_(std::move(callback)), audio_(!compressed && type.majortype == MEDIATYPE_Audio),
+          compressed_(compressed), allocatorMode_(allocatorMode) {
+        if (FAILED(desired_.assign(type))) throw std::bad_alloc();
     }
-    ~NativeSink(){clearType(desired_);clearType(connected_);}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** p)override{
         if(!p)return E_POINTER;*p=nullptr;
         if(id==IID_IUnknown||id==IID_IPersist||id==IID_IMediaFilter||id==IID_IBaseFilter)*p=static_cast<IBaseFilter*>(this);
@@ -127,29 +175,89 @@ public:
     HRESULT STDMETHODCALLTYPE GetState(DWORD,FILTER_STATE* p)override{if(!p)return E_POINTER;std::lock_guard lock(mutex_);*p=state_;return S_OK;}
     HRESULT STDMETHODCALLTYPE SetSyncSource(IReferenceClock* p)override{std::lock_guard lock(mutex_);clock_=p;return S_OK;}
     HRESULT STDMETHODCALLTYPE GetSyncSource(IReferenceClock** p)override{if(!p)return E_POINTER;std::lock_guard lock(mutex_);return clock_.CopyTo(p);}
-    HRESULT STDMETHODCALLTYPE EnumPins(IEnumPins** p)override{if(!p)return E_POINTER;*p=new(std::nothrow) PinEnum(this);return *p?S_OK:E_OUTOFMEMORY;}
+    HRESULT STDMETHODCALLTYPE EnumPins(IEnumPins** pins) override {
+        if (!pins) return E_POINTER;
+        *pins = new (std::nothrow) Enumerator<SinglePin>(SinglePin{static_cast<IPin*>(this)});
+        return *pins ? S_OK : E_OUTOFMEMORY;
+    }
     HRESULT STDMETHODCALLTYPE FindPin(LPCWSTR id,IPin** p)override{if(!id||!p)return E_POINTER;*p=nullptr;if(wcscmp(id,L"Input"))return VFW_E_NOT_FOUND;*p=static_cast<IPin*>(this);AddRef();return S_OK;}
     HRESULT STDMETHODCALLTYPE QueryFilterInfo(FILTER_INFO* p)override{if(!p)return E_POINTER;std::lock_guard lock(mutex_);*p={};wcsncpy_s(p->achName,name_.c_str(),_TRUNCATE);p->pGraph=graph_;if(graph_)graph_->AddRef();return S_OK;}
     HRESULT STDMETHODCALLTYPE JoinFilterGraph(IFilterGraph* p,LPCWSTR name)override{std::lock_guard lock(mutex_);graph_=p;name_=name?name:L"Native capture mailbox";return S_OK;}
     HRESULT STDMETHODCALLTYPE QueryVendorInfo(LPWSTR* p)override{if(p)*p=nullptr;return E_NOTIMPL;}
     HRESULT STDMETHODCALLTYPE Connect(IPin*,const AM_MEDIA_TYPE*)override{return E_UNEXPECTED;}
-    HRESULT STDMETHODCALLTYPE ReceiveConnection(IPin* peer,const AM_MEDIA_TYPE* type)override{
-        if(!peer||!type)return E_POINTER;std::lock_guard lock(mutex_);if(state_!=State_Stopped)return VFW_E_NOT_STOPPED;if(peer_)return VFW_E_ALREADY_CONNECTED;
-        PIN_DIRECTION direction;if(FAILED(peer->QueryDirection(&direction))||direction!=PINDIR_OUTPUT)return VFW_E_INVALID_DIRECTION;
-        if(QueryAccept(type)!=S_OK)return VFW_E_TYPE_NOT_ACCEPTED;
-        const auto hr=copyType(connected_,*type);if(FAILED(hr))return hr;peer_=peer;if(!audio_&&!compressed_)captureMediaLayout(*type,layout_);return S_OK;
+    HRESULT STDMETHODCALLTYPE ReceiveConnection(IPin* peer, const AM_MEDIA_TYPE* type) override {
+        if (!type || !peer) return E_POINTER;
+        std::lock_guard guard(mutex_);
+        if (state_ != State_Stopped) return VFW_E_NOT_STOPPED;
+        if (peer_) return VFW_E_ALREADY_CONNECTED;
+        PIN_DIRECTION direction{};
+        if (FAILED(peer->QueryDirection(&direction)) || direction != PINDIR_OUTPUT)
+            return VFW_E_INVALID_DIRECTION;
+        CaptureMediaLayout negotiated;
+        if (!accepts(*type, negotiated)) return VFW_E_TYPE_NOT_ACCEPTED;
+        const auto hr = connected_.assign(*type);
+        if (FAILED(hr)) return hr;
+        if (!compressed_ && !audio_) layout_ = negotiated;
+        peer_ = peer;
+        return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE Disconnect()override{std::lock_guard lock(mutex_);if(state_!=State_Stopped)return VFW_E_NOT_STOPPED;const bool connected=bool(peer_);peer_.Reset();allocator_.Reset();clearType(connected_);return connected?S_OK:S_FALSE;}
-    HRESULT STDMETHODCALLTYPE ConnectedTo(IPin** p)override{if(!p)return E_POINTER;std::lock_guard lock(mutex_);*p=nullptr;return peer_?peer_.CopyTo(p):VFW_E_NOT_CONNECTED;}
-    HRESULT STDMETHODCALLTYPE ConnectionMediaType(AM_MEDIA_TYPE* p)override{if(!p)return E_POINTER;std::lock_guard lock(mutex_);*p={};return peer_?copyType(*p,connected_):VFW_E_NOT_CONNECTED;}
+    HRESULT STDMETHODCALLTYPE Disconnect() override {
+        std::lock_guard guard(mutex_);
+        if (state_ != State_Stopped) return VFW_E_NOT_STOPPED;
+        const HRESULT result = peer_ ? S_OK : S_FALSE;
+        peer_.Reset();
+        allocator_.Reset();
+        dshow::clearMedia(connected_);
+        return result;
+    }
+    HRESULT STDMETHODCALLTYPE ConnectedTo(IPin** peer) override {
+        if (!peer) return E_POINTER;
+        std::lock_guard guard(mutex_);
+        *peer = nullptr;
+        if (!peer_) return VFW_E_NOT_CONNECTED;
+        return peer_.CopyTo(peer);
+    }
+    HRESULT STDMETHODCALLTYPE ConnectionMediaType(AM_MEDIA_TYPE* media) override {
+        if (!media) return E_POINTER;
+        std::lock_guard guard(mutex_);
+        *media = {};
+        if (!peer_) return VFW_E_NOT_CONNECTED;
+        return dshow::copyMedia(*media, connected_);
+    }
     HRESULT STDMETHODCALLTYPE QueryPinInfo(PIN_INFO* p)override{if(!p)return E_POINTER;*p={};p->pFilter=this;AddRef();p->dir=PINDIR_INPUT;wcscpy_s(p->achName,L"Input");return S_OK;}
     HRESULT STDMETHODCALLTYPE QueryDirection(PIN_DIRECTION* p)override{if(!p)return E_POINTER;*p=PINDIR_INPUT;return S_OK;}
     HRESULT STDMETHODCALLTYPE QueryId(LPWSTR* p)override{if(!p)return E_POINTER;*p=static_cast<LPWSTR>(CoTaskMemAlloc(sizeof(L"Input")));if(!*p)return E_OUTOFMEMORY;memcpy(*p,L"Input",sizeof(L"Input"));return S_OK;}
-    HRESULT STDMETHODCALLTYPE QueryAccept(const AM_MEDIA_TYPE* p)override{
-        if(!p)return E_POINTER;std::lock_guard lock(mutex_);if(compressed_)return sameCompressed(*p,peer_?connected_:desired_)?S_OK:S_FALSE;if(audio_)return sameAudio(*p,peer_?connected_:desired_)?S_OK:S_FALSE;if(peer_)return (allocatorMode_==CaptureAllocatorMode::Upstream?nativeCaptureContractsMatch(*p,connected_):equivalentCaptureTypes(*p,connected_))?S_OK:S_FALSE;CaptureMediaLayout candidate;
-        return captureMediaLayout(*p,candidate)&&p->subtype==desired_.subtype&&candidate.width==layout_.width&&candidate.height==layout_.height?S_OK:S_FALSE;
+    bool matches(const AM_MEDIA_TYPE& type) const {
+        if (compressed_ || audio_) return samePayload(connected_, type);
+        return allocatorMode_ == CaptureAllocatorMode::Upstream
+            ? nativeCaptureContractsMatch(connected_, type) : equivalentCaptureTypes(connected_, type);
     }
-    HRESULT STDMETHODCALLTYPE EnumMediaTypes(IEnumMediaTypes** p)override{if(!p)return E_POINTER;try{*p=new TypeEnum(desired_);return S_OK;}catch(...){*p=nullptr;return E_OUTOFMEMORY;}}
+
+    bool accepts(const AM_MEDIA_TYPE& type, CaptureMediaLayout& proposed) const {
+        if (peer_) return matches(type);
+        if (audio_ || compressed_) return samePayload(desired_, type);
+        return type.subtype == desired_.subtype && captureMediaLayout(type, proposed) &&
+               proposed.width == layout_.width && proposed.height == layout_.height;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryAccept(const AM_MEDIA_TYPE* media) override {
+        if (!media) return E_POINTER;
+        std::lock_guard guard(mutex_);
+        CaptureMediaLayout proposed;
+        return accepts(*media, proposed) ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE EnumMediaTypes(IEnumMediaTypes** result) override {
+        if (!result) return E_POINTER;
+        *result = nullptr;
+        AM_MEDIA_TYPE* copy = nullptr;
+        const auto hr = dshow::duplicateMedia(desired_, &copy);
+        if (FAILED(hr)) return hr;
+        try {
+            SingleType entry{dshow::ownCaptureType(copy)};
+            *result = new Enumerator<SingleType>(std::move(entry));
+            return S_OK;
+        } catch (...) { return E_OUTOFMEMORY; }
+    }
     HRESULT STDMETHODCALLTYPE QueryInternalConnections(IPin**,ULONG*)override{return E_NOTIMPL;}
     HRESULT STDMETHODCALLTYPE EndOfStream()override{return S_OK;}
     HRESULT STDMETHODCALLTYPE BeginFlush()override{std::lock_guard lock(mutex_);flushing_=true;return S_OK;}
@@ -185,104 +293,166 @@ public:
         if(allocatorMode_==CaptureAllocatorMode::Upstream){*p={};return E_NOTIMPL;}
         *p={compressed_?4:3,compressed_?LONG(512*1024):audio_?audioBlockBytes(*reinterpret_cast<const WAVEFORMATEX*>(desired_.pbFormat)):LONG(layout_.sampleBytes),1,0};return S_OK;
     }
-    // Receive holds the pin mutex across the callback (DirectShow requires
-    // Stop()/GetState() to observe a quiescent pin). The callback itself now
-    // copies outside the source mailbox lock (CaptureCardSource C3), so the
-    // remaining hold covers only validation and pointer publication.
-    HRESULT STDMETHODCALLTYPE Receive(IMediaSample* sample)override{
-        if(!sample)return E_POINTER;std::lock_guard lock(mutex_);if(flushing_)return S_FALSE;if(state_==State_Stopped)return VFW_E_WRONG_STATE;
-        if(!audio_&&videoSamples_++<3){
-            REFERENCE_TIME begin=0,end=0;const auto timeHr=sample->GetTime(&begin,&end);
-            log::info("capture-video-delivery",std::format("sample={} bytes={} GetTime hr=0x{:08X} start100ns={} end100ns={} compressed={}",videoSamples_,sample->GetActualDataLength(),uint32_t(timeHr),begin,end,compressed_));
+    HRESULT STDMETHODCALLTYPE Receive(IMediaSample* sample) override {
+        if (!sample) return E_POINTER;
+        // Stop synchronizes with the callback, including delivery from a paused pin.
+        std::lock_guard guard(mutex_);
+        if (flushing_) return S_FALSE;
+        if (state_ == State_Stopped) return VFW_E_WRONG_STATE;
+        if (!peer_) return VFW_E_NOT_CONNECTED;
+
+        const long bytes = sample->GetActualDataLength();
+        if (!audio_ && videoSamples_ < 3) {
+            REFERENCE_TIME start{}, end{};
+            const auto hr = sample->GetTime(&start, &end);
+            log::info("capture-video-delivery", std::format(
+                "sample={} bytes={} GetTime hr=0x{:08X} start100ns={} end100ns={} compressed={}",
+                ++videoSamples_, bytes, uint32_t(hr), start, end, compressed_));
         }
-        // A device mode change needs full source/graph recreation, never a
-        // silent reinterpretation using the previous frame's pitch/format.
-        AM_MEDIA_TYPE* changed=nullptr;const auto typeHr=sample->GetMediaType(&changed);
-        if(FAILED(typeHr)){if(changed){clearType(*changed);CoTaskMemFree(changed);}log::error("capture",std::format("sample GetMediaType hr=0x{:08X}",uint32_t(typeHr)));return typeHr;}
-        if(typeHr==S_OK&&changed){
-            const bool same=audio_?sameAudio(*changed,connected_):compressed_?sameCompressed(*changed,connected_):allocatorMode_==CaptureAllocatorMode::Upstream?nativeCaptureContractsMatch(*changed,connected_):equivalentCaptureTypes(*changed,connected_);
-            clearType(*changed);CoTaskMemFree(changed);if(!same){log::error("capture",std::format("dynamic capture contract changed; reopen required hr=0x{:08X}",uint32_t(VFW_E_INVALIDMEDIATYPE)));return VFW_E_INVALIDMEDIATYPE;}
+        AM_MEDIA_TYPE* description = nullptr;
+        const HRESULT change = sample->GetMediaType(&description);
+        dshow::SampleType scoped(description);
+        if (FAILED(change)) {
+            log::error("capture", std::format("sample GetMediaType hr=0x{:08X}", uint32_t(change)));
+            return change;
         }
-        if(compressed_){
-            const auto bytes=sample->GetActualDataLength();
-            // Some compressed video pins deliver an empty priming sample.
-            // Acknowledge it without sending a packet to the decoder.
-            if(bytes==0&&desired_.majortype==MEDIATYPE_Video)return S_OK;
-            if(bytes<=0)return VFW_E_BUFFER_UNDERFLOW;
+        if (change == S_OK && description && !matches(*description)) {
+            log::error("capture", std::format("dynamic capture contract changed; reopen required hr=0x{:08X}",
+                                              uint32_t(VFW_E_INVALIDMEDIATYPE)));
+            return VFW_E_INVALIDMEDIATYPE;
         }
-        else if(audio_){const auto block=reinterpret_cast<const WAVEFORMATEX*>(connected_.pbFormat)->nBlockAlign;if(sample->GetActualDataLength()<0||sample->GetActualDataLength()%block)return VFW_E_BUFFER_UNDERFLOW;}
-        else if(sample->GetActualDataLength()<LONG(layout_.sampleBytes))return VFW_E_BUFFER_UNDERFLOW;
-        try{return callback_(sample);}catch(...){return E_FAIL;}
+
+        if (bytes < 0) return VFW_E_BUFFER_UNDERFLOW;
+        if (compressed_) {
+            if (!bytes) return desired_.majortype == MEDIATYPE_Video ? S_OK : VFW_E_BUFFER_UNDERFLOW;
+        } else if (audio_) {
+            if (bytes % LONG(layout_.sampleBytes)) return VFW_E_BUFFER_UNDERFLOW;
+        } else if (size_t(bytes) < layout_.sampleBytes) return VFW_E_BUFFER_UNDERFLOW;
+        try { return callback_(sample); }
+        catch (...) { return E_FAIL; }
     }
-    HRESULT STDMETHODCALLTYPE ReceiveMultiple(IMediaSample** p,long n,long* done)override{if(!p||!done||n<0)return E_INVALIDARG;*done=0;while(*done<n){const auto hr=Receive(p[*done]);if(hr!=S_OK)return hr;++*done;}return S_OK;}
-    HRESULT STDMETHODCALLTYPE ReceiveCanBlock()override{return S_OK;}
+
+    HRESULT STDMETHODCALLTYPE ReceiveMultiple(IMediaSample** samples, long count, long* done) override {
+        if (count < 0 || !samples || !done) return E_INVALIDARG;
+        for (*done = 0; *done < count; ++*done) {
+            const auto result = Receive(samples[*done]);
+            if (result != S_OK) return result;
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE ReceiveCanBlock() override { return S_OK; }
     // OBS MiscFlagsHandler::GetMiscFlags, same source/license as above.
     // Use this object's canonical IUnknown; do not create a separate COM identity.
     ULONG STDMETHODCALLTYPE GetMiscFlags()override{return AM_FILTER_MISC_FLAGS_IS_RENDERER;}
 };
 }
-HRESULT suggestCaptureAudioBuffering(IPin* pin,const WAVEFORMATEX& format){
-    if(!pin)return E_POINTER;
-    if(!format.nBlockAlign||format.nSamplesPerSec<8000||format.nSamplesPerSec>192000||format.nChannels<1||format.nChannels>8||
-        (format.wBitsPerSample!=16&&format.wBitsPerSample!=24&&format.wBitsPerSample!=32)||
-        format.nBlockAlign!=format.nChannels*(format.wBitsPerSample/8)||
-        format.nAvgBytesPerSec!=uint64_t(format.nSamplesPerSec)*format.nBlockAlign)return E_INVALIDARG;
-    ComPtr<IAMBufferNegotiation> negotiation;
-    const auto queryHr=pin->QueryInterface(IID_PPV_ARGS(&negotiation));
-    if(FAILED(queryHr)){
-        log::warn("capture-audio-buffer",std::format("upstream buffer negotiation unavailable hr=0x{:08X}; retain driver defaults",uint32_t(queryHr)));
-        return queryHr;
+namespace {
+HRESULT negotiate(IPin* pin, const ALLOCATOR_PROPERTIES& request, const char* channel) {
+    ComPtr<IAMBufferNegotiation> driver;
+    const auto hr = pin->QueryInterface(IID_PPV_ARGS(&driver));
+    if (FAILED(hr) || !driver) {
+        log::warn(channel, std::format("upstream negotiation unavailable hr=0x{:08X}; driver defaults retained",
+                                       uint32_t(hr)));
+        return FAILED(hr) ? hr : E_NOINTERFACE;
     }
-    const ALLOCATOR_PROPERTIES wanted{-1,audioBlockBytes(format),-1,-1};
-    const auto hr=negotiation->SuggestAllocatorProperties(&wanted);
-    log::info("capture-audio-buffer",std::format("upstream request bytes={} blockMs={:.3f} rate={} channels={} bits={} hr=0x{:08X} (advisory; actual callbacks logged separately)",wanted.cbBuffer,1000.0*wanted.cbBuffer/format.nAvgBytesPerSec,format.nSamplesPerSec,format.nChannels,format.wBitsPerSample,uint32_t(hr)));
-    return hr;
+    return driver->SuggestAllocatorProperties(&request);
 }
-HRESULT suggestCaptureVideoBuffering(IPin* pin,long buffers,long bytes){
-    if(!pin)return E_POINTER;
-    if(buffers<=0||bytes<=0)return E_INVALIDARG;
-    ComPtr<IAMBufferNegotiation> negotiation;
-    const auto queryHr=pin->QueryInterface(IID_PPV_ARGS(&negotiation));
-    if(FAILED(queryHr)){
-        log::warn("capture-buffer",std::format("upstream negotiation unavailable hr=0x{:08X}; driver defaults retained",uint32_t(queryHr)));
-        return queryHr;
+} // namespace
+
+HRESULT suggestCaptureAudioBuffering(IPin* pin, const WAVEFORMATEX& wave) {
+    if (!pin) return E_POINTER;
+    const unsigned rate = wave.nSamplesPerSec;
+    const unsigned bits = wave.wBitsPerSample;
+    const auto channels = wave.nChannels;
+    if (rate < 8000 || rate > 192000 || !channels || channels > 8) return E_INVALIDARG;
+    if (bits != 16 && bits != 24 && bits != 32) return E_INVALIDARG;
+    const unsigned stride = channels * (bits / 8);
+    if (wave.nBlockAlign != stride || wave.nAvgBytesPerSec != stride * rate) return E_INVALIDARG;
+    const auto bytes = audioBlockBytes(wave);
+    const auto result = negotiate(pin, {-1, bytes, -1, -1}, "capture-audio-buffer");
+    log::info("capture-audio-buffer", std::format(
+        "upstream request bytes={} blockMs={:.3f} rate={} channels={} bits={} hr=0x{:08X} (advisory; actual callbacks logged separately)",
+        bytes, bytes * 1000.0 / wave.nAvgBytesPerSec, rate, channels, bits, uint32_t(result)));
+    return result;
+}
+
+HRESULT suggestCaptureVideoBuffering(IPin* pin, long buffers, long bytes) {
+    if (pin == nullptr) return E_POINTER;
+    if (bytes < 1 || buffers < 1) return E_INVALIDARG;
+    const auto result = negotiate(pin, {buffers, bytes, -1, -1}, "capture-buffer");
+    log::info("capture-buffer", std::format(
+        "upstream request buffers={} bytes={} hr=0x{:08X} (advisory; actual allocator logged after connect)",
+        buffers, bytes, uint32_t(result)));
+    return result;
+}
+
+HRESULT queryCaptureAllocatorProperties(IPin* pin, ALLOCATOR_PROPERTIES& out) {
+    out = {};
+    if (pin == nullptr) return E_POINTER;
+    ComPtr<IMemInputPin> receiver;
+    ComPtr<IMemAllocator> pool;
+    auto status = pin->QueryInterface(IID_PPV_ARGS(&receiver));
+    if (SUCCEEDED(status) && receiver) status = receiver->GetAllocator(&pool);
+    if (FAILED(status)) return status;
+    return pool ? pool->GetProperties(&out) : VFW_E_NO_ALLOCATOR;
+}
+
+namespace {
+enum class Input { Raw, Pcm, Compressed, Bitstream };
+
+HRESULT openSink(Input kind, const AM_MEDIA_TYPE& media, CaptureSampleHandler callback,
+                 ComPtr<IBaseFilter>& filter, ComPtr<IPin>& pin,
+                 CaptureAllocatorMode policy = CaptureAllocatorMode::SinkDefault) {
+    pin.Reset();
+    filter.Reset();
+    CaptureMediaLayout layout;
+    if (media.cbFormat && !media.pbFormat) return VFW_E_INVALIDMEDIATYPE;
+    switch (kind) {
+    case Input::Raw:
+        if (!captureMediaLayout(media, layout)) return VFW_E_INVALIDMEDIATYPE;
+        break;
+    case Input::Pcm:
+        if (!audioType(media)) return VFW_E_INVALIDMEDIATYPE;
+        layout.sampleBytes = reinterpret_cast<const WAVEFORMATEX*>(media.pbFormat)->nBlockAlign;
+        if (!layout.sampleBytes) return VFW_E_INVALIDMEDIATYPE;
+        break;
+    case Input::Compressed:
+        if (media.majortype != MEDIATYPE_Video) return VFW_E_INVALIDMEDIATYPE;
+        break;
+    case Input::Bitstream:
+        if (media.majortype != MEDIATYPE_Audio ||
+            sink::classifyBitstreamSubtype(media.subtype.Data1) == sink::BitstreamKind::None)
+            return VFW_E_INVALIDMEDIATYPE;
+        break;
     }
-    const ALLOCATOR_PROPERTIES wanted{buffers,bytes,-1,-1};
-    const auto hr=negotiation->SuggestAllocatorProperties(&wanted);
-    log::info("capture-buffer",std::format("upstream request buffers={} bytes={} hr=0x{:08X} (advisory; actual allocator logged after connect)",buffers,bytes,uint32_t(hr)));
-    return hr;
+    try {
+        const bool packets = kind == Input::Bitstream || kind == Input::Compressed;
+        auto* receiver = new NativeSink(media, std::move(callback), packets, policy, layout);
+        filter.Attach(receiver);
+        pin = static_cast<IPin*>(receiver);
+        return S_OK;
+    } catch (...) { return E_OUTOFMEMORY; }
 }
-HRESULT queryCaptureAllocatorProperties(IPin* pin,ALLOCATOR_PROPERTIES& out){
-    out={};
-    if(!pin)return E_POINTER;
-    ComPtr<IMemInputPin> input;
-    auto hr=pin->QueryInterface(IID_PPV_ARGS(&input));
-    if(FAILED(hr))return hr;
-    ComPtr<IMemAllocator> allocator;
-    hr=input->GetAllocator(&allocator);
-    if(FAILED(hr))return hr;
-    return allocator->GetProperties(&out);
+} // namespace
+
+HRESULT createNativeCaptureSink(const AM_MEDIA_TYPE& media, CaptureSampleHandler callback,
+                    ComPtr<IBaseFilter>& filter, ComPtr<IPin>& pin, CaptureAllocatorMode policy) {
+    return openSink(Input::Raw, media, std::move(callback), filter, pin, policy);
 }
-HRESULT createCompressedCaptureSink(const AM_MEDIA_TYPE& type,std::function<HRESULT(IMediaSample*)> callback,ComPtr<IBaseFilter>& filter,ComPtr<IPin>& pin){
-    filter.Reset();pin.Reset();if(type.majortype!=MEDIATYPE_Video)return VFW_E_INVALIDMEDIATYPE;
-    try{filter.Attach(new NativeSink(type,std::move(callback),true));return filter.As(&pin);}catch(...){return E_OUTOFMEMORY;}
+
+HRESULT createNativeAudioSink(const AM_MEDIA_TYPE& media, CaptureSampleHandler callback,
+                    ComPtr<IBaseFilter>& filter, ComPtr<IPin>& pin) {
+    return openSink(Input::Pcm, media, std::move(callback), filter, pin);
 }
-HRESULT createNativeCaptureSink(const AM_MEDIA_TYPE& type,std::function<HRESULT(IMediaSample*)> callback,ComPtr<IBaseFilter>& filter,ComPtr<IPin>& pin){
-    return createNativeCaptureSink(type,std::move(callback),filter,pin,CaptureAllocatorMode::SinkDefault);
+
+HRESULT createCompressedCaptureSink(const AM_MEDIA_TYPE& media, CaptureSampleHandler callback,
+                    ComPtr<IBaseFilter>& filter, ComPtr<IPin>& pin) {
+    return openSink(Input::Compressed, media, std::move(callback), filter, pin);
 }
-HRESULT createNativeCaptureSink(const AM_MEDIA_TYPE& type,std::function<HRESULT(IMediaSample*)> callback,ComPtr<IBaseFilter>& filter,ComPtr<IPin>& pin,CaptureAllocatorMode allocatorMode){
-    filter.Reset();pin.Reset();CaptureMediaLayout layout;if(!captureMediaLayout(type,layout))return VFW_E_INVALIDMEDIATYPE;
-    try{filter.Attach(new NativeSink(type,std::move(callback),false,allocatorMode));return filter.As(&pin);}catch(...){return E_OUTOFMEMORY;}
+
+HRESULT createBitstreamAudioSink(const AM_MEDIA_TYPE& media, CaptureSampleHandler callback,
+                    ComPtr<IBaseFilter>& filter, ComPtr<IPin>& pin) {
+    return openSink(Input::Bitstream, media, std::move(callback), filter, pin);
 }
-HRESULT createNativeAudioSink(const AM_MEDIA_TYPE& type,std::function<HRESULT(IMediaSample*)> callback,ComPtr<IBaseFilter>& filter,ComPtr<IPin>& pin){
-    filter.Reset();pin.Reset();if(!audioType(type))return VFW_E_INVALIDMEDIATYPE;
-    try{filter.Attach(new NativeSink(type,std::move(callback)));return filter.As(&pin);}catch(...){return E_OUTOFMEMORY;}
-}
-HRESULT createBitstreamAudioSink(const AM_MEDIA_TYPE& type,std::function<HRESULT(IMediaSample*)> callback,ComPtr<IBaseFilter>& filter,ComPtr<IPin>& pin){
-    filter.Reset();pin.Reset();
-    if(type.majortype!=MEDIATYPE_Audio||sink::classifyBitstreamSubtype(type.subtype.Data1)==sink::BitstreamKind::None||
-       (type.cbFormat&&!type.pbFormat))return VFW_E_INVALIDMEDIATYPE;
-    // Compressed packets have no PCM sample stride or byte-rate contract.
-    try{filter.Attach(new NativeSink(type,std::move(callback),true));return filter.As(&pin);}catch(...){return E_OUTOFMEMORY;}
-}
-}
+
+} // namespace framedoubler::source

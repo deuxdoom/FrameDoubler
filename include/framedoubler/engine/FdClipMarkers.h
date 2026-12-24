@@ -13,7 +13,7 @@
 // recording notes the time in the file being written, and the notes are saved as a small text file
 // next to the recording: "<recording>-markers.txt", one line a marker, the time first:
 //
-//     PushFPS markers for 2026-11-20 21-14-05.mp4
+//     FrameDoubler markers for 2026-11-20 21-14-05.mp4
 //     0:01:23.4  Marker 1
 //     0:14:02.0  Marker 2
 //

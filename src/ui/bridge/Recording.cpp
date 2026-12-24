@@ -255,7 +255,7 @@ QString QmlPlayerBridge::captureGameTag() const {
     bool saved = false;
     for (const auto& value : presets()) {
         const auto preset = value.toMap();
-        if (!preset.value("builtin").toBool() && preset.value("name").toString() == name) { saved = true; break; }
+        if (preset.value("name").toString() == name) { saved = true; break; }
     }
     if (!saved) return {};
     QString clean;
@@ -375,7 +375,7 @@ void QmlPlayerBridge::saveReplay(const QString& source) {
     const QString binding = source.startsWith(QStringLiteral("shortcut")) ? shortcuts().value("replay").toString() : QString();
     if (!replayEnabled()) {
         logRecordingRequest("replay-save", source, binding, impl_->lastShortcutKey, "refused=off");
-        emit notice(tr("即时回放未开启：设置 → 播放 → 即时回放"), true);
+        emit notice(tr("即时回放未开启：设置 → 录制 → 即时回放"), true);
         return;
     }
     std::wstring error;
@@ -481,10 +481,6 @@ void QmlPlayerBridge::openRecordingDirectory() {
 }
 
 void QmlPlayerBridge::chooseExportPath() {
-    if (impl_->chain.mode == engine::ChainMode::Node) {
-        emit notice(tr("节点链尚未接入导出执行器，请切换列表模式后导出"), true);
-        return;
-    }
     const QString path = QFileDialog::getExistingDirectory(nullptr,tr("选择导出目录"),exportTarget());
     setExportPath(path);
 }

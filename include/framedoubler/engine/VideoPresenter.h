@@ -9,7 +9,6 @@
 #include <dxgi1_6.h> // DXGI_HDR_METADATA_HDR10 (custom: HDR static metadata)
 #include "framedoubler/pipeline/GpuPassUtils.h"
 #include "framedoubler/pipeline/FdAmbientPass.h"
-#include "framedoubler/pipeline/FramePacket.h" // custom: pipeline::DoviFrameInfo
 #include "framedoubler/engine/PreviewView.h"
 #include "framedoubler/engine/HdrOutputTuning.h"
 #include "framedoubler/gfx/CommandSlotRing.h"
@@ -38,8 +37,6 @@ public:
     // Shared refresh/VRR states (the engine's); must outlive the presenter.
     void setDisplayStates(DisplayStateService* states){displayStates_=states;}
     ~VideoPresenter(){close();}
-    // mediaClockPaced: the owner already waits on a media clock before each
-    // source (file playback). Retained for diagnostics.
     struct PreparedOpening {
         pipeline::GraphicsPass blit;
     };
@@ -47,13 +44,11 @@ public:
     // attaches the swapchain to the window after the graph is ready.
     static bool prepareOpening(gfx::D3D12DeviceContext&,pipeline::EnhanceGraph&,PreparedOpening&);
     bool open(gfx::D3D12DeviceContext&, HWND, pipeline::EnhanceGraph&, bool captureCompatible=false,
-              bool mediaClockPaced=false,std::unique_ptr<PreparedOpening> prepared={},HWND temporarySurface=nullptr);
-    bool present(gfx::D3D12DeviceContext&,gfx::CommandSlotRing&,pipeline::EnhanceGraph&,unsigned slot,bool generated,bool referencesValid=true,int comparison=0,bool baseReference=false,float split=.5f,pipeline::FrameIdentity identity={},PreviewView view={},int64_t sourcePts100ns=-1,bool retainUnchanged=false);
+              std::unique_ptr<PreparedOpening> prepared={},HWND temporarySurface=nullptr);
+    bool present(gfx::D3D12DeviceContext&,gfx::CommandSlotRing&,pipeline::EnhanceGraph&,unsigned slot,bool generated,bool referencesValid=true,int comparison=0,bool baseReference=false,float split=.5f,pipeline::FrameIdentity identity={},PreviewView view={},int64_t sourcePts100ns=-1);
     void close();
     // Owner-thread graph replacement boundary. Native DXGI remains attached to its HWND.
     bool prepareGraphChange();
-    // Explicit lifecycle regression: simulate an overlay retaining the chain.
-    Microsoft::WRL::ComPtr<IDXGISwapChain3> swapChainForTest()const{return sink_.swapChain();}
     // stallUs > 0: a live source; a driver low-latency Sleep longer than this,
     // repeatedly, ends NVIDIA Low Latency for the session (ReflexSession).
     bool beginSourceInput(uint64_t stallUs=0);
@@ -61,8 +56,6 @@ public:
     // to be presented. The owner thread sets it after the frame leaves the
     // graph and before present(); an invalid value means "no RPU", which keeps
     // the follow path from changing anything.
-    void setFrameDovi(const pipeline::DoviFrameInfo& d){latestDovi_=d;}
-    const pipeline::DoviFrameInfo& frameDovi() const {return latestDovi_;}
     PresentationSettings configurePresentation(gfx::D3D12DeviceContext&,PresentationSettings,bool fg,std::wstring& status);
     bool presentationReady(){return sink_.presentationReady();}
     gfx::PresentSink::RefreshGrid refreshGrid()const{return sink_.refreshGrid();}
@@ -72,7 +65,6 @@ public:
     void recoverPresentationCapacity(){sink_.recoverPresentationCapacity();}
     uint64_t beginReflex(){const auto id=reflexInputFrame_;reflexInputFrame_=0;reflex_.renderStart(id);return id;}
     void endReflex(uint64_t id){reflex_.renderEnd(id);}
-    void cancelReflexInput(){if(reflexInputFrame_)reflex_.mark(reflexInputFrame_,1);reflexInputFrame_=0;}
     void reflexFrame(uint64_t id){reflexFrame_=id;}
     // Native presentation has its own command ring and a GPU-side producer fence wait.
     bool independentQueue()const{return presentationQueue_!=nullptr;}
@@ -87,14 +79,9 @@ public:
     int64_t lastPresentCallHost100ns()const{return lastPresentCallHost100ns_;}
     bool pacingActive()const{return sink_.pacingActive();}
     uint64_t generation()const{return generation_;}
-    // Explicit integration-test capture only; never called by playback/export.
-    bool readPresentedFrameForTest(gfx::D3D12DeviceContext&,gfx::CommandSlotRing&,sink::RgbaImage&);
     // A visible HDR panel can request sparse GPU statistics. No pixel readback.
     void observeHdrCoverage(bool on){probeObserved_=on;if(!on)liveCoverage_={};}
     const HdrCurveCoverage& liveCurveCoverage() const { return liveCoverage_; }
-    // Test-only buffer reference for lossless HDR readback. Drains the private
-    // queue; caller drains the shared queue and releases before resize/close.
-    Microsoft::WRL::ComPtr<ID3D12Resource> presentedResourceForTest();
     uint64_t submittedCount() const {return sink_.presentCount();}
     uint64_t consumerFenceValue(uint64_t sharedValue)const{return presentationQueue_?presentationRing_.lastSignaledValue():sharedValue;}
     double cpuWaitMilliseconds(const gfx::CommandSlotRing& shared)const{return presentationQueue_?presentationRing_.cpuWaitMilliseconds():shared.cpuWaitMilliseconds();}
@@ -167,39 +154,8 @@ private:
     pipeline::FrameIdentity probeIdentity_{};
     std::chrono::steady_clock::time_point probeNext_{};
     HdrCurveCoverage liveCoverage_{};
-    // Custom: Dolby Vision level 1 for the frame being presented. Purely
-    // additive: the blit uses it only when the follow switch is on.
-    pipeline::DoviFrameInfo latestDovi_{};
-    // Exponential smoothing for the follow inputs. A sliding window was used here
-    // first and was wrong: halving a running sum and its integer count keeps the
-    // ratio only when the count is even, so on odd counts the average gained a
-    // fraction each time the window overflowed and drifted above every input it had
-    // seen - a peak reading of 1.11 after inputs capped at 1.0. EMA has no such
-    // accumulation and a reset path for scene cuts.
-    double avgEma_=0.0; bool avgEmaSeeded_=false;
-    double peakEma_=0.0; bool peakEmaSeeded_=false;
-    // Custom: the knee also runs through clamp() and min(user); those flatten or
-    // step, so a smoothed input can still reach the blit as a jump. The value that
-    // actually ships is smoothed here too.
-    float smoothedStartNits_=0.0f;
     bool ensureCoverageProbe(ID3D12Device*);
     void publishLiveCoverage(const HdrCurveSettings&,pipeline::FrameIdentity);
-    unsigned lastBuffer_=0;bool hasPresented_=false;
-    struct RetainedFrame {
-        ID3D12Fence* producer=nullptr;
-        uint64_t fence=0;
-        unsigned slot=0,width=0,height=0;
-        bool generated=false,referencesValid=false,baseReference=false,visible=false;
-        int comparison=0;float split=.5f;
-        PreviewView view{};
-        pipeline::FrameIdentity identity{};
-        HMONITOR monitor=nullptr;
-        HdrCurveSettings displayCurve{};
-        int frameStatsCorner=-1;
-        uint64_t liveCaptionSerial=0, gameSubSerial=0;
-        bool operator==(const RetainedFrame&)const=default;
-    };
-    std::optional<RetainedFrame> retainedFrame_;
     HWND window_=nullptr;
     HWND temporarySurface_=nullptr;
     ID3D12Device* presentationDevice_=nullptr;

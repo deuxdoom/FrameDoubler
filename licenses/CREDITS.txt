@@ -1,0 +1,16 @@
+FrameDoubler
+Project credits and copyright notices
+
+FrameDoubler includes modified code from the following GPL-3.0 projects.
+The original copyright notices remain in the source tree. See LICENSE
+for the license terms.
+
+Veyra
+Copyright (C) Likely7 and the Veyra contributors
+https://github.com/Likely7/Veyra-NRVideo
+Video engine, CFR recording and virtual camera output.
+
+PushFPS
+Copyright (C) DosukaSOL and the PushFPS contributors
+https://github.com/DosukaSOL/PushFPS
+Capture diagnostics, HUD protection, frame pacing and recording tools.

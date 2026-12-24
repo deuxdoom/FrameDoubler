@@ -92,7 +92,10 @@ void UpdateChecker::startAutomaticCheck() {
             QCryptographicHash hash(QCryptographicHash::Sha256);
             hash.addData(&file);
             latestVersion_ = QStringLiteral("9.9.9");
-            releaseNotes_ = QStringLiteral("Test package: ") + package;
+            // Release notes for the test may sit beside the package.
+            QFile notes(package + QStringLiteral(".md"));
+            releaseNotes_ = notes.open(QIODevice::ReadOnly) ? QString::fromUtf8(notes.readAll())
+                                                            : QStringLiteral("Test package: ") + package;
             app_.setRelease(latestVersion_, QUrl::fromLocalFile(package), file.size(), hash.result());
             qInfo().noquote() << "[update-check] test package offered";
             emit releaseChanged();
@@ -169,7 +172,7 @@ void UpdateChecker::finish() {
             latestVersion_ = remote.toString(); releaseUrl_ = url;
             // FrameDoubler: the notes for the popup, and the release's program ZIP with the SHA-256 GitHub publishes
             // for it ("digest"), for FdAppUpdate. Only an asset of this repository's release is taken.
-            releaseNotes_ = obj.value(QStringLiteral("body")).toString().left(4000);
+            releaseNotes_ = obj.value(QStringLiteral("body")).toString().left(32000);
             QUrl packageUrl; qint64 packageBytes = 0; QByteArray packageSha;
             static const QRegularExpression packageName(QStringLiteral("^FrameDoubler[_-]v?[0-9][0-9.]*.*\\.zip$"), QRegularExpression::CaseInsensitiveOption);
             for (const auto& value : obj.value(QStringLiteral("assets")).toArray()) {

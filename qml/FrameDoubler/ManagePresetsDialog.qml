@@ -17,7 +17,7 @@ DialogLayer {
     property string feedback: ""
     property bool feedbackError: false
     function deletionTarget(name) {
-        return framedoubler.presets.find(p => p.name === name && !p.nodeMode && !p.builtin)
+        return framedoubler.presets.find(p => p.name === name)
     }
     function runAction(action, index, name) {
         let ok = false
@@ -95,7 +95,7 @@ DialogLayer {
         }
         Repeater {
             id: presetRows
-            model: manageDialog.shown ? framedoubler.presets.filter(p => !p.nodeMode) : []
+            model: manageDialog.shown ? framedoubler.presets : []
             delegate: Rectangle {
                 id: presetRow
                 required property var modelData
@@ -125,7 +125,6 @@ DialogLayer {
                             id: presetNameEdit
                             objectName: "preset-rename-" + modelData.index
                             Layout.fillWidth: true
-                            enabled: !modelData.builtin
                             text: modelData.name
                             onEdited: name => {
                                 const trimmed = name.trim()
@@ -163,7 +162,6 @@ DialogLayer {
                         objectName: "preset-delete-" + modelData.index
                         icon: true; ghost: true; iconName: "trash"
                         tip: qsTr("删除")
-                        enabled: !modelData.builtin
                         onClicked: {
                             deleteConfirm.presetName = modelData.name
                             deleteConfirm.opener = removePresetButton
@@ -177,7 +175,7 @@ DialogLayer {
             id: presetExportMenu
             objectName: "preset-export-menu"
             title: qsTr("导出预设")
-            items: framedoubler.presets.filter(p => !p.nodeMode)
+            items: framedoubler.presets
                 .map(p => ({ label: p.name, note: p.note, icon: "upload", preset: p.index }))
             onPicked: (i, o) => framedoubler.exportPresetDialog(o.preset)
         }

@@ -22,7 +22,7 @@
 // and the scatter/input-motion experiments removed.
 #include "framedoubler/ngx/DlssgTransfusion.h"
 
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "framedoubler/Log.h"
 #include "compat/RestoreMemory.h"
 #include "transfusion/quality_fix.h"
@@ -1447,7 +1447,7 @@ void loadKernels(Global& g) {
         }
     }
     g.imageReplacements = readFile(dir / L"OutputPull.ptx", g.outputPull) && readFile(dir / L"OutputPushFine.ptx", g.outputPushFine);
-    std::string pullHash = g.outputPull.empty() ? "-" : sha256Hex(reinterpret_cast<const uint8_t*>(g.outputPull.data()), g.outputPull.size());
+    std::string pullHash = g.outputPull.empty() ? "-" : sha256Hex(g.outputPull.data(), g.outputPull.size());
     log::info(kTag, std::format("optimized kernels dir={} network={}/{} ({} bytes) imageReplacements={} OutputPull sha256={}",
                                 utf8(dir), g.networkPtx.size(), net::resources().size(), bytes, g.imageReplacements, pullHash));
     if (g.networkPtx.size() != net::resources().size()) g.networkPtx.clear(); // partial sets never run
@@ -1471,9 +1471,8 @@ bool DlssgTransfusion::moduleIsKnown(uint64_t size, const std::string& sha256Upp
 }
 
 bool DlssgTransfusion::moduleIsKnown(const std::wstring& path) {
-    FileIdentity identity;
-    IdentityError error;
-    return computeFileIdentity(path, identity, error) && moduleIsKnown(identity.sizeBytes, identity.sha256Upper);
+    const auto module = hashFile(path);
+    return module && moduleIsKnown(module->bytes, module->sha256);
 }
 
 DlssgTransfusion::Options DlssgTransfusion::defaultOptions(const std::wstring& kernelDirectory) {

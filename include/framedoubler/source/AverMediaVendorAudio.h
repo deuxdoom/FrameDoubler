@@ -58,10 +58,6 @@ struct AverMediaVendorAudioState {
 
 class AverMediaVendorAudio {
 public:
-    // Implementation handle. Public only so the module's own translation unit
-    // can forward-declare it for its callback object.
-    struct Impl;
-
     // Called on the vendor streaming thread with interleaved float PCM.
     // Block frames count sample frames, not floats. False requests recovery.
     using PcmCallback = AverMediaAudioCarrier::Callback;
@@ -90,6 +86,7 @@ public:
     AverMediaVendorAudioState state() const;
 
 private:
+    struct Impl;
     std::unique_ptr<Impl> p_;
 };
 

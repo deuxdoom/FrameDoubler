@@ -13,6 +13,8 @@ ColumnLayout {
     id: meters
     spacing: 8
     property bool compact: false
+    readonly property bool hasBudget: framedoubler.chainTotalMsKnown && framedoubler.stageBudgetMs > 0
+    readonly property real budgetFraction: hasBudget ? framedoubler.chainTotalMs / framedoubler.stageBudgetMs : 0
 
     function level(f) { return f >= 1.0 ? Theme.err : f >= 0.75 ? Theme.warn : Theme.ok }
 
@@ -64,8 +66,8 @@ ColumnLayout {
 
     Meter {
         objectName: "fd-meter-chain"
-        known: framedoubler.chainTotalMsKnown && framedoubler.stageBudgetMs > 0
-        fraction: known ? framedoubler.chainTotalMs / framedoubler.stageBudgetMs : 0
+        known: meters.hasBudget
+        fraction: meters.budgetFraction
         value: framedoubler.chainTotalMsKnown ? framedoubler.chainTotalMs.toFixed(1) + " ms" : "—"
         label: qsTr("处理耗时")
         tip: qsTr("增强链总耗时（最近一秒平均，与 1.4.4 相同口径），环 = 占源帧预算")
@@ -81,9 +83,9 @@ ColumnLayout {
     }
     Meter {
         objectName: "fd-meter-budget"
-        known: framedoubler.chainTotalMsKnown && framedoubler.stageBudgetMs > 0
-        fraction: known ? framedoubler.chainTotalMs / framedoubler.stageBudgetMs : 0
-        value: known ? Math.round(framedoubler.chainTotalMs / framedoubler.stageBudgetMs * 100) + " %" : "—"
+        known: meters.hasBudget
+        fraction: meters.budgetFraction
+        value: known ? Math.round(fraction * 100) + " %" : "—"
         label: qsTr("负载预算")
         tip: qsTr("增强链 GPU 耗时（最近一秒平均）占一个源帧时间（") + framedoubler.stageBudgetMs.toFixed(1)
              + qsTr(" ms）的比例；超过 100% 就跟不上源帧率。当前状态：") + framedoubler.runStatus

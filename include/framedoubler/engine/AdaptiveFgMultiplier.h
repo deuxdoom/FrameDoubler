@@ -25,7 +25,7 @@ namespace framedoubler::engine {
 //
 // Why integers per pair: the graph already evaluates any multiplier from 2X up to
 // the one it was built for on every pair (EnhanceGraph::process previewMultiplier,
-// the DLSS/ANR multiFrameCount and the VFG subframe phase both follow it), which
+// the DLSS multiFrameCount and the VFG subframe phase both follow it), which
 // FrameDoubler exercises on real hardware with its output-cap reduction and its reduced
 // 2X groups. Fractional rates would need interpolation at arbitrary phases, which
 // DLSS frame generation does not offer.
@@ -35,7 +35,7 @@ namespace framedoubler::engine {
 // (10 % over counts the same as 10 % under), lower on a tie. A lower multiplier
 // also means less delay: graph FG holds a real frame (M-1)/M of a source interval.
 // Examples at a 120 FPS target: 30 -> 4X, 40 -> 3X, 36 -> 3X (108), 33 -> 4X (132),
-// 25 -> 4X on DLSS (100; 6X would be 150), 5X on ANR/VFG (125).
+// 25 -> 4X on DLSS (100; 6X would be 150), 5X on VFG (125).
 inline unsigned adaptiveFgMultiplier(FrameGenerationBackend backend,unsigned ceiling,double contentFps,double targetFps){
     if(ceiling<2)return ceiling;
     if(!std::isfinite(contentFps)||!std::isfinite(targetFps)||contentFps<=0||targetFps<=0)return ceiling;

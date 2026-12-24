@@ -8,9 +8,9 @@
 #include <optional>
 #include "framedoubler/pipeline/FrameBatch.h"
 #include "framedoubler/pipeline/ResolutionPlan.h"
+#include <cstdint>
+
 namespace framedoubler::diagnostics {
-// NrLayer*/ColorNode* are per-instance node spans nested inside the stage
-// spans above; they are never merged into enhancementProcessingMs.
 enum class GpuStage { Color, Sr, Flow, Nr, Residual, Fg1, Fg2, Fg3, Fg4, Fg5, Fg6, Fg7, FgBatch, VideoDenoise, Blit, VideoHdr,
     NrLayer0, NrLayer1, NrLayer2, NrLayer3,
     ColorNode0, ColorNode1, ColorNode2, ColorNode3, ColorNode4, ColorNode5,
@@ -18,16 +18,23 @@ enum class GpuStage { Color, Sr, Flow, Nr, Residual, Fg1, Fg2, Fg3, Fg4, Fg5, Fg
     BeautyNode0, BeautyNode1, BeautyNode2, BeautyNode3, BeautyNode4, BeautyNode5, BeautyDetect, HudMask, HudRepair, HudMotion,
     HudCompose1, HudCompose2, HudCompose3, HudCompose4, HudCompose5, HudCompose6, HudCompose7,
     FgAntiFlicker, Count };
-static_assert(unsigned(GpuStage::Fg5)-unsigned(GpuStage::Fg1)==4);
-static_assert(unsigned(GpuStage::FgBatch)>unsigned(GpuStage::Fg7));
-static_assert(unsigned(GpuStage::Count)<=64,"GpuTimer keeps one mask bit per stage");
-inline constexpr unsigned kTimedNrLayers=4,kTimedColorNodes=6,kTimedAaNodes=2,kTimedBeautyNodes=6;
-// NR layers are indexed among EXECUTING layers; Color by parameter ordinal.
-constexpr GpuStage nrLayerStage(unsigned layer){return GpuStage(unsigned(GpuStage::NrLayer0)+layer);}
-constexpr GpuStage colorNodeStage(unsigned parameter){return GpuStage(unsigned(GpuStage::ColorNode0)+parameter);}
-// Anti-aliasing and beauty spans are indexed by parameter ordinal, like Color.
-constexpr GpuStage aaNodeStage(unsigned parameter){return GpuStage(unsigned(GpuStage::AaNode0)+parameter);}
-constexpr GpuStage beautyNodeStage(unsigned parameter){return GpuStage(unsigned(GpuStage::BeautyNode0)+parameter);}
+static_assert(unsigned(GpuStage::Count) <= 64);
+
+constexpr unsigned stageCount(GpuStage first, GpuStage next) noexcept {
+    return unsigned(next) - unsigned(first);
+}
+inline constexpr auto kTimedNrLayers = stageCount(GpuStage::NrLayer0, GpuStage::ColorNode0);
+inline constexpr auto kTimedColorNodes = stageCount(GpuStage::ColorNode0, GpuStage::AaNode0);
+inline constexpr auto kTimedAaNodes = stageCount(GpuStage::AaNode0, GpuStage::BeautyNode0);
+inline constexpr auto kTimedBeautyNodes = stageCount(GpuStage::BeautyNode0, GpuStage::BeautyDetect);
+
+constexpr GpuStage offsetStage(GpuStage start, unsigned index) noexcept {
+    return static_cast<GpuStage>(unsigned(start) + index);
+}
+constexpr auto colorNodeStage(unsigned slot) noexcept { return offsetStage(GpuStage::ColorNode0, slot); }
+constexpr auto nrLayerStage(unsigned slot) noexcept { return offsetStage(GpuStage::NrLayer0, slot); }
+constexpr auto beautyNodeStage(unsigned slot) noexcept { return offsetStage(GpuStage::BeautyNode0, slot); }
+constexpr auto aaNodeStage(unsigned slot) noexcept { return offsetStage(GpuStage::AaNode0, slot); }
 enum class SampleState { NotExecuted, Pending, Measured, Unavailable };
 // PacingHold: deadline waits a real frame sat through in its batch before its own Present.
 enum class CpuStage { Decode, Submit, SlotWait, ReadyWait, DeadlineWait, Present, DecodedQueue, EnhancementDelayEstimate, PacingHold, Count };
@@ -37,38 +44,36 @@ enum class ResetOutcome { InProgress, Completed, Failed, RolledBack, Cancelled }
 struct TimingAggregate {std::optional<double> mean,p95;uint64_t samples=0;};
 struct GpuSample {SampleState state=SampleState::NotExecuted;std::optional<double> milliseconds;uint64_t begin=0,end=0,frequency=0;};
 struct GpuFrameTiming {pipeline::FrameIdentity identity;std::array<GpuSample,size_t(GpuStage::Count)> gpu{};};
-// All graph stage timestamps use the direct queue's clock. The envelope
-// includes its dependency waits but excludes a late CPU completion poll.
-inline std::optional<double> graphExecutionSpanMs(const GpuFrameTiming& frame){
-    uint64_t begin=UINT64_MAX,end=0,frequency=0;
-    for(size_t i=0;i<size_t(GpuStage::Blit);++i){
-        const auto& s=frame.gpu[i];
-        if(s.state!=SampleState::Measured)continue;
-        if(!s.frequency||s.end<s.begin||(frequency&&frequency!=s.frequency))return {};
-        frequency=s.frequency;begin=std::min(begin,s.begin);end=std::max(end,s.end);
+
+// The graph spans the direct queue stages through video denoising.
+inline std::optional<double> graphExecutionSpanMs(const GpuFrameTiming& frame) noexcept {
+    uint64_t first = UINT64_MAX, last = 0, hz = 0;
+    for (size_t i = 0; i < size_t(GpuStage::Blit); ++i) {
+        const auto& stamp = frame.gpu[i];
+        if (stamp.state != SampleState::Measured) continue;
+        if (!stamp.frequency || (hz && hz != stamp.frequency) || stamp.end < stamp.begin)
+            return std::nullopt;
+        hz = stamp.frequency;
+        first = std::min(first, stamp.begin);
+        last = std::max(last, stamp.end);
     }
-    if(!frequency||begin==UINT64_MAX||end<begin)return {};
-    return double(end-begin)*1000/frequency;
+    if (!hz) return std::nullopt;
+    return (last - first) * 1000.0 / hz;
 }
-// Live presentation is asynchronous. Keep the identity of the window that
-// owns these counters so a finished job from a prior reset cannot be reported
-// as work performed by the current settings or temporal epoch.
 struct FrameFlowIdentity {
     uint64_t sessionId=0;
     pipeline::FrameIdentity frame;
     uint64_t batchId=0,readyFence=0,consumerFence=0;
-    bool sameWindow(uint64_t session,const pipeline::FrameIdentity& candidate)const{
-        return sessionId==session&&frame.epoch==candidate.epoch&&frame.settingsRevision==candidate.settingsRevision;
+    bool sameWindow(uint64_t session, const pipeline::FrameIdentity& candidate) const noexcept {
+        return sessionId == session && frame.epoch == candidate.epoch &&
+               frame.settingsRevision == candidate.settingsRevision;
     }
 };
 struct FrameFlowCounters {
     uint64_t captureReceived=0,mailboxOverwritten=0;
     uint64_t sourceAccepted=0,sourceSkippedBeforeGraph=0,realSubmitted=0;
-    // Realtime file preview only: decoded source frames whose enhancement
-    // opportunity was dropped (PTS window fully passed) before the graph.
-    uint64_t previewSkippedBeforeGraph=0;
-    uint64_t fgCandidate=0,fgEvaluated=0,fgSkippedBeforeEval=0,fgReadyValid=0,fgInvalid=0,fgWarmup=0,fgSkippedForReset=0,fgReduced=0;
-    uint64_t xessSdkGenerated=0,xessSdkPresented=0,realReady=0;
+    uint64_t fgCandidate=0,fgEvaluated=0,fgSkippedBeforeEval=0,fgReadyValid=0,fgInvalid=0,fgWarmup=0,fgSkippedForReset=0;
+    uint64_t realReady=0;
     uint64_t realPresented=0,generatedPresented=0,generatedExpiredAfterEval=0,cancelledBeforePresent=0;
     uint64_t historyResets=0,captureDropResets=0,settingsResets=0;
     uint32_t commandSlotsInFlight=0,commandSlotHighWater=0,presentationBatchHighWater=0;
@@ -79,7 +84,7 @@ struct FrameFlowMetrics {
     FrameFlowCounters counters;
     std::optional<double> slotReuseWaitMs,captureArrivalToPresentReturnMs,gpuReadyWaitMs,deadlineWaitMs;
     uint64_t slotReuseWaitCount=0;
-    double validGeneratedFps=0,presentSubmitFps=0,sourceCompletedFps=0,outputCompletedFps=0,xessSdkSubmitFps=0;
+    double validGeneratedFps=0,presentSubmitFps=0,sourceCompletedFps=0,outputCompletedFps=0;
     double realPresentFps=0,generatedPresentFps=0;
     bool rateWindowReady=false;
     // 1% low of the present rate (FramePaceWindow); unknown until enough presents.

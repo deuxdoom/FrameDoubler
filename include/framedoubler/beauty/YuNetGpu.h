@@ -67,8 +67,6 @@ public:
     // model input is padded up to a multiple of 32).
     bool record(ID3D12GraphicsCommandList* list, uint32_t slot, const Source& source,
                 uint32_t detWidth, uint32_t detHeight);
-    // Network + decode + readback copy only; the caller filled inputBuffer().
-    bool recordNetwork(ID3D12GraphicsCommandList* list, uint32_t slot, uint32_t detWidth, uint32_t detHeight);
 
     // After the fence for `slot` completed: candidates -> NMS -> faces sorted by
     // score. Returns false when the readback is not available.
@@ -85,15 +83,9 @@ public:
 
     // Test and tooling hooks.
     ID3D12Resource* inputBuffer() const;                 // padded BGR0 float4 grid, UAV state
-    ID3D12Resource* headBuffer(uint32_t scale) const;    // merged 16-channel head, UAV state
-    uint32_t paddedExtent(uint32_t value) const { return (value + 31u) / 32u * 32u; }
     uint32_t layerCount() const;
-    const char* layerName(uint32_t index) const;
     // Per-layer timestamps: EndQuery at base (start) and base + 1 + i after layer i.
-    void setProfiler(ID3D12QueryHeap* heap, uint32_t baseIndex);
     uint64_t weightBytes() const;
-    uint64_t workingSetBytes() const;                    // all tensor buffers at the maximum size
-    uint64_t multiplyAccumulates(uint32_t detWidth, uint32_t detHeight) const;
     const std::string& modelDescription() const;
 
 private:

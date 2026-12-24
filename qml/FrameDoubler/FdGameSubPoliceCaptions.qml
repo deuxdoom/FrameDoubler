@@ -15,14 +15,21 @@ Item {
     readonly property var slots: [first, second, third]
     readonly property bool shown: slots.some(slot => slot.shown)
     readonly property bool entering: slots.every(slot => !slot.shown || slot.entering)
-    width: group.hud.captionWidthLimit
+    width: Math.max(0, ...slots.map(slot => slot.shown ? slot.width : 0))
+    readonly property real layoutWidth: Math.max(0, ...slots.map(slot => slot.shown ? slot.layoutWidth : 0))
     height: {
         const shownSlots = ordered.filter(slot => slot.shown)
         return shownSlots.reduce((height, slot, i) =>
             height + slot.rowSpace + (i < shownSlots.length-1 ? slot.rowGap : 0), 0)
     }
     // 줄바꿈한 대사가 카드 아래에 들어가는지 먼저 잰다.
-    readonly property real wrapWidth: Math.max(0, width - 2 * first.horizontalPadding - first.badgeReserve - 9)
+    readonly property real wrapWidth: Math.max(1, group.hud.captionWidthLimit - first.chromeWidth)
+    // 구역 폭까지 좁아질 때 필요한 높이를 넉넉하게 잡는다. 폭 제한을 정할 때 쓴다.
+    readonly property real tallest: {
+        const shownSlots = slots.filter(slot => slot.shown)
+        const narrow = Math.max(1, group.hud.designZone.width / group.hud.sizeScale - first.chromeWidth)
+        return shownSlots.reduce((height, slot) => height + slot.roughHeight(narrow) + group.hud.rowSpacing, 0)
+    }
     readonly property real wrappedHeight: {
         const shownSlots = ordered.filter(slot => slot.shown)
         return shownSlots.reduce((height, slot, i) => height + slot.wrappedHeight
@@ -87,13 +94,12 @@ Item {
     StackPlate { id: second; stack: group }
     StackPlate { id: third; stack: group }
 
-    // 무전 배경은 문장 길이에 맞추되 상황 카드 폭보다 좁아지지 않게 하고, 구역의 기준선에 붙인다.
+    // 무전 배경은 문장 길이에 맞추고 구역의 기준선에 붙인다.
     component StackPlate: PoliceCaptionPlate {
         id: row
         required property Item stack
         y: stack.rowY(row)
         active: inputCaption !== null
-        width: Math.min(stack.width, Math.max(group.hud.statusWidthLimit, naturalWidth))
         x: Math.round((stack.width - width) * group.hud.stackAnchor)
     }
 
@@ -135,8 +141,22 @@ Item {
         readonly property int horizontalPadding: 12
         readonly property real badgeReserve: Math.ceil(Math.max(speakerMetrics.advanceWidth(qsTr("현장 경찰")),
             speakerMetrics.advanceWidth(qsTr("항공 지원")), speakerMetrics.advanceWidth(qsTr("경찰 무전"))))+24
-        readonly property real naturalWidth: Math.ceil(2 * horizontalPadding + badgeReserve + captionRow.spacing + 2
-            + Math.max(primaryTicker.naturalWidth, presented.showEnglish ? sourceTicker.naturalWidth : 0))
+        readonly property real chromeWidth: 2 * horizontalPadding + badgeReserve + captionRow.spacing + 2
+        readonly property real textWidth: group.hud.wrapCaptions
+            ? Math.max(primaryMeasure.contentWidth, presented.showEnglish ? sourceMeasure.contentWidth : 0)
+            : Math.max(primaryTicker.naturalWidth, presented.showEnglish ? sourceTicker.naturalWidth : 0)
+        readonly property real layoutWidth: Math.min(group.hud.captionWidthLimit, Math.ceil(chromeWidth + textWidth))
+        property real frameWidth: layoutWidth
+        Behavior on frameWidth {
+            enabled: !group.hud.reducedMotion && plate.switchPhase !== "idle"
+            NumberAnimation { duration: plate.enterMs; easing.type: Easing.OutCubic }
+        }
+        width: frameWidth
+        function roughHeight(width) {
+            const lines = (length, metrics) => Math.ceil(length / width * 1.3) * Math.ceil(metrics)
+            return 2 * group.hud.captionPadding + lines(primaryTicker.naturalWidth, primaryTicker.lineHeight)
+                + (presented.showEnglish ? 3 + lines(sourceTicker.naturalWidth, sourceTicker.lineHeight) : 0)
+        }
         readonly property color channelInk: presented.role === "dispatcher" ? "#E9E0C6"
             : presented.role === "officer" ? "#91B6DF" : presented.role === "air_dispatch" ? "#7FC7D0" : "#BEC4CA"
         FontMetrics { id: speakerMetrics; font.family: group.hud.uiFont; font.pixelSize: Math.max(11,group.hud.pxMeta-1); font.weight: Font.Medium }
@@ -148,7 +168,7 @@ Item {
             const provisional = c.provisional === true
             let richHtml = group.hud.escapeHtml(text)
             if (provisional) richHtml = c.stableText || c.provisionalText
-                ? "<font color=\""+group.hud.cInkPrimary+"\">"+group.hud.escapeHtml(c.stableText || "")+"</font><font color=\""+group.hud.cInkProvisional+"\">"+group.hud.escapeHtml(c.provisionalText || "")+"</font>"
+                ? "<font color=\""+group.hud.captionInk+"\">"+group.hud.escapeHtml(c.stableText || "")+"</font><font color=\""+group.hud.cInkProvisional+"\">"+group.hud.escapeHtml(c.provisionalText || "")+"</font>"
                 : "<font color=\""+group.hud.cInkProvisional+"\">"+group.hud.escapeHtml(text)+"</font>"
             const value = {text:text,role:role,label:label,sourceText:String(c.sourceText || ""),
                 showEnglish:!group.hud.compact && (group.hud.showSourceText || c.showEnglish === true) && !!c.sourceText,
@@ -257,7 +277,7 @@ Item {
         Component.onCompleted: { ready = true; Qt.callLater(receiveCaption) }
         readonly property real tickerHeight: group.hud.rowHeight + (presented.showEnglish ? group.hud.sourceHeight : 0)
         readonly property real wrappedHeight: Math.max(group.hud.rowHeight, Math.ceil(primaryMeasure.implicitHeight)
-            + (presented.showEnglish ? 3 + Math.ceil(sourceMeasure.implicitHeight) : 0) + 6)
+            + (presented.showEnglish ? 3 + Math.ceil(sourceMeasure.implicitHeight) : 0) + 2 * group.hud.captionPadding)
         height: group.hud.wrapCaptions ? wrappedHeight : tickerHeight
         visible: shown
         Text {
@@ -309,7 +329,7 @@ Item {
             RowLayout {
                 id: captionRow
                 anchors.left: parent.left
-                width: Math.max(0,plate.width-2*plate.horizontalPadding)
+                width: Math.max(0,plate.layoutWidth-2*plate.horizontalPadding)
                 height: plate.height
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: plate.horizontalPadding
@@ -333,8 +353,8 @@ Item {
                         objectName: "policeCaptionBadge"
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: plate.badgeReserve
-                        implicitHeight: Math.ceil(speakerMetrics.height + 6)
+                        width: speakerContent.width + 8
+                        implicitHeight: Math.ceil(speakerContent.height + 8)
                         radius: group.hud.radiusBadge
                         color: group.hud.tintAlpha(plate.channelInk,plate.presented.provisional ? 0.04 : 0.07+0.10*plate.channelPulse)
                         border.width: 1
@@ -385,7 +405,7 @@ Item {
                                 font.family: group.hud.uiFont
                                 font.weight: Font.Medium
                                 objectName: "policeCaptionBadgeLabel"
-                                readonly property rect inkBounds: speakerMetrics.tightBoundingRect(text.split("\n")[0] || "国")
+                                readonly property rect inkBounds: text ? speakerMetrics.tightBoundingRect(text.split("\n")[0]) : Qt.rect(0, 0, 0, 0)
                                 readonly property real inkHeight: inkBounds.height + Math.max(0,lineCount-1)*lineHeight
                                 x: 16
                                 y: (parent.height-inkHeight)/2 - baselineOffset - inkBounds.y
@@ -422,7 +442,7 @@ Item {
                         richText: plate.presented.provisional
                             ? qsTr("미확인") + " · " + plate.singleLine(plate.presented.richHtml) : group.hud.escapeHtml(text)
                         textObjectName: "policeCaptionPrimaryLine"
-                        color: group.hud.cInkPrimary
+                        color: group.hud.captionInk
                         font.family: group.hud.captionFont(text)
                         font.pixelSize: group.hud.pxCaption
                         font.weight: Font.Medium

@@ -8,7 +8,7 @@
 //
 // PushFPS game presets: the built-in library and the share-code format. A preset
 // holds the quick-setup choices (game frame rate, target) and up to four HUD
-// regions, which PushFPS applies as "Exclude all effects" areas so the minimap and
+// regions, which FrameDoubler applies as "Exclude all effects" areas so the minimap and
 // HUD stay sharp and are never interpolated. Coordinates are fractions of the
 // captured picture (0..1, left/top/right/bottom).
 .pragma library

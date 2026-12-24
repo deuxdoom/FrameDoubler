@@ -11,7 +11,7 @@
 // module/session ownership; checked IAT restoration. No Broadcast UI patch,
 // proxy DLL, driver-wide hook, original-data write, or polling thread.
 #include "framedoubler/pipeline/VfgAmpereCompat.h"
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "framedoubler/Log.h"
 #include <algorithm>
 #include <atomic>
@@ -195,8 +195,8 @@ bool VfgAmpereCompat::install(HMODULE module,HMODULE cuda,int device,std::string
     }
     std::array<wchar_t,32768> path{};
     if(!module||!cuda||!GetModuleFileNameW(module,path.data(),DWORD(path.size())))return bad(why,"VFG module path unavailable");
-    FileIdentity identity;IdentityError error{};
-    if(!computeFileIdentity(path.data(),identity,error)||identity.sizeBytes!=knownSize||identity.sha256Upper!=knownSha256)
+    const auto runtime=hashFile(path.data());
+    if(!runtime||runtime->bytes!=knownSize||runtime->sha256!=knownSha256)
         return bad(why,"RTX30 VFG compatibility does not recognize this runtime; native paths are unchanged");
     auto state=std::make_shared<detail::VfgAmpereState>();
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(module),&state->module)||
@@ -222,7 +222,7 @@ bool VfgAmpereCompat::install(HMODULE module,HMODULE cuda,int device,std::string
         return bad(why,"cannot install VFG compatibility imports");
     }
     state->leases=1;state_=std::move(state);
-    log::info("vfg-ampere",std::format("installed selectedCudaDevice={} imports=2 identity={} (experimental SM86; private kernel copies; other driver callers unchanged)",device,identity.sha256Upper));
+    log::info("vfg-ampere",std::format("installed selectedCudaDevice={} imports=2 identity={} (experimental SM86; private kernel copies; other driver callers unchanged)",device,runtime->sha256));
     return true;
 }
 bool VfgAmpereCompat::reset() {

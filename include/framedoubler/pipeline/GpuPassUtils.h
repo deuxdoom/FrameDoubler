@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "framedoubler/Log.h"
@@ -324,66 +325,71 @@ struct GraphicsPass {
     ComPtr<ID3D12DescriptorHeap> heap;
     UINT increment = 0;
 
-    // `constantCount` is the number of 32-bit root constants the pass declares at b0.
-    // PresentBlit declares 16 including the optional HDR curve; callers write
-    // all 16, including neutral values when the curve flag is off.
-    bool create(ID3D12Device* device, const std::vector<uint8_t>& vs,
-                const std::vector<uint8_t>& ps, UINT heapSlots, DXGI_FORMAT outputFormat=DXGI_FORMAT_R8G8B8A8_UNORM,
-                UINT constantCount=16)
-    {
-        if(constantCount==0||constantCount>62)return false;
-        D3D12_DESCRIPTOR_RANGE1 srvRange{};
-        srvRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        srvRange.NumDescriptors = 1;
-        srvRange.Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
-        D3D12_STATIC_SAMPLER_DESC sampler{};
-        sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-        sampler.ShaderRegister = 0;
-        sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        D3D12_ROOT_PARAMETER1 rp[2]{};
-        rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        rp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-        rp[0].Constants.ShaderRegister = 0;
-        rp[0].Constants.Num32BitValues = constantCount;
-        rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rp[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        rp[1].DescriptorTable.NumDescriptorRanges = 1;
-        rp[1].DescriptorTable.pDescriptorRanges = &srvRange;
-        D3D12_VERSIONED_ROOT_SIGNATURE_DESC rd{};
-        rd.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
-        rd.Desc_1_1.NumParameters = 2;
-        rd.Desc_1_1.pParameters = rp;
-        rd.Desc_1_1.NumStaticSamplers = 1;
-        rd.Desc_1_1.pStaticSamplers = &sampler;
-        ComPtr<ID3DBlob> sig, err;
-        if (FAILED(D3D12SerializeVersionedRootSignature(&rd, &sig, &err))) return false;
-        if (FAILED(device->CreateRootSignature(0, sig->GetBufferPointer(),
-                sig->GetBufferSize(), IID_PPV_ARGS(&rootSig)))) return false;
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = rootSig.Get();
-        pd.VS.pShaderBytecode = vs.data();
-        pd.VS.BytecodeLength = vs.size();
-        pd.PS.pShaderBytecode = ps.data();
-        pd.PS.BytecodeLength = ps.size();
-        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        pd.SampleMask = UINT_MAX;
-        pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pd.NumRenderTargets = 1;
-        pd.RTVFormats[0] = outputFormat;
-        pd.SampleDesc.Count = 1;
-        if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)))) return false;
-        D3D12_DESCRIPTOR_HEAP_DESC hd{};
-        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors = heapSlots;
-        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        if (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap)))) return false;
-        increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    enum class Content { Opaque, Overlay };
+
+    bool create(ID3D12Device* device, const std::vector<uint8_t>& vs, const std::vector<uint8_t>& ps,
+                UINT heapSlots, DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM,
+                UINT constantCount = 16, Content content = Content::Opaque) {
+        const bool overlay = content == Content::Overlay;
+        const UINT views = overlay ? 2u : 1u;
+        if (!device || vs.empty() || ps.empty() || heapSlots < views ||
+            !constantCount || constantCount > 62 || format == DXGI_FORMAT_UNKNOWN) return false;
+
+        auto check = [format](HRESULT result, const char* stage) {
+            if (SUCCEEDED(result)) return true;
+            log::error("gfx-util", std::format("graphics {} fmt={} hr=0x{:08X}",
+                                             stage, UINT(format), UINT(result)));
+            return false;
+        };
+        const D3D12_DESCRIPTOR_RANGE1 textures{
+            D3D12_DESCRIPTOR_RANGE_TYPE_SRV, views, 0, 0, D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE, 0};
+        D3D12_ROOT_PARAMETER1 args[2]{};
+        args[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        args[0].Constants = {0, 0, constantCount};
+        args[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        args[1].DescriptorTable = {1, &textures};
+        args[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        D3D12_STATIC_SAMPLER_DESC sample{};
+        sample.AddressU = sample.AddressV = sample.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sample.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        sample.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        sample.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        sample.MaxLOD = overlay ? D3D12_FLOAT32_MAX : 0.0f;
+        D3D12_VERSIONED_ROOT_SIGNATURE_DESC layout{};
+        layout.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
+        layout.Desc_1_1 = {2, args, 1, &sample, D3D12_ROOT_SIGNATURE_FLAG_NONE};
+        ComPtr<ID3DBlob> blob;
+        if (!check(D3D12SerializeVersionedRootSignature(&layout, &blob, nullptr), "serialize")) return false;
+
+        GraphicsPass next;
+        if (!check(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                               IID_PPV_ARGS(&next.rootSig)), "root signature")) return false;
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+        desc.pRootSignature = next.rootSig.Get();
+        desc.VS = {vs.data(), vs.size()};
+        desc.PS = {ps.data(), ps.size()};
+        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        desc.SampleDesc = {1, 0};
+        desc.SampleMask = UINT_MAX;
+        desc.NumRenderTargets = 1;
+        desc.RTVFormats[0] = format;
+        auto& target = desc.BlendState.RenderTarget[0];
+        target.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        // PQ compositing blends in linear light inside the shader.
+        if (overlay && format != DXGI_FORMAT_R10G10B10A2_UNORM) {
+            target.BlendEnable = TRUE;
+            target.SrcBlend = target.SrcBlendAlpha = D3D12_BLEND_ONE;
+            target.DestBlend = target.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOp = target.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        }
+        if (!check(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&next.pso)), "pipeline")) return false;
+        const D3D12_DESCRIPTOR_HEAP_DESC table{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, heapSlots,
+                                              D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
+        if (!check(device->CreateDescriptorHeap(&table, IID_PPV_ARGS(&next.heap)), "heap")) return false;
+        next.increment = device->GetDescriptorHandleIncrementSize(table.Type);
+        *this = std::move(next);
         return true;
     }
 };

@@ -26,10 +26,9 @@ inline bool disableUnsupportedNvidiaEffects(EnhancementSettings& settings,bool n
     return settings!=before;
 }
 // A stage that only an NVIDIA adapter can run is still requested: NR, unsupported
-// SR, and frame generation other than the cross-vendor providers.
+// SR, and frame generation.
 inline bool nvidiaOnlyStagesRequested(bool nr,bool sr,bool fg,const EnhancementSettings& settings){
-    return nr||(sr&&!videoSrRunsOn(settings.videoSrQuality,false))||
-        (fg&&!crossVendorFrameGeneration(settings.frameGenerationBackend));
+    return nr||fg||(sr&&!videoSrRunsOn(settings.videoSrQuality,false));
 }
 inline const wchar_t* backendFailureName(FailedBackend backend) {
     switch(backend){

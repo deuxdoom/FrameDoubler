@@ -9,20 +9,15 @@
 #include <array>
 #include <cstdint>
 #include <optional>
-#include <memory>
 #include <string_view>
 
 namespace framedoubler::engine {
 // The processing chain as data, instead of a fixed set of fields.
 //
-// Why: the UI has to show, reorder (node mode) and stack (NR layers) the
-// stages, and both the preview and the export worker need to carry that
+// The UI shows and stacks the stages, and the export worker carries the
 // description across a process boundary. A fixed-capacity array keeps the
 // structure trivially copyable, which the export shared memory header asserts.
-//
-// The structure is additive for now: EnhancementSettings remains the runtime
-// input, and toChain()/fromChain() convert between the two. Later engine work
-// (multi-NR, ordered executor, node mode) consumes the chain directly.
+// EnhancementSettings remains the runtime input; toChain()/fromChain() convert.
 // 32 since the effect-chain extension (anti-aliasing, beauty): a full list chain is
 // 6 colours + SR + 4 NR + protection + hold + 2 anti-aliasing + 6 beauty + HDR + exclusion + FG = 24.
 inline constexpr uint32_t kMaxChainNodes = 32;
@@ -79,9 +74,6 @@ struct ChainNode {
     EffectType type = EffectType::NrEnhance;
     bool enabled = false;
     uint8_t reserved = 0;
-    // Frame coordinates in node mode; ignored in list mode. Node mode keeps its
-    // own layout, so they never affect the picture.
-    float viewX = 0, viewY = 0;
     // Per-type payload; only the fields that belong to `type` are meaningful.
     ChainNrParams nr{};
     ProtectionSettings protection{};
@@ -94,14 +86,11 @@ struct ChainNode {
     bool operator==(const ChainNode&) const = default;
 };
 
-enum class ChainMode : uint8_t { List = 0, Node = 1 };
-
 // Description of the whole chain plus the settings that are not stages.
 // Trivially copyable: no pointers, no containers, no std::string.
 struct EffectChain {
     std::array<ChainNode, kMaxChainNodes> nodes{};
     uint32_t nodeCount = 0;
-    ChainMode mode = ChainMode::List;
     // Frame-generation detail: the node says whether it runs, this says how many
     // frames it produces. Only meaningful when a frame-generation node is on.
     uint32_t fgMultiplier = 2;
@@ -111,7 +100,6 @@ struct EffectChain {
     bool fgAutoMultiplier = false;
     // Non-stage settings that still belong to a job description (they were in
     // EnhancementSettings before and stay there; copied here for completeness).
-    bool fgStrictAdmission = false;
     // toChain() ran out of nodes: validateChain() refuses the chain instead of a
     // stage being dropped silently.
     bool overflow = false;
@@ -142,48 +130,7 @@ struct ChainValidation {
     const char* message = "";
 };
 
-// Rules that apply to both editing modes. Node mode can order stages freely,
-// but the physics of the pipeline does not change with the UI.
 ChainValidation validateChain(const EffectChain& chain);
-
-// Editor-only topology. Deliberately NOT a field of EffectChain: that structure
-// crosses the export worker ABI. Node payloads stay in the existing chain; IDs
-// and edges never become GPU resources. 0 is the input/source (and no edge),
-// 1 is the output/sink; effect IDs start at 2 and are never recycled.
-struct NodeGraphLayout {
-    static constexpr uint32_t Input = 0, Output = 1;
-    std::array<uint32_t, kMaxChainNodes> ids{}, next{};
-    uint32_t inputNext = Output, nextId = 2;
-    bool operator==(const NodeGraphLayout&) const = default;
-
-    // Explicit migration from a valid legacy linear chain, including protection.
-    ChainValidation initialize(const EffectChain&);
-    int indexOf(const EffectChain&, uint32_t id) const;
-    // Partial/disconnected documents are legal, but duplicate IDs, merges,
-    // cycles, invalid endpoints and singleton/capacity violations are not.
-    ChainValidation validate(const EffectChain&) const;
-    // Only an input-to-output path can be submitted. Failure leaves `output`
-    // unchanged so callers can keep the last accepted runtime chain.
-    ChainValidation project(const EffectChain&, EffectChain& output) const;
-    ChainValidation connect(const EffectChain&, uint32_t from, uint32_t to);
-    ChainValidation disconnect(const EffectChain&, uint32_t from);
-    ChainValidation duplicate(EffectChain&, uint32_t id, uint32_t& createdId);
-    ChainValidation remove(EffectChain&, uint32_t id);
-    ChainValidation insertAfter(const EffectChain&, uint32_t id, uint32_t after);
-};
-// Legacy node chains are ordered arrays, so removing a stage unambiguously
-// bypasses it. List chains and all remaining payload/layout fields are retained.
-uint32_t removeLegacyNodeProtection(EffectChain&, int* selectedNr = nullptr, int* selectedColour = nullptr);
-
-// In-process topology envelope. Parameters remain in EnhancementSettings;
-// editor coordinates and persistent/export-worker layouts are unchanged.
-struct ChainRuntimeOrder {
-    std::array<EffectType, kMaxChainNodes> types{};
-    uint32_t nodeCount = 0;
-    bool operator==(const ChainRuntimeOrder&) const = default;
-};
-std::optional<ChainRuntimeOrder> runtimeOrder(const EffectChain&);
-ChainValidation restoreRuntimeOrder(const EnhancementSettings&, const ChainRuntimeOrder&, EffectChain&);
 
 // CPU-side execution contract, not proof that a GPU executor supports it.
 // Kept separate from EffectChain/EnhancementSettings so compiling a plan does
@@ -191,7 +138,6 @@ ChainValidation restoreRuntimeOrder(const EnhancementSettings&, const ChainRunti
 struct ChainExecutionRequest {
     pipeline::Extent source{};
     pipeline::SrTarget srTarget = pipeline::SrTarget::Uhd4K;
-    bool stillImage = false;
     bool exportJob = false;
     // Three-step SR as it runs (callers pass Off/Target where it does not apply).
     pipeline::SrPrescale srPrescale = pipeline::SrPrescale::Off;
@@ -203,7 +149,7 @@ struct ChainExecutionRequest {
 };
 struct ChainExecutionStep {
     EffectType type = EffectType::NrEnhance;
-    uint32_t nodeIndex = 0;       // source editor node, never a compacted index
+    uint32_t nodeIndex = 0;       // chain node, never a compacted index
     uint32_t parameterIndex = 0; // ordinal among ALL nodes of this type
     uint32_t resourceIndex = 0;  // ordinal among executing nodes of this type
     pipeline::Extent input{}, processing{}, output{};
@@ -216,15 +162,14 @@ struct ChainExecutionPlan {
     pipeline::Extent output{};
     bool operator==(const ChainExecutionPlan&) const = default;
 };
-// Node mode preserves inter-effect order; list mode uses the existing fixed
-// default/NR-first schedules. Each NR size is relative to its actual input,
-// not a global nrBeforeSr flag. Disabled nodes and identity SR need no step.
+// Uses the fixed default/NR-first schedules. Each NR size is relative to its
+// actual input. Disabled nodes and identity SR need no step.
 // Failure is atomic. Hardware admission and port connectivity are not inferred
 // here: callers must establish those before allocating/executing this plan.
 ChainValidation compileChainExecutionPlan(const EffectChain&, const ChainExecutionRequest&, ChainExecutionPlan&);
 
-// Editor state is separate from presets and from source/audio/export settings.
-// Only options belonging to the effect chain travel when the mode changes.
+// The rendering options that belong to the effect chain, not to the source,
+// audio or export settings.
 struct ChainGlobalSettings {
     pipeline::SrTarget srTarget = pipeline::SrTarget::Uhd4K;
     uint32_t videoSrQuality = kDefaultVideoSrQuality;
@@ -252,35 +197,19 @@ struct ChainGlobalSettings {
     bool operator==(const ChainGlobalSettings&) const = default;
 };
 
-struct NodeEditorDocument {
-    EffectChain nodes{};
-    NodeGraphLayout layout{};
-    // Absent in legacy documents: inherit the enclosing runtime configuration.
-    std::optional<ChainGlobalSettings> globals;
-    bool operator==(const NodeEditorDocument&) const = default;
-};
-
 struct ChainConfiguration : ChainGlobalSettings {
     EffectChain chain{};
-    // Runtime parameters remain accepted values; an incomplete editor may hold
-    // a different immutable draft without changing the running graph.
-    std::shared_ptr<const NodeEditorDocument> editor;
     int selectedNr = -1, selectedColour = -1;
     static ChainConfiguration capture(const EffectChain&, const EnhancementSettings&, int nr = -1, int colour = -1);
     void apply(EnhancementSettings&) const;
     bool valid() const;
-    bool operator==(const ChainConfiguration&) const;
+    bool operator==(const ChainConfiguration&) const = default;
 };
 
 struct ChainSession {
-    std::array<ChainConfiguration, 2> configurations{};
-    std::array<bool, 2> initialized{true, false};
-    ChainMode active = ChainMode::List;
+    ChainConfiguration configuration;
     bool originalHalfRate = false;
     static ChainSession initial(const EnhancementSettings&);
-    // Work on a copy until the caller has accepted the engine transaction.
-    bool select(ChainMode);
-    bool valid() const;
     bool operator==(const ChainSession&) const = default;
 };
 
@@ -298,31 +227,12 @@ bool requiresGraphRebuild(const EnhancementSettings& previous, const Enhancement
 
 // Effect metadata the UI generates its controls from. Adding an effect means
 // registering it here; no UI code changes.
-struct EffectParameterInfo {
-    const char* id = "";
-    const char* label = "";
-    enum class Kind : uint8_t { Toggle, Slider, Choice, Text } kind = Kind::Toggle;
-    float minimum = 0, maximum = 1, step = 0.01f, defaultValue = 0;
-    uint8_t group = 0;      // 0 = common, >0 = collapsible advanced group
-    bool rebuild = false;   // changing it needs a graph rebuild, not a live update
-    bool experimental = false;
-};
 struct EffectInfo {
     EffectType type = EffectType::NrEnhance;
     std::string_view id;
     std::string_view label;
     uint32_t maxInstances = 1;
-    bool repeatable = false;
-    // mustBeLast: the stage runs after the whole chain (frame generation).
-    // justBeforeLast: the stage must sit immediately in front of it, because
-    // what follows would change the colour domain it just produced (Video HDR).
-    // The UI keeps both pinned; neither can be dragged.
-    bool mustBeLast = false;
-    bool justBeforeLast = false;
-    bool changesResolution = false;
-    bool experimental = false;
-    // Known to the engine and the file formats but not offered by the UI yet.
-    bool hidden = false;
+    bool mustBeLast = false; // runs after the whole chain (frame generation)
 };
 const EffectInfo& effectInfo(EffectType type);
 const std::array<EffectInfo, effectTypeCount>& effectCatalog();

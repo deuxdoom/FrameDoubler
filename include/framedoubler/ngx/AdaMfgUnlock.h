@@ -64,7 +64,6 @@ public:
     static constexpr size_t kMinArchGateSites = 1;
     static constexpr size_t kMaxArchGateSites = 4;
     static constexpr uint32_t kAdaArchId = 0x190u;      // NVAPI arch id, Ada
-    static constexpr uint32_t kBlackwellArchId = 0x1B0u;
     // Audited fatbin identity (dashdogy/RTX40MFG-Unlock v1.3.3 legacy profile,
     // MIT; hashes reproduced byte-for-byte against runtime_local 310.7).
     static constexpr uint64_t kExpectedSourceFatbinBytes = 98408ull;
@@ -125,8 +124,6 @@ public:
 
     static State snapshot();
     static bool applied();
-    // Read-only identity check against the audited runtime.
-    static bool moduleIsAudited(const std::wstring& path);
 
 private:
     struct Impl;

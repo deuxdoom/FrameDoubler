@@ -117,8 +117,6 @@ static QVariantMap scanEffectCapabilities() {
     };
     add("nr2", H::NvidiaNrSf, exists(nr / "nr-ampere/nvngx_dlssnr.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
     out["nr0"]=out["nr2"]; // Retired preset ID; no retired runtime is loaded.
-    out["nrAuto"]=QVariantMap{{"available",gpu.vendor==0x10DE&&gpu.deviceId==0x2f04&&out.value("nr0").toMap().value("available").toBool()},
-        {"reason",gpu.deviceId!=0x2f04?QObject::tr("自动 NR 当前仅验证 RTX 5070"):!out.value("nr0").toMap().value("available").toBool()?QObject::tr("当前包缺少此功能的运行组件"):QString{}}};
     add("nr3", H::NvidiaNr50, exists(nr / "nr-original/nvngx_dlssnr.dll"), QObject::tr("需要 NVIDIA RTX 50 / Blackwell"));
     add("sr0", H::Nvidia, exists(nr / "nvngx_dlss.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
     const bool nativeVideoSr=!ngx::nativeVideoSrDirectory(nr.wstring()).empty();
@@ -132,9 +130,6 @@ static QVariantMap scanEffectCapabilities() {
     const auto shaders = runtime::shaderDirectory();
     add(srId(engine::kVideoSrNis), H::CrossVendor, exists(shaders / "NisSdr.dxil") && exists(shaders / "NisHdr.dxil"),
         QObject::tr("需要支持 DirectX 12 的硬件显卡"));
-    // FrameDoubler: ANR FG was removed (user request 2026-11-27). Report it unavailable so a saved
-    // ANR choice migrates to an NVIDIA backend instead of loading the provider.
-    out["anr"] = QVariantMap{{"available", false}, {"reason", QStringLiteral("ANR FG")}};
     add("dlss", H::Nvidia, exists(nr / "nvngx_dlssg.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
     add("vfg", H::Vfg, pipeline::VfgBackend::runtimeAvailable(nr.wstring()), QObject::tr("需要 NVIDIA RTX 30 / 40 / 50（30 系为实验兼容）"));
     add("hdr", H::Nvidia, exists(nr / "nvngx_truehdr.dll"), QObject::tr("需要 NVIDIA RTX 显卡"));
@@ -157,7 +152,6 @@ QString fgEffectId(engine::FrameGenerationBackend backend) {
     switch (backend) {
     case engine::FrameGenerationBackend::Dlss: return "dlss";
     case engine::FrameGenerationBackend::Vfg: return "vfg";
-    case engine::FrameGenerationBackend::Anr: return "anr";
     }
     return {};
 }
@@ -186,57 +180,49 @@ QString disableUnavailableEffects(engine::ChainConfiguration& configuration) {
     const auto caps = currentEffectCapabilities();
     const auto available = [&](const char* id) { return caps.value(id).toMap().value("available").toBool(); };
     const engine::FrameGenerationAvailability fgAvailable{
-        available("dlss"),available("vfg"),available("anr")};
+        available("dlss"),available("vfg")};
     QStringList reasons;
-    const auto sanitize = [&](engine::EffectChain& chain, engine::ChainGlobalSettings& globals) {
-        globals.videoSrQuality = engine::currentVideoSrQuality(globals.videoSrQuality);
-        globals.dualSrQuality = engine::currentVideoSrQuality(globals.dualSrQuality);
-        globals.opticalFlowBackend = restoredOpticalFlow(globals.opticalFlowBackend);
-        // Also migrate disabled stages.
-        const auto savedBackend = globals.fgBackend;
-        globals.fgBackend = engine::restoredFrameGenerationBackend(savedBackend,fgAvailable);
-        // Profiles saved with 5X-8X come back as 4X.
-        chain.fgMultiplier = std::min(chain.fgMultiplier, engine::kFgMultiplierMax);
-        if (globals.fgBackend != savedBackend) {
-            chain.fgMultiplier=normalizeFgMultiplier(chain.fgMultiplier,globals.fgBackend,engine::kFgMultiplierMax);
-            framedoubler::log::warn("fg-default",std::format("unavailable saved backend={} selected={} rememberedMultiplier={} enabled flags preserved",
-                engine::frameGenerationBackendName(savedBackend),engine::frameGenerationBackendName(globals.fgBackend),chain.fgMultiplier));
+    auto& chain = configuration.chain;
+    engine::ChainGlobalSettings& globals = configuration;
+    globals.videoSrQuality = engine::currentVideoSrQuality(globals.videoSrQuality);
+    globals.dualSrQuality = engine::currentVideoSrQuality(globals.dualSrQuality);
+    globals.opticalFlowBackend = restoredOpticalFlow(globals.opticalFlowBackend);
+    // Also migrate disabled stages.
+    const auto savedBackend = globals.fgBackend;
+    globals.fgBackend = engine::restoredFrameGenerationBackend(savedBackend,fgAvailable);
+    // Profiles saved with 5X-8X come back as 4X.
+    chain.fgMultiplier = std::min(chain.fgMultiplier, engine::kFgMultiplierMax);
+    if (globals.fgBackend != savedBackend) {
+        chain.fgMultiplier=normalizeFgMultiplier(chain.fgMultiplier,globals.fgBackend,engine::kFgMultiplierMax);
+        framedoubler::log::warn("fg-default",std::format("unavailable saved backend={} selected={} rememberedMultiplier={} enabled flags preserved",
+            engine::frameGenerationBackendName(savedBackend),engine::frameGenerationBackendName(globals.fgBackend),chain.fgMultiplier));
+    }
+    for (uint32_t i = 0; i < chain.nodeCount; ++i) {
+        auto& node = chain.nodes[i];
+        QString id;
+        switch (node.type) {
+        case engine::EffectType::NrEnhance: id = "nr" + QString::number(int(engine::currentNrRuntime(node.nr.runtime))); break;
+        case engine::EffectType::SuperResolution: id = "sr" + QString::number(globals.videoSrQuality); break;
+        case engine::EffectType::FrameGeneration: id = fgEffectId(globals.fgBackend); break;
+        case engine::EffectType::VideoHdr: id = "hdr"; break;
+        default: break;
         }
-        for (uint32_t i = 0; i < chain.nodeCount; ++i) {
-            auto& node = chain.nodes[i];
-            QString id;
-            switch (node.type) {
-            case engine::EffectType::NrEnhance: id = "nr" + QString::number(int(engine::currentNrRuntime(node.nr.runtime))); break;
-            case engine::EffectType::SuperResolution: id = "sr" + QString::number(globals.videoSrQuality); break;
-            case engine::EffectType::FrameGeneration: id = fgEffectId(globals.fgBackend); break;
-            case engine::EffectType::VideoHdr: id = "hdr"; break;
-            default: break;
-            }
-            if (id.isEmpty() || !node.enabled) continue;
-            const auto cap = caps.value(id).toMap();
-            if (!cap.value("available").toBool()) {
-                node.enabled = false;
-                reasons << id + ": " + cap.value("reason").toString();
-            }
+        if (id.isEmpty() || !node.enabled) continue;
+        const auto cap = caps.value(id).toMap();
+        if (!cap.value("available").toBool()) {
+            node.enabled = false;
+            reasons << id + ": " + cap.value("reason").toString();
         }
-        // A double SR second algorithm this card cannot run (a profile moved from
-        // an NVIDIA card) follows the base algorithm, or double SR turns off.
-        const auto runs = [&](uint32_t quality) { return caps.value("sr" + QString::number(quality)).toMap().value("available").toBool(); };
-        if (globals.dualSrEnabled && !engine::deblurVideoSr(globals.videoSrQuality) && !runs(globals.dualSrQuality)) {
-            const auto saved = globals.dualSrQuality;
-            if (runs(globals.videoSrQuality)) globals.dualSrQuality = globals.videoSrQuality;
-            else globals.dualSrEnabled = false;
-            framedoubler::log::warn("effect-availability", std::format("double SR second quality={} unavailable; second={} enabled={}",
-                saved, globals.dualSrQuality, globals.dualSrEnabled));
-        }
-    };
-    sanitize(configuration.chain, configuration);
-    if (configuration.editor) {
-        auto editor = std::make_shared<engine::NodeEditorDocument>(*configuration.editor);
-        auto globals = editor->globals.value_or(static_cast<const engine::ChainGlobalSettings&>(configuration));
-        sanitize(editor->nodes, globals);
-        editor->globals = globals;
-        configuration.editor = std::move(editor);
+    }
+    // A double SR second algorithm this card cannot run (a profile moved from
+    // an NVIDIA card) follows the base algorithm, or double SR turns off.
+    const auto runs = [&](uint32_t quality) { return caps.value("sr" + QString::number(quality)).toMap().value("available").toBool(); };
+    if (globals.dualSrEnabled && !engine::deblurVideoSr(globals.videoSrQuality) && !runs(globals.dualSrQuality)) {
+        const auto saved = globals.dualSrQuality;
+        if (runs(globals.videoSrQuality)) globals.dualSrQuality = globals.videoSrQuality;
+        else globals.dualSrEnabled = false;
+        framedoubler::log::warn("effect-availability", std::format("double SR second quality={} unavailable; second={} enabled={}",
+            saved, globals.dualSrQuality, globals.dualSrEnabled));
     }
     reasons.removeDuplicates();
     return reasons.join("; ");
@@ -246,8 +232,7 @@ QVariantMap QmlPlayerBridge::effectAvailability(const QString& id) const {
     const auto& s = settings();
     const QString key = id == "nr" ? "nr" + QString::number(int(engine::currentNrRuntime(s.nrRuntime))) :
         id == "sr" ? "sr" + QString::number(s.videoSrQuality) : id == "video-hdr" ? QString("hdr") :
-        id == "frame-generation" ? fgEffectId(s.frameGenerationBackend) :
-        id == "dlss-fg" ? QString("dlss") : id == "vfg-fg" ? QString("vfg") : id == "anr-fg" ? QString("anr") : id;
+        id == "frame-generation" ? fgEffectId(s.frameGenerationBackend) : id;
     const auto caps = effectCapabilities();
     return caps.contains(key) ? caps.value(key).toMap() : QVariantMap{{"available", true}, {"reason", QString{}}};
 }
@@ -279,6 +264,5 @@ QVariantList QmlPlayerBridge::srBackendChoices() const {
     }
     return choices;
 }
-
 
 } // namespace framedoubler::ui

@@ -9,6 +9,7 @@ singleton Theme 1.0 Theme.qml
 singleton FdFavorites 1.0 FdFavorites.qml
 singleton FdHelpCatalog 1.0 FdHelpCatalog.qml
 FdFavoriteStar 1.0 FdFavoriteStar.qml
+FdCoffeeButton 1.0 FdCoffeeButton.qml
 VAccordion 1.0 VAccordion.qml
 VSubGroup 1.0 VSubGroup.qml
 DialogHost 1.0 DialogHost.qml
@@ -21,12 +22,11 @@ VGroup 1.0 VGroup.qml
 FdGameSubPackages 1.0 FdGameSubPackages.qml
 FdGameSubOptions 1.0 FdGameSubOptions.qml
 FdGameSubHudGuide 1.0 FdGameSubHudGuide.qml
-FdGameSubZonePicker 1.0 FdGameSubZonePicker.qml
+FdGameSubEditor 1.0 FdGameSubEditor.qml
 FdLiveGameCaptionsOptions 1.0 FdLiveGameCaptionsOptions.qml
 FdCaptionFontPicker 1.0 FdCaptionFontPicker.qml
 FdCaptionLayer 1.0 FdCaptionLayer.qml
 FdCaptionText 1.0 FdCaptionText.qml
-FdCaptionHeightSlider 1.0 FdCaptionHeightSlider.qml
 FdGameSubChannelHud 1.0 FdGameSubChannelHud.qml
 FdGameSubVideoHud 1.0 FdGameSubVideoHud.qml
 FdGameSubBroadcastHud 1.0 FdGameSubBroadcastHud.qml
@@ -74,15 +74,12 @@ VideoDenoiseEditor 1.0 VideoDenoiseEditor.qml
 AntiAliasEditor 1.0 AntiAliasEditor.qml
 BeautyEditor 1.0 BeautyEditor.qml
 VSpinner 1.0 VSpinner.qml
-VEqBars 1.0 VEqBars.qml
 VTelemetryValue 1.0 VTelemetryValue.qml
-RotateButton 1.0 RotateButton.qml
 
 
 # Professional-view reusable components
 ProPresentationRows 1.0 ProPresentationRows.qml
 ProPerfOrb 1.0 ProPerfOrb.qml
-ProPerfOrbs 1.0 ProPerfOrbs.qml
 ProStatusLight 1.0 ProStatusLight.qml
 ProStatusSummary 1.0 ProStatusSummary.qml
 ProAddLayerButton 1.0 ProAddLayerButton.qml
@@ -96,7 +93,6 @@ DialogGroup 1.0 DialogGroup.qml
 DialogNote 1.0 DialogNote.qml
 DialogTextField 1.0 DialogTextField.qml
 CaptureSourceDialog 1.0 CaptureSourceDialog.qml
-CaptureGuideDialog 1.0 CaptureGuideDialog.qml
 OnboardingGuide 1.0 OnboardingGuide.qml
 FdHelpDialog 1.0 FdHelpDialog.qml
 AudioSettingsDialog 1.0 AudioSettingsDialog.qml

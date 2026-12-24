@@ -4,42 +4,7 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "MfgUnlockUtil.h"
 
-#include <windows.h>
-#include <bcrypt.h>
-
-#include <array>
-#include <climits>
-
 namespace framedoubler::ngx {
-
-bool sha256Equals(const uint8_t* bytes, size_t count, const char* expected) {
-    if (bytes == nullptr || count == 0 || count > ULONG_MAX || expected == nullptr ||
-        std::strlen(expected) != 64) {
-        return false;
-    }
-    BCRYPT_ALG_HANDLE algorithm = nullptr;
-    std::array<uint8_t, 32> digest{};
-    NTSTATUS status = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
-    if (status >= 0) {
-        status = BCryptHash(algorithm, nullptr, 0, const_cast<PUCHAR>(bytes),
-                            static_cast<ULONG>(count), digest.data(),
-                            static_cast<ULONG>(digest.size()));
-    }
-    if (algorithm != nullptr) {
-        BCryptCloseAlgorithmProvider(algorithm, 0);
-    }
-    if (status < 0) {
-        return false;
-    }
-    static constexpr char kDigits[] = "0123456789ABCDEF";
-    for (size_t index = 0; index < digest.size(); ++index) {
-        if (expected[index * 2] != kDigits[digest[index] >> 4] ||
-            expected[index * 2 + 1] != kDigits[digest[index] & 0x0F]) {
-            return false;
-        }
-    }
-    return true;
-}
 
 bool lz4BlockDecompress(const uint8_t* src, size_t srcSize, uint8_t* dst, size_t dstSize) {
     size_t in = 0, out = 0;

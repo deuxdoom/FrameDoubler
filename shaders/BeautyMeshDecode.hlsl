@@ -9,13 +9,13 @@
 //
 // Smoothing: a One Euro filter per point (speed in face widths per second, the same
 // settings as the face tracks), kept per track id so a face keeps its history when
-// the track list is compacted; reset frames and pictures start fresh. A face uses its
+// the track list is compacted; reset frames start fresh. A face uses its
 // mesh when the model's face flag passes (with hysteresis) and the contour agrees with
 // the detector's face box; otherwise it keeps the oval from its box.
 //   inW / inH: source size; inOff: landmark tensor (1 x 1 x 1404); outOff: flag tensor;
 //   resOff: crop parameters; wOff / bOff / aOff: rest cutoff, speed factor, speed
 //   cutoff (float bits); resInfo: dt in ms (float bits); convInfo: bit 0 reset,
-//   bit 1 still picture, bit 2 state parity
+//   bit 1 state parity
 #include "BeautyMesh.hlsli"
 
 RWStructuredBuffer<float2> Shapes : register(u1);
@@ -47,7 +47,7 @@ float component(float4 v, uint i) { return i == 0u ? v.x : i == 1u ? v.y : i == 
 [numthreads(512, 1, 1)]
 void main(uint3 group : SV_GroupID, uint t : SV_GroupIndex) {
     const uint face = group.z;
-    const uint parity = (convInfo >> 2) & 1u;
+    const uint parity = (convInfo >> 1) & 1u;
     const uint previousHalf = parity != 0u ? kStateHalf : 0u, nextHalf = parity != 0u ? 0u : kStateHalf;
     const uint shape = face * kShapeEntries;
     if (face >= meshFaces()) {
@@ -58,7 +58,7 @@ void main(uint3 group : SV_GroupID, uint t : SV_GroupIndex) {
         return;
     }
     const BeautyFace f = Faces[1 + face];
-    const bool fresh = (convInfo & 3u) != 0u;
+    const bool fresh = (convInfo & 1u) != 0u;
     const float dt = asfloat(resInfo);
     if (t == 0u) {
         uint found = kMeshNone;

@@ -80,10 +80,6 @@ public:
     bool initialize(ID3D12Device* device, ID3D12CommandQueue* queue,
                     const Desc& desc, Status& status);
 
-    // Handles WM_SIZE; returns true when the swapchain buffers were resized
-    // and the caller must recreate sized resources.
-    bool processMessages(bool& windowClosed);
-
     // Returns the current back buffer (transitioned state is the caller's
     // responsibility; the buffer is in COMMON/PRESENT state on acquire).
     ID3D12Resource* currentBackBuffer(uint32_t* acquiredIndex = nullptr);
@@ -153,9 +149,6 @@ public:
     uint32_t bufferWidth() const { return bufferExtentW_; }
     uint32_t bufferHeight() const { return bufferExtentH_; }
     uint64_t presentCount() const { return presentCount_; }
-    uint64_t attemptedPresentCount() const { return attemptedPresentCount_; }
-    uint64_t failedPresentCount() const { return failedPresentCount_; }
-    bool tearingSupported() const { return tearingSupported_; }
     HWND hwnd() const { return hwnd_; }
     IDXGISwapChain3* swapChain() const { return swapChain_.Get(); }
     // Custom: HDR10 static metadata lives on IDXGISwapChain4. Queried lazily and
@@ -171,7 +164,6 @@ private:
 
     bool refetchBackBuffers();
     bool waitForQueueIdle();
-    void recreateSwapChain(UINT flags);
     bool probeOcclusion();
     void updateOcclusion(bool hidden);
 
@@ -184,13 +176,10 @@ private:
     uint64_t attemptedPresentCount_ = 0;
     bool presentContractDirty_=true;
     uint64_t failedPresentCount_ = 0;
-    uint32_t scBufferWidth_ = 0;
-    uint32_t scBufferHeight_ = 0;
     uint32_t bufferExtentW_ = 0;
     uint32_t bufferExtentH_ = 0;
     bool tearingSupported_ = false;
     UINT swapChainFlags_ = 0;
-    bool pendingResize_ = false;
     // ResizeBuffers failures in a row and when the last one happened: retries back off
     // instead of draining the queue every 100 ms while something holds the buffers.
     uint32_t resizeFailures_ = 0;
@@ -205,7 +194,6 @@ private:
     ComPtr<IDXGISwapChain4> swapChain4_; // custom: cached QI for SetHDRMetaData
     ComPtr<ID3D12Resource> backBuffers_[3];
     UINT backBufferIndex_ = 0;
-    bool closed_ = false;
     bool shutdownCalled_ = false;
     HANDLE latencyHandle_=nullptr;
     bool pacing_=false,capacityAcquired_=false;

@@ -18,7 +18,6 @@ public:
     bool rename(size_t,std::wstring);
     bool erase(size_t);
     bool setDefault(size_t);
-    EnhancementSettings defaultSettings()const;
     const std::vector<UserPreset>& entries()const{return entries_;}
     const std::wstring& error()const{return error_;}
 private:

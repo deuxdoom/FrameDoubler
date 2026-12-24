@@ -19,7 +19,6 @@ QString QmlPlayerBridge::statusText() const {
     return uiText(snapshot.status);
 }
 bool QmlPlayerBridge::running() const { return impl_->snapshot.running; }
-bool QmlPlayerBridge::paused() const { return impl_->snapshot.transport == engine::TransportState::Paused; }
 bool QmlPlayerBridge::failed() const { return impl_->snapshot.failed; }
 bool QmlPlayerBridge::isCapture() const { return impl_->snapshot.capture; }
 bool QmlPlayerBridge::hasSource() const { return impl_->snapshot.running; }
@@ -44,14 +43,6 @@ int QmlPlayerBridge::sourceWidth() const { return int(impl_->snapshot.sourceWidt
 int QmlPlayerBridge::sourceHeight() const { return int(impl_->snapshot.sourceHeight); }
 double QmlPlayerBridge::sourceFps() const { return impl_->snapshot.nominalSourceFps; }
 int QmlPlayerBridge::sourceRotation() const { return impl_->snapshot.sourceRotationDegrees; }
-int QmlPlayerBridge::previewRotation() const { return int(impl_->engine.previewView().userQuarterTurns)*90; }
-void QmlPlayerBridge::rotatePictureClockwise() {
-    if(isCapture()||!hasSource()||!impl_->engine.rotatePreviewClockwise(impl_->snapshot.sessionId))return;
-    // An in-progress protection selection uses the previous coordinate system.
-    beginProtectionDraw(QString());
-    framedoubler::log::info("ui-rotation",std::format("session={} clockwise={}",impl_->snapshot.sessionId,previewRotation()));
-    emit compareChanged();
-}
 double QmlPlayerBridge::sourceAspect() const {
     const auto& s = impl_->snapshot;
     // A known DAR already includes SAR/rotation. With no DAR, rotate the coded
@@ -73,8 +64,7 @@ bool QmlPlayerBridge::submitFpsKnown() const { return impl_->snapshot.submission
 double QmlPlayerBridge::submitLowFps() const { return submitLowFpsKnown() ? *impl_->snapshot.submissionLow1Fps : 0.0; }
 bool QmlPlayerBridge::submitLowFpsKnown() const { return impl_->snapshot.submissionLow1Fps.has_value(); }
 QString QmlPlayerBridge::submitFpsLabel() const { return tr("提交"); }
-double QmlPlayerBridge::lateMs() const { return impl_->snapshot.lateMs; }
-double QmlPlayerBridge::lateP95Ms() const { return impl_->snapshot.lateP95Ms; }
+double QmlPlayerBridge::latencyP95Ms() const { return impl_->snapshot.captureAgeP95Ms; }
 QString QmlPlayerBridge::metricsSummary() const {
     const auto& s = impl_->snapshot;
     // Submit FPS, named as such: it is what we handed to the presenter, not what
@@ -84,15 +74,6 @@ QString QmlPlayerBridge::metricsSummary() const {
     return tr("提交 %1").arg(*s.submissionFps, 0, 'f', 1);
 }
 bool QmlPlayerBridge::nrActive() const { return impl_->snapshot.nrActive; }
-bool QmlPlayerBridge::nrAutoActive() const {return impl_->snapshot.nrAutoActive;}
-int QmlPlayerBridge::nrAutoPercent() const {return int(impl_->snapshot.nrAutoPercent);}
-QString QmlPlayerBridge::nrAutoStatus() const {
-    const auto& s=impl_->snapshot;
-    if(s.nrAutoActive)return tr("NR 自动 %1% · %2×%3").arg(s.nrAutoPercent).arg(s.nrAutoWidth).arg(s.nrAutoHeight);
-    if(s.nrAutoStatus==L"自动NR实例池不可用，保留1080p NR")return tr("自动 NR 实例池不可用，保留固定 1080p 档");
-    if(!s.nrAutoStatus.empty())return tr("当前配置未启用自动 NR，保留固定 1080p 档");
-    return {};
-}
 // NR inference reuse: what the running preview graph actually does. Nothing
 // while the mode is off or nothing plays; a reason when the mode is on but
 // this chain cannot reuse (EnhanceGraph::nrReuseIneligibility, ASCII).
@@ -114,9 +95,6 @@ QString QmlPlayerBridge::nrReuseStatus() const {
     else if(why=="NVIDIA NGX NR only")reason=tr("仅支持英伟达 NR");
     else if(why=="SDR only")reason=tr("HDR 处理时不复用");
     else if(why=="NR motion must use optical flow")reason=tr("NR 运动来源需为光流");
-    else if(why=="NR split across SR")reason=tr("NR 分在超分前后时不复用");
-    else if(why=="protection between NR stages")reason=tr("NR 层之间有保护区域时不复用");
-    else if(why=="node mode")reason=tr("节点模式暂不支持");
     else if(why=="automatic NR size pool")reason=tr("自动 NR 尺寸开启时不复用");
     else reason=tr("资源不足");
     return tr("未生效：")+reason;
@@ -146,7 +124,6 @@ QString QmlPlayerBridge::backendWarning() const {
 // --- commands ---------------------------------------------------------------
 int QmlPlayerBridge::thumbnailGeneration() const { return impl_->thumbnailGeneration; }
 
-bool QmlPlayerBridge::deinterlaceAvailable() const { return media::FFmpegDeinterlacer::available(); }
 void QmlPlayerBridge::stopPlayback() {
     flushHdrMemory();
     impl_->savePrefs();

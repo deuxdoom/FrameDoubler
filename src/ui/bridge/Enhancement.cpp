@@ -10,27 +10,8 @@
 namespace framedoubler::ui {
 // --- settings ---------------------------------------------------------------
 
-#define FRAMEDOUBLER_BOOL_PROP(getter, setter, member)                              \
-    bool QmlPlayerBridge::getter() const { return settings().member; }       \
-    void QmlPlayerBridge::setter(bool value) {                               \
-        auto s = settings();                                                 \
-        if (s.member == value) return;                                       \
-        s.member = value;                                                    \
-        impl_->commit(std::move(s));                                         \
-        emit settingsChanged();                                              \
-    }
-#define FRAMEDOUBLER_NUM_PROP(getter, setter, member, type)                         \
-    type QmlPlayerBridge::getter() const { return type(settings().member); } \
-    void QmlPlayerBridge::setter(type value) {                               \
-        auto s = settings();                                                 \
-        if (type(s.member) == value) return;                                 \
-        s.member = value;                                                    \
-        impl_->commit(std::move(s));                                         \
-        emit settingsChanged();                                              \
-    }
-
-int QmlPlayerBridge::videoSrQuality() const { return int(engine::currentVideoSrQuality(settings().videoSrQuality)); }
-int QmlPlayerBridge::dlssSrModel() const { return int(settings().dlssSrModel); }
+int QmlPlayerBridge::videoSrQuality() const { return int(engine::currentVideoSrQuality(impl_->readOption(&Impl::Options::videoSrQuality))); }
+int QmlPlayerBridge::dlssSrModel() const { return int(impl_->readOption(&Impl::Options::dlssSrModel)); }
 QVariantList QmlPlayerBridge::dlssSrModelChoices() const {
     return {QVariantMap{{"id", "0"}, {"label", "DLSS 4 · K"}},
             QVariantMap{{"id", "1"}, {"label", "DLSS 4.5 · M"}},
@@ -45,8 +26,8 @@ void QmlPlayerBridge::setDlssSrModel(int value) {
     s.dlssSrModel = unsigned(value);
     if (impl_->commit(s)) emit settingsChanged();
 }
-int QmlPlayerBridge::srPrescale() const { return int(settings().srPrescale); }
-bool QmlPlayerBridge::dualSrEnabled() const { return settings().dualSrEnabled; }
+int QmlPlayerBridge::srPrescale() const { return int(impl_->readOption(&Impl::Options::srPrescale)); }
+bool QmlPlayerBridge::dualSrEnabled() const { return impl_->readOption(&Impl::Options::dualSrEnabled); }
 void QmlPlayerBridge::setDualSrEnabled(bool enabled){
     auto s=settings();if(s.dualSrEnabled==enabled)return;
     s.dualSrEnabled=enabled;
@@ -60,14 +41,14 @@ void QmlPlayerBridge::setDualSrEnabled(bool enabled){
     if(impl_->commit(s))emit settingsChanged();
 }
 int QmlPlayerBridge::dualSrTargetIndex() const {
-    switch(settings().dualSrTarget){case pipeline::SrTarget::Qhd:return 1;case pipeline::SrTarget::Uhd4K:return 2;case pipeline::SrTarget::Uhd8K:return 3;case pipeline::SrTarget::Uhd5K:return 4;case pipeline::SrTarget::Uhd6K:return 5;case pipeline::SrTarget::Uhd7K:return 6;}return 2;
+    switch(impl_->readOption(&Impl::Options::dualSrTarget)){case pipeline::SrTarget::Qhd:return 1;case pipeline::SrTarget::Uhd4K:return 2;case pipeline::SrTarget::Uhd8K:return 3;case pipeline::SrTarget::Uhd5K:return 4;case pipeline::SrTarget::Uhd6K:return 5;case pipeline::SrTarget::Uhd7K:return 6;}return 2;
 }
 void QmlPlayerBridge::setDualSrTargetIndex(int index){
     if(index<1||index>6)return;
     const pipeline::SrTarget targets[]={pipeline::SrTarget::Qhd,pipeline::SrTarget::Uhd4K,pipeline::SrTarget::Uhd8K,pipeline::SrTarget::Uhd5K,pipeline::SrTarget::Uhd6K,pipeline::SrTarget::Uhd7K};
     auto s=settings();s.dualSrTarget=targets[index-1];if(impl_->commit(s))emit settingsChanged();
 }
-int QmlPlayerBridge::dualSrQuality() const { return int(engine::currentVideoSrQuality(settings().dualSrQuality)); }
+int QmlPlayerBridge::dualSrQuality() const { return int(engine::currentVideoSrQuality(impl_->readOption(&Impl::Options::dualSrQuality))); }
 void QmlPlayerBridge::setDualSrQuality(int quality){
     if(quality<0||!engine::validVideoSrQuality(unsigned(quality))||engine::deblurVideoSr(unsigned(quality)))return;
     quality=int(engine::currentVideoSrQuality(unsigned(quality)));
@@ -77,44 +58,81 @@ void QmlPlayerBridge::setDualSrQuality(int quality){
     s.dualSrQuality=uint32_t(quality);if(impl_->commit(s))emit settingsChanged();
 }
 // RTX Video SR uses family IDs. Other algorithms use numeric IDs.
+namespace {
+using SrFamily = engine::VideoSrFamily;
+struct SrChoice {
+    SrFamily family;
+    const char* id;
+};
+constexpr SrChoice srChoices[]{
+    {SrFamily::Standard, "rtx"}, {SrFamily::HighBitrate, "rtx-hb"},
+    {SrFamily::Streaming, "rtx-st"}, {SrFamily::Deblur, "rtx-deblur"}
+};
+static_assert(std::size(srChoices) == engine::kVideoSrFamilyCount);
+
+std::optional<SrFamily> familyOf(int id) {
+    if (id < 0 || !engine::rtxVideoSr(unsigned(id))) return {};
+    return engine::videoSrFamily(unsigned(id));
+}
+}
+
 QString QmlPlayerBridge::srAlgorithmOf(int quality) const {
-    if(quality>=0)quality=int(engine::currentVideoSrQuality(unsigned(quality)));
-    if(quality<0||!engine::rtxVideoSr(unsigned(quality)))return QString::number(quality);
-    switch(engine::videoSrFamily(unsigned(quality))){
-    case engine::VideoSrFamily::Deblur:return QStringLiteral("rtx-deblur");
-    case engine::VideoSrFamily::HighBitrate:return QStringLiteral("rtx-hb");
-    case engine::VideoSrFamily::Streaming:return QStringLiteral("rtx-st");
-    default:return QStringLiteral("rtx");
+    const int id = quality < 0 ? quality : int(engine::currentVideoSrQuality(unsigned(quality)));
+    if (const auto family = familyOf(id)) {
+        for (const auto& choice : srChoices)
+            if (choice.family == *family) return QString::fromLatin1(choice.id);
     }
+    return QString::number(id);
 }
+
 int QmlPlayerBridge::srTierOf(int quality) const {
-    return quality>=0&&engine::rtxVideoSr(unsigned(quality))?int(engine::videoSrTier(unsigned(quality))):0;
+    return familyOf(quality) ? int(engine::videoSrTier(unsigned(quality))) : 0;
 }
-// Use the default RTX Video SR tier when the old algorithm has no tiers.
-int QmlPlayerBridge::srQualityFor(const QString& algorithm,int tier) const {
-    const auto family=algorithm==QLatin1String("rtx")?std::optional(engine::VideoSrFamily::Standard):
-        algorithm==QLatin1String("rtx-deblur")?std::optional(engine::VideoSrFamily::Deblur):
-        algorithm==QLatin1String("rtx-hb")?std::optional(engine::VideoSrFamily::HighBitrate):
-        algorithm==QLatin1String("rtx-st")?std::optional(engine::VideoSrFamily::Streaming):std::nullopt;
-    if(family)return int(engine::videoSrQualityFor(*family,tier>=1&&tier<=4?unsigned(tier):engine::kDefaultVideoSrQuality));
-    bool ok=false;const int value=algorithm.toInt(&ok);
-    return ok&&value>=0&&engine::validVideoSrQuality(unsigned(value))?int(engine::currentVideoSrQuality(unsigned(value))):-1;
+
+int QmlPlayerBridge::srQualityFor(const QString& algorithm, int tier) const {
+    for (const auto& choice : srChoices) {
+        if (algorithm != QLatin1StringView(choice.id)) continue;
+        const auto level = tier >= 1 && tier <= 4 ? unsigned(tier) : engine::kDefaultVideoSrQuality;
+        return int(engine::videoSrQualityFor(choice.family, level));
+    }
+    bool numeric = false;
+    const int id = algorithm.toInt(&numeric);
+    if (!numeric || id < 0 || !engine::validVideoSrQuality(unsigned(id))) return -1;
+    return int(engine::currentVideoSrQuality(unsigned(id)));
 }
-// Streaming has only the medium and ultra tiers.
+
 QVariantList QmlPlayerBridge::srTierChoices(int quality) const {
-    const bool streaming=quality>=0&&engine::rtxVideoSr(unsigned(quality))&&engine::videoSrFamily(unsigned(quality))==engine::VideoSrFamily::Streaming;
-    const QString labels[]={tr("低"),tr("中"),tr("高"),tr("超高")};
-    QVariantList out;
-    for(int tier=1;tier<=4;++tier)if(!streaming||tier==2||tier==4)out<<QVariantMap{{"id",QString::number(tier)},{"label",labels[tier-1]}};
-    return out;
+    const auto family = familyOf(quality).value_or(SrFamily::Standard);
+    QVariantList result;
+    result.reserve(4);
+    for (unsigned tier = 1; tier <= 4; ++tier) {
+        const auto id = engine::videoSrQualityFor(family, tier);
+        if (engine::videoSrTier(id) != tier) continue;
+        result.append(QVariantMap{{"id", QString::number(tier)}, {"label", srQualityLabel(int(id), false)}});
+    }
+    return result;
 }
-QString QmlPlayerBridge::srQualityLabel(int quality,bool withFamily) const {
-    if(quality<0||!engine::rtxVideoSr(unsigned(quality)))return {};
-    const QString tiers[]={tr("低"),tr("中"),tr("高"),tr("超高")};
-    const QString tier=tiers[engine::videoSrTier(unsigned(quality))-1];
-    if(!withFamily)return tier;
-    const auto family=engine::videoSrFamily(unsigned(quality));
-    return (family==engine::VideoSrFamily::Deblur?tr("AI 디블러"):family==engine::VideoSrFamily::HighBitrate?tr("高码率"):family==engine::VideoSrFamily::Streaming?tr("流媒体"):tr("标准"))+QLatin1Char(' ')+tier;
+
+QString QmlPlayerBridge::srQualityLabel(int quality, bool withFamily) const {
+    const auto family = familyOf(quality);
+    if (!family) return {};
+    QString level;
+    switch (engine::videoSrTier(unsigned(quality))) {
+    case 1: level = tr("低"); break;
+    case 2: level = tr("中"); break;
+    case 3: level = tr("高"); break;
+    case 4: level = tr("超高"); break;
+    default: return {};
+    }
+    if (!withFamily) return level;
+    QString label;
+    switch (*family) {
+    case SrFamily::Standard: label = tr("标准"); break;
+    case SrFamily::HighBitrate: label = tr("高码率"); break;
+    case SrFamily::Streaming: label = tr("流媒体"); break;
+    case SrFamily::Deblur: label = tr("AI 디블러"); break;
+    }
+    return label + QLatin1Char(' ') + level;
 }
 bool QmlPlayerBridge::setUpscalePlan(int quality, int target, int output, bool dual) {
     if (quality < 0 || !engine::validVideoSrQuality(unsigned(quality)) ||
@@ -127,11 +145,10 @@ bool QmlPlayerBridge::setUpscalePlan(int quality, int target, int output, bool d
     s.srOutput = pipeline::SrOutput(output);
     s.dualSrEnabled = dual;
     if (!impl_->commit(s)) return false;
-    impl_->srDefaultPending = false;
     emit settingsChanged();
     return true;
 }
-int QmlPlayerBridge::srOutput() const { return int(settings().srOutput); }
+int QmlPlayerBridge::srOutput() const { return int(impl_->readOption(&Impl::Options::srOutput)); }
 // The double SR reduction works with every SR backend; the supersample shrink
 // runs on RTX Video SR (every family) only.
 void QmlPlayerBridge::setSrPrescale(int value) {
@@ -157,28 +174,19 @@ void QmlPlayerBridge::setVideoSrQuality(int value) {
     const auto cap = effectCapabilities().value("sr" + QString::number(value)).toMap();
     if (!cap.value("available").toBool()) { emit notice(cap.value("reason").toString(), true); return; }
     auto s = settings();
-    impl_->srDefaultPending = false;
     if (int(s.videoSrQuality) == value) return;
     s.videoSrQuality = unsigned(value);
     if (impl_->commit(s)) emit settingsChanged();
 }
-int QmlPlayerBridge::vsrStrength() const { return int(settings().vsrStrength); }
+int QmlPlayerBridge::vsrStrength() const { return int(impl_->readOption(&Impl::Options::vsrStrength)); }
 void QmlPlayerBridge::setVsrStrength(int value) {
-    auto s = settings();
-    const auto strength = uint32_t(std::clamp(value, 0, 100));
-    if (s.vsrStrength == strength) return;
-    s.vsrStrength = strength;
-    if (impl_->commit(s)) emit settingsChanged();
+    impl_->setSrLevel(*this, &Impl::Options::vsrStrength, value);
 }
-int QmlPlayerBridge::nisSharpness() const { return int(settings().nisSharpness); }
+int QmlPlayerBridge::nisSharpness() const { return int(impl_->readOption(&Impl::Options::nisSharpness)); }
 void QmlPlayerBridge::setNisSharpness(int value) {
-    auto s = settings();
-    const auto sharpness = uint32_t(std::clamp(value, 0, 100));
-    if (s.nisSharpness == sharpness) return;
-    s.nisSharpness = sharpness;
-    if (impl_->commit(s)) emit settingsChanged();
+    impl_->setSrLevel(*this, &Impl::Options::nisSharpness, value);
 }
-int QmlPlayerBridge::audioOffsetMs() const { return settings().audioOffsetMs; }
+int QmlPlayerBridge::audioOffsetMs() const { return impl_->readOption(&Impl::Options::audioOffsetMs); }
 void QmlPlayerBridge::setAudioOffsetMs(int value) {
     auto s = settings();
     if (s.audioOffsetMs == value) return;
@@ -188,8 +196,6 @@ void QmlPlayerBridge::setAudioOffsetMs(int value) {
     if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "audio offset not saved");
     emit settingsChanged();
 }
-#undef FRAMEDOUBLER_BOOL_PROP
-#undef FRAMEDOUBLER_NUM_PROP
 
 // Stage-owned properties must change the authoritative chain first. commit()
 // projects that chain back to settings, so setting only a flat mirror is a no-op.
@@ -212,7 +218,7 @@ bool QmlPlayerBridge::videoHdr() const {
 // live (the curve is read by the present blit, the metadata sent to the display),
 // so a change never rebuilds the graph - but it does have to reach the session
 // file, which has no other trigger for a global change.
-int QmlPlayerBridge::hdrCurveStrength()const{return int(settings().hdrCurve.strengthPercent);}
+int QmlPlayerBridge::hdrCurveStrength()const{return int(impl_->readOption(&Impl::Options::hdrCurve).strengthPercent);}
 void QmlPlayerBridge::setHdrCurveStrength(int percent){
     auto s=settings();
     const unsigned clamped=unsigned(std::clamp(percent,0,200));
@@ -220,7 +226,7 @@ void QmlPlayerBridge::setHdrCurveStrength(int percent){
     s.hdrCurve.strengthPercent=clamped;
     commitHdrTuning(std::move(s));
 }
-int QmlPlayerBridge::hdrDisplayPeakNits()const{return int(settings().hdrCurve.displayPeakNits);}
+int QmlPlayerBridge::hdrDisplayPeakNits()const{return int(impl_->readOption(&Impl::Options::hdrCurve).displayPeakNits);}
 void QmlPlayerBridge::setHdrDisplayPeakNits(int nits){
     auto s=settings();
     // 0 = ask the system; anything else has to be a plausible panel peak.
@@ -246,13 +252,13 @@ QVariantMap QmlPlayerBridge::hdrDisplayInfo()const{
     return {{"valid",c.peakValid},{"plausible",c.peakPlausible},{"peakNits",int(c.peakNits)},
             {"fullFrameNits",int(c.fullFrameNits)},{"minNits",c.minNits}};
 }
-bool QmlPlayerBridge::hdrCurve()const{return settings().hdrCurve.enabled;}
+bool QmlPlayerBridge::hdrCurve()const{return impl_->readOption(&Impl::Options::hdrCurve).enabled;}
 void QmlPlayerBridge::setHdrCurve(bool enabled){
     auto s=settings();if(s.hdrCurve.enabled==enabled)return;s.hdrCurve.enabled=enabled;
     commitHdrTuning(std::move(s));
 }
 QVariantMap QmlPlayerBridge::hdrCurveParams()const{
-    const auto& c=settings().hdrCurve;
+    const auto& c=impl_->readOption(&Impl::Options::hdrCurve);
     return {{"shadowLiftEv100",int(c.shadowLiftEv100)},{"shadowRangeNits",int(c.shadowRangeNits)},
             {"midGrayNits",int(c.midGrayNits)},{"highlightStartNits",int(c.highlightStartNits)},
             {"rollOffPercent",int(c.rollOffPercent)},{"peakCapNits",int(c.peakCapNits)}};
@@ -272,17 +278,7 @@ bool QmlPlayerBridge::setHdrCurveParameter(const QString& key,double value){
 }
 bool QmlPlayerBridge::commitHdrTuning(engine::EnhancementSettings settings){
     const bool wasValid=chainValid();
-    const auto curve=settings.hdrCurve;
-    const auto metadata=settings.hdrMetadata;
     if(!impl_->commit(std::move(settings)))return false;
-    // Re-project first, then re-assert both copies the session capture reads:
-    // revalidate() rewrites the pending settings and the draft globals from the
-    // runtime configuration, which does not carry this block yet.
-    impl_->revalidate(true);
-    auto after=impl_->facade.pendingSettings();
-    after.hdrCurve=curve;after.hdrMetadata=metadata;
-    impl_->facade.setPending(after);
-    impl_->draftGlobals.hdrCurve=curve;impl_->draftGlobals.hdrMetadata=metadata;
     impl_->persistSession();
     if(!impl_->hdrRestoring&&impl_->hdrMemorySaveTimer){impl_->hdrMemoryDirty=true;impl_->hdrMemorySaveTimer->start();}
     emit settingsChanged();
@@ -482,10 +478,6 @@ bool QmlPlayerBridge::loadHdrTitleProfile(const QString& title){
     s.hdrCurve.rollOffPercent=unsigned(std::clamp(number("rollOffPercent",int(s.hdrCurve.rollOffPercent)),10,200));
     s.hdrCurve.peakCapNits=unsigned(std::clamp(number("peakCapNits",int(s.hdrCurve.peakCapNits)),0,4000));
     s.hdrCurve.strengthPercent=unsigned(std::clamp(number("strengthPercent",int(s.hdrCurve.strengthPercent)),0,200));
-    // Custom: the Dolby Vision follow belongs to the same per-film look, so it is
-    // remembered with it. Entries written before it existed keep the current value.
-    s.doviFollow=stored.value(QStringLiteral("doviFollow"),s.doviFollow).toBool();
-    s.doviP7Compose=stored.value(QStringLiteral("doviP7Compose"),s.doviP7Compose).toBool();
     QScopedValueRollback<bool> restoring(impl_->hdrRestoring,true);
     return commitHdrTuning(std::move(s));
   }
@@ -506,8 +498,6 @@ bool QmlPlayerBridge::storeHdrTitleProfile(const QString& title){
   entry[QStringLiteral("rollOffPercent")]=int(c.rollOffPercent);
   entry[QStringLiteral("peakCapNits")]=int(c.peakCapNits);
   entry[QStringLiteral("strengthPercent")]=int(c.strengthPercent);
-  entry[QStringLiteral("doviFollow")]=doviFollow();
-  entry[QStringLiteral("doviP7Compose")]=doviP7Compose();
   auto list=i.prefs.value(QStringLiteral("hdrTitles")).toList();
   const auto normalized=[](QString v){v.replace(QLatin1Char('\\'),QLatin1Char('/'));return v;};
   const QString wanted=normalized(title);
@@ -621,12 +611,7 @@ QVariantMap QmlPlayerBridge::hdrSourceInfo() const {
   const unsigned cll=snap.sourceMaxCllNits,fall=snap.sourceMaxFallNits;
   const bool valid=snap.sourceHdr&&(mastering||cll||fall);
   return {{"valid",valid},{"masteringPeakNits",int(mastering)},
-          {"maxCllNits",int(cll)},{"maxFallNits",int(fall)},
-          {"doviProfile",int(snap.sourceDoviProfile)},
-          {"doviRpu",snap.sourceDoviRpu},
-          {"doviMaxNits",int(snap.sourceDoviMaxNits)},
-          {"doviEnhancement",snap.sourceDoviEnhancement},
-          {"hdr10Plus",snap.sourceHdr10Plus}};
+          {"maxCllNits",int(cll)},{"maxFallNits",int(fall)}};
 }
 
 bool QmlPlayerBridge::sourceIsSdr() const {
@@ -727,13 +712,13 @@ bool QmlPlayerBridge::applyHdrTuningPreset(const QString& id){
     }
     return false;
 }
-bool QmlPlayerBridge::hdrMetadataEnabled()const{return settings().hdrMetadata.enabled;}
+bool QmlPlayerBridge::hdrMetadataEnabled()const{return impl_->readOption(&Impl::Options::hdrMetadata).enabled;}
 void QmlPlayerBridge::setHdrMetadataEnabled(bool enabled){
     auto s=settings();if(s.hdrMetadata.enabled==enabled)return;s.hdrMetadata.enabled=enabled;
     commitHdrTuning(std::move(s));
 }
 QVariantMap QmlPlayerBridge::hdrMetadataParams()const{
-    const auto& m=settings().hdrMetadata;
+    const auto& m=impl_->readOption(&Impl::Options::hdrMetadata);
     return {{"masteringPeakNits",int(m.masteringPeakNits)},{"maxCllNits",int(m.maxCllNits)},
             {"maxFallNits",int(m.maxFallNits)}};
 }
@@ -769,7 +754,7 @@ QString antiAliasSummary(const engine::AntiAliasSettings& a) {
     QString text = a.method == AntiAliasMethod::Fxaa ? QStringLiteral("FXAA · ") + fxaa.value(int(a.quality))
                                                      : QStringLiteral("SMAA · ") + smaa.value(int(a.quality));
     if (a.usesTemporal())
-        text += a.temporal == engine::AntiAliasTemporal::T2x ? QmlPlayerBridge::tr(" · 时域 T2x（实验）") : QmlPlayerBridge::tr(" · 时域 4x（实验）");
+        text += a.temporal == engine::AntiAliasTemporal::T2x ? QmlPlayerBridge::tr(" · 时域 T2x") : QmlPlayerBridge::tr(" · 时域 4x");
     return text;
 }
 QVariantMap antiAliasMap(const engine::ChainNode* node, int index) {
@@ -838,17 +823,11 @@ QVariantMap QmlPlayerBridge::antiAliasParams() const {
         if (impl_->chain.nodes[i].type == engine::EffectType::AntiAliasing) return antiAliasMap(&impl_->chain.nodes[i], int(i));
     return antiAliasMap(nullptr, -1);
 }
-QVariantMap QmlPlayerBridge::antiAliasParamsAt(int index) const {
-    if (index < 0 || uint32_t(index) >= impl_->chain.nodeCount ||
-        impl_->chain.nodes[index].type != engine::EffectType::AntiAliasing) return antiAliasMap(nullptr, -1);
-    return antiAliasMap(&impl_->chain.nodes[index], index);
-}
 bool QmlPlayerBridge::setAntiAliasParameter(const QString& key, double value) {
     if (key == QLatin1String("method") && std::lround(value) == int(engine::AntiAliasMethod::Dlaa) && !dlaaAllowed()) return false;
     auto& c = impl_->chain;
     for (uint32_t i = 0; i < c.nodeCount; ++i)
         if (c.nodes[i].type == engine::EffectType::AntiAliasing) return setAntiAliasParameterAt(int(i), key, value);
-    if (c.mode != engine::ChainMode::List) { emit notice(tr("请先添加抗锯齿节点"), true); return false; }
     // The list card's instance exists once it is used, stored after the grades
     // where toChain() puts it; the list order (compileChainExecutionPlan) runs it
     // behind the NR group when NR is on and in front of SR otherwise.
@@ -969,13 +948,6 @@ QString QmlPlayerBridge::beautyStatus() const {
     if (!s.beautyNotice.empty()) return uiText(s.beautyNotice);
     return s.beautyFaces ? tr("检测到 %1 张人脸").arg(s.beautyFaces) : tr("未检测到人脸");
 }
-QVariantMap QmlPlayerBridge::beautyParamsAt(int index) const {
-    const auto& c = impl_->chain;
-    if (index < 0 || uint32_t(index) >= c.nodeCount || c.nodes[index].type != engine::EffectType::Beauty) return beautyMap(nullptr, -1, -1);
-    int layer = 0;
-    for (int i = 0; i < index; ++i) layer += c.nodes[i].type == engine::EffectType::Beauty;
-    return beautyMap(&c.nodes[index], index, layer);
-}
 bool QmlPlayerBridge::setBeautyParameterAt(int index, const QString& key, double value) {
     auto& c = impl_->chain;
     if (index < 0 || uint32_t(index) >= c.nodeCount || c.nodes[index].type != engine::EffectType::Beauty) return false;
@@ -997,7 +969,6 @@ bool QmlPlayerBridge::setBeautyParameterAt(int index, const QString& key, double
 int QmlPlayerBridge::duplicateBeautyLayer(int index) {
     auto& c = impl_->chain;
     if (index < 0 || uint32_t(index) >= c.nodeCount || c.nodes[index].type != engine::EffectType::Beauty) return -1;
-    if (c.mode != engine::ChainMode::List) { emit notice(tr("节点模式请用节点的复制"), true); return -1; }
     if (c.countOf(engine::EffectType::Beauty) >= engine::kMaxBeautyInstances) {
         emit notice(tr("%1 最多 %2 个").arg(tr("美颜")).arg(engine::kMaxBeautyInstances), true); return -1;
     }
@@ -1025,12 +996,7 @@ bool QmlPlayerBridge::moveBeautyLayer(int index, int delta) {
     while (other >= 0 && uint32_t(other) < c.nodeCount && c.nodes[other].type != engine::EffectType::Beauty);
     if (other < 0 || uint32_t(other) >= c.nodeCount) return false;
     const auto before = std::make_unique<engine::EffectChain>(c);
-    const auto viewA = std::pair{c.nodes[index].viewX, c.nodes[index].viewY};
-    const auto viewB = std::pair{c.nodes[other].viewX, c.nodes[other].viewY};
     std::swap(c.nodes[index], c.nodes[other]);
-    // Node mode keeps the canvas positions with the slot; only the parameters trade places.
-    c.nodes[index].viewX = viewA.first; c.nodes[index].viewY = viewA.second;
-    c.nodes[other].viewX = viewB.first; c.nodes[other].viewY = viewB.second;
     if (!impl_->revalidate(true)) {
         const auto error = impl_->validation.message; c = *before; impl_->revalidate();
         emit notice(uiText(error), true); return false;
@@ -1166,7 +1132,13 @@ int QmlPlayerBridge::fgMultiplier() const {
     const auto* node = impl_->chain.firstOf(engine::EffectType::FrameGeneration);
     return node && node->enabled ? int(impl_->chain.fgMultiplier) : 1;
 }
+int QmlPlayerBridge::configuredFgMultiplier() const {
+    return int(impl_->chain.fgMultiplier);
+}
 void QmlPlayerBridge::setFgMultiplier(int multiplier) {
+    restoreFgState(multiplier > 1, multiplier);
+}
+void QmlPlayerBridge::restoreFgState(bool enabled, int multiplier) {
     const auto choices=std::span<const uint32_t>(engine::kFgMultiplierChoices);
     const bool legal = std::find(choices.begin(),choices.end(),uint32_t(std::max(multiplier,0)))!=choices.end();
     if (!legal || multiplier > fgMaxMultiplier()) {
@@ -1175,10 +1147,11 @@ void QmlPlayerBridge::setFgMultiplier(int multiplier) {
     auto& chain = impl_->chain;
     auto* node = chain.firstOf(engine::EffectType::FrameGeneration);
     if (!node) { if (multiplier > 1) emit notice(tr("请先添加补帧节点"), true); return; }
-    const bool enabled = multiplier > 1;
-    if (node->enabled == enabled && (!enabled || chain.fgMultiplier == uint32_t(multiplier))) return;
+    const auto requested = multiplier > 1 ? uint32_t(multiplier) : chain.fgMultiplier;
+    if (node->enabled == enabled && chain.fgMultiplier == requested) return;
     const auto beforeMultiplier = chain.fgMultiplier; const auto beforeEnabled = node->enabled;
-    node->enabled = enabled; if (enabled) chain.fgMultiplier = uint32_t(multiplier);
+    node->enabled = enabled;
+    chain.fgMultiplier = requested;
     if (!impl_->revalidate(true)) {
         const auto error = impl_->validation.message;
         node->enabled = beforeEnabled; chain.fgMultiplier = beforeMultiplier; impl_->revalidate();
@@ -1195,25 +1168,6 @@ void QmlPlayerBridge::setColorEnabled(bool enabled){
 bool QmlPlayerBridge::protectionEnabled() const {return maskState(false).value("enabled").toBool();}
 void QmlPlayerBridge::setProtectionEnabled(bool enabled) {setMaskEnabled(false,enabled);}
 QVariantMap QmlPlayerBridge::protectionState() const {return maskState(false);}
-
-bool QmlPlayerBridge::setProtectionRegion(double left,double top,double right,double bottom,double feather) {
-    for (double v : {left,top,right,bottom,feather}) if (!std::isfinite(v)) return false;
-    if (left<0 || top<0 || right>1 || bottom>1 || left>right || top>bottom || feather<0 || feather>64) return false;
-    for (uint32_t i=0;i<impl_->chain.nodeCount;++i) {
-        auto& node=impl_->chain.nodes[i];
-        if (node.type!=engine::EffectType::Protection) continue;
-        const auto before=node;const bool wasValid=chainValid();
-        // Explicit edits replace legacy multi-rectangle settings with the one global region.
-        node.protection.regions={};
-        node.protection.regions[0]={float(left),float(top),float(right),float(bottom)};
-        node.protection.featherPixels=float(feather);
-        if(node==before)return true;
-        const bool accepted=impl_->revalidate(true);
-        if(!accepted){const auto error=impl_->validation.message;node=before;impl_->revalidate();emit notice(uiText(error),true);}
-        emit settingsChanged();emitParameterChanged(&QmlPlayerBridge::protectionChanged,wasValid);return accepted;
-    }
-    return false;
-}
 
 // The inspector edits the selected list node, not the first flat NR mirror.
 #define FRAMEDOUBLER_NR_PROP(getter,setter,member,type)                              \
@@ -1249,7 +1203,7 @@ void QmlPlayerBridge::setSelectedNrLayer(int index){
        impl_->chain.nodes[index].type!=engine::EffectType::NrEnhance||index==impl_->selectedNr)return;
     impl_->selectedNr=index;emit settingsChanged();
 }
-bool QmlPlayerBridge::lowLatency() const{return settings().lowLatency;}
+bool QmlPlayerBridge::lowLatency() const{return impl_->readOption(&Impl::Options::lowLatency);}
 void QmlPlayerBridge::setLowLatency(bool value){
     const auto before=impl_->chain;
     for(uint32_t i=0;i<impl_->chain.nodeCount;++i)if(impl_->chain.nodes[i].type==engine::EffectType::NrEnhance)
@@ -1265,7 +1219,7 @@ void QmlPlayerBridge::setLowLatency(bool value){
 // existing pass after the whole NR stack and residual composite. Strength 0 is the
 // default and the graph then skips the dispatch entirely, so committing it
 // never costs anything until the user turns it on.
-double QmlPlayerBridge::nrHoldStrength() const { return double(settings().nrHoldStrength); }
+double QmlPlayerBridge::nrHoldStrength() const { return double(impl_->readOption(&Impl::Options::nrHoldStrength)); }
 void QmlPlayerBridge::setNrHoldStrength(double value) {
     if(!std::isfinite(value)||value<0||value>1)return;
     auto* node=impl_->chain.firstOf(engine::EffectType::NrStabilizer);
@@ -1291,7 +1245,7 @@ void QmlPlayerBridge::setNrHoldStrength(double value) {
 }
 // NR inference reuse (pipeline/NrReuse.h), realtime preview only. 0 off,
 // 1 Auto, 2/3/4 reuse one frame in every 2/3/4. Its existing list-only admission stays.
-int QmlPlayerBridge::nrReuseMode() const { return int(settings().nrReuse); }
+int QmlPlayerBridge::nrReuseMode() const { return int(impl_->readOption(&Impl::Options::nrReuse)); }
 void QmlPlayerBridge::setNrReuseMode(int value) {
     const auto mode = static_cast<engine::NrReuseMode>(value);
     if (value < 0 || !engine::validNrReuseMode(mode)) return;
@@ -1303,7 +1257,7 @@ void QmlPlayerBridge::setNrReuseMode(int value) {
     if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "NR inference reuse mode not saved");
     emit settingsChanged();
 }
-double QmlPlayerBridge::nrHoldTolerance() const { return double(settings().nrHoldTolerance); }
+double QmlPlayerBridge::nrHoldTolerance() const { return double(impl_->readOption(&Impl::Options::nrHoldTolerance)); }
 void QmlPlayerBridge::setNrHoldTolerance(double value) {
     if(!std::isfinite(value)||value<0||value>1)return;
     auto* node=impl_->chain.firstOf(engine::EffectType::NrStabilizer);

@@ -19,7 +19,6 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
-#include <deque>
 #include <filesystem>
 #include <format>
 #include <mutex>
@@ -159,7 +158,32 @@ struct VfgBackend::Impl {
     Microsoft::WRL::ComPtr<ID3D12PipelineState> cutPso;
     Microsoft::WRL::ComPtr<ID3D12Resource> cutResults;
     D3D12_RESOURCE_STATES cutState=D3D12_RESOURCE_STATE_COMMON;
-    struct Job {unsigned parity,sub,multiplier;bool reset;uint64_t revision,value;bool fast;};
+    struct Job {
+        unsigned parity, sub, multiplier;
+        bool reset;
+        uint64_t revision, value;
+        bool fast;
+
+        unsigned slot() const { return parity + 2 * (sub - 1); }
+    };
+
+    // The front stays occupied until the SDK accepts or rejects it.
+    struct Pending {
+        std::array<Job, kOutputs> entries{};
+        std::array<uint64_t, kOutputs> latest{};
+        unsigned front = 0;
+        unsigned count = 0;
+
+        void push(const Job& job) noexcept {
+            entries[(front + count) % kOutputs] = job;
+            latest[job.slot()] = job.value;
+            ++count;
+        }
+        void pop() noexcept {
+            front = (front + 1) % kOutputs;
+            --count;
+        }
+    } jobs;
     std::array<std::atomic<SubmissionState>,kOutputs> states{};
     std::atomic<bool> failed=false;
     std::atomic<bool> adaMemoryFault=false;
@@ -168,10 +192,8 @@ struct VfgBackend::Impl {
     uint64_t queuedFence=0; // jobsMutex: greatest completion dependency queued for D3D12
     std::mutex jobsMutex,profileMutex,cudaSubmissionMutex;
     std::condition_variable jobsChanged;
-    std::deque<Job> jobs;
     std::thread worker;
     bool asynchronous=false,stopping=false;
-    unsigned outstanding=0;
     unsigned rejectRun=0,runCount=0; // process-local deterministic failure test
     double testRunDelayMs=0; // FRAMEDOUBLER_TEST_VFG_DELAY_MS: a slower GPU, on this worker only
     bool profileCpu=false;
@@ -317,10 +339,7 @@ struct VfgBackend::Impl {
         transition(barriers[1],previous,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         transition(barriers[2],cutResults.Get(),cutState,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         list->ResourceBarrier(UINT(barriers.size()),barriers.data());
-        // Same thresholds as the CPU scene analysis (core::SceneCadenceAnalyzer).
-        const core::SceneCadenceAnalyzer::Config scene{};
-        const std::array<float,6> thresholds={float(scene.sceneCutSadThreshold),float(scene.sceneCutHistogramThreshold),
-            float(scene.replacementSadThreshold),float(scene.replacementHistogramThreshold),float(scene.flashSadThreshold),float(scene.flashHistogramThreshold)};
+        constexpr auto thresholds = core::SceneCadenceAnalyzer::Config{}.shaderThresholds();
         std::array<uint32_t,kShotChangeConstants> constants={width,height,footprint.Footprint.RowPitch,format==DXGI_FORMAT_R10G10B10A2_UNORM?1u:0u,parity,compare?1u:0u};
         std::memcpy(constants.data()+6,thresholds.data(),sizeof(thresholds));
         list->SetComputeRootSignature(cutRoot.Get());list->SetPipelineState(cutPso.Get());
@@ -340,6 +359,77 @@ struct VfgBackend::Impl {
         if(buffer.memory){cu(cuDestroyExternalMemoryFn(buffer.memory),"cuDestroyExternalMemory");buffer.memory=nullptr;}
         buffer.resource.Reset();
     }
+    bool accepts(ID3D12Resource* texture) const {
+        if (!texture || !ready) return false;
+        const auto info = texture->GetDesc();
+        return info.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && info.SampleDesc.Count == 1 &&
+               info.Width == width && info.Height == height && info.Format == format;
+    }
+
+    static D3D12_TEXTURE_COPY_LOCATION imageLocation(ID3D12Resource* texture) {
+        D3D12_TEXTURE_COPY_LOCATION location{};
+        location.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        location.pResource = texture;
+        return location;
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION linearLocation(ID3D12Resource* buffer) const {
+        D3D12_TEXTURE_COPY_LOCATION location{};
+        location.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        location.PlacedFootprint = footprint;
+        location.pResource = buffer;
+        return location;
+    }
+
+    bool ingest(ID3D12GraphicsCommandList* list, ID3D12Resource* texture, unsigned parity, CaptureMode mode) {
+        if (!list || parity >= inputs.size() || failed.load() || !accepts(texture)) return false;
+        const auto src = imageLocation(texture);
+        const auto dst = linearLocation(inputs[parity].resource.Get());
+        D3D12_RESOURCE_BARRIER copy;
+        transition(copy, dst.pResource, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+        list->ResourceBarrier(1, &copy);
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        if (!gpuShotChange || mode == CaptureMode::HistoryOnly) {
+            std::swap(copy.Transition.StateBefore, copy.Transition.StateAfter);
+            list->ResourceBarrier(1, &copy);
+        } else {
+            recordShotChangeTest(list, parity, mode == CaptureMode::ComparePair);
+        }
+        ++inputRevision;
+        return true;
+    }
+
+    bool present(ID3D12GraphicsCommandList* list, ID3D12Resource* texture, unsigned slot) {
+        if (!list || slot >= 2 * (maxMultiplier - 1) || !accepts(texture)) return false;
+        const unsigned parity = slot % 2;
+        const auto dst = imageLocation(texture);
+        const unsigned sources = gpuShotChange ? 2 : 1;
+        ID3D12Resource* choices[]{outputs[slot].resource.Get(), inputs[parity].resource.Get()};
+        D3D12_RESOURCE_BARRIER barriers[3];
+        for (unsigned i = 0; i < sources; ++i)
+            transition(barriers[i], choices[i], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        unsigned count = sources;
+        if (gpuShotChange && cutState != D3D12_RESOURCE_STATE_PREDICATION) {
+            transition(barriers[count++], cutResults.Get(), cutState, D3D12_RESOURCE_STATE_PREDICATION);
+            cutState = D3D12_RESOURCE_STATE_PREDICATION;
+        }
+        list->ResourceBarrier(count, barriers);
+        // Predication skips the generated frame on a cut and the current input otherwise.
+        for (unsigned i = 0; i < sources; ++i) {
+            if (gpuShotChange) {
+                const auto skip = i ? D3D12_PREDICATION_OP_EQUAL_ZERO : D3D12_PREDICATION_OP_NOT_EQUAL_ZERO;
+                list->SetPredication(cutResults.Get(), parity * 8, skip);
+            }
+            const auto src = linearLocation(choices[i]);
+            list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+            auto& changed = barriers[i].Transition;
+            std::swap(changed.StateBefore, changed.StateAfter);
+        }
+        if (gpuShotChange) list->SetPredication(nullptr, 0, D3D12_PREDICATION_OP_EQUAL_ZERO);
+        list->ResourceBarrier(sources, barriers);
+        return true;
+    }
+
     bool cudaJob(const Job& job){
         const auto [parity,sub,multiplier,reset,revision,value,fast]=job;
         Current current(*this);if(!current.active)return false;
@@ -421,84 +511,102 @@ struct VfgBackend::Impl {
         if(completion->GetCompletedValue()<queuedFence)
             hr(completion->Signal(queuedFence),"release VFG waits after CUDA fault");
     }
-    void work(){
-        for(;;){
-            Job job{};
-            {
-                std::unique_lock lock(jobsMutex);
-                if(jobs.empty()&&!stopping){
-                    if(!failed.load()&&queuedFence&&completion->GetCompletedValue()<queuedFence){
-                        jobsChanged.wait_for(lock,std::chrono::milliseconds(4),[&]{return stopping||!jobs.empty();});
-                    }else{
-                        jobsChanged.wait(lock,[&]{return stopping||!jobs.empty()||
-                            (!failed.load()&&queuedFence&&completion->GetCompletedValue()<queuedFence);});
-                    }
-                }
-                if(jobs.empty()){
-                    if(stopping)return;
-                    const bool pending=!failed.load()&&queuedFence&&completion->GetCompletedValue()<queuedFence;
+    bool waitingForCompletion() const {
+        return queuedFence && !failed.load() && completion->GetCompletedValue() < queuedFence;
+    }
+
+    bool execute(const Job& job) {
+        try {
+            if (cudaJob(job)) return true;
+        } catch (...) {
+            log::error("vfg", "exception during CUDA submission");
+        }
+        failed.store(true);
+        Current current(*this);
+        if (current.active && stream) cu(cuStreamSynchronizeFn(stream), "rejected VFG job drain");
+        if (completion->GetCompletedValue() < job.value)
+            hr(completion->Signal(job.value), "release failed VFG job");
+        return false;
+    }
+
+    void work() {
+        std::unique_lock lock(jobsMutex);
+        for (;;) {
+            if (jobs.count) {
+                const auto job = jobs.entries[jobs.front];
+                lock.unlock();
+                const auto state = execute(job) ? SubmissionState::Succeeded : SubmissionState::Failed;
+                lock.lock();
+                if (jobs.latest[job.slot()] == job.value) states[job.slot()].store(state);
+                jobs.pop();
+                if (profileCpu) {
                     lock.unlock();
-                    if(pending)checkCudaCompletion();
-                    continue;
+                    logCpu();
+                    lock.lock();
                 }
-                job=jobs.front();jobs.pop_front();
+                continue;
             }
-            bool ok=false;
-            try{ok=cudaJob(job);}catch(...){log::error("vfg","SDK worker exception; disabling VFG");}
-            if(!ok){
-                failed.store(true);
-                // A context push failure/exception must also release its wait.
-                // cudaJob normally signals on the CUDA stream, so only force a
-                // CPU signal after draining it in the same primary context.
-                Current current(*this);
-                if(current.active&&stream)cu(cuStreamSynchronizeFn(stream),"rejected job drain");
-                hr(completion->Signal(job.value),"release failed VFG job");
+            if (stopping) return;
+            if (!waitingForCompletion()) {
+                jobsChanged.wait(lock, [&] { return stopping || jobs.count || waitingForCompletion(); });
+                continue;
             }
-            states[job.parity+2*(job.sub-1)].store(ok?SubmissionState::Succeeded:SubmissionState::Failed);
-            logCpu();
-            {std::lock_guard lock(jobsMutex);--outstanding;}
+            // A failed stream can stall the D3D queue before it submits another frame.
+            constexpr auto interval = std::chrono::milliseconds(4);
+            if (!jobsChanged.wait_for(lock, interval, [&] { return stopping || jobs.count; }) &&
+                waitingForCompletion()) {
+                lock.unlock();
+                checkCudaCompletion();
+                lock.lock();
+            }
         }
     }
-    bool handoff(unsigned parity,unsigned sub,unsigned multiplier,bool reset,bool fast){
-        const unsigned slot=parity+2*(sub-1);
-        if(!asynchronous){
-            std::lock_guard submit(cudaSubmissionMutex);
-            const uint64_t value=++signalValue;
-            if(!hr(cpuCall(1,[&]{return context->directQueue()->Signal(producer.Get(),value);}),"signal VFG producer"))return false;
-            const bool ok=cudaJob({parity,sub,multiplier,reset,inputRevision,value,fast});
-            if(!ok){
-                failed.store(true);Current current(*this);
-                if(current.active&&stream)cu(cuStreamSynchronizeFn(stream),"rejected synchronous job drain");
-                hr(completion->Signal(value),"release failed synchronous VFG job");
+
+    bool signalInput(const Job& job) {
+        return hr(cpuCall(1, [&] { return context->directQueue()->Signal(producer.Get(), job.value); }),
+                  "signal VFG producer");
+    }
+
+    bool queueWait(const Job& job) {
+        if (!hr(cpuCall(11, [&] { return context->directQueue()->Wait(completion.Get(), job.value); }),
+                "queue wait VFG completion")) return false;
+        queuedFence = job.value;
+        return true;
+    }
+
+    bool handoff(unsigned parity, unsigned sub, unsigned multiplier, bool reset, bool fast) {
+        Job job{parity, sub, multiplier, reset, inputRevision, 0, fast};
+        if (asynchronous) {
+            std::unique_lock lock(jobsMutex);
+            if (stopping || failed.load() || jobs.count == kOutputs) {
+                log::error("vfg", "bounded VFG submission rejected; no GPU wait queued");
+                return false;
             }
-            states[slot].store(ok?SubmissionState::Succeeded:SubmissionState::Failed);
-            {
-                std::lock_guard lock(jobsMutex);
-                if(!hr(cpuCall(11,[&]{return context->directQueue()->Wait(completion.Get(),value);}),"queue wait VFG completion"))return false;
-                queuedFence=value;
-                // A concurrently observed fault may have released the prior
-                // dependency before this submission reached the queue.
-                if(failed.load()&&completion->GetCompletedValue()<value)
-                    hr(completion->Signal(value),"release VFG wait after concurrent CUDA fault");
-            }
+            job.value = ++signalValue;
+            if (!signalInput(job) || !queueWait(job)) return false;
+            // The queue has fixed capacity. Publishing after Wait cannot allocate.
+            states[job.slot()].store(SubmissionState::Pending);
+            jobs.push(job);
+            lock.unlock();
             jobsChanged.notify_one();
-            logCpu();return ok;
+            return true;
         }
-        std::lock_guard lock(jobsMutex);
-        if(stopping||failed.load()||outstanding>=kOutputs){
-            log::error("vfg","bounded VFG submission rejected; no GPU wait queued");return false;
+
+        std::lock_guard submit(cudaSubmissionMutex);
+        if (failed.load()) return false;
+        job.value = ++signalValue;
+        if (!signalInput(job)) return false;
+        const bool ok = execute(job);
+        states[job.slot()].store(ok ? SubmissionState::Succeeded : SubmissionState::Failed);
+        {
+            std::lock_guard lock(jobsMutex);
+            if (!queueWait(job)) return false;
         }
-        const uint64_t value=++signalValue;
-        if(!hr(cpuCall(1,[&]{return context->directQueue()->Signal(producer.Get(),value);}),"signal VFG producer"))return false;
-        // Allocate the queue entry before adding a GPU dependency. Even a host
-        // allocation exception cannot leave a wait with no job to signal it.
-        jobs.push_back({parity,sub,multiplier,reset,inputRevision,value,fast});
-        if(!hr(cpuCall(11,[&]{return context->directQueue()->Wait(completion.Get(),value);}),"queue wait VFG completion")){
-            jobs.pop_back();return false;
-        }
-        queuedFence=value;
-        states[slot].store(SubmissionState::Pending);++outstanding;jobsChanged.notify_one();return true;
+        jobsChanged.notify_one();
+        if (profileCpu) logCpu();
+        return ok;
     }
+
     void stopWorker(){
         {std::lock_guard lock(jobsMutex);stopping=true;}
         jobsChanged.notify_one();if(worker.joinable())worker.join();
@@ -716,18 +824,7 @@ bool VfgBackend::capture(ID3D12GraphicsCommandList* list,ID3D12Resource* texture
         return dml_->capture(list,texture,parity,dmlMode);
     }
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
-    auto& p=*impl_;if(!p.ready||p.failed.load()||!list||!texture||parity>1)return false;
-    const auto desc=texture->GetDesc();if(desc.Width!=p.width||desc.Height!=p.height||desc.Format!=p.format)return false;
-    auto* buffer=p.inputs[parity].resource.Get();
-    D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition={buffer,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_DEST};
-    list->ResourceBarrier(1,&barrier);
-    D3D12_TEXTURE_COPY_LOCATION src{};src.pResource=texture;src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    D3D12_TEXTURE_COPY_LOCATION dst{};dst.pResource=buffer;dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=p.footprint;
-    list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
-    if(p.gpuShotChange&&mode!=CaptureMode::HistoryOnly)
-        p.recordShotChangeTest(list,parity,mode==CaptureMode::ComparePair);
-    else{std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list->ResourceBarrier(1,&barrier);}
-    ++p.inputRevision;return true;
+    return impl_->ingest(list, texture, parity, mode);
 #else
     (void)list;(void)texture;(void)parity;(void)mode;return false;
 #endif
@@ -759,38 +856,7 @@ VfgBackend::SubmissionState VfgBackend::submissionState(unsigned slot)const{
 bool VfgBackend::copyOutput(ID3D12GraphicsCommandList* list,ID3D12Resource* texture,unsigned slot,bool reset){
     if(dml_)return dml_->copyOutput(list,texture,slot%2,reset);
 #ifdef FRAMEDOUBLER_HAVE_CUDA_DRIVER_HEADERS
-    auto& p=*impl_;if(!p.ready||!list||!texture||slot>=2*(p.maxMultiplier-1))return false;
-    const auto desc=texture->GetDesc();if(desc.Width!=p.width||desc.Height!=p.height||desc.Format!=p.format)return false;
-    auto* buffer=p.outputs[slot].resource.Get();
-    D3D12_TEXTURE_COPY_LOCATION src{};src.pResource=buffer;src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;src.PlacedFootprint=p.footprint;
-    D3D12_TEXTURE_COPY_LOCATION dst{};dst.pResource=texture;dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    if(!p.gpuShotChange){
-        D3D12_RESOURCE_BARRIER barrier{};transition(barrier,buffer,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE);
-        list->ResourceBarrier(1,&barrier);
-        list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
-        std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list->ResourceBarrier(1,&barrier);return true;
-    }
-    // On a cut every subframe of the pair shows the current input B, as the
-    // SDK's own detection did. The GPU picks the copy source by predication on
-    // the pair test result: no readback, no CPU wait, no extra pass.
-    auto* current=p.inputs[slot%2].resource.Get();
-    std::array<D3D12_RESOURCE_BARRIER,3> barriers{};UINT count=2;
-    transition(barriers[0],buffer,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE);
-    transition(barriers[1],current,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE);
-    if(p.cutState!=D3D12_RESOURCE_STATE_PREDICATION){
-        transition(barriers[2],p.cutResults.Get(),p.cutState,D3D12_RESOURCE_STATE_PREDICATION);count=3;p.cutState=D3D12_RESOURCE_STATE_PREDICATION;
-    }
-    list->ResourceBarrier(count,barriers.data());
-    const UINT64 flag=(slot%2)*8;
-    list->SetPredication(p.cutResults.Get(),flag,D3D12_PREDICATION_OP_NOT_EQUAL_ZERO);   // skipped on a cut
-    list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
-    src.pResource=current;
-    list->SetPredication(p.cutResults.Get(),flag,D3D12_PREDICATION_OP_EQUAL_ZERO);       // skipped unless a cut
-    list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
-    list->SetPredication(nullptr,0,D3D12_PREDICATION_OP_EQUAL_ZERO);
-    transition(barriers[0],buffer,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);
-    transition(barriers[1],current,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);
-    list->ResourceBarrier(2,barriers.data());return true;
+    return impl_->present(list, texture, slot);
 #else
     (void)list;(void)texture;(void)slot;return false;
 #endif

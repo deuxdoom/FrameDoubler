@@ -16,11 +16,6 @@ inline uint16_t readU16(const uint8_t* p) { uint16_t v; std::memcpy(&v, p, 2); r
 inline uint32_t readU32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
 inline uint64_t readU64(const uint8_t* p) { uint64_t v; std::memcpy(&v, p, 8); return v; }
 
-// Uppercase SHA-256 comparison via the platform BCrypt (no new dependency;
-// framedoubler_base already links bcrypt). Used for the identity gates ported from
-// the upstream midpoint_fix profiles.
-bool sha256Equals(const uint8_t* bytes, size_t count, const char* expected);
-
 // Plain LZ4 block format, as emitted by the CUDA fatbin packer.
 bool lz4BlockDecompress(const uint8_t* src, size_t srcSize, uint8_t* dst, size_t dstSize);
 

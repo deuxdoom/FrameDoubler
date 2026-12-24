@@ -4,6 +4,7 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 import QtQuick
 import QtQuick.Layouts
+import "FdLowestLatency.js" as Latency
 
 DialogLayer {
     id: tools
@@ -14,34 +15,9 @@ DialogLayer {
     actions: [{ label: qsTr("关闭") }]
     onActionTriggered: dialogHost.close()
 
-    readonly property bool lowLatencyOn: String(framedoubler.preferences.fdLowestLatency || "{}") !== "{}"
+    readonly property bool lowLatencyOn: Latency.active(framedoubler)
     function setLowestLatency(on) {
-        if (on) {
-            const before = { queue: framedoubler.fgLowQueue, nvidia: framedoubler.nvidiaLowLatency,
-                             fullscreen: framedoubler.preferences.fdAutoFullscreen === true,
-                             sync: framedoubler.displaySync, vrr: framedoubler.variableRefresh, rate: framedoubler.outputRateMode }
-            if (!framedoubler.setPreference("fdLowestLatency", JSON.stringify(before))) return
-            if (framedoubler.nvidiaLowLatencyAvailable) framedoubler.nvidiaLowLatency = 1
-            else framedoubler.fgLowQueue = true
-            if (framedoubler.vrrState >= 3) {
-                framedoubler.displaySync = 2
-                framedoubler.variableRefresh = true
-                if (framedoubler.outputRateMode === 0) framedoubler.outputRateMode = 1
-            }
-            framedoubler.setPreference("fdAutoFullscreen", true)
-            if (framedoubler.running) framedoubler.navigate("fullscreen")
-            return
-        }
-        let before
-        try { before = JSON.parse(String(framedoubler.preferences.fdLowestLatency)) } catch (error) { return }
-        if (typeof before.sync !== "number") return
-        framedoubler.fgLowQueue = before.queue === true
-        framedoubler.nvidiaLowLatency = Number(before.nvidia)
-        framedoubler.displaySync = before.sync
-        framedoubler.variableRefresh = before.vrr === true
-        framedoubler.outputRateMode = before.rate
-        framedoubler.setPreference("fdAutoFullscreen", before.fullscreen === true)
-        framedoubler.setPreference("fdLowestLatency", "{}")
+        Latency.setActive(framedoubler, on)
     }
 
     DialogGroup {

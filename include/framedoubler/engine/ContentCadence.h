@@ -21,7 +21,6 @@ public:
         double elapsed=0;for(double d:deltas_)elapsed+=d;const double transport=1000*deltas_.size()/elapsed;const double candidate=transport*changed/changes_.size();
         for(int r:{30,50,60})if(std::abs(candidate-r)<1.6)rate_=r;
     }
-    int measuredRate()const{return rate_;}
     int confirmedRate(ContentRate mode)const{
         const int requested=mode==ContentRate::Fps30?30:mode==ContentRate::Fps50?50:mode==ContentRate::Fps60?60:0;
         return mode==ContentRate::Transport?0:requested?(rate_==requested?rate_:0):rate_;

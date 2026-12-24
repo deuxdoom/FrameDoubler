@@ -20,8 +20,8 @@ struct OutputRateAssessment {
     double transportFps=0,contentFps=0,requestedFps=0,targetFps=0,actualFps=0;
     double skippedFps=0;
     bool deduplicating=false,halfRate=false,displayLimited=false,outputLimited=false;
-    bool comparison=false,speedAdjusted=false;
-    bool policyLimited()const{return deduplicating||halfRate||displayLimited||outputLimited||comparison||speedAdjusted;}
+    bool comparison=false;
+    bool policyLimited()const{return deduplicating||halfRate||displayLimited||outputLimited||comparison;}
 };
 inline OutputRateAssessment assessOutputRate(const engine::PlayerSnapshot& s,const RateContext& context,double skippedFps=0){
     OutputRateAssessment result;
@@ -39,9 +39,6 @@ inline OutputRateAssessment assessOutputRate(const engine::PlayerSnapshot& s,con
         if(s.contentFps>0&&std::abs(unique-s.contentFps)<=std::max(1.0,result.transportFps*.04))unique=s.contentFps;
         result.contentFps=std::min(result.contentFps,unique);
         result.deduplicating=result.skippedFps>=.5;
-    }
-    if(!s.capture&&s.playbackRate>0&&std::isfinite(s.playbackRate)){
-        result.contentFps*=s.playbackRate;result.speedAdjusted=std::abs(s.playbackRate-1.0)>.001;
     }
     result.comparison=context.comparison&&s.applied.multiplier>1;
     result.requestedFps=result.contentFps*(result.comparison?1u:s.applied.multiplier);
@@ -80,7 +77,7 @@ struct DashboardHistory {
         if(presentationRevision!=s.presentationRevision||std::abs(previousHz-context.displayHz)>.5||previousComparison!=context.comparison){
             low=good=0;overloaded=false;presentationRevision=s.presentationRevision;previousHz=context.displayHz;previousComparison=context.comparison;
         }
-        const bool active=s.running&&!s.image&&s.transport==engine::TransportState::Playing&&!s.applying;
+        const bool active=s.running&&s.transport==engine::TransportState::Playing&&!s.applying;
         points.push_back(active?s.metrics.flow.enhancementProcessing.mean:std::optional<double>{});
         if(points.size()>120)points.pop_front();
         const auto nextEpoch=s.metrics.flow.reset.epoch;

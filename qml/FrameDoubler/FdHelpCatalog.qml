@@ -15,11 +15,12 @@ QtObject {
 
     readonly property string gta: "GTA 6"
     readonly property string allGames: qsTr("모든 게임")
-    readonly property string common: qsTr("공통 표시와 저장")
+    readonly property string common: qsTr("표시 방법")
     function subtitle(id, group, title, en, body, related, target = id, fallback = "") {
-        const path = [qsTr("설정 → 자막 강화"), group, title]
+        const general = group === allGames
+        const path = general ? [qsTr("설정 → 자막"), title] : [qsTr("설정 → 자막 강화"), group, title]
         return entry(id, title, en, path.filter(Boolean).join(" → "), body, group === gta ? "GTA VI GameSub" : "", related,
-                     { page: "set", section: "gamesub", target: target, fallback: fallback })
+                     { page: "set", section: general ? "captions" : "gamesub", target: target, fallback: fallback })
     }
 
     function captionSizeHelp() {
@@ -27,7 +28,7 @@ QtObject {
         const sizes = options.map(option => Sizes.preset(Number(option.id)))
         const steps = options.map((option, i) => option.label + " (" + sizes[i].percent + "%)").join(" · ")
         const pixels = key => sizes.map(size => Math.round(size[key])).join(" / ")
-        return qsTr("기본값은 ‘보통’입니다. 글자 크기는 아래 순서로 표시하며 소수점은 반올림합니다.\n\n%1\n\n1920×1080 영상 기준 글자 크기(px)\n• 주변 인물·라디오·팟캐스트   %2\n• 경찰 무전 대사   %3\n• 현재 가사   %4\n• 곡 제목   %5\n• 아티스트   %6\n• 일반 게임 음성 자막   %7\n• 설정 미리보기   %8\n\n영상 해상도에 따라 자막 크기가 달라집니다. 긴 문장은 구역에 맞게 줄을 바꾸거나 글자를 줄입니다. TV에서 1.5~2m 떨어져 볼 때는 TV 모드를 사용해 보세요.\n\nGTA 6에서는 언어 옆에서 채널별 크기를 고르세요. ‘공통’은 위에서 정한 크기를 따릅니다. ‘한곳에 모아 보기’에서도 채널별 크기가 유지됩니다.")
+        return qsTr("기본값은 ‘보통’입니다. 글자 크기는 아래 순서로 표시하며 소수점은 반올림합니다.\n\n%1\n\n1920×1080 영상 기준 글자 크기(px)\n• 주변 인물·라디오·팟캐스트   %2\n• 경찰 무전 대사   %3\n• 현재 가사   %4\n• 곡 제목   %5\n• 아티스트   %6\n• 일반 게임 음성 자막   %7\n• 설정 미리보기   %8\n\n영상 해상도에 따라 자막 크기가 달라집니다. 긴 문장은 구역에 맞게 줄을 바꾸거나 글자를 줄입니다. TV에서 1.5~2m 떨어져 볼 때는 TV 모드를 사용해 보세요.\n\nGTA 6에서는 언어 옆에서 채널별 크기를 고르세요. ‘공통’은 위에서 정한 크기를 따릅니다.")
             .arg(steps).arg(pixels("px")).arg(pixels("policePx")).arg(pixels("lyricPx"))
             .arg(pixels("titlePx")).arg(pixels("artistPx")).arg(pixels("speechPx")).arg(pixels("preview"))
             + "\n\n" + qsTr("GTA 6 경찰 무전은 모든 글자 크기에서 상황 카드를 줄이지 않고 내용에 맞게 펼칩니다. 긴 무전은 공간이 있으면 여러 줄로 표시합니다. TV 모드에서는 다음 가사 줄이 생략될 수 있습니다.")
@@ -42,7 +43,8 @@ QtObject {
                   "HDMI DirectShow USB auto connect capture preset", ["format", "signal", "capture-audio"], { dialog: "capture" }),
             entry("format", qsTr("해상도·프레임률·픽셀 형식"), "Resolution, frame rate and pixel format",
                   qsTr("캡처 카드 설정 → 영상 형식"),
-                  qsTr("해상도와 FPS는 카드가 PC로 전달하는 신호의 크기와 빈도입니다. 예를 들어 30fps 게임도 카드에서 60fps로 받으면 같은 화면이 반복될 수 있습니다. 프로 모드 프리뷰 아래의 캡처 상태에 마우스를 올리면 입력 형식을 볼 수 있습니다.\n\nSDR은 지원되는 NV12 같은 8비트 형식으로 먼저 확인하세요. 원본 HDR10을 받으려면 카드와 콘솔이 지원하는 10비트 형식과 HDR 색 설정을 확인합니다. 높은 해상도와 프레임률을 함께 쓰려면 카드와 USB 포트의 대역폭도 필요합니다."),
+                  qsTr("해상도와 FPS는 카드가 PC로 전달하는 신호의 크기와 빈도입니다. 예를 들어 30fps 게임도 카드에서 60fps로 받으면 같은 화면이 반복될 수 있습니다. 프로 모드 프리뷰 아래의 캡처 상태에 마우스를 올리면 입력 형식을 볼 수 있습니다.\n\nSDR은 지원되는 NV12 같은 8비트 형식으로 먼저 확인하세요. 원본 HDR10을 받으려면 카드와 콘솔이 지원하는 10비트 형식과 HDR 색 설정을 확인합니다. 높은 해상도와 프레임률을 함께 쓰려면 카드와 USB 포트의 대역폭도 필요합니다.") + "\n\n" +
+                  qsTr("픽셀 형식은 화면을 PC로 보내는 방식입니다. SDR 게임은 대부분 NV12로 충분합니다. 8비트이고 전송량이 적어 높은 해상도와 프레임률에 알맞습니다. YUY2는 색 정보가 더 많아 작은 컬러 글자가 또렷하지만 전송량이 늘어납니다. RGB는 전송량이 많으므로 다른 형식을 고를 수 없을 때 선택하세요. HDR10 게임은 10비트인 P010을 고르고 입력 색상을 HDR · PQ로 맞춥니다.\n\n30fps 게임도 카드가 지원하면 60fps로 받으세요. 새 화면을 더 자주 확인하므로 지연이 줄어들 수 있습니다. 반복되는 화면은 중복 프레임 제거를 켜면 걸러집니다."),
                   "NV12 P010 Y210 YUY2 MJPEG 4K 2160p60 1440p60 1080p60", ["dedup", "hdr", "latency"], { dialog: "capture" }),
             entry("signal", qsTr("신호 없음·검은 화면·재연결"), "No signal, black screen and reconnecting",
                   qsTr("프로 모드 → 프리뷰 아래 캡처 상태"),
@@ -57,9 +59,26 @@ QtObject {
                   qsTr("지원 카드에서 PS5를 Dolby Audio로 설정하면 들어오는 Dolby 신호를 자동으로 인식합니다. AVerMedia 카드는 Assist Central Pro에서 다중 채널을 켭니다. Magewell Pro Capture·Eco Capture는 캡처 오디오에서 영상 장치의 오디오를 고르면 SDK로 5.1·7.1 LPCM과 Dolby를 받습니다. 다른 카드는 해당 제조사 프로그램에서 다중 채널 지원과 설정을 확인하세요.\n\nDirectShow PCM의 채널은 자동이 기본입니다. 입력 드라이버가 스피커 배치까지 제공할 때만 해당 5.1·7.1 형식을 선택할 수 있습니다. 스테레오 출력에서는 채널을 섞어 듣습니다.\n\n녹화와 즉시 리플레이는 시작할 때 들어오는 5.1 소리를 AAC 5.1로 저장합니다. 7.1 소리는 5.1로 합쳐 저장합니다. PC에서 듣기를 꺼도 적용됩니다. 캡처 오디오의 채널 수를 바꾼 뒤에는 녹화나 리플레이를 다시 시작하세요.\n\nPS5를 2채널로 설정하면 파일은 스테레오로 저장됩니다. 시작할 때 신호를 확인하지 못하거나 5.1 인코더를 열 수 없는 경우에도 스테레오로 저장됩니다. 먼저 프로 모드에서 5.1·7.1 수신을 확인하세요."),
                   "AC-3 Dolby Audio LPCM PS5 AVerMedia Assist Central Pro Magewell Pro Capture Eco Capture SDK 5.1 7.1 AAC", ["capture-audio", "meters", "record"], { dialog: "capture" })
         ] },
+        { id: "captions", title: qsTr("字幕"), topics: [
+            subtitle("speech-start", allGames, qsTr("모든 게임의 음성 자막과 번역"), "Speech captions and translation for all games",
+                     qsTr("캡처 카드의 대사를 음성 모델로 받아쓰고 PC에서 앱 언어로 번역합니다. GTA 6 전용 자료와 별도로 동작하므로 GTA 6의 준비된 자막만 볼 때는 이 스위치를 꺼 두어도 됩니다.\n\n사용하려면 모델을 고르고 같은 구역의 ‘설치’를 누르세요. 설치가 끝나면 ‘게임 음성 자막과 번역’을 켜고 대사가 있는 장면에서 확인하세요."),
+                     ["sub-start","speech-model","speech-install","speech-display"]),
+            subtitle("speech-model", allGames, qsTr("음성 인식 모델 고르기"), "Choose a speech recognition model",
+                     qsTr("영어 대사를 인식하려면 Parakeet (EN), 여러 언어의 대사를 인식하려면 Whisper Turbo를 고르세요. 모델은 입력 음성을 받아쓰는 데 쓰이며, 번역할 언어는 앱 언어를 따릅니다.\n\n모델을 바꾸려면 일반 음성 자막을 끄고 진행 중인 다운로드를 끝내거나 취소하세요. 선택한 모델에 필요한 설치 용량은 다운로드 행에서 확인할 수 있습니다."),
+                     ["speech-install","speech-start"]),
+            subtitle("speech-install", allGames, qsTr("일반 음성 모델 설치 용량과 다운로드"), "Download size and installation for speech captions",
+                     qsTr("여기 표시되는 용량은 선택한 음성 인식·로컬 번역 구성에 필요한 다운로드입니다. GTA 6 전용 자막만 쓰려면 이 다운로드를 건너뛰고 ‘자막 강화’에서 GTA 6 자료를 설치하세요.\n\n일반 음성 자막을 쓰려면 ‘설치’를 누르고 다운로드가 끝난 뒤 이 구역의 스위치를 켜세요. 다운로드 중에는 같은 버튼으로 취소할 수 있습니다."),
+                     ["speech-model","sub-install","sub-start"], "speech-install", "speech-model"),
+            subtitle("speech-display", allGames, qsTr("일반 음성 자막의 원문과 번역"), "Original and translated speech captions",
+                     qsTr("‘원문만’은 음성 모델이 받아쓴 문장을 보여 주므로 인식 결과를 바로 확인할 수 있습니다. ‘번역 우선’은 앱 언어로 옮긴 문장을, ‘두 언어’는 원문과 번역을 함께 보여 줍니다. 번역이 도착하기 전에는 두 언어 모드에 원문만 보일 수 있습니다."),
+                     ["speech-start","sub-display"]),
+            subtitle("speech-height", allGames, qsTr("일반 음성 자막 높이"), "General speech caption height",
+                     qsTr("‘자막’ 탭에서 화면 상단·중앙·하단을 고르면 받아쓴 음성 자막의 위치가 바뀝니다. 기본 위치는 하단입니다. GTA 6 가사나 무전의 위치를 옮기려면 GTA 6의 ‘자막 위치와 색’을 여세요."),
+                     ["speech-start","sub-zones"])
+        ] },
         { id: "subtitles", title: qsTr("자막 강화"), topics: [
             subtitle("sub-start", '', qsTr("게임 자막은 무엇을 설치해야 하나요?"), "Which subtitles should I install?",
-                     qsTr("GTA 6 라디오·노래·주변 대사·경찰 무전을 보려면 아래 GTA 6에서 ‘GTA 6 자막 자료’를 설치하고 ‘GTA 6 게임 자막’을 켜세요. 위쪽 ‘모든 게임’의 음성 모델 설치와 스위치는 건너뛰어도 됩니다.\n\n다른 게임의 대사를 듣고 번역하려면 ‘모든 게임’에서 음성 모델을 고르고 설치한 뒤 ‘게임 음성 자막과 번역’을 켜세요. 두 기능은 설치 자료와 스위치가 따로 있습니다. 업데이트 후 GTA 6 자료가 ‘설치됨’이면 다시 받을 필요가 없습니다."),
+                     qsTr("GTA 6 라디오·노래·주변 대사·경찰 무전을 보려면 ‘자막 강화’의 GTA 6에서 ‘GTA 6 자막 자료’를 설치하고 ‘GTA 6 게임 자막’을 켜세요. ‘자막’ 탭의 음성 모델은 설치하지 않아도 됩니다.\n\n다른 게임의 대사를 듣고 번역하려면 ‘자막’ 탭에서 음성 모델을 고르고 설치한 뒤 ‘게임 음성 자막과 번역’을 켜세요. 두 기능은 설치 자료와 스위치가 따로 있습니다. 업데이트 후 GTA 6 자료가 ‘설치됨’이면 다시 받을 필요가 없습니다."),
                      ["sub-install","gamesub","speech-start"]),
             subtitle("gamesub", gta, qsTr("GTA 6 게임 자막 켜기와 프리뷰 CC"), "GTA 6 subtitles and the preview CC button",
                      qsTr("GTA 6 전용 자료가 설치되면 이 스위치를 켤 수 있습니다. 콘솔의 게임 소리가 캡처 카드로 들어오면 자료에서 일치하는 음성을 찾아 해당 구절을 표시합니다. ‘이 PC에서 듣기’를 꺼도 인식합니다.\n\n캡처 중에는 프로 모드 프리뷰의 CC나 Shift+F7로 같은 스위치를 전환합니다. 녹색 CC는 켜짐, 사선 CC는 꺼짐입니다. 마지막 선택은 재시작 후에도 유지됩니다."),
@@ -74,57 +93,33 @@ QtObject {
                      qsTr("‘다운로드 및 설치’를 한 번 누르면 공통 런타임과 경찰·라디오·NPC·음악 자료를 함께 설치합니다. 설치가 끝나면 ‘GTA 6 게임 자막’을 켜세요. 모든 게임용 음성 모델은 별도입니다.\n\n스위치를 끄면 설치 자료는 남습니다. 공간을 되찾으려면 GTA 6 자막을 끈 뒤 자료 행에서 ‘삭제’를 누르세요. 다음에 사용하려면 자료를 다시 설치해야 합니다."),
                      ["sub-source","sub-drive","gamesub"]),
             subtitle("sub-display", gta, qsTr("GTA 6 채널별 자막 언어"), "GTA 6 subtitle language by channel",
-                     qsTr("경찰 무전, 온디맨드(팟캐스트), 노래 가사, 주변 인물 대사에서 각각 ‘한국어’ 또는 ‘원어’를 고르세요. 온디맨드 설정은 라디오와 팟캐스트 대사에 함께 적용됩니다.\n\n원어를 처음 선택했을 때 업데이트 안내가 나오면 ‘업데이트로 이동’을 누르고 아래의 ‘기본 자막 업데이트’에서 새 버전을 확인해 적용하세요. 채널을 껐다 켜도 선택한 언어가 유지됩니다. ‘한곳에 모아 보기’에서도 같은 설정을 사용합니다. 곡에 따라 원어 가사가 없을 수 있습니다."),
+                     qsTr("경찰 무전, 온디맨드(팟캐스트), 노래 가사, 주변 인물 대사에서 각각 ‘한국어’ 또는 ‘원어’를 고르세요. 온디맨드 설정은 라디오와 팟캐스트 대사에 함께 적용됩니다.\n\n원어를 처음 선택했을 때 업데이트 안내가 나오면 ‘업데이트로 이동’을 누르고 아래의 ‘기본 자막 업데이트’에서 새 버전을 확인해 적용하세요. 채널을 껐다 켜도 선택한 언어가 유지됩니다. 곡에 따라 원어 가사가 없을 수 있습니다."),
                      ["sub-install","speech-display","sub-lyrics"], "settings-gamesub-police-display"),
-            subtitle("sub-layout", gta, qsTr("채널별 배치와 한곳에 모아 보기"), "By channel or grouped layout",
-                     qsTr("경찰 무전과 노래 가사를 서로 다른 위치에서 함께 읽으려면 ‘채널별’을 선택하세요. ‘자막 위치’에서 각 채널의 구역을 따로 지정할 수 있습니다.\n\n시선을 한곳에 두려면 ‘한곳에 모아 보기’를 선택하세요. 자막이 가로 중앙에 모이고, ‘모아 본 자막 높이’에서 묶음의 세로 위치를 정합니다."),
-                     ["sub-zones","sub-height"]),
-            subtitle("sub-zones", gta, qsTr("채널별 자막 위치와 HUD 겹침"), "Channel positions and HUD overlap",
-                     qsTr("‘채널별’에서 채널을 고른 뒤 16:9 미리보기에서 원하는 구역을 누르세요. 경찰 무전은 왼쪽 또는 오른쪽 상단에만 놓을 수 있습니다. 바로 아래 구역은 무전 박스가 커질 때 쓰도록 비워 둡니다.\n\n다른 자막이나 보호 영역과 겹치면 저장한 위치를 유지한 채 빈 구역으로 잠시 옮깁니다. 하단 중앙 대사는 양옆이 비고 보호 영역과 겹치지 않을 때 화면 너비의 60%까지 넓어집니다."),
-                     ["sub-bottom-space","sub-layout","sub-police","sub-lyrics","hud"], "settings-gamesub-zones", "sub-layout"),
-            subtitle("sub-height", gta, qsTr("모아 본 자막 높이"), "Height of grouped GTA 6 subtitles",
-                     qsTr("‘한곳에 모아 보기’에서 화면 상단·중앙·하단 중 하나를 선택하면 GTA 6 자막 묶음 전체가 이동합니다. 채널을 하나씩 옮기려면 ‘채널별’로 바꾼 뒤 미리보기에서 위치를 지정하세요."),
-                     ["sub-layout","sub-zones","speech-height"], "sub-height", "sub-layout"),
+            subtitle("sub-zones", gta, qsTr("자막 위치와 색"), "Subtitle position and color editor drag opacity width align",
+                     qsTr("‘편집 창 열기’를 누르면 예시 화면이 열립니다. 자막을 끌어 원하는 자리에 놓으면 바로 저장됩니다. 방향키로 조금씩, Shift와 방향키로 크게 옮길 수 있고, ‘빠른 위치’에서 구역을 골라도 됩니다. 캡처 중에는 지금 게임 화면이 배경으로 나타납니다.\n\n오른쪽에서 선택한 자막의 글자 맞춤, 크기, 진하기, 글자 색을 바꿉니다. 온디맨드와 주변 인물 대사는 최대 가로 폭도 정할 수 있습니다. 화자 이름과 곡 제목의 색은 바뀌지 않습니다. ‘실행 취소’나 ‘이 자막만 처음대로’로 되돌릴 수 있습니다.\n\n위치는 자막을 놓는 기준이고 크기는 내용에 맞춰 달라집니다. 게임에서 자막끼리 겹치거나 HUD 보호 영역에 걸리면, 저장한 위치는 그대로 두고 가까운 빈 자리로 비켜납니다. 경찰 무전이 가장 먼저 자리를 잡습니다."),
+                     ["sub-police","sub-lyrics","sub-npc","hud"], "settings-gamesub-zones"),
             subtitle("sub-offset", gta, qsTr("자막 동기 오프셋 맞추기"), "Adjust GTA 6 subtitle timing",
                      qsTr("같은 구절의 소리와 자막을 비교하세요. 자막이 늦으면 양수, 너무 일찍 뜨면 음수로 조절합니다. 예를 들어 반 초 늦으면 +500ms부터 확인하세요.\n\n기본값은 0ms이며 −5000~+5000ms 범위에서 50ms씩 조정합니다. 오프셋은 인식한 구절의 표시 시각을 바꿉니다. 곡을 인식하지 못한 경우에는 먼저 캡처 오디오와 설치 자료를 확인하세요."),
                      ["sub-lyrics","capture-audio"]),
             subtitle("sub-police", gta, qsTr("경찰 무전과 상황 카드"), "Police calls and status cards",
-                     qsTr("‘상세’는 기존 상황 카드와 무전을 함께 표시합니다. ‘간편’은 화자와 최신 무전만 한 줄로 표시합니다. 긴 무전은 옆으로 흐르며, 움직임 줄이기를 켜거나 한곳에 모아 보면 한 줄씩 넘어갑니다.") + "\n\n"
+                     qsTr("‘상세’는 기존 상황 카드와 무전을 함께 표시합니다. ‘간편’은 화자와 최신 무전만 한 줄로 표시합니다. 긴 무전은 옆으로 흐르며, 움직임 줄이기를 켜면 한 줄씩 넘어갑니다.") + "\n\n"
                      + qsTr("기본 위치는 왼쪽 상단입니다. 상황 카드에는 무전으로 확인된 장소·차량·복장을 한국어로, 키는 cm로 표시합니다. 일부 상호와 약어는 원래 표기를 유지합니다. 무전 배경은 문장 길이에 맞춰 늘어나며 카드와 같은 쪽 끝에 맞춰집니다."),
                      ["sub-zones","sub-offset","sub-size"]),
             subtitle("sub-radio", gta, qsTr("온디맨드(팟캐스트)"), "On demand (podcasts)",
-                     qsTr("‘온디맨드(팟캐스트)’를 켜면 라디오 진행 멘트와 팟캐스트 대사를 같은 구역에 표시합니다. 화자 정보가 있으면 화자도 표시합니다.\n\n‘노래 가사’는 별도 스위치입니다. 방송 대사를 끄고 노래 가사만 볼 수도 있습니다."),
+                     qsTr("‘온디맨드(팟캐스트)’를 켜면 라디오 진행 멘트와 팟캐스트 대사를 같은 구역에 표시합니다. 화자 정보가 있으면 화자도 표시합니다.\n\n‘노래 가사’는 별도 스위치입니다. 방송 대사를 끄고 노래 가사만 볼 수도 있습니다.\n\n어디에 두어도 화면 폭의 80%까지 먼저 펼쳐 줄 수를 줄입니다. 다른 자막과 겹치면 자리를 조금 옮기거나 폭을 줄입니다."),
                      ["sub-lyrics","sub-zones","sub-size"]),
             subtitle("sub-lyrics", gta, qsTr("노래 인식·곡 정보·가사"), "Song recognition, track info and lyrics",
-                     qsTr("‘노래 가사’를 켜면 GTA 6에서 인식한 곡의 제목과 아티스트, 가사가 표시됩니다. 끄면 곡 정보와 가사가 함께 사라집니다. 라디오와 팟캐스트 대사는 그대로입니다.\n\n대사와 별도로 ‘한국어’와 ‘원어’ 중 하나를 고르세요. 원어는 곡에 담긴 가사로, 영어 이외의 언어일 수도 있습니다. 연주곡은 원어 가사가 없습니다.\n\n‘채널별 → 자막 위치 → 노래 가사’에서 구역을 선택합니다. 현재 가사를 강조하며 공간이 있으면 앞뒤 줄도 표시합니다. 한곳에 모아 보기에도 같은 언어와 켜기 설정이 적용됩니다."),
+                     qsTr("‘노래 가사’를 켜면 GTA 6에서 인식한 곡의 제목과 아티스트, 가사가 표시됩니다. 끄면 곡 정보와 가사가 함께 사라집니다. 라디오와 팟캐스트 대사는 그대로입니다.\n\n대사와 별도로 ‘한국어’와 ‘원어’ 중 하나를 고르세요. 원어는 곡에 담긴 가사로, 영어 이외의 언어일 수도 있습니다. 연주곡은 원어 가사가 없습니다.\n\n위치와 색은 ‘자막 위치와 색’에서 바꿉니다. 현재 가사를 강조하며 공간이 있으면 앞뒤 줄도 표시합니다."),
                      ["sub-radio","sub-display","sub-zones","sub-offset","sub-size"], "settings-gamesub-music"),
             subtitle("sub-npc", gta, qsTr("주변 인물 대사"), "Ambient NPC dialogue",
-                     qsTr("거리의 행인 등 주변 인물의 음성이 자료와 일치할 때 대사를 표시합니다. 끄면 이 채널의 대사만 숨깁니다. 기본 위치는 왼쪽 하단이며 ‘자막 위치 → 주변 인물 대사’에서 바꿀 수 있습니다.\n\n여러 사람이 이어 말하는 장면에서 줄이 자주 빠지면 ‘주변 인물 대사 보완’을 확인하세요."),
+                     qsTr("거리의 행인 등 주변 인물의 음성이 자료와 일치할 때 대사를 표시합니다. 끄면 이 채널의 대사만 숨깁니다. 기본 위치는 왼쪽 하단이며 ‘자막 위치와 색’에서 바꿀 수 있습니다.\n\n여러 사람이 이어 말하는 장면에서 줄이 자주 빠지면 ‘주변 인물 대사 보완’을 확인하세요."),
                      ["sub-completion","sub-zones","sub-size"]),
             subtitle("sub-completion", gta, qsTr("주변 인물 대사 보완과 Shift+F8"), "Ambient dialogue completion and Shift+F8",
                      qsTr("기본 인식은 지금 들리는 소리와 대사가 맞는지 엄격하게 확인합니다. 보완을 켜면 인식한 대화의 흐름도 이용해 이어지는 대사를 찾습니다. 대화 중 놓치는 줄이 많으면 켜고, 주변 소리와 맞지 않는 대사가 잦으면 꺼서 비교하세요.\n\nGTA 6 자막을 켜고 캡처 중일 때 Shift+F8로 바꿀 수 있습니다. 대사를 화면에서 보려면 ‘주변 인물 대사’도 켜 두세요."),
                      ["sub-npc","gamesub"]),
-            subtitle("speech-start", allGames, qsTr("모든 게임의 음성 자막과 번역"), "Speech captions and translation for all games",
-                     qsTr("캡처 카드의 대사를 음성 모델로 받아쓰고 PC에서 앱 언어로 번역합니다. GTA 6 전용 자료와 별도로 동작하므로 GTA 6의 준비된 자막만 볼 때는 이 스위치를 꺼 두어도 됩니다.\n\n사용하려면 모델을 고르고 같은 구역의 ‘설치’를 누르세요. 설치가 끝나면 ‘게임 음성 자막과 번역’을 켜고 대사가 있는 장면에서 확인하세요."),
-                     ["sub-start","speech-model","speech-install","speech-display"]),
-            subtitle("speech-model", allGames, qsTr("음성 인식 모델 고르기"), "Choose a speech recognition model",
-                     qsTr("영어 대사를 인식하려면 Parakeet (EN), 여러 언어의 대사를 인식하려면 Whisper Turbo를 고르세요. 모델은 입력 음성을 받아쓰는 데 쓰이며, 번역할 언어는 앱 언어를 따릅니다.\n\n모델을 바꾸려면 일반 음성 자막을 끄고 진행 중인 다운로드를 끝내거나 취소하세요. 선택한 모델에 필요한 설치 용량은 다운로드 행에서 확인할 수 있습니다."),
-                     ["speech-install","speech-start"]),
-            subtitle("speech-install", allGames, qsTr("일반 음성 모델 설치 용량과 다운로드"), "Download size and installation for speech captions",
-                     qsTr("여기 표시되는 용량은 선택한 음성 인식·로컬 번역 구성에 필요한 다운로드입니다. 예를 들어 약 1.5GB로 표시되어도 GTA 6의 라디오·가사·NPC·무전 전용 자막을 쓰려는 경우에는 이 다운로드를 건너뛰고 아래 GTA 6 자료를 설치하세요.\n\n일반 음성 자막을 쓰려면 ‘설치’를 누르고 다운로드가 끝난 뒤 이 구역의 스위치를 켜세요. 다운로드 중에는 같은 버튼으로 취소할 수 있습니다."),
-                     ["speech-model","sub-install","sub-start"], "speech-install", "speech-model"),
-            subtitle("speech-display", allGames, qsTr("일반 음성 자막의 원문과 번역"), "Original and translated speech captions",
-                     qsTr("‘원문만’은 음성 모델이 받아쓴 문장을 보여 주므로 인식 결과를 바로 확인할 수 있습니다. ‘번역 우선’은 앱 언어로 옮긴 문장을, ‘두 언어’는 원문과 번역을 함께 보여 줍니다. 번역이 도착하기 전에는 두 언어 모드에 원문만 보일 수 있습니다."),
-                     ["speech-start","sub-display"]),
-            subtitle("speech-height", allGames, qsTr("일반 음성 자막 높이"), "General speech caption height",
-                     qsTr("‘모든 게임’에서 화면 상단·중앙·하단을 고르면 받아쓴 음성 자막의 위치가 바뀝니다. 기본 위치는 하단입니다. GTA 6 가사나 무전의 위치를 옮기려면 GTA 6의 ‘자막 배치’를 여세요."),
-                     ["speech-start","sub-height","sub-zones"]),
             subtitle("sub-font", common, qsTr("자막 글꼴"), "Subtitle font",
                      qsTr("맑은 고딕, 나눔스퀘어 네오, 프리텐다드, SUITE 중 하나를 고르고 미리보기에서 확인하세요. 기본 글꼴은 SUITE입니다. 직접 선택한 글꼴은 유지됩니다. 맑은 고딕은 Windows에 설치되어 있을 때 선택할 수 있습니다.\n\n일반 음성 자막과 GTA 6의 대사, 무전, 상황 카드, 가사와 곡 정보에 같은 글꼴을 씁니다. 다른 PC에 해당 글꼴이 없으면 앱 기본 글꼴로 표시합니다."),
                      ["sub-size","sub-style","sub-save"]),
-            subtitle("sub-bottom-space", common, qsTr("하단 중앙 자막 위치"), "Bottom-center caption position",
-                     qsTr("세로 막대를 올리면 화면 하단 중앙의 자막이 올라가고, 내리면 내려갑니다. 숫자 칸에 직접 입력하거나 위아래 방향키로 1%씩 조절할 수 있습니다. 기본값은 10%입니다. 미리보기에서 고정된 게임 자체 자막과 겹치면 최대 15%까지 올려 보세요. 0%는 추가 여백이 없는 원래 위치입니다.\n\n게임 자체 자막 아래에 보려면 ‘화면 하단’을 선택하고 −5%부터 시도하세요. −8%까지 1%씩 내릴 수 있습니다. 게임 자막의 위치는 자동으로 감지하지 않습니다. 글자가 크거나 여러 줄이면 화면에 맞게 이동을 제한하므로 여전히 겹칠 때는 자막 크기를 줄여 보세요.\n\n채널별 배치에서는 미리보기의 ‘화면 하단’ 구역에 적용됩니다. 한곳에 모아 보기와 일반 음성 자막도 높이가 ‘화면 하단’일 때 내릴 수 있습니다."),
-                     ["sub-zones","sub-height","speech-height"]),
             subtitle("sub-style", common, qsTr("자막 스타일"), "Subtitle style",
                      qsTr("‘외곽선’은 글자 테두리로 밝은 장면에서도 자막을 구분합니다. ‘그림자’는 글자 오른쪽 아래에 불투명도 80%의 그림자를 드리웁니다. 화면이 복잡해 글자가 묻히면 ‘검은 배경에 흰 글씨’를 선택하세요. 스타일은 일반 음성과 GTA 6 자막에 함께 적용됩니다."),
                      ["sub-opacity","sub-size"]),
@@ -179,7 +174,7 @@ QtObject {
                   "VFG quality 품질 낮음 보통 높음 혼합 mixed 384p 448p 540p 720p 864p 1080p 흐름 해상도 자동 조절 auto regulation VRAM CUDA DirectML HLSL 처리 방식", ["fg", "fg-artifacts", "fg-trouble"], { page: "pro", tab: "fg", target: "list-vfg-quality" }),
             entry("fg-dlss", qsTr("DLSS 프레임 생성 세부 설정"), "DLSS Frame Generation options",
                   qsTr("프로 모드 → 프레임 생성 → DLSS 프레임 생성 선택 시"),
-                  qsTr("DLSS 프레임 생성을 고르면 다음 항목이 결과에 영향을 줍니다.\n• 프레임 생성 모션 소스: 광학 흐름은 화면 사이의 움직임을 분석해 중간 화면을 만듭니다. 모션 없음은 분석을 생략해 가볍지만, 움직이는 물체가 겹쳐 보일 수 있습니다. 보통은 광학 흐름을 쓰세요.\n• 움직임 추정 품질: 광학 흐름을 계산하는 정밀도입니다. 성능·균형·품질 중 기본값은 균형입니다. NR 화질 개선과 초해상도의 시간 처리도 같은 값을 씁니다.\n• 윤곽 보호: 인물 윤곽이 젤리처럼 흔들리는 현상을 줄입니다. 기본값은 꺼짐입니다. DLSS 프레임 생성과 광학 흐름을 함께 쓸 때 켤 수 있습니다.\n• DLSS 성능 모드: NVIDIA가 새로 추가한 시험판 모드입니다. GPU를 덜 쓰고 높은 배율에서 안정적이지만 화질이 조금 낮아질 수 있습니다. 지금은 RTX 50 시리즈에서만 동작하며, 파일 변환은 표준 모드를 씁니다.\n\nVFG는 움직임을 스스로 계산하므로 윤곽 보호와 움직임 추정 품질이 VFG의 중간 화면에는 쓰이지 않습니다. VFG의 화질은 VFG 품질로 조절하세요."),
+                  qsTr("DLSS 프레임 생성을 고르면 다음 항목이 결과에 영향을 줍니다.\n• 프레임 생성 모션 소스: 광학 흐름은 화면 사이의 움직임을 분석해 중간 화면을 만듭니다. 모션 없음은 분석을 생략해 가볍지만, 움직이는 물체가 겹쳐 보일 수 있습니다. 보통은 광학 흐름을 쓰세요.\n• 움직임 추정 품질: 광학 흐름을 계산하는 정밀도입니다. 성능·균형·품질 중 기본값은 균형입니다. NR 화질 개선과 초해상도의 시간 처리도 같은 값을 씁니다.\n• 윤곽 보호: 인물 윤곽이 젤리처럼 흔들리는 현상을 줄입니다. 기본값은 꺼짐입니다. DLSS 프레임 생성과 광학 흐름을 함께 쓸 때 켤 수 있습니다.\n• DLSS 성능 모드: NVIDIA가 새로 추가한 모드입니다. GPU를 덜 쓰고 높은 배율에서 안정적이지만 화질이 조금 낮아질 수 있습니다. RTX 50 시리즈와 RTX 40 시리즈의 2X에서 동작하며, 파일 변환은 표준 모드를 씁니다.\n\nVFG는 움직임을 스스로 계산하므로 윤곽 보호와 움직임 추정 품질이 VFG의 중간 화면에는 쓰이지 않습니다. VFG의 화질은 VFG 품질로 조절하세요."),
                   "DLSS optical flow 광학 흐름 모션 없음 zero motion 윤곽 보호 Edge Aegis 성능 모드 performance mode 움직임 추정 품질 RTX 50", ["fg", "fg-artifacts", "nr"], { page: "pro", tab: "fg", target: "list-edge-aegis" }),
             entry("fg-auto", qsTr("자동 배율 선택과 적응형 배율"), "Automatic and adaptive multipliers",
                   qsTr("프로 모드 → 프레임 생성 → 자동 배율 선택 / 적응형 배율"),
@@ -221,7 +216,7 @@ QtObject {
                   "SR DLSS NIS VSR RTX Video AI Deblur 샤프닝 upscaling", ["nr", "runtime", "latency"], { page: "pro", tab: "quality" }),
             entry("hdr", qsTr("HDR 입력·출력과 RTX Video HDR"), "HDR input, output and RTX Video HDR",
                   qsTr("캡처 카드 설정 → 입력 색상 · 프로 모드 → 화면 / 화질"),
-                  qsTr("원본 HDR10 캡처는 콘솔·카드에서 HDR 신호를 받아 처리합니다. Windows HDR과 모니터 지원 여부에 따라 HDR 출력이 달라집니다. 신호 카드에서 입력과 출력의 색 상태를 확인하세요. P010은 10비트 픽셀 형식이며 SDR과 HDR 모두 가능합니다. 콘솔이 HDR10을 출력하는데 ‘SDR 추정’으로 표시되면 입력 색상을 HDR · PQ로 바꾸고 다시 연결하세요. HDR10 → SDR로 표시되면 Windows HDR을 켜고 캡처 카드 설정의 ‘SDR로 표시’를 끄세요.\n\n설정 → 재생에서 ‘전체 화면에서 Windows HDR 자동 켜기’를 켜면, HDR 입력이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 켜고 전체 화면에서 나오면 다시 끕니다. 직접 켜 둔 HDR은 그대로 둡니다. 전환할 때 모니터가 잠시 깜빡일 수 있습니다.\n\nRTX Video HDR은 SDR 영상을 HDR 화면에 맞춰 확장하는 효과입니다. 원본 HDR 입력 설정과 용도가 다릅니다. 스크린샷과 가상 카메라는 HDR 화면을 SDR로 톤 매핑합니다. 녹화와 즉시 리플레이는 앱의 출력 색상을 따릅니다."),
+                  qsTr("원본 HDR10 캡처는 콘솔·카드에서 HDR 신호를 받아 처리합니다. Windows HDR과 모니터 지원 여부에 따라 HDR 출력이 달라집니다. 신호 카드에서 입력과 출력의 색 상태를 확인하세요. P010은 10비트 픽셀 형식이며 SDR과 HDR 모두 가능합니다. 콘솔이 HDR10을 출력하는데 ‘SDR 추정’으로 표시되면 입력 색상을 HDR · PQ로 바꾸고 다시 연결하세요. HDR10 → SDR로 표시되면 Windows HDR을 켜고 캡처 카드 설정의 ‘SDR로 표시’를 끄세요.\n\n설정 → 캡쳐에서 ‘전체 화면에서 Windows HDR 자동 켜기’를 켜면, HDR 입력이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 켜고 전체 화면에서 나오면 다시 끕니다. 직접 켜 둔 HDR은 그대로 둡니다. 전환할 때 모니터가 잠시 깜빡일 수 있습니다.\n\nRTX Video HDR은 SDR 영상을 HDR 화면에 맞춰 확장하는 효과입니다. 원본 HDR 입력 설정과 용도가 다릅니다. 스크린샷과 가상 카메라는 HDR 화면을 SDR로 톤 매핑합니다. 녹화와 즉시 리플레이는 앱의 출력 색상을 따릅니다."),
                   "HDR HDR10 PQ BT.2020 SDR tone mapping Windows HDR 자동 auto 전체 화면 fullscreen", ["format", "screenshots", "sr"], { page: "pro", tab: "display" }),
             entry("hud", qsTr("HUD 영역과 모든 효과 제외"), "HUD areas and Exclude all effects",
                   qsTr("프로 모드 → 품질 → 모든 효과 제외"),
@@ -242,7 +237,7 @@ QtObject {
         ] },
         { id: "recording", title: qsTr("스크린샷과 녹화"), topics: [
             entry("screenshots", qsTr("스크린샷과 저장 형식"), "Screenshots and file formats",
-                  qsTr("프로 모드 → 스크린샷 · 설정 → 재생"),
+                  qsTr("프로 모드 → 스크린샷 · 설정 → 캡쳐"),
                   qsTr("F7 또는 스크린샷 버튼으로 현재 화면을 저장합니다. PNG가 기본이며 JPG와 WebP도 고를 수 있습니다. 저장 폴더와 형식은 설정에서 확인할 수 있습니다.\n\nHDR 장면은 SDR로 톤매핑해 일반 이미지 뷰어에서도 볼 수 있습니다.\n\n효과를 비교하려면 ‘원본과 비교 이미지도 저장’을 켜고 캡처 중 F7을 누르세요. 처리한 화면과 같은 프레임의 원본, 두 화면을 나란히 놓은 비교 이미지가 함께 저장됩니다."),
                   "F7 PNG JPG JPEG WebP 캡처 이미지 원본 비교 side by side", ["hdr", "archive"], { page: "set", section: "play" }),
             entry("virtual-camera", qsTr("OBS로 처리된 화면 보내기"), "Send processed video to OBS",
@@ -301,8 +296,9 @@ QtObject {
                   "diagnostic quick optimize log 로그 GPU troubleshooting", ["signal", "latency", "runtime"], { dialog: "quick" }),
             entry("runtime", qsTr("NVIDIA 런타임과 업데이트"), "NVIDIA runtime and updates",
                   qsTr("설정 → 구성 요소"),
-                  qsTr("NVIDIA 런타임은 프레임 생성과 일부 화질 효과에 필요한 구성 요소입니다. 설치되지 않았다면 런타임 안내가 나타납니다. 구성 요소에서 설치 여부, 업데이트와 내려받기 경로를 확인할 수 있습니다.\n\n프로그램 업데이트는 별도로 제공됩니다. 새 버전의 변경 내용을 확인하고 업데이트를 선택하면 내려받기와 검증, 파일 교체, 재시작이 진행됩니다."),
-                  "NVIDIA runtime DLL update download Veyra 구성 요소 설치", ["fg-trouble", "sr", "diagnostics"], { page: "set", section: "comp" }),
+                  qsTr("NVIDIA 런타임은 프레임 생성과 일부 화질 효과에 필요한 구성 요소입니다. 설치되지 않았다면 런타임 안내가 나타납니다. 구성 요소에서 설치 여부와 업데이트를 확인할 수 있습니다.\n\n프로그램 업데이트는 별도로 제공됩니다. 새 버전의 변경 내용을 확인하고 업데이트를 선택하면 내려받기와 검증, 파일 교체, 재시작이 진행됩니다.") + "\n\n" +
+                  qsTr("GitHub에서 받는 속도가 느리거나 연결이 끊기면 런타임 창에 Google Drive 안내가 나타납니다. ‘Google Drive 열기’를 눌러 ZIP을 모두 받은 뒤 ‘받은 ZIP 설치’에서 그 파일을 고르세요. 압축은 풀지 않아도 됩니다. 앱이 파일을 확인하고 설치합니다."),
+                  "NVIDIA runtime DLL update download Google Drive ZIP manual 수동 구성 요소 설치", ["fg-trouble", "sr", "diagnostics"], { page: "set", section: "comp" }),
             entry("appearance", qsTr("모양·시작 페이지·트레이"), "Appearance, startup page and tray",
                   qsTr("설정 → 모양 / 시작 및 창"),
                   qsTr("모양에서 테마, 강조색, 간단 모드 독, 전체 화면 독의 배치와 투명도를 고릅니다. 창 크기 버튼은 현재 창에 바로 적용됩니다. 캡처 중 녹색 점의 깜빡임은 움직임 줄이기를 켜면 고정됩니다.\n\n시작 및 창에서 기본 시작 페이지, 자동 재개와 최소화 시 트레이로 보내기를 조정합니다. 트레이 아이콘을 더블클릭하면 기존 창을 복원합니다.\n\n일반 테마의 시작 음악은 홈에서 시작할 때만 재생됩니다. 자동 재개를 켜면 프로 모드에서 시작합니다. 홈 오른쪽 아래의 음표 버튼이나 설정 → 시작 및 창 → 시작시 소리 끄기로 시작음을 끌 수 있습니다."),

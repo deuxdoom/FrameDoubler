@@ -128,9 +128,6 @@ void QmlPlayerBridge::restoreProOptions(const engine::PresetEntry& entry, const 
         applyPreference(QStringLiteral("micGainDb"));
         if (micChanged) applyPreference(QStringLiteral("recordMic"));
         if (monitorChanged) applyPreference(QStringLiteral("captureAudioMonitor"));
-        if (p.audioTrack >= 0 && p.audioTrack != selectedAudioTrack() &&
-            std::ranges::any_of(i.snapshot.audioTracks, [&](const auto& t) { return t.streamIndex == p.audioTrack; }))
-            setSelectedAudioTrack(p.audioTrack);
         emit playerStateChanged();
     }
     if (entry.contents & presetContentMask(PresetContent::VideoOutput)) {
@@ -239,7 +236,7 @@ QVariantList QmlPlayerBridge::readComponentList() const {
     const auto vfgDirectory=pipeline::VfgBackend::runtimeDirectory(runtime::localRuntimeDirectory().wstring());
     const bool vfgAvailable=pipeline::VfgBackend::runtimeAvailable(runtime::localRuntimeDirectory().wstring());
     out<<QVariantMap{{"name",QStringLiteral("NVIDIA VFG")},{"detail",QString::fromStdWString(vfgDirectory)},
-        {"loaded",vfgAvailable},{"experimental",true}};
+        {"loaded",vfgAvailable}};
     const auto manifest = runtime::localRuntimeDirectory() / L"release-runtime-manifest.json";
     QFile file(QString::fromWCharArray(manifest.c_str()));
     if (!file.open(QIODevice::ReadOnly)) {
@@ -260,7 +257,6 @@ QVariantList QmlPlayerBridge::readComponentList() const {
         };
         const QString version = field("version", "fileVersion");
         const QString signature = field("signature", "authenticode");
-        const bool experimental = object.value(QStringLiteral("experimental")).toBool();
         // Several runtimes share a file name (the NR slots); the folder tells them apart.
         const QString path = object.value(QStringLiteral("path")).toString();
         const QString folder = path.section(QLatin1Char('/'), 0, -2);
@@ -269,16 +265,9 @@ QVariantList QmlPlayerBridge::readComponentList() const {
             if (!part.isEmpty()) detail << part;
         item["detail"] = detail.join(QStringLiteral(" · "));
         item["loaded"] = object.value(QStringLiteral("loaded")).toBool(true);
-        item["experimental"] = experimental;
         if (!item["name"].toString().isEmpty()) out << item;
     }
     return out;
-}
-
-void QmlPlayerBridge::openProjectPage() {
-    // 关于 → 交流群: the group QR codes are kept current in the project README.
-    if (!QDesktopServices::openUrl(QUrl(QString::fromLatin1(brand::kReadmeUrl))))
-        emit notice(tr("无法打开浏览器"), true);
 }
 
 void QmlPlayerBridge::copyDiagnostics() {
@@ -292,9 +281,8 @@ void QmlPlayerBridge::openLink(const QString& key) {
     QUrl url;
     if (key == u"homepage") url = QUrl(QString::fromLatin1(brand::kHomepageUrl));
     else if (key == u"source") url = QUrl(QString::fromLatin1(brand::kRepositoryUrl));
-    else if (key == u"veyra") url = QUrl(QString::fromLatin1(brand::kUpstreamUrl));
-    else if (key == u"pushfps") url = QUrl(QString::fromLatin1(brand::kPushFpsUrl));
     else if (key == u"discord") url = QUrl(QString::fromLatin1(brand::kDiscordInviteUrl));
+    else if (key == u"coffee") url = QUrl(QString::fromLatin1(brand::kSupportUrl));
     else if (key == u"release") url = QUrl(QString::fromLatin1(brand::kReleasesUrl) + QStringLiteral("/tag/v") + version());
     else if (key == u"license") {
         const QString local = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("licenses/LICENSE"));
@@ -333,7 +321,7 @@ QString QmlPlayerBridge::performanceReport() const {
     }
     f.displayHz = impl_->displayRefreshHz;
     f.vrrState = vrrState();
-    f.playing = s.running && !s.image && hasSource();
+    f.playing = s.running && hasSource();
     f.capture = s.capture;
     f.sourceWidth = s.sourceWidth; f.sourceHeight = s.sourceHeight;
     f.sourceFps = s.nominalSourceFps;
@@ -368,7 +356,7 @@ bool QmlPlayerBridge::copyPerformanceReport() {
     if (!clipboard) { emit notice(tr("无法复制到剪贴板"), true); return false; }
     const QString report = performanceReport();
     clipboard->setText(report);
-    const bool playing = impl_->snapshot.running && !impl_->snapshot.image && hasSource();
+    const bool playing = impl_->snapshot.running && hasSource();
     framedoubler::log::info("perf-report", std::format("copied playing={} bytes={}", playing, report.size()));
     emit notice(playing ? tr("성능 보고서를 복사했습니다. 개인 정보 없이 문제 신고에 붙여 넣을 수 있습니다.")
                         : tr("성능 보고서를 복사했습니다. 지금은 화면이 없어 그래픽 카드와 설정만 들어 있습니다."), false);
@@ -435,22 +423,6 @@ QString QmlPlayerBridge::gpuPriorityStatus() const {
     if(status.state==gfx::GpuPriorityState::Rejected)return tr("系统未接受设置，当前：%1").arg(status.actual<0?tr("未知"):name(status.actual));
     if(status.capped)return tr("已生效：%1（抖音直播伴侣运行中，暂不使用实时）").arg(name(status.actual));
     return tr("已生效：%1").arg(name(status.actual));
-}
-bool QmlPlayerBridge::enhancementPrewarmAvailable() const {
-    // PreviewGpuSession::prepare refuses RTX 30/40 (patched FG sessions keep the
-    // full NGX lifetime), so the switch must not look usable there either.
-    const auto gpu=effectGpu();
-    return gpu.vendor==0x10DE&&!ngx::FgCompatibilitySession::requested(gpu.vendor,gpu.deviceId);
-}
-void QmlPlayerBridge::scheduleEnhancementPrewarm(){
-    QTimer::singleShot(2000,this,[this]{
-        if(!impl_->prefBool("prewarmEnhancement",false)||!enhancementPrewarmAvailable()||impl_->openingSource||impl_->snapshot.running||!impl_->engine.idle())return;
-        if(engine::runtimeOrder(impl_->activeRuntime()))return;
-        const auto saved=impl_->prefs.value(QStringLiteral("lastSourceExtent")).toMap();
-        const auto width=saved.value("width",1920).toUInt(),height=saved.value("height",1080).toUInt();
-        const bool valid=width>=64&&height>=64&&width<=3840&&height<=2160;
-        impl_->engine.prewarmEnhancement(impl_->facade.pendingSettings(),valid?width:1920,valid?height:1080);
-    });
 }
 void QmlPlayerBridge::rememberWindowSize(int width, int height) {
     // Only kept when the user chose "记住上次"; the key is internal.
@@ -572,7 +544,9 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"gameSubPoliceSize", {-1, Impl::maxGameSubSize}}, {"gameSubRadioSize", {-1, Impl::maxGameSubSize}},
         {"gameSubMusicSize", {-1, Impl::maxGameSubSize}}, {"gameSubNpcSize", {-1, Impl::maxGameSubSize}},
         {"gameSubSize", {0, Impl::maxGameSubSize}}, {"captionBackgroundOpacity", {0, 100}},
-        {"captionBottomSpace", {-8, 15}},
+        {"gameSubPoliceOpacity", {20, 100}}, {"gameSubRadioOpacity", {20, 100}},
+        {"gameSubNpcOpacity", {20, 100}}, {"gameSubMusicOpacity", {20, 100}},
+        {"gameSubRadioWidth", {0, 95}}, {"gameSubNpcWidth", {0, 95}},
         {"gameSubOffset", {-5000, 5000}}, {"gameSpeechModel", {0, 1}},
         // 列表模式 parameter panel width (ProPage splitter); QML clamps it to the window.
         {"listInspectorWidth", {440, 4000}},
@@ -594,15 +568,15 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"soundPreset", {0, 6}}, {"micGainDb", {-60, 20}}, {"micGateDb", {-80, -10}},
         {"fdShapeShadows", {0, 200}}, {"fdShapeMidtones", {0, 200}}, {"fdShapeHighlights", {0, 200}},
         {"fdShapeHue", {0, 200}}, {"fdShapeMaxBrighten", {0, 100}}, {"fdShapeMaxDarken", {0, 100}}};
-    static const QStringList flags{"recordHevc", "recordCfr", "recordAudio", "recordMic", "recordMicTrack", "replayEnabled",
+    static const QStringList flags{"recordHevc", "recordPsychoAq", "recordCfr", "recordAudio", "recordMic", "recordMicTrack", "replayEnabled",
                                    "audioForceStereo", "captureAudioMonitor", "captureHdmiPassthrough", "holdCompare",
-                                   "magewellLowLatency", "blackmagicNativeCapture", "captureShowAllFrameRates", "cinePillHidden", "exportStopsPlayback", "obsGameCapture", "autoResume", "fullscreenMemoryProtection", "autoWindowsHdr", "prewarmEnhancement", "hdrFgCompatibility", "computeOnMonitorGpu", "deinterlace",
+                                   "magewellLowLatency", "blackmagicNativeCapture", "captureShowAllFrameRates", "cinePillHidden", "exportStopsPlayback", "obsGameCapture", "autoResume", "fullscreenMemoryProtection", "autoWindowsHdr", "hdrFgCompatibility", "computeOnMonitorGpu",
                                    // 设置 → 外观 → 启动动画 / 启动音乐 / 剔除遮罩（2.1.9）
                                    "introMusic", "exclusionOverlay", "fullscreenFrameStats",
                                    "fdHudStill", "fdCrosshairHold", "fdLatencyOverlay", "fdAutoFullscreen",
                                    "recordAsk", "recordVertical", "recordVerticalFill", "recordVerticalCopy", "captureCrop", "fdAmbientFill",
                                    "micHighPass", "micEqOn", "micGate", "micCompressor", "micMuted",
-                                   "fdSmoothPacing", "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
+                                   "fdGsyncChecked", "fdFineTuneOpen", "minimizeToTray",
                                    "runtimeUpdatePending", "alwaysOnTop", "screenshotPair", "exportPausesForPlay", "gameSubNpcCompletion",
                                    "gameSubEnabled", "gameSubShowPolice", "gameSubPoliceCompact", "gameSubShowRadio", "gameSubShowNpc", "gameSubShowMusic",
                                    "captureSubtitles"};
@@ -613,6 +587,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const auto [low, high] = ranges.value(key);
         if (!ok || n < low || n > high) return false;
         if (key == u"virtualCameraFps" && n != 0 && n != 30 && n != 60 && n != 120) return false;
+        // 0이면 자리에 맞춘 기본 폭을 쓴다.
+        if ((key == u"gameSubRadioWidth" || key == u"gameSubNpcWidth") && n != 0 && n < 30) return false;
         stored = n;
     } else if (flags.contains(key)) {
         stored = value.toBool();
@@ -635,15 +611,32 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         // 경찰 무전은 좌우 상단에만 둔다.
         if (key == u"gameSubPoliceZone" && zone != u"upperLeft" && zone != u"upperRight") return false;
         stored = zone;
-    } else if (key == u"gameSubPosition" || key == u"gameSubGroupedPosition" || key == u"gameSpeechPosition") {
+    } else if (key == u"gameSubPoliceSpot" || key == u"gameSubRadioSpot" ||
+               key == u"gameSubNpcSpot" || key == u"gameSubMusicSpot") {
+        // 직접 옮긴 자리: 기준 가장자리와 화면 비율. 비어 있으면 구역을 쓴다.
+        const QString spot = value.toString();
+        static const QRegularExpression valid(QStringLiteral("^(left|center|right)(,(0(\\.\\d{1,4})?|1(\\.0{1,4})?)){2}$"));
+        if (!spot.isEmpty() && !valid.match(spot).hasMatch()) return false;
+        if (key == u"gameSubPoliceSpot" && spot.startsWith(u"center")) return false;
+        stored = spot;
+    } else if (key == u"gameSubPoliceAlign" || key == u"gameSubRadioAlign" ||
+               key == u"gameSubNpcAlign" || key == u"gameSubMusicAlign") {
+        const QString align = value.toString();
+        if (align != u"auto" && align != u"left" && align != u"right" && (align != u"center" || key == u"gameSubPoliceAlign")) return false;
+        stored = align;
+    } else if (key == u"gameSubPoliceColor" || key == u"gameSubRadioColor" ||
+               key == u"gameSubNpcColor" || key == u"gameSubMusicColor") {
+        const QString color = value.toString().toUpper();
+        static const QRegularExpression valid(QStringLiteral("^#[0-9A-F]{6}$"));
+        if (!color.isEmpty() && !valid.match(color).hasMatch()) return false;
+        stored = color;
+    } else if (key == u"gameSpeechPosition") {
         const QString mode = value.toString();
         if (mode != u"top" && mode != u"middle" && mode != u"bottom") return false;
         stored = mode;
-    } else if (key == u"gameSubLayout" || key == u"gameSubStyle") {
+    } else if (key == u"gameSubStyle") {
         const QString mode = value.toString();
-        const QStringList options = key == u"gameSubLayout" ? QStringList{"channels", "center"}
-                                                            : QStringList{"background", "outline", "shadow"};
-        if (!options.contains(mode)) return false;
+        if (mode != u"background" && mode != u"outline" && mode != u"shadow") return false;
         stored = mode;
     } else if (key == QLatin1String("nrResidualView") || key == QLatin1String("nrCorrectionView")) {
         const auto view = value.toString();
@@ -697,10 +690,6 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         static const QStringList accents{"orange", "white", "pink", "red", "brown", "purple", "blue"};
         if (!accents.contains(v)) return false;
         stored = v;
-    } else if (key == QLatin1String("runtimeSource")) {
-        const QString v = value.toString();
-        if (v != QLatin1String("veyra") && v != QLatin1String("framedoubler")) return false;
-        stored = v;
     } else if (key == QLatin1String("gameSubSource")) {
         const QString v = value.toString();
         if (v != QLatin1String("github") && v != QLatin1String("drive")) return false;
@@ -725,12 +714,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         stored = v;
     } else if (key == QLatin1String("gpuPriority")) {
         const QString v=value.toString();
-        if(v!=QLatin1String("normal")&&v!=QLatin1String("high")&&v!=QLatin1String("realtime"))return false;
+        if(v!=u"auto" && v!=u"normal" && v!=u"high" && v!=u"realtime")return false;
         stored=v;
-    } else if (key == QLatin1String("decode")) {
-        const QString v = value.toString();
-        if (v != QLatin1String("auto") && v != QLatin1String("software") && v != QLatin1String("hardware")) return false;
-        stored = v;
     } else if (key == QLatin1String("captureDockMode")) {
         const QString mode = value.toString();
         if (mode != u"monitor" && mode != u"minimal") return false;
@@ -824,7 +809,10 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     }
     // One write per interval even while dragging. Any intervening save includes the latest values.
     static const QSet<QString> sliders{
-        "captionBackgroundOpacity", "captionBottomSpace", "gameSubOffset", "captureDockTransparency",
+        "captionBackgroundOpacity", "gameSubOffset", "captureDockTransparency",
+        "gameSubPoliceSpot", "gameSubRadioSpot", "gameSubNpcSpot", "gameSubMusicSpot",
+        "gameSubPoliceOpacity", "gameSubRadioOpacity", "gameSubNpcOpacity", "gameSubMusicOpacity",
+        "gameSubRadioWidth", "gameSubNpcWidth",
         "micGainDb", "micGateDb", "micEq", "soundEq", "captureCropLeft", "captureCropTop",
         "captureCropRight", "captureCropBottom", "fdShapeShadows", "fdShapeMidtones", "fdShapeHighlights",
         "fdShapeHue", "fdShapeMaxBrighten", "fdShapeMaxDarken"
@@ -927,7 +915,7 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
         impl_->engine.setCaptureAudioMonitoring(impl_->prefBool("captureAudioMonitor",true));
     // The replay buffer re-arms with what a recording would use.
     static const QStringList replayKeys{"replayEnabled", "replaySeconds", "recordBitrateMbps", "recordFps", "recordHevc", "recordCfr",
-                                        "recordAudio", "recordMic", "recordMicDevice", "recordMicTrack", "recordMultipass"};
+                                        "recordAudio", "recordMic", "recordMicDevice", "recordMicTrack", "recordMultipass", "recordPsychoAq"};
     if (replayKeys.contains(key)) syncReplay();
     if (key == u"recordMic" || key == u"recordMicDevice") syncMicrophoneCheck();
     if(key==QLatin1String("hdrFgCompatibility")){
@@ -935,15 +923,12 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
         impl_->engine.requestPresentation(impl_->presentation);
         emit presentationChanged();
     }
-    if(key==QLatin1String("prewarmEnhancement")){
-        impl_->engine.setEnhancementPrewarmEnabled(impl_->prefBool("prewarmEnhancement",false));
-        if(impl_->prefBool("prewarmEnhancement",false))scheduleEnhancementPrewarm();
-    }
     if(key==QLatin1String("gpuPriority")){
         const auto value=impl_->prefString("gpuPriority");
-        // Unset means High (user default, 2026-11-13); saved choices stay explicit.
-        gfx::requestGpuPriority(value==QLatin1String("normal")?gfx::GpuPriority::Normal:
-                                value==QLatin1String("realtime")?gfx::GpuPriority::Realtime:gfx::GpuPriority::High);
+        if (value.isEmpty() || value == u"auto") impl_->capturePriority.emplace();
+        else impl_->capturePriority.reset();
+        gfx::requestGpuPriority(value == u"normal" ? gfx::GpuPriority::Normal :
+                                value == u"realtime" ? gfx::GpuPriority::Realtime : gfx::GpuPriority::High);
     }
     if(key==QLatin1String("overlayCompat"))updateLiveCompanionCompat();
     if(key==QLatin1String("autoWindowsHdr"))syncAutoWindowsHdr(true);
@@ -993,11 +978,10 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
             // Switching back gives the list mode its frame generation again once the card runs it.
             const auto caps = currentEffectCapabilities();
             const auto runs = [&](const QString& id) { return caps.value(id).toMap().value("available").toBool(); };
-            auto& active = candidate.configurations[size_t(candidate.active)];
-            const bool listMode = !active.editor;
+            auto& active = candidate.configuration;
             const auto memory = impl_->prefs.value(QStringLiteral("computeFgMemory")).toMap();
             bool restored = false;
-            if (listMode && !memory.isEmpty()) {
+            if (!memory.isEmpty()) {
                 const auto backend = engine::frameGenerationBackendFromSavedId(memory.value(QStringLiteral("backend")).toInt());
                 const auto flow = engine::opticalFlowBackendFromSavedId(memory.value(QStringLiteral("flow")).toInt());
                 if (runs(fgEffectId(backend))) {
@@ -1010,30 +994,24 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
                         engine::frameGenerationBackendName(backend), active.chain.fgMultiplier));
                 }
             }
-            QStringList disabled;
-            for (auto& configuration : candidate.configurations) {
-                const auto reason = disableUnavailableEffects(configuration);
-                if (!reason.isEmpty()) disabled << reason;
-            }
-            const auto& before = previous.configurations[size_t(previous.active)];
-            if (listMode && !restored && (before.fgBackend != active.fgBackend || before.opticalFlowBackend != active.opticalFlowBackend))
+            const auto disabled = disableUnavailableEffects(active);
+            const auto& before = previous.configuration;
+            if (!restored && (before.fgBackend != active.fgBackend || before.opticalFlowBackend != active.opticalFlowBackend))
                 impl_->prefs[QStringLiteral("computeFgMemory")] = QVariantMap{{QStringLiteral("backend"), int(before.fgBackend)},
                     {QStringLiteral("multiplier"), int(before.chain.fgMultiplier)}, {QStringLiteral("flow"), int(before.opticalFlowBackend)}};
             if (!impl_->savePrefs()) framedoubler::log::warn("ui-prefs", "compute gpu frame generation memory not saved");
             if (candidate != previous) {
                 auto next = impl_->facade.pendingSettings();
-                const auto& configuration = candidate.configurations[size_t(candidate.active)];
-                configuration.apply(next);
-                if (next.validate().empty() && impl_->facade.applySettings(next, engine::runtimeOrder(configuration.chain))) {
-                    impl_->session = candidate;
-                    impl_->restoreConfiguration(configuration);
+                active.apply(next);
+                if (next.validate().empty() && impl_->facade.applySettings(next)) {
+                    impl_->restoreConfiguration(active);
                     impl_->revalidate();
-                    impl_->options = engine::PlayerOptions::from(next, engine::runtimeOrder(impl_->activeRuntime()));
+                    impl_->options = engine::PlayerOptions::from(next);
                     if (!impl_->persistSession()) framedoubler::log::warn("effect-availability", "compute gpu refit not saved");
                     emitChainChanged(); emit settingsChanged();
                 } else framedoubler::log::warn("effect-availability", "compute gpu refit not accepted; chain unchanged");
                 if (!disabled.isEmpty()) {
-                    const auto message = tr("已关闭当前硬件或包不支持的效果，参数仍保留：") + disabled.join("; ");
+                    const auto message = tr("已关闭当前硬件或包不支持的效果，参数仍保留：") + disabled;
                     framedoubler::log::warn("effect-availability", message.toStdString());
                     emit notice(message, false);
                 }
@@ -1197,8 +1175,14 @@ bool QmlPlayerBridge::presentationOverlayRunning() const {
 // the companion runs, so neither program can hold the GPU off from the other.
 void QmlPlayerBridge::updateLiveCompanionCompat() {
     const bool automatic = impl_->prefString("overlayCompat") != QLatin1String("off");
-    const bool running = automatic && !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_DOUYIN", nullptr, 0)
-                         && gfx::douyinLiveCompanionRunning();
+    bool obs = false, companion = false;
+    gfx::processRunning([&](const wchar_t* name) {
+        obs |= _wcsicmp(name, L"obs64.exe") == 0 || _wcsicmp(name, L"obs32.exe") == 0;
+        companion |= gfx::isDouyinCompanion(name);
+        return obs && companion;
+    });
+    impl_->obsRunning = obs;
+    const bool running = automatic && companion && !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_IGNORE_DOUYIN", nullptr, 0);
     if (running == impl_->liveCompanionCap) return;
     impl_->liveCompanionCap = running;
     gfx::setGpuPriorityCap(running ? gfx::GpuPriority::High : gfx::GpuPriority::Realtime);
@@ -1215,9 +1199,6 @@ void QmlPlayerBridge::openFeedbackPage() {
     copyDiagnostics();
     QDesktopServices::openUrl(QUrl(QString::fromLatin1(brand::kIssuesUrl)));
     emit notice(tr("诊断信息已复制，可直接粘贴到反馈里"), false);
-}
-void QmlPlayerBridge::openReleasesPage() {
-    QDesktopServices::openUrl(QUrl(QString::fromLatin1(brand::kReleasesUrl)));
 }
 QObject* QmlPlayerBridge::updates() const { return updates_; }
 bool QmlPlayerBridge::eventFilter(QObject* watched, QEvent* event) {
@@ -1483,22 +1464,6 @@ QString QmlPlayerBridge::fileThumbnailId(const QString& path, double seconds) co
         .arg(qint64(std::max(0.0, seconds) * 1000.0));
 }
 
-QString QmlPlayerBridge::capturePreviewUrl() const {
-    const auto& s = impl_->snapshot;
-    if (!s.running || s.posterRgba.empty() || !s.posterWidth || !s.posterHeight) return {};
-    if (impl_->posterSession != s.sessionId || impl_->posterUrl.isEmpty()) {
-        const QImage image(s.posterRgba.data(), int(s.posterWidth), int(s.posterHeight), int(s.posterWidth * 4),
-                           QImage::Format_RGBA8888);
-        QByteArray png;
-        QBuffer buffer(&png);
-        buffer.open(QIODevice::WriteOnly);
-        image.save(&buffer, "PNG");
-        impl_->posterSession = s.sessionId;
-        impl_->posterUrl = png.isEmpty() ? QString()
-                                         : QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
-    }
-    return impl_->posterUrl;
-}
 QString QmlPlayerBridge::captureSignalLevel() const {
     const auto& s = impl_->snapshot;
     if (s.captureDriverWaitMs) return QStringLiteral("warn");

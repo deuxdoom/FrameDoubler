@@ -17,7 +17,7 @@ QtObject {
     readonly property var keys: {
         const out = []
         for (const key of text.split(",").map(k => renamed[k] || k))
-            if (key.length > 0 && key !== "fg.flow" && out.indexOf(key) < 0) out.push(key)
+            if (key.length > 0 && key !== "fg.flow" && key !== "display.dovi" && out.indexOf(key) < 0) out.push(key)
         return out
     }
     readonly property color starColor: "#FFC83D"

@@ -29,8 +29,8 @@ public:
     struct Stamp {double ptsMs;bool discontinuity,estimated;};
     explicit WasapiPacketClock(Input input = Input::Capture) : input_(input) {}
     void reset(unsigned rate,double qpcToHostMs) {
-        rate_ = rate;
-        offset_ = qpcToHostMs;
+        rate_ = rate ? rate : 48000;
+        offset_ = std::isfinite(qpcToHostMs) ? qpcToHostMs : 0;
         have_ = haveQpc_ = false;
         stableQpcMs_ = 0;
     }
@@ -91,7 +91,7 @@ class WasapiAudioInput {
 public:
     WasapiAudioInput();~WasapiAudioInput();
     static std::vector<WasapiInputDevice> devices(bool virtualSpeaker=false, bool includeDisabled=false); // enumerate only, never capture
-    bool configure(std::wstring endpointId, bool virtualSpeaker=false);
+    bool configure(std::wstring endpointId, bool virtualSpeaker=false, bool detectCarrier=false);
     // The selected PCM input and the first IEC carrier candidate can differ.
     bool configureBitstream(std::vector<std::wstring> endpoints, std::function<avermedia::NonPcmArmStatus()> monitor,
                             size_t pcmIndex = 0, bool preferBitstream = false);

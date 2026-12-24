@@ -114,7 +114,6 @@ Item {
     implicitWidth: 160
     readonly property real displayedValue: valueFromModel && pressed ? dragValue : value
     readonly property real frac: (to > from) ? Math.max(0, Math.min(1, (displayedValue - from) / (to - from))) : 0
-    readonly property real trackWidth: track.width
 
     Rectangle {
         id: track

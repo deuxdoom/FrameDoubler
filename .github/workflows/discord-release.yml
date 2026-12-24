@@ -16,13 +16,23 @@ jobs:
       github.repository == 'deuxdoom/FrameDoubler' &&
       !github.event.release.draft && !github.event.release.prerelease &&
       startsWith(github.event.release.tag_name, 'v')
+    name: ${{ matrix.language }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: 한국어
+            webhook: DISCORD_RELEASE_WEBHOOK
+          - language: English
+            webhook: DISCORD_RELEASE_WEBHOOK_EN
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: 정식 버전의 변경 사항 게시
         shell: python
         env:
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          LANGUAGE: ${{ matrix.language }}
+          DISCORD_WEBHOOK: ${{ secrets[matrix.webhook] }}
         run: |
           import json
           import os
@@ -36,13 +46,28 @@ jobs:
               raise SystemExit(0)
 
           url = release["html_url"]
-          notes = (release["body"] or "").replace("\r\n", "\n").strip()
-          notes = re.sub(r"^## 🚀 What's New[^\n]*", "", notes)
-          notes = re.split(r"(?m)^### (?:📦 설치 방법|🔐 파일 검증)", notes, 1)[0]
+          body = (release["body"] or "").replace("\r\n", "\n").strip()
+          sections = re.split(r"(?m)^## (한국어|English)[ \t]*$", body)
+          texts = dict(zip(sections[1::2], sections[2::2])) or {"한국어": body}
+          labels = {
+              "한국어": ("업데이트", "다운로드 및 전체 릴리스 노트"),
+              "English": ("update", "Download and full release notes"),
+          }
+
+          language = os.environ["LANGUAGE"]
+          if language not in texts:
+              raise SystemExit(0)
+          if not os.environ["DISCORD_WEBHOOK"]:
+              raise SystemExit(f"{language} 채널의 웹후크가 등록되지 않았습니다.")
+
+          notes = texts[language]
+          title, more = labels[language]
+          notes = re.sub(r"\A## 🚀 What's New[^\n]*", "", notes.strip())
+          notes = re.split(r"(?m)^### (?:📦|🔐)", notes, maxsplit=1)[0]
           notes = re.sub(r"(?ms)^### 💬 .*?(?=^### |\Z)", "", notes)
           notes = re.sub(r"(?m)^### (.+)$", r"**\1**", notes).strip().removesuffix("---").strip()
 
-          link = f"[다운로드 및 전체 릴리스 노트]({url})"
+          link = f"[{more}]({url})"
           limit = 4096 * 2 - len(f"\n\n{link}".encode("utf-16-le"))
           encoded = notes.encode("utf-16-le")
           if len(encoded) > limit:
@@ -53,7 +78,7 @@ jobs:
           payload = {
               "allowed_mentions": {"parse": []},
               "embeds": [{
-                  "title": f"FrameDoubler {tag} 업데이트",
+                  "title": f"FrameDoubler {tag} {title}",
                   "url": url,
                   "color": 0xFF7548,
                   "description": f"{notes}\n\n{link}".strip(),

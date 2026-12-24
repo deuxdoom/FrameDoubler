@@ -19,18 +19,15 @@
 
 #include <cstdint>
 #include <vector>
+#include <memory>
 
 #include "framedoubler/Result.h"
-
-// Opaque NVOF SDK handles (defined by the SDK headers; kept void here so
-// this header stays light like the FFmpeg media headers).
-using NvOfOpaqueHandle = void*;
 
 namespace framedoubler::ngx {
 
 class NvOfSession {
 public:
-    NvOfSession() = default;
+    NvOfSession();
     ~NvOfSession();
 
     NvOfSession(const NvOfSession&) = delete;
@@ -60,9 +57,6 @@ public:
         uint32_t selectedGrid = 0;         // what init actually used
     };
     const Caps& caps() const { return caps_; }
-
-    uint32_t gridWidth() const { return gridW_; }
-    uint32_t gridHeight() const { return gridH_; }
 
     // Loads nvofapi64.dll (System32, absolute), creates the D3D12 instance,
     // initializes the session, and registers the given resources. Contract
@@ -98,7 +92,6 @@ public:
     bool execute(uint64_t inValue, Status& status);
 
     uint64_t nextOutValue() const { return nextOutValue_; }
-    uint64_t executeCount() const { return executeCount_; }
     bool initialized() const { return initialized_; }
 
     // Phase 1 of teardown: reverse-order unregister (cost/flow/B/A) while the
@@ -114,22 +107,13 @@ public:
     void shutdown();
 
 private:
-    struct FnList;                    // NvOFD3D12FunctionList (SDK types)
-    void* dll_ = nullptr;             // nvofapi64.dll
-    FnList* fn_ = nullptr;
-    NvOfOpaqueHandle ofHandle_ = nullptr; // NvOFHandle
-    NvOfOpaqueHandle hInputA_ = nullptr;  // NvOFGPUBufferHandle
-    NvOfOpaqueHandle hInputB_ = nullptr;
-    NvOfOpaqueHandle hFlow_ = nullptr;
-    ID3D12Fence* inFence_ = nullptr;
-    ID3D12Fence* outFence_ = nullptr;
+    struct Runtime;
+    std::unique_ptr<Runtime> runtime_;
     uint64_t nextOutValue_ = 1;
     uint64_t executeCount_ = 0;
     bool initialized_ = false;
     Caps caps_;
     uint32_t gridW_ = 0, gridH_ = 0;
-    NvOfOpaqueHandle hCost_ = nullptr;
-    NvOfOpaqueHandle hReverseFlow_ = nullptr, hReverseCost_ = nullptr;
 };
 
 } // namespace framedoubler::ngx

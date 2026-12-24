@@ -83,6 +83,8 @@ Item {
             Text {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: row.label; color: Theme.t2; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody; wrapMode: Text.Wrap
+                // 아랍어도 도움말 표시 옆에 붙도록 왼쪽에 맞춘다.
+                horizontalAlignment: Text.AlignLeft
                 // FrameDoubler (from PushFPS VRow): the help mark follows the label's first line, placed by hand
                 // so the row's width never depends on itself.
                 rightPadding: (row.hasHelp ? helpMark.width + 5 : 0) + (row.starShown ? rowStar.width + 4 : 0)
@@ -111,6 +113,7 @@ Item {
                 font.family: Theme.fontUi
                 font.pixelSize: 11
                 wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignLeft
                 Layout.fillWidth: true
             }
         }
@@ -149,5 +152,6 @@ Item {
         font.family: Theme.fontUi
         font.pixelSize: 11
         wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignLeft
     }
 }

@@ -16,11 +16,15 @@ namespace framedoubler::engine { class GpuOverlayMailbox; }
 namespace framedoubler::ui {
 
 class GameSubHudRenderer final : public QObject {
+    Q_OBJECT
 public:
     GameSubHudRenderer(engine::GpuOverlayMailbox& output, QObject* parent);
     ~GameSubHudRenderer() override;
     bool update(const QUrl& source, QSize canvas, const QVariantMap& state);
     void stop();
+
+signals:
+    void refreshRequested();
 
 private:
     struct Impl;

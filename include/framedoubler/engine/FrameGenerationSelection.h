@@ -8,12 +8,11 @@
 
 namespace framedoubler::engine {
 struct FrameGenerationAvailability {
-    bool dlss = false, vfg = false, anr = false;
+    bool dlss = false, vfg = false;
     constexpr bool supports(FrameGenerationBackend backend) const {
         switch (backend) {
         case FrameGenerationBackend::Dlss: return dlss;
         case FrameGenerationBackend::Vfg: return vfg;
-        case FrameGenerationBackend::Anr: return anr;
         }
         return false;
     }

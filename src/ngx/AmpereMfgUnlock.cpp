@@ -5,6 +5,7 @@
 #include "framedoubler/ngx/AmpereMfgUnlock.h"
 
 #include "framedoubler/Log.h"
+#include "framedoubler/base/FileHash.h"
 #include "compat/RestoreMemory.h"
 #include "MfgUnlockUtil.h"
 
@@ -23,7 +24,6 @@ namespace {
 constexpr uint32_t kFatbinMagic = 0xBA55ED50u;
 constexpr size_t kOuterHeader = 16;
 constexpr uint32_t kPtxKind = 1;
-constexpr uint32_t kCubinKind = 2;
 constexpr uint32_t kSm89 = 89;
 constexpr uint32_t kSm86 = 86;
 constexpr uint64_t kCompressedFlag = 0x2000ull;
@@ -1024,7 +1024,7 @@ AmpereMfgUnlock::State AmpereMfgUnlock::apply(HMODULE module, bool retargetArchG
     const FatbinInfo* font = nullptr;
     for (const auto& fb : fatbins) {
         if (classify(fb.address) != 2 || fb.size != fontBytes ||
-            !sha256Equals(fb.address, fb.size, fontHash)) continue;
+            sha256Hex(fb.address, fb.size) != fontHash) continue;
         if (font) {
             state.detail = L"auxiliary font identity is not unique";
             g.state = state;

@@ -118,10 +118,10 @@ public:
     bool deviceRemoved()const{return deviceRemoved_;}
     // The selected media type is compressed (MJPEG, H.264, ...) and decoded by FrameDoubler.
     bool compressedVideo()const;
+    // Never waits: the caller also presents finished frames on time (see frameEvent).
     SourceReadStatus read(pipeline::FramePacket&,const AVFrame**)override;
     bool videoFallbackNeeded() const;
     bool resumeDirectShowVideo();
-    SourceReadStatus tryRead(pipeline::FramePacket&,const AVFrame**);
     // Auto-reset event signalled after each delivered sample; lets the graph
     // owner wait on "frame or deadline" instead of a fixed 1 ms timer slice.
     // Null until configure(); the handle stays valid until close().
@@ -139,17 +139,17 @@ private:
     std::chrono::steady_clock::time_point nextCadenceReconnect_{};
     void clearFailure();
     void setFailure(const wchar_t* stage, long code);
-    void closeGraph(bool stopped = false) noexcept;
+    enum class CloseMode { Discard, Retry, Reconnect };
+    bool closeGraph(CloseMode mode) noexcept;
     bool configureDevice(const SourceOpenDesc&);
     bool configureDeckLink(const SourceOpenDesc&);
-    bool connectDirectShowAudio(const SourceOpenDesc&);
+    bool connectDirectShowAudio();
     // Starts AVerMedia's in-process audio graph; false means "use DirectShow".
     bool connectVendorAudio(const std::wstring& deviceName,const std::wstring& preferName=std::wstring(),const std::wstring& preferPath=std::wstring());
     bool connectMagewellAudio(const std::wstring& videoPath);
     // AVerMedia capture cards need their installed vendor component to arm
     // non-PCM (Dolby/DTS) passthrough before the audio pin is negotiated.
     bool applyVendorAudioSwitch(const std::wstring& audioName,const std::wstring& audioPath);
-    SourceReadStatus readWithWait(pipeline::FramePacket&,const AVFrame**,unsigned milliseconds,bool allowDriverFallback);
     struct Impl;std::unique_ptr<Impl> p_;
     SourceOpenDesc reconnectDesc_;
     std::wstring reconnectFormat_;

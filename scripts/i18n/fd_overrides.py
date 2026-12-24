@@ -29,6 +29,48 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".qml", ".js"}
 
 # key (zh source text, or FrameDoubler's own Korean source) -> (ko, en)
 OVERRIDES = {
+    "개발자에게 커피 한 잔": ("개발자에게 커피 한 잔", "Buy the developer a coffee", {
+        "zh-CN": "请开发者喝杯咖啡", "zh-TW": "請開發者喝杯咖啡",
+        "ja": "開発者にコーヒーを一杯", "nl": "Trakteer de ontwikkelaar op koffie",
+        "de": "Dem Entwickler einen Kaffee spendieren", "es": "Invitar a un café al desarrollador",
+        "fr": "Offrir un café au développeur", "it": "Offri un caffè allo sviluppatore",
+        "pt-BR": "Pagar um café para o desenvolvedor", "tr": "Geliştiriciye bir kahve ısmarlayın",
+        "ar": "ادعم المطوّر بفنجان قهوة", "pl": "Postaw twórcy kawę",
+        "ru": "Угостить разработчика кофе",
+    }),
+    "FrameDoubler가 도움이 되었다면 개발을 응원해 주세요": ("FrameDoubler가 도움이 되었다면 개발을 응원해 주세요", "If FrameDoubler helps you, consider supporting its development", {
+        "zh-CN": "如果 FrameDoubler 对你有帮助，欢迎支持开发", "zh-TW": "如果 FrameDoubler 對你有幫助，歡迎支持開發",
+        "ja": "FrameDoubler がお役に立ったら、開発を応援してください", "nl": "Heeft FrameDoubler u geholpen? Steun dan de verdere ontwikkeling",
+        "de": "Wenn Ihnen FrameDoubler hilft, unterstützen Sie die Weiterentwicklung", "es": "Si FrameDoubler te resulta útil, apoya su desarrollo",
+        "fr": "Si FrameDoubler vous est utile, soutenez son développement", "it": "Se FrameDoubler ti è utile, sostienine lo sviluppo",
+        "pt-BR": "Se o FrameDoubler ajudou você, apoie o desenvolvimento", "tr": "FrameDoubler işinize yaradıysa geliştirilmesine destek olun",
+        "ar": "إذا كان FrameDoubler مفيدًا لك، فادعم تطويره", "pl": "Jeśli FrameDoubler Ci pomaga, wesprzyj jego rozwój",
+        "ru": "Если FrameDoubler вам помог, поддержите его разработку",
+    }),
+    "후원하기": ("후원하기", "Donate", {
+        "zh-CN": "赞助", "zh-TW": "贊助",
+        "ja": "支援する", "nl": "Doneren",
+        "de": "Spenden", "es": "Donar",
+        "fr": "Faire un don", "it": "Dona",
+        "pt-BR": "Doar", "tr": "Bağış yap",
+        "ar": "تبرّع", "pl": "Wesprzyj",
+        "ru": "Поддержать",
+    }),
+    "자동은 30fps 캡처에서 CUDA VFG 높음 2배를 쓸 때 GPU 여유에 따라 높음과 실시간을 전환합니다.": ("자동은 30fps 캡처에서 CUDA VFG 높음 2배를 쓸 때 GPU 여유에 따라 높음과 실시간을 전환합니다.", "For 30 fps games with CUDA VFG High at 2×, Auto switches between High and Realtime based on GPU load.", {
+        "zh-CN": "以 CUDA VFG 高档 2 倍补帧运行 30 fps 游戏时，自动模式根据 GPU 负载在高和实时之间切换。",
+        "zh-TW": "以 CUDA VFG 高畫質 2 倍補幀執行 30 fps 遊戲時，自動模式會依 GPU 負載在高與即時之間切換。",
+        "ja": "30 fps のゲームで CUDA VFG 高・2 倍を使う場合、自動では GPU 負荷に応じて高とリアルタイムを切り替えます。",
+        "nl": "Bij games op 30 fps met CUDA VFG Hoog op 2× schakelt Automatisch op basis van de GPU-belasting tussen Hoog en Realtime.",
+        "de": "Bei Spielen mit 30 fps und CUDA VFG Hoch (2×) wechselt die Automatik je nach GPU-Last zwischen Hoch und Echtzeit.",
+        "es": "En juegos a 30 fps con CUDA VFG en calidad alta a 2×, el modo automático alterna entre Alta y Tiempo real según la carga de la GPU.",
+        "fr": "Pour les jeux à 30 fps avec CUDA VFG en qualité élevée à 2×, le mode auto alterne entre Élevée et Temps réel selon la charge du GPU.",
+        "it": "Nei giochi a 30 fps con CUDA VFG in qualità alta a 2×, la modalità automatica passa da Alta a Tempo reale in base al carico della GPU.",
+        "pt-BR": "Em jogos a 30 fps com CUDA VFG em qualidade alta a 2×, o modo automático alterna entre Alta e Tempo real conforme a carga da GPU.",
+        "tr": "CUDA VFG Yüksek 2× ile çalışan 30 fps oyunlarda otomatik mod, GPU yüküne göre Yüksek ve Gerçek zamanlı arasında geçiş yapar.",
+        "ar": "في ألعاب 30 إطارًا في الثانية مع CUDA VFG بجودة عالية ومضاعفة 2×، يبدّل الوضع التلقائي بين أولوية عالية والوقت الفعلي حسب حمل معالج الرسومات.",
+        "pl": "W grach 30 kl./s z CUDA VFG w wysokiej jakości 2× tryb automatyczny zmienia priorytet między wysokim a czasu rzeczywistego zależnie od obciążenia GPU.",
+        "ru": "В играх с 30 кадр/с и CUDA VFG высокого качества 2× автоматический режим переключает приоритет между высоким и реальным временем в зависимости от нагрузки на GPU.",
+    }),
     "완료한 %1개만 목록에서 지우기": ("완료한 %1개만 목록에서 지우기", "Remove %1 completed items", {
         "zh-CN": "仅移除 %1 个已完成项", "zh-TW": "僅移除 %1 個已完成項目",
         "ja": "完了した %1 件だけを一覧から削除", "nl": "%1 voltooide taken uit de lijst halen",
@@ -286,9 +328,6 @@ OVERRIDES = {
     "연결 대기": ("연결 대기", "Not connected", {"zh-CN": "待连接", "zh-TW": "待連線", "ja": "未接続", "nl": "Niet verbonden", "de": "Nicht verbunden", "es": "Sin conectar", "fr": "Non connecté", "it": "Non connesso", "pt-BR": "Não conectado", "tr": "Bağlı değil", "ar": "غير متصل", "pl": "Nie połączono", "ru": "Не подключено"}),
     "캡처 장치 조회가 끝나지 않습니다. 캡처 카드를 쓰는 다른 프로그램을 닫고, 계속되면 FrameDoubler를 다시 시작하세요.": ("캡처 장치 조회가 끝나지 않습니다. 캡처 카드를 쓰는 다른 프로그램을 닫고, 계속되면 FrameDoubler를 다시 시작하세요.", "The capture device query has not finished. Close other apps using the capture card, and restart FrameDoubler if it continues.", {"zh-CN": "采集设备查询未完成。请关闭占用采集卡的其他软件，如果仍然如此，请重启 FrameDoubler。", "zh-TW": "擷取裝置查詢尚未完成。請關閉占用擷取卡的其他軟體，若持續發生，請重新啟動 FrameDoubler。", "ja": "キャプチャデバイスの照会が終わりません。キャプチャカードを使用している他のアプリを閉じ、続く場合は FrameDoubler を再起動してください。", "nl": "De opnameapparaatquery is niet voltooid. Sluit andere apps die de capturekaart gebruiken en start FrameDoubler opnieuw als dit blijft gebeuren.", "de": "Die Abfrage des Aufnahmegeräts wird nicht beendet. Schließen Sie andere Apps, die die Capture-Karte verwenden, und starten Sie FrameDoubler neu, falls es anhält.", "es": "La consulta del dispositivo de captura no ha terminado. Cierra otras apps que usen la capturadora y reinicia FrameDoubler si continúa.", "fr": "La détection du périphérique de capture ne se termine pas. Fermez les autres applications qui utilisent la carte de capture et redémarrez FrameDoubler si cela persiste.", "it": "La ricerca del dispositivo di acquisizione non è terminata. Chiudi le altre app che usano la scheda di acquisizione e riavvia FrameDoubler se il problema persiste.", "pt-BR": "A consulta ao dispositivo de captura não terminou. Feche outros apps que usam a placa de captura e reinicie o FrameDoubler se continuar.", "tr": "Yakalama aygıtı sorgusu bitmedi. Yakalama kartını kullanan diğer uygulamaları kapatın; devam ederse FrameDoubler'ı yeniden başlatın.", "ar": "لم ينتهِ الاستعلام عن جهاز الالتقاط. أغلق التطبيقات الأخرى التي تستخدم بطاقة الالتقاط، وأعد تشغيل FrameDoubler إذا استمر ذلك.", "pl": "Wykrywanie urządzenia przechwytującego nie zakończyło się. Zamknij inne aplikacje używające karty przechwytującej i uruchom ponownie FrameDoubler, jeśli problem się powtarza.", "ru": "Опрос устройства захвата не завершается. Закройте другие приложения, использующие карту захвата, и перезапустите FrameDoubler, если проблема сохранится."}),
     "캡처 카드의 형식을 자동으로 고르지 못했습니다. 연결 창에서 형식을 고르세요.": ("캡처 카드의 형식을 자동으로 고르지 못했습니다. 연결 창에서 형식을 고르세요.", "Could not choose a capture format automatically. Pick one in the connection window."),
-    "Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성":
-        ("Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성",
-         "Built on Veyra by Likely7 · real-time frame generation for console capture"),
     # The VFG choice keeps only its name and crown (user request 2026-11-27).
     "NVIDIA VFG": ("NVIDIA VFG", "NVIDIA VFG"),
     "30fps → 60fps": ("30fps → 60fps", "30 fps → 60 fps"),
@@ -411,12 +450,6 @@ OVERRIDES = {
         ("앱은 드라이버 보간과 앱 안 프레임 생성이 함께 켜졌는지 감지하거나 막지 않으며 드라이버 설정도 바꾸지 않습니다.",
          "The app neither detects nor blocks running both together, and does not change driver settings."),
     "文件播放、字幕与截图的默认行为。": ("영상 디코딩·HDR 출력·스크린샷의 기본 설정입니다.", "Defaults for video decoding, HDR output and screenshots."),
-    "我是 FrameDoubler 的开发者。玩 GTA 6 这类 30 帧主机游戏，我会用下面这套设置。感谢大家一直在用，也把各种设备的实际效果告诉我。如果你之前用 OBS 或 PotPlayer 预览觉得有延迟，可以拿同一张卡、同一个档位在 FrameDoubler 里试一下。":
-        ("아래는 FrameDoubler의 기반인 Veyra의 개발자 Likely7가 정리한 30fps 콘솔 게임 캡처 안내입니다.",
-         "Capture tips for 30 fps console games from Likely7, the developer of Veyra, which FrameDoubler is built on."),
-    "30 帧源我更喜欢 **VFG**。在我试过的场景里，低帧率用 DLSS 更容易看到拖影和果冻感。我会先开 **VFG 中档 2X**，跑稳了再试高档。如果本机没有 VFG，就从 DLSS 补帧 2X 试起。":
-        ("30 fps 소스에는 **VFG**를 선호합니다. 제가 테스트한 장면에선 입력 속도가 낮을 때 DLSS에서 잔상과 일렁임이 더 잘 보였습니다. **VFG 보통 2X**로 시작하고 안정적이면 높음도 시험해 보세요. VFG를 쓸 수 없다면 DLSS 프레임 생성 2X로 시작하세요.",
-         "For a 30 fps source, I prefer **VFG**. In the scenes I tried, DLSS showed more ghosting and wobble at low input rates. Start at **VFG Medium 2X**. If that runs smoothly, try High. If VFG is unavailable, start with DLSS frame generation at 2X."),
     # First-run runtime download (FdRuntimeDialog.qml, P5-2).
     "NVIDIA 런타임 설치": ("NVIDIA 런타임 설치", "Installing the NVIDIA runtime"),
     "NVIDIA 런타임 설치 완료": ("NVIDIA 런타임 설치 완료", "NVIDIA runtime installed"),
@@ -456,8 +489,8 @@ OVERRIDES = {
         ("드라이버가 시스템 리소스 부족을 알렸습니다. 다른 캡처 프로그램(PID {})이 캡처 카드를 쓰고 있을 수 있습니다. 그 프로그램을 닫은 뒤 다시 시도하세요.",
          "The driver reports insufficient system resources. Another capture program (PID {}) may be using the card. Close it and try again."),
     # Instant replay moved to 설정 > 녹화 (2026-11-27).
-    "即时回放未开启：设置 → 播放 → 即时回放": ("즉시 리플레이 꺼짐 · 설정 → 녹화 → 즉시 리플레이에서 켜세요.", "Instant replay is off: Settings → Recording → Instant replay"),
-    "需先在「设置 → 播放」开启即时回放": ("먼저 설정 → 녹화에서 즉시 리플레이를 켜세요", "Turn on Instant replay in Settings → Recording first"),
+    "即时回放未开启：设置 → 录制 → 即时回放": ("즉시 리플레이 꺼짐 · 설정 → 녹화 → 즉시 리플레이에서 켜세요.", "Instant replay is off: Settings → Recording → Instant replay"),
+    "需先在「设置 → 录制」开启即时回放": ("먼저 설정 → 녹화에서 즉시 리플레이를 켜세요", "Turn on Instant replay in Settings → Recording first"),
     "음량": ("음량", "Volume"),
     "파일 변환 페이지": ("파일 변환 페이지", "File conversion page"),
     "전체 화면 빠른 설정 패널": ("전체 화면 빠른 설정 패널", "Fullscreen quick settings panel"),
@@ -506,7 +539,7 @@ OVERRIDES = {
     "NR 레이어가 없으면 하나를 추가합니다": ("NR 레이어가 없으면 하나를 추가합니다", "Adds a layer when there is none"),
     # 설정 > 오디오: 마이크 묶음 (todo P4-2).
     "오디오 동기화·볼륨·출력 장치와 녹화용 마이크 설정입니다.": ("오디오 동기화·볼륨·출력 장치와 녹화용 마이크 설정입니다.", "Audio sync, volume, output device and the recording microphone.", {"zh-CN": "声音同步、音量、输出设备与录制麦克风。", "zh-TW": "聲音同步、音量、輸出裝置與錄製麥克風。", "ja": "音声同期、音量、出力デバイスと録画用マイク。", "nl": "Audiosynchronisatie, volume, uitvoerapparaat en de opnamemicrofoon.", "de": "Audiosynchronisation, Lautstärke, Ausgabegerät und Aufnahmemikrofon.", "es": "Sincronización de audio, volumen, dispositivo de salida y micrófono de grabación.", "fr": "Synchronisation audio, volume, périphérique de sortie et micro d’enregistrement.", "it": "Sincronizzazione audio, volume, dispositivo di uscita e microfono di registrazione.", "pt-BR": "Sincronização de áudio, volume, dispositivo de saída e microfone de gravação.", "tr": "Ses eşitleme, ses düzeyi, çıkış aygıtı ve kayıt mikrofonu.", "ar": "مزامنة الصوت ومستوى الصوت وجهاز الإخراج وميكروفون التسجيل.", "pl": "Synchronizacja dźwięku, głośność, urządzenie wyjściowe i mikrofon do nagrywania.", "ru": "Синхронизация звука, громкость, устройство вывода и микрофон для записи."}),
-    # 설정 > 재생: 전체 화면에서 Windows HDR 자동 켜기 (todo P3-5).
+    # 설정 > 캡쳐: 전체 화면에서 Windows HDR 자동 켜기 (todo P3-5).
     "전체 화면에서 Windows HDR 자동 켜기": ("전체 화면에서 Windows HDR 자동 켜기", "Turn on Windows HDR in fullscreen", {"zh-CN": "全屏时自动开启 Windows HDR", "zh-TW": "全螢幕時自動開啟 Windows HDR", "ja": "全画面で Windows HDR を自動でオン", "nl": "Windows HDR automatisch aan in volledig scherm", "de": "Windows HDR im Vollbild automatisch einschalten", "es": "Activar Windows HDR en pantalla completa", "fr": "Activer Windows HDR en plein écran", "it": "Attiva Windows HDR a schermo intero", "pt-BR": "Ativar o Windows HDR em tela cheia", "tr": "Tam ekranda Windows HDR'yi otomatik aç", "ar": "تشغيل Windows HDR تلقائيًا في ملء الشاشة", "pl": "Włączaj Windows HDR na pełnym ekranie", "ru": "Включать Windows HDR в полноэкранном режиме"}),
     "HDR 입력이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 켜고, 나오면 다시 끕니다. 직접 켜 둔 HDR은 그대로 둡니다.": ("HDR 입력이나 RTX Video HDR을 전체 화면으로 볼 때 Windows HDR을 켜고, 나오면 다시 끕니다. 직접 켜 둔 HDR은 그대로 둡니다.", "Turns Windows HDR on while fullscreen shows HDR input or RTX Video HDR, and off when you leave. An HDR you turned on yourself stays on.", {"zh-CN": "全屏显示 HDR 输入或 RTX Video HDR 时开启 Windows HDR，退出全屏后关闭。您自己开启的 HDR 保持不变。", "zh-TW": "全螢幕顯示 HDR 輸入或 RTX Video HDR 時開啟 Windows HDR，離開全螢幕後關閉。您自行開啟的 HDR 保持不變。", "ja": "HDR 入力や RTX Video HDR を全画面で表示するときに Windows HDR をオンにし、全画面を終えるとオフに戻します。自分でオンにした HDR はそのままです。", "nl": "Zet Windows HDR aan zolang volledig scherm HDR-invoer of RTX Video HDR toont, en weer uit wanneer je het verlaat. Zelf ingeschakelde HDR blijft aan.", "de": "Schaltet Windows HDR ein, solange das Vollbild HDR-Eingang oder RTX Video HDR zeigt, und beim Verlassen wieder aus. Selbst eingeschaltetes HDR bleibt an.", "es": "Activa Windows HDR mientras la pantalla completa muestra entrada HDR o RTX Video HDR y lo desactiva al salir. El HDR que activaste tú se mantiene.", "fr": "Active Windows HDR tant que le plein écran affiche une entrée HDR ou RTX Video HDR, puis le désactive à la sortie. Un HDR activé par vous reste actif.", "it": "Attiva Windows HDR mentre lo schermo intero mostra un ingresso HDR o RTX Video HDR e lo disattiva all’uscita. L’HDR attivato da te resta attivo.", "pt-BR": "Ativa o Windows HDR enquanto a tela cheia mostra entrada HDR ou RTX Video HDR e o desativa ao sair. O HDR que você ativou continua ativo.", "tr": "Tam ekran HDR girişi veya RTX Video HDR gösterirken Windows HDR'yi açar, çıkınca kapatır. Kendi açtığınız HDR açık kalır.", "ar": "يشغّل Windows HDR أثناء عرض إدخال HDR أو RTX Video HDR في ملء الشاشة، ويوقفه عند الخروج. يبقى HDR الذي شغّلته بنفسك قيد التشغيل.", "pl": "Włącza Windows HDR, gdy pełny ekran pokazuje wejście HDR lub RTX Video HDR, i wyłącza po wyjściu. Samodzielnie włączony HDR pozostaje włączony.", "ru": "Включает Windows HDR, пока полноэкранный режим показывает HDR-вход или RTX Video HDR, и выключает при выходе. Включённый вами HDR остаётся."}),
     "Windows HDR을 켰습니다. 전체 화면에서 나오면 다시 끕니다": ("Windows HDR을 켰습니다. 전체 화면에서 나오면 다시 끕니다", "Windows HDR is on. It turns off again when you leave fullscreen", {"zh-CN": "已开启 Windows HDR，退出全屏后会再次关闭", "zh-TW": "已開啟 Windows HDR，離開全螢幕後會再次關閉", "ja": "Windows HDR をオンにしました。全画面を終えるとオフに戻します", "nl": "Windows HDR staat aan. Het gaat weer uit wanneer je volledig scherm verlaat", "de": "Windows HDR ist eingeschaltet. Beim Verlassen des Vollbilds wird es wieder ausgeschaltet", "es": "Windows HDR activado. Se desactivará al salir de pantalla completa", "fr": "Windows HDR est activé. Il se désactivera à la sortie du plein écran", "it": "Windows HDR attivato. Si disattiverà all’uscita dallo schermo intero", "pt-BR": "Windows HDR ativado. Ele será desativado ao sair da tela cheia", "tr": "Windows HDR açıldı. Tam ekrandan çıkınca yeniden kapanır", "ar": "تم تشغيل Windows HDR. سيتوقف مجددًا عند الخروج من ملء الشاشة", "pl": "Windows HDR jest włączony. Wyłączy się po wyjściu z pełnego ekranu", "ru": "Windows HDR включён. Он выключится при выходе из полноэкранного режима"}),
@@ -837,12 +870,8 @@ OVERRIDES.update({
     "GTA 6 게임 자막": ("GTA 6 게임 자막", "GTA 6 Game Subtitles"),
     "라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.": ("라디오·팟캐스트, 가사, 주변 인물 대사, 경찰 무전을 표시합니다.", "Shows radio, podcasts, lyrics, ambient dialogue and police radio."),
     "아래에서 GTA 6 자막 자료를 설치하세요.": ("아래에서 GTA 6 자막 자료를 설치하세요.", "Install the GTA 6 subtitle pack below."),
-    "GTA 6 자막 배치": ("GTA 6 자막 배치", "GTA 6 Subtitle Layout"),
-    "모든 자막을 영상의 가로 중앙에 모읍니다.": ("모든 자막을 영상의 가로 중앙에 모읍니다.", "Groups all subtitles at the horizontal center of the video."),
-    "한곳에 모아 보기": ("한곳에 모아 보기", "Group Together"),
-    "모아 본 자막 높이": ("모아 본 자막 높이", "Grouped Subtitle Height"),
     "주변 인물 대사의 인식 방식을 바꿉니다.": ("주변 인물 대사의 인식 방식을 바꿉니다.", "Changes how ambient dialogue is recognized."),
-    "음성 자막 높이": ("음성 자막 높이", "Speech Caption Height"),
+    "음성 자막 높이": ("음성 자막 높이", "Speech caption height"),
     "GTA 6 자막 자료": ("GTA 6 자막 자료", "GTA 6 Subtitle Pack"),
     "공통 런타임과 자막 4종을 한 번에 설치합니다.": ("공통 런타임과 자막 4종을 한 번에 설치합니다.", "Installs the shared runtime and all four subtitle packs together."),
     "받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.": ("받은 ZIP과 분할 파일을 %1 폴더에 모두 복사하면 자동으로 설치합니다.", "Copy all ZIP files and split parts to %1 to install automatically."),
@@ -877,14 +906,10 @@ def main():
             if key not in OVERRIDES and key not in translated and not referenced(key):
                 continue
         row = {k: e[k] for k in KEEP if k in e}
-        # Chinese shows the source itself, so a ported PushFPS name would reach the screen; the credit keeps it.
-        if "PushFPS" in row["zh"] and "DosukaSOL" not in row["zh"]:
-            row.setdefault("zh-CN", row["zh"])
-            row.setdefault("zh-TW", row["zh"])
         for lang in LANGS:
             if lang in row:
                 # The packaged program is FrameDoubler.exe (RTSS and NVIDIA control panel advice names it).
-                row[lang] = row[lang].replace("FrameDoubler", "FrameDoubler").replace("PushFPS", "FrameDoubler").replace("framedoubler_qml_ui.exe", "FrameDoubler.exe")
+                row[lang] = row[lang].replace("framedoubler_qml_ui.exe", "FrameDoubler.exe")
         out.append(row)
     index = {(r["zh"], r.get("ctx", "")): r for r in out}
     added = changed = 0

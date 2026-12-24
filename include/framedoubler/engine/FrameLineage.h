@@ -16,8 +16,7 @@ struct FrameLineage {FrameArrival a,b;};
 class FrameLineageTracker {
     std::optional<FrameArrival> previous_;
 public:
-    std::optional<FrameLineage> observe(const pipeline::FrameBatch& batch,int64_t arrival,bool callback,bool cached){
-        if(cached){previous_.reset();return {};}
+    std::optional<FrameLineage> observe(const pipeline::FrameBatch& batch,int64_t arrival,bool callback){
         FrameArrival current{batch.identity,batch.b100ns,arrival,callback};
         std::optional<FrameLineage> pair;
         if(previous_&&previous_->identity.epoch==current.identity.epoch&&

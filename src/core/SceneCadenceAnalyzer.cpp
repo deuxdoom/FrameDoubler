@@ -4,101 +4,63 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/core/SceneCadenceAnalyzer.h"
 
-#include <cmath>
 #include <algorithm>
+#include <cmath>
 
 namespace framedoubler::core {
 
-double SceneCadenceAnalyzer::histogramDistance(const std::vector<double>& a,
-                                                const std::vector<double>& b) const {
-    if (a.size() != b.size() || a.empty()) return 1.0; // max distance
-    double sum = 0.0;
-    for (size_t i = 0; i < a.size(); ++i) {
-        sum += std::abs(a[i] - b[i]);
-    }
-    return sum * 0.5; // L1 / 2 to normalize to [0,1]
+void SceneCadenceAnalyzer::reset() noexcept {
+    ready_ = false;
+    used_ = next_ = 0;
 }
 
-SceneAnalysisResult SceneCadenceAnalyzer::analyze(uint64_t frameId,
-                                                    const std::vector<double>& histogram,
-                                                    double sad,
-                                                    uint64_t ptsUs,
-                                                    uint64_t sourceStep) {
-    SceneAnalysisResult result;
-    result.frameId = frameId;
-    result.sadScore = sad;
+bool SceneCadenceAnalyzer::observeInterval(double duration) noexcept {
+    if (duration <= 0) return false;
 
-    if (!hasBaseline_) {
-        // First frame: establish baseline, no cut possible.
-        prevHistogram_ = histogram;
-        prevPtsUs_ = ptsUs;
-        hasBaseline_ = true;
-        lastResult_ = result;
-        return result;
+    bool gap = false;
+    if (used_) {
+        auto sorted = intervals_;
+        std::sort(sorted.begin(), sorted.begin() + used_);
+        const double typical = sorted[used_ / 2];
+        gap = duration > typical * 3 + limits_.cadenceBreakPtsJitterUs;
     }
+    intervals_[next_] = duration;
+    next_ = (next_ + 1) % intervals_.size();
+    if (used_ < intervals_.size()) ++used_;
+    return gap;
+}
 
-    // Compute distances.
-    result.histogramDistance = histogramDistance(histogram, prevHistogram_);
-    result.ptsDeltaUs = static_cast<double>(ptsUs > prevPtsUs_ ? ptsUs - prevPtsUs_ : 0);
-
-    // Duplicate detection: near-zero SAD + tiny PTS delta.
-    if (sad < config_.duplicateSadThreshold &&
-        result.ptsDeltaUs < config_.duplicatePtsWindowUs) {
-        result.isDuplicate = true;
-        ++duplicateCount_;
-        // Duplicates don't reset history but shouldn't generate new history either.
-    }
-    // Flash detection: high SAD but LOW histogram distance (similar content,
-    // just brighter). This prevents false cuts from camera flashes.
-    else if (sad > config_.flashSadThreshold &&
-             result.histogramDistance < config_.flashHistogramThreshold) {
-        result.isFlash = true;
-        ++flashCount_;
-        // Flash is NOT a cut  don't reset.
-    }
-    // Hard discontinuity: either large per-pixel change, or almost complete
-    // histogram replacement with moderate change. The latter catches cuts with
-    // similar brightness. A flash can also trigger this conservative reset;
-    // without future frames this is not a semantic scene classification.
-    else if ((sad > config_.sceneCutSadThreshold &&
-              result.histogramDistance > config_.sceneCutHistogramThreshold) ||
-             (sad > config_.replacementSadThreshold &&
-              result.histogramDistance > config_.replacementHistogramThreshold)) {
-        result.isSceneCut = true;
-        ++sceneCutCount_;
-    }
-
-    // Cadence break: PTS irregularity (beyond expected jitter), measured per
-    // source frame so that skipped/dropped frames do not count as a break.
-    double cadenceDeltaUs = 0;
-    if (result.ptsDeltaUs > 0 && result.ptsDeltaUs < 1e15) {
-        cadenceDeltaUs = result.ptsDeltaUs / double(sourceStep ? sourceStep : 1);
-        if (cadenceCount_) {
-            auto intervals = cadenceIntervals_;
-            auto middle = intervals.begin() + cadenceCount_ / 2;
-            std::nth_element(intervals.begin(), middle, intervals.begin() + cadenceCount_);
-            // Log50: ordinary 16.683/20.833ms frames surrounding an isolated
-            // positive 1ms increment used to reset all temporal history. The
-            // median tolerates two outliers, yet adapts to sustained changes.
-            // Use the upper median during startup so one short sample cannot
-            // lower an already observed ordinary interval.
-            result.isCadenceBreak = cadenceDeltaUs > *middle * 3.0 + config_.cadenceBreakPtsJitterUs;
+SceneAnalysisResult SceneCadenceAnalyzer::analyze(
+    uint64_t id, std::span<const double> luma, double sad, uint64_t ptsUs, uint64_t sourceStep) {
+    SceneAnalysisResult frame{};
+    frame.frameId = id;
+    frame.sadScore = sad;
+    if (ready_) {
+        if (ptsUs > lastPts_) frame.ptsDeltaUs = double(ptsUs - lastPts_);
+        if (luma.empty() || luma.size() != reference_.size()) {
+            frame.histogramDistance = 1;
+        } else {
+            double difference = 0;
+            for (size_t i = 0; i != luma.size(); ++i)
+                difference += std::abs(luma[i] - reference_[i]);
+            frame.histogramDistance = difference * 0.5;
         }
-    }
 
-    // Update baseline (but not on duplicates  they carry no new info).
-    if (!result.isDuplicate) {
-        prevHistogram_ = histogram;
-        prevPtsUs_ = ptsUs;
+        // Repeats do not advance either reference.
+        if (sad < limits_.duplicateSadThreshold && frame.ptsDeltaUs < limits_.duplicatePtsWindowUs) {
+            frame.isDuplicate = true;
+            return frame;
+        }
+        const double distance = frame.histogramDistance;
+        frame.isSceneCut = (sad > limits_.sceneCutSadThreshold && distance > limits_.sceneCutHistogramThreshold)
+                         || (sad > limits_.replacementSadThreshold && distance > limits_.replacementHistogramThreshold);
+        frame.isFlash = sad > limits_.flashSadThreshold && distance < limits_.flashHistogramThreshold;
+        frame.isCadenceBreak = observeInterval(frame.ptsDeltaUs / double(sourceStep ? sourceStep : 1));
     }
-
-    if (cadenceDeltaUs > 0 && !result.isDuplicate) {
-        cadenceIntervals_[cadencePosition_] = cadenceDeltaUs;
-        cadencePosition_ = (cadencePosition_ + 1) % cadenceIntervals_.size();
-        if (cadenceCount_ < cadenceIntervals_.size()) ++cadenceCount_;
-    }
-    lastResult_ = result;
-    return result;
+    reference_.assign(luma.begin(), luma.end());
+    lastPts_ = ptsUs;
+    ready_ = true;
+    return frame;
 }
 
 } // namespace framedoubler::core

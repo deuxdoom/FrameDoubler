@@ -4,19 +4,6 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
 
-// Dolby / DTS bitstream support for the capture path.
-//
-// A capture card that is fed Dolby Atmos / Dolby Audio / DTS by the console
-// exposes the audio pin as a *compressed* media type instead of PCM. FrameDoubler used
-// to enumerate those types and ignore them, so the user only ever got linear
-// PCM. This module decodes such a stream back to interleaved float PCM so it can
-// enter the existing 5.1 pipeline, and it also carries the (read-only)
-// classification used to report device capability.
-//
-// Decoding uses the FFmpeg already shipped with the player (libavcodec +
-// libswresample). Nothing here changes the PCM path: it is only selected when
-// the device offers no usable PCM layout or when passthrough is requested.
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -33,7 +20,7 @@ enum class BitstreamKind { None, Ac3, Eac3, TrueHd, Dts, DtsHd };
 BitstreamKind classifyBitstreamSubtype(uint32_t subtypeData1);
 const char* bitstreamKindName(BitstreamKind kind);
 // Negotiation preference: higher wins when several compressed formats are
-// offered (TrueHD Atmos > DD+ Atmos > DD+ > DTS-HD > DTS > AC-3).
+// offered (TrueHD > DD+ > DTS-HD > DTS > AC-3).
 int bitstreamPreferenceOrder(BitstreamKind kind);
 // True when the subtype carries IEC 61937 framed bursts (S/PDIF style) that must
 // be unwrapped before the codec parser sees them.
@@ -46,17 +33,8 @@ bool bitstreamIsIec61937(uint32_t subtypeData1);
 // whose media type does not change (see AverMediaAudioSwitch.h).
 BitstreamKind classifyIec61937DataType(uint16_t dataType);
 
-// Read-only carrier probe.
-//
-// Some capture cards deliver an IEC 61937 compressed stream *inside* a media
-// type that still claims linear PCM. Guessing from the device's declared
-// format is not safe - the same card also downmixes Dolby to real 2.0 PCM when
-// passthrough is not armed - so the only reliable discriminator is the bytes
-// themselves. This probe scans for valid bursts, requires at least two of the
-// same data-type, and then stops; it never changes what is played.
-//
-// Bounded by design: scanning stops after kMaxScanBytes or on a verdict, and
-// only an 8-byte tail is retained between calls.
+// Diagnostic only. A second burst of the same type confirms the carrier.
+// No PCM routing changes are made here.
 class Iec61937Probe {
 public:
     static constexpr size_t kMaxScanBytes = 1u << 20;
@@ -65,14 +43,14 @@ public:
     // thread that delivers samples. Logs its verdict exactly once.
     void feed(const uint8_t* data, size_t bytes);
 
-    bool concluded() const;
     bool detected() const;
     uint16_t dataType() const;
     size_t scannedBytes() const;
-    unsigned burstCount() const;
 
 private:
-    std::vector<uint8_t> tail_;
+    uint8_t edge_[14]{};
+    unsigned retained_ = 0;
+    uint32_t seenTypes_ = 0;
     size_t scanned_ = 0;
     uint16_t type_ = 0;
     unsigned bursts_ = 0;
@@ -90,8 +68,8 @@ public:
     bool open(BitstreamKind kind, bool iec61937 = false);
     // Feeds raw bytes from the capture endpoint; decoded interleaved float
     // samples are appended to `out`. Returns false only on a hard failure, which
-    // is also stored in lastError(). The AC-3 parser holds a complete frame
-    // until the next frame header arrives, so this path is one frame behind.
+    // is also stored in lastError(). The raw AC-3 parser holds a complete frame
+    // until the next header. IEC bursts are decoded as soon as they arrive.
     bool push(const uint8_t* data, size_t bytes, std::vector<float>& out);
     // Complete codec packet, already delimited by the caller (e.g. an IEC
     // payload, which may aggregate frames). It does not wait for the next
@@ -107,7 +85,6 @@ public:
     uint32_t channelMask() const;
     uint64_t formatRevision() const;
     uint64_t decodedFrames() const;
-    uint64_t decodedBytesIn() const;
     const std::string& lastError() const;
 
 private:

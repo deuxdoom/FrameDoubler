@@ -4,20 +4,10 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
 
-// FFmpeg demuxer wrapper (Playbook section 13.1). Video-only for Phase 3;
-// PTS-driven, never assumes a fixed frame rate.
-//
-// Two modes. Direct (default): this class owns an AVFormatContext and reads it on
-// the caller's thread - local files, exactly as before. Shared (openShared): the
-// stream description and the packets come from a DemuxSession that also feeds the
-// audio pipeline (network sources and files on a server, #48).
-
 #include <cstdint>
 #include <deque>
-#include <memory>
 #include <string>
-#include "framedoubler/media/DemuxSession.h"
-#include "framedoubler/media/NetworkInput.h"
+#include "framedoubler/media/FileInput.h"
 
 struct AVFormatContext;
 struct AVCodecParameters;
@@ -43,17 +33,12 @@ public:
     FFmpegDemuxer& operator=(const FFmpegDemuxer&) = delete;
 
     bool open(const std::wstring& path,const std::atomic<bool>* cancelled=nullptr);
-    // Shared mode: packets and stream parameters come from the session.
-    bool openShared(std::shared_ptr<DemuxSession> session);
     void close();
 
-    bool opened() const { return context_ != nullptr || session_ != nullptr; }
-    bool shared() const { return session_ != nullptr; }
-    const std::shared_ptr<DemuxSession>& session() const { return session_; }
+    bool opened() const { return context_ != nullptr; }
     int videoStreamIndex() const { return videoStreamIndex_; }
     int64_t durationUs() const;
     int64_t containerBitrate() const;
-    bool seekable() const;
     double averageFps() const; // informational only; the pipeline is PTS-driven
     int nominalRateNum() const;
     int nominalRateDen() const;
@@ -76,24 +61,12 @@ public:
     // Container display-matrix rotation in degrees (0/90/180/270); 0 = none.
     int rotationDegrees() const;
 
-    // Returns false at end of file. The packet stays owned by this demuxer
-    // and remains valid until the next call. In shared mode this waits for data
-    // (and never pauses for buffering); false with endOfFile=false is a failure.
+    // The packet is valid until the next read. Check endOfFile to distinguish errors.
     bool readVideoPacket(bool& endOfFile);
     // Enhancement-layer stream packet (second HEVC video stream), when the
     // container carries one. Returns false when this source has none.
     bool takeElPacket(AVPacket** out);
-    // Tell the direct reader which stream is the enhancement layer so its packets
-    // are queued instead of dropped (the shared session detects it on its own).
     void setElStreamIndex(int index) { elStreamIndex_ = index; }
-
-    // Playback read. Direct mode behaves like readVideoPacket. Shared mode waits at
-    // most waitMs and, with honourHold, reports Waiting while playback is paused
-    // for buffering.
-    enum class ReadResult { Packet, Eof, Error, Waiting, Cancelled };
-    ReadResult readVideoPacketEx(int waitMs, bool honourHold);
-    // The last packet came first after a live reconnect: reset the decoder.
-    bool packetDiscontinuity() const { return packetDiscontinuity_; }
 
     // Seek to a time in microseconds; the next read yields a packet at or
     // after that time. Flushing the decoder afterwards is the caller's job.
@@ -106,15 +79,12 @@ private:
     void notePacket();
 
     AVFormatContext* context_ = nullptr;
-    std::shared_ptr<DemuxSession> session_;
     AVPacket* packet_ = nullptr;
     int elStreamIndex_ = -1;
-    std::deque<AVPacket*> elPending_;   // direct mode: queued enhancement-layer packets
+    std::deque<AVPacket*> elPending_;
     int videoStreamIndex_ = -1;
     DemuxerStats stats_{};
-    bool havePendingPacket_ = false;
-    bool packetDiscontinuity_ = false;
-    InputInterrupt interrupt_;
+    FileInput input_;
 };
 
 } // namespace framedoubler::media

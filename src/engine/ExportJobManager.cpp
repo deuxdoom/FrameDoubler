@@ -188,7 +188,6 @@ bool ExportJobManager::enqueue(const std::wstring& input,const std::wstring& out
     return start(input,output,settings,hevc,maxFrames,audioStreamIndex,trimStartSeconds,trimEndSeconds,rateControl);
 }
 void ExportJobManager::clearQueue(){p_->queue.clear();}
-size_t ExportJobManager::queuedCount() const{return p_->queue.size();}
 void ExportJobManager::cancel(){if(p_->shared){InterlockedExchange(&p_->shared->cancel,1);if(!p_->cancelAt)p_->cancelAt=GetTickCount64();p_->snapshot.state=ExportState::Cancelling;p_->snapshot.message=L"正在取消并回收任务";}p_->queue.clear();}
 void ExportJobManager::pause(bool v){
     if(!p_->shared)return;InterlockedExchange(&p_->shared->pause,v);

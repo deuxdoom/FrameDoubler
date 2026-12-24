@@ -21,8 +21,6 @@
 #include "framedoubler/engine/EngineWatchdog.h"
 #include "framedoubler/sink/CaptureAudioSession.h"
 #include "framedoubler/sink/HdmiBitstreamOutput.h"
-#include "framedoubler/media/AudioTrack.h"
-#include "framedoubler/media/NetworkSettings.h"
 #include "framedoubler/sink/VideoEncoder.h"
 #include "framedoubler/engine/ExportOptions.h"
 #include "framedoubler/engine/LiveRecorder.h"
@@ -32,16 +30,12 @@
 #include "framedoubler/engine/FdHudSampler.h"  // FrameDoubler (todo P3-2, from PushFPS)
 #include "framedoubler/engine/FdQualityProbe.h"
 #include "framedoubler/engine/DisplayStateService.h"
-namespace framedoubler::sink { struct RgbaImage; }
-namespace framedoubler::gfx { class D3D12DeviceContext; class CommandSlotRing; }
 namespace framedoubler::engine {
 class FrameFlowWindow;
-struct PreviewGpuSession;
 struct PlayerOptions { bool nr=false,sr=false,fg=false,realtime=true; uint32_t fgMultiplier=2; EnhancementSettings settings;
     // 「自动」抑制态由 settings.fgAutoMultiplier + 源帧率/输出上限在 EngineController
     // 的每帧循环里判定（previewFgMultiplier=1），不在这里另存状态：PlayerOptions 会在
     // 每次 applySettings 之后由 from() 重建，放在这里的字段会丢。
-    std::optional<ChainRuntimeOrder> nodeOrder; // in-process only; not export shared memory
     int audioStreamIndex=-1; // export selection; -1 selects the container default
     double exportStartSeconds=0.0; // export-only trim; first complete frame at/after this time
     double exportEndSeconds=0.0; // export-only trim; 0 means source end
@@ -50,22 +44,12 @@ struct PlayerOptions { bool nr=false,sr=false,fg=false,realtime=true; uint32_t f
     std::wstring exportTemporaryPath; // owned, uniquely reserved by this attempt
     bool captureReplayForTest=false; // file-backed live scheduler test; never enabled by UI
     bool captureCpuUnpack=false; // N1 diagnostic: legacy per-pixel CPU unpack
-    bool softwareDecode=false; // user setting: files skip D3D12VA and decode on the CPU
-    bool deinterlace=true; // automatic file deinterlace, preserves progressive bypass
-    bool hardwareDecodeOnly=false; // user setting "强制硬解": files fail instead of falling back to software
-    media::NetworkSettings network; // buffering / reconnect / damaged-picture choices for network sources and servers
-    // Separate audio address for a DASH source (Bilibili): the video container has
-    // no audio track, so the audio pipeline opens this instead.
-    std::wstring audioPath;
     EnhancementSettings snapshot()const{auto s=settings;s.nr=nr;s.sr=sr;s.multiplier=fg?fgMultiplier:1;s.nrPolicy=realtime?(settings.nrPolicy==pipeline::NrSizePolicy::Native?pipeline::NrSizePolicy::Realtime:settings.nrPolicy):pipeline::NrSizePolicy::Native;return s;}
-    static PlayerOptions from(EnhancementSettings s,std::optional<ChainRuntimeOrder> order=std::nullopt,const PlayerOptions* keep=nullptr){
-        PlayerOptions o;o.nr=s.nr;o.sr=s.sr;o.fg=s.multiplier>1;o.fgMultiplier=std::max(2u,s.multiplier);o.realtime=s.nrPolicy!=pipeline::NrSizePolicy::Native;o.settings=s;o.nodeOrder=order;
-        // Per-open state that EnhancementSettings does not carry: a rebuild would
-        // otherwise drop the DASH audio address and the site's request headers.
-        if(keep){o.audioPath=keep->audioPath;o.network.requestHeaders=keep->network.requestHeaders;o.network.userAgent=keep->network.userAgent;}
+    static PlayerOptions from(EnhancementSettings s){
+        PlayerOptions o;o.nr=s.nr;o.sr=s.sr;o.fg=s.multiplier>1;o.fgMultiplier=std::max(2u,s.multiplier);o.realtime=s.nrPolicy!=pipeline::NrSizePolicy::Native;o.settings=s;
         return o;}
 };
-enum class TransportState { Empty, Opening, Playing, Paused, Ended, Stopping, Failed };
+enum class TransportState { Empty, Opening, Playing, Ended, Stopping, Failed };
 struct PlayerSnapshot {
     PresentationSettings presentation, presentationEffective;
     uint64_t presentationRevision=0;
@@ -87,9 +71,6 @@ struct PlayerSnapshot {
     bool captureEnhancementLoading=false;
     bool nrActive=false,srActive=false,fgActive=false;
     uint32_t effectiveVideoSrQuality=0;
-    bool nrAutoActive=false;
-    uint32_t nrAutoPercent=0,nrAutoWidth=0,nrAutoHeight=0;
-    std::wstring nrAutoStatus;
     // NR inference reuse: whether the preview graph runs it, whether Auto
     // chooses the level, the level (0 infers every frame, 1/2/3 reuse one
     // frame in every 4/3/2), frames reused so far, and why a requested mode is
@@ -100,7 +81,6 @@ struct PlayerSnapshot {
     std::string nrReuseUnavailable;
     bool videoHdrActive=false; // TrueHDR actually running this graph (needs an HDR display path)
     std::wstring backendWarning;
-    std::wstring sourceNotice;
     std::wstring colorStatus;
     // Custom (format label): the source's HDR format as one word ("Dolby Vision
     // P7", "HDR Vivid", "HDR10+", "HDR10", "HLG", "SDR"). The start-up badge and
@@ -114,16 +94,7 @@ struct PlayerSnapshot {
     std::wstring beautyNotice;
     sink::CaptureAudioState captureAudio;
     unsigned audioInputChannels=0,audioOutputChannels=0;
-    std::vector<media::AudioTrack> audioTracks;
-    int selectedAudioTrack=-1;
-    bool audioRebuffering=false;
-    uint64_t audioVideoWaits=0;
-    // Network sources and files on a server (#48): buffered seconds, rates, reconnects,
-    // whether playback is paused for buffering and why. active=false for local files.
-    media::NetworkStats network;
-    bool audioEndpointRecovering=false;HRESULT audioEndpointError=S_OK;uint64_t audioEndpointRecoveries=0;
-    uint64_t seekRequested=0,seekPresented=0;double seekTarget=0;
-    double position=0,duration=0,fps=0,lateMs=0,lateP95Ms=0;
+    double position=0,fps=0;
     double nominalSourceFps=0;
     double captureFgSourceFps=0;
     uint64_t captureFgSourceRevision=0;
@@ -137,16 +108,6 @@ struct PlayerSnapshot {
     // The source's own HDR numbers, straight from the container. They survive the
     // hardware-decode path, where there is no CPU luma to measure a histogram from.
     unsigned sourceMasteringPeakNits=0;
-    // Dolby Vision: stream-level profile/RPU flag plus the current frame's L1 peak.
-    unsigned sourceDoviProfile=0;
-    bool sourceDoviRpu=false;
-    unsigned sourceDoviMaxNits=0;
-    // True when the source declares a Dolby Vision enhancement layer, which is
-    // what drives the "auto" composite switch in the UI.
-    bool sourceDoviEnhancement=false;
-    // True when the source carries HDR10+ (SMPTE ST 2094-40) scene metadata. The
-    // follow switch serves this too, so the UI has to know the format to name it.
-    bool sourceHdr10Plus=false;
     unsigned sourceMaxCllNits=0;
     unsigned sourceMaxFallNits=0;
     // Custom: the live coverage the presenter measured with its 64x36 probe (see
@@ -158,10 +119,6 @@ struct PlayerSnapshot {
     double hdrInLiftPercent=0.0;
     double sourceDisplayAspect=0.0;
     int sourceRotationDegrees=0;
-    // Poster frame for the minimal-mode bar, as a small RGBA8 image. Empty when
-    // unavailable; the UI must not fabricate one.
-    std::vector<uint8_t> posterRgba;
-    uint32_t posterWidth=0,posterHeight=0;
     diagnostics::FrameMetrics metrics;
     std::optional<double> submissionFps;
     std::optional<double> submissionLow1Fps; // 1% low of the presents, as an overlay reports it
@@ -176,17 +133,6 @@ struct PlayerSnapshot {
     uint64_t captureDriverWaitMs=0;
     double captureFps=0,captureReadAgeMs=0,captureAgeMs=0,captureAgeP95Ms=0;
     double schedulingWaitP95Ms=0,processCpuP95Ms=0,presentCpuP95Ms=0;
-    // Realtime file preview: dropped enhancement opportunities this metrics
-    // window, and measured media-advance / wall-clock playback speed (1.0 =
-    // normal speed). Zero previewSkipped means every decoded frame was enhanced.
-    uint64_t previewSkipped=0;
-    // Paused/still-image frames re-rendered because a live parameter changed
-    // (colour is fused into the ingest dispatch, so a paused picture only
-    // updates when the cached source frame is processed again). Test-visible
-    // proof that "adjust while paused" works.
-    uint64_t pausedFrameRefreshes=0;
-    double playbackSpeed=0;
-    double playbackRate=1; // requested file-preview transport rate; separate from measurement
     bool fgBudgetLimited=false;
     bool previewVfgMixed=false;
     unsigned previewFgMultiplier=0;
@@ -221,7 +167,7 @@ struct PlayerSnapshot {
     // 0 not requested, 1 active, 2 runtime missing, 3 GPU keeps the default
     // runtime, 4 the runtime refused this GPU and the default one runs.
     uint32_t dlssgLiteState=0;
-    bool running=false,failed=false,image=false,capture=false;
+    bool running=false,failed=false,capture=false;
     // The session ended because the GPU stopped completing work (frame-ready timeout or a
     // removed device / driver reset), not because the source failed.
     bool gpuFailed=false;
@@ -231,29 +177,22 @@ public:
     EngineController();
     ~EngineController();
     bool idle()const;
-    bool prewarmEnhancement(EnhancementSettings,unsigned width=1920,unsigned height=1080);
-    void setEnhancementPrewarmEnabled(bool);
-    bool requestSettings(EnhancementSettings,std::optional<ChainRuntimeOrder> = std::nullopt,uint64_t* acceptedRevision=nullptr);
+    bool requestSettings(EnhancementSettings,uint64_t* acceptedRevision=nullptr);
     void requestPresentation(PresentationSettings);
     void open(HWND video,const std::wstring& path,PlayerOptions options);
     void stop();
     sink::HdmiBitstreamOutput& hdmiBitstream() { return *hdmiBitstream_; }
     void comparison(int mode,bool base,float split=.5f){comparisonMode_=mode;comparisonBase_=base;comparisonSplit_=std::clamp(split,0.0f,1.0f);}
-    void pause(bool p);
-    bool setPlaybackRate(double rate);
     void setFullscreenMemoryProtection(bool enabled);
     void setFullscreenFrameStats(int corner){fullscreenFrameStatsCorner_=corner;}
     OverlayStack& subtitleOverlays() { return subtitleOverlays_; }
     void setCaptureSubtitles(bool value) { captureSubtitles_=value; }
     void observeHdrCoverage(bool on){hdrCoverageObserved_=on;}
-    void previewView(PreviewView view){if(!std::isfinite(view.zoom)||!std::isfinite(view.centerX)||!std::isfinite(view.centerY)||!std::isfinite(view.displayAspect)||view.displayAspect<0||view.mode<0||view.mode>6)return;std::lock_guard lock(mutex_);view.zoom=std::clamp(view.zoom,.05f,64.0f);if(view.displayAspect==0)view.displayAspect=previewView_.displayAspect;view.rotationDegrees=previewView_.rotationDegrees;view.userQuarterTurns=previewView_.userQuarterTurns;if(view!=previewView_){previewView_=view;wakeIdleLocked();}}
-    bool rotatePreviewClockwise(uint64_t session){std::lock_guard lock(mutex_);if(session!=snapshot_.sessionId||(!snapshot_.running&&!snapshot_.image))return false;previewView_.rotateClockwise();wakeIdleLocked();return true;}
+    void previewView(PreviewView view){if(!std::isfinite(view.zoom)||!std::isfinite(view.centerX)||!std::isfinite(view.centerY)||!std::isfinite(view.displayAspect)||view.displayAspect<0||view.mode<0||view.mode>6)return;std::lock_guard lock(mutex_);view.zoom=std::clamp(view.zoom,.05f,64.0f);if(view.displayAspect==0)view.displayAspect=previewView_.displayAspect;view.rotationDegrees=previewView_.rotationDegrees;if(view!=previewView_){previewView_=view;}}
     PreviewView previewView()const{std::lock_guard lock(mutex_);return previewView_;}
     void setVolume(float gain,bool mute);
     // Local capture monitoring only. Recording takes PCM before this gain.
     void setCaptureAudioMonitoring(bool enabled);
-    bool selectAudioTrack(uint64_t sessionId,int streamIndex);
-    void seek(double seconds){if(!std::isfinite(seconds)||seconds<0)return;std::lock_guard lock(mutex_);snapshot_.seekTarget=seconds;++snapshot_.seekRequested;seekSeconds_.store(seconds);wakeIdleLocked();}
     // pair: a live capture also saves the source reference of the same real frame and both side by side.
     void saveFrame(const std::wstring& path, bool pair = false);
     PlayerSnapshot snapshot()const;
@@ -287,7 +226,6 @@ public:
     DisplayStateService& displayStates(){return displayStates_;}
 private:
     void run(HWND,std::wstring,PlayerOptions);
-    void runLargeImage(HWND,const sink::RgbaImage&,PlayerOptions,gfx::D3D12DeviceContext&,gfx::CommandSlotRing&);
     void post(std::function<void()>);
     void dispatch();
     void status(const std::wstring&,bool failed=false);
@@ -321,10 +259,6 @@ private:
     // Declared before worker_: it outlives the engine thread's presenters.
     DisplayStateService displayStates_;
     std::thread worker_;
-    std::unique_ptr<PreviewGpuSession> prewarmed_; // engine dispatcher only
-    std::atomic<bool> prewarmEnabled_{false}; // off until the saved preference enables it (default off since 2026-10-05)
-    bool idleChanged_=false; // mutex_
-    void wakeIdleLocked(){idleChanged_=true;wake_.notify_one();}
     std::condition_variable wake_;std::function<void()> pending_;bool shutdown_=false,busy_=false;
     // Owner-thread stall detection (field logs(15)); created before worker_ starts.
     std::unique_ptr<EngineWatchdog> watchdog_;
@@ -332,17 +266,13 @@ private:
     std::condition_variable dispatchDone_;bool dispatchExited_=false; // mutex_
     std::wstring hangPreviousStatus_; // mutex_
     EnhancementSettings desired_;uint64_t nextRevision_=1;
-    std::optional<ChainRuntimeOrder> desiredNodeOrder_; // protected by mutex_, paired with desired_
-    std::atomic<bool> stop_{false},paused_{false},muted_{false};
+    std::atomic<bool> stop_{false},muted_{false};
     std::atomic<bool> captureAudioMonitoring_{true};
     std::shared_ptr<sink::HdmiBitstreamOutput> hdmiBitstream_;
     std::atomic<float> volume_{1};uint64_t sessionId_=0;
-    std::atomic<double> seekSeconds_{-1};
-    std::atomic<double> requestedPlaybackRate_{1};
     std::atomic<bool> fullscreenMemoryProtection_{false};
     std::atomic<int> fullscreenFrameStatsCorner_{-1};
     std::atomic<bool> hdrCoverageObserved_{false};
-    int pendingAudioTrack_=-1;uint64_t pendingAudioSession_=0; // mutex_
     std::atomic<int> comparisonMode_{0};std::atomic<bool> comparisonBase_{false};std::atomic<float> comparisonSplit_{.5f};
     // Guarded by mutex_: DLSSG MultiFrameCountMax of the active session.
     int fgMultiFrameMaxCap_=0;

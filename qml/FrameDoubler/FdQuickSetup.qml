@@ -7,6 +7,7 @@
 // Ported from PushFPS 4.5.5 (qml/FrameDoubler/FdQuickSetup.qml) on 2026-11-27.
 import QtQuick
 import QtQuick.Layouts
+import "FdLowestLatency.js" as Latency
 import "EffectSupport.js" as Support
 import "FdCaptureCards.js" as Cards
 import "FdGamePresets.js" as Presets
@@ -23,10 +24,7 @@ import "FdUpscale.js" as Upscale
 // shows exactly what was chosen and nothing here adds engine state.
 VGroup {
     id: quick
-    // True once Optimise for my PC applied its choice (record fdBenchmark, applied; Undo clears it).
-    readonly property bool optimized: {
-        try { return JSON.parse(String(framedoubler.preferences.fdBenchmark || "{}")).applied === true } catch (e) { return false }
-    }
+    property bool optimized: false
     // Smooth frame pacing (row fd-smooth): V-Sync + a variable refresh request, with the output
     // capped (at the display when no target is set; a chosen target such as 60 FPS stays). Off returns
     // to Automatic, no VRR request, and drops only the follow-the-display cap. Before 3.1.6 the switch
@@ -38,7 +36,6 @@ VGroup {
         framedoubler.variableRefresh = on
         if (on && framedoubler.outputRateMode === 0) framedoubler.outputRateMode = 1
         else if (!on && framedoubler.outputRateMode === 1) framedoubler.outputRateMode = 0
-        framedoubler.setPreference("fdSmoothPacing", on)
     }
     // A capped target that does not divide the refresh rate (60 on 144 Hz) without a variable refresh
     // display: frames stay on screen for uneven times however well they are made.
@@ -57,47 +54,10 @@ VGroup {
         const ratio = hz / Math.max(1, Number(framedoubler.outputCustomFps))
         return Math.abs(ratio - Math.round(ratio)) > 0.05
     }
-    // One-tap lowest latency (row fd-lowest-latency): only switches that cut waiting without
-    // touching the picture: the one-frame present queue (NVIDIA low latency on NVIDIA, the low
-    // queue elsewhere), fullscreen on connect (a fullscreen window skips the desktop compositor's
-    // extra refresh), and on a G-SYNC/FreeSync screen smooth frame pacing with variable refresh
-    // (no tearing, no skipped frames, almost no wait below the refresh rate). Frame generation,
-    // AI enhancement, HUD lock and pacing repair stay as they are. Turning it off restores what
-    // was set before (preference fdLowestLatency: the saved values as JSON).
     readonly property bool vrrCapable: Number(framedoubler.vrrState || 0) >= 2
-    readonly property bool lowestLatency: (framedoubler.nvidiaLowLatencyAvailable === true ? Number(framedoubler.nvidiaLowLatency || 0) > 0 : framedoubler.fgLowQueue === true)
-        && framedoubler.preferences.fdAutoFullscreen === true
-        && (!quick.vrrCapable || (quick.smoothPacing && framedoubler.variableRefresh === true))
+    readonly property bool lowestLatency: Latency.active(framedoubler)
     function setLowestLatency(on) {
-        const nvidia = framedoubler.nvidiaLowLatencyAvailable === true
-        if (on) {
-            framedoubler.setPreference("fdLowestLatency", JSON.stringify({
-                nvidia: Number(framedoubler.nvidiaLowLatency || 0), queue: framedoubler.fgLowQueue === true,
-                fullscreen: framedoubler.preferences.fdAutoFullscreen === true, display: framedoubler.displaySync,
-                vrr: framedoubler.variableRefresh === true, rate: framedoubler.outputRateMode }))
-            if (nvidia) framedoubler.nvidiaLowLatency = 1
-            else framedoubler.fgLowQueue = true
-            framedoubler.setPreference("fdAutoFullscreen", true)
-            if (quick.vrrCapable) quick.setSmoothPacing(true)
-            // Full screen on connect only acts at the next connection; with a picture playing the
-            // window goes full screen now (Main.qml leaves it alone when it already is), or the
-            // switch seems to do nothing (a report after 4.5.0).
-            if (framedoubler.running === true) framedoubler.navigate("fullscreen")
-            framedoubler.logUi("push-latency", "lowest latency on nvidia=" + nvidia + " vrr=" + quick.vrrCapable + " playing=" + (framedoubler.running === true))
-            return
-        }
-        let saved = null
-        try { saved = JSON.parse(String(framedoubler.preferences.fdLowestLatency || "")) } catch (e) { saved = null }
-        if (!saved || typeof saved !== "object") saved = { nvidia: 0, queue: false, fullscreen: false }
-        if (nvidia) framedoubler.nvidiaLowLatency = Number(saved.nvidia || 0) > 0 ? 1 : 0
-        else framedoubler.fgLowQueue = saved.queue === true
-        framedoubler.setPreference("fdAutoFullscreen", saved.fullscreen === true)
-        if (typeof saved.display === "number" && typeof saved.rate === "number") {
-            framedoubler.displaySync = saved.display
-            framedoubler.variableRefresh = saved.vrr === true
-            framedoubler.outputRateMode = saved.rate
-        }
-        framedoubler.logUi("push-latency", "lowest latency off (previous settings restored)")
+        Latency.setActive(framedoubler, on)
     }
     readonly property string lowestLatencyHint: {
         const ms = Number(quick.liveStats.latencyMs || 0)
@@ -913,11 +873,11 @@ VGroup {
             : qsTr("铺满窗口，画面比例会改变")
         return qsTr("已在专业模式中手动设置")
     }
-    // G-SYNC set-up. The screen can do variable refresh and PushFPS asks for it, but the NVIDIA driver
+    // G-SYNC set-up. The screen can do variable refresh and FrameDoubler asks for it, but the NVIDIA driver
     // has not confirmed it for this program: usually the driver only allows G-SYNC in full screen, or
-    // not for PushFPS at all, and frames then stay on screen for uneven times (a 60 FPS output on a
+    // not for FrameDoubler at all, and frames then stay on screen for uneven times (a 60 FPS output on a
     // 144 Hz screen: 2-3-2-3 refreshes). The button runs the driver-profile check and, when the profile
-    // can be set for PushFPS alone, the repair (NvidiaVrrProfileController; a restart is needed after).
+    // can be set for FrameDoubler alone, the repair (NvidiaVrrProfileController; a restart is needed after).
     // Field report 2026-11-18: an RTX 5090 user could not get G-SYNC until he found "Repair" under
     // Professional -> Display.
     readonly property var gsyncTools: ("nvidiaVrrProfile" in framedoubler) ? framedoubler.nvidiaVrrProfile : null
@@ -1055,7 +1015,7 @@ VGroup {
         VRow {
             objectName: "fd-game-fps-row"
             label: qsTr("游戏帧率")
-            help: qsTr("游戏自己每秒画出多少张新画面。主机输出固定的 60 Hz 或 120 Hz 信号，30 FPS 的游戏在 60 Hz 下每张画面重复一次。PushFPS 去掉重复的画面，再根据游戏帧率决定要生成几帧")
+            help: qsTr("游戏自己每秒画出多少张新画面。主机输出固定的 60 Hz 或 120 Hz 信号，30 FPS 的游戏在 60 Hz 下每张画面重复一次。FrameDoubler 去掉重复的画面，再根据游戏帧率决定要生成几帧")
             hint: qsTr("大多数主机游戏为 30 FPS；120 Hz 模式的游戏常为 40；性能模式选 60")
             VSeg {
                 objectName: "fd-game-fps"
@@ -1143,7 +1103,7 @@ VGroup {
             objectName: "fd-adaptive-row"
             visible: !quick.proPage   // Professional mode's own list has this switch
             label: qsTr("自适应倍率")
-            help: qsTr("很多主机游戏的帧率并不固定：30 FPS 的游戏会掉到 25，40 FPS 模式会在 35 到 45 之间波动。开启后 PushFPS 实时测量游戏帧率，每一对画面都选择最接近目标帧率的补帧倍率，类似 NVIDIA DLSS 4.5 的动态多帧生成")
+            help: qsTr("很多主机游戏的帧率并不固定：30 FPS 的游戏会掉到 25，40 FPS 模式会在 35 到 45 之间波动。开启后 FrameDoubler 实时测量游戏帧率，每一对画面都选择最接近目标帧率的补帧倍率，类似 NVIDIA DLSS 4.5 的动态多帧生成")
             hint: !quick.fgPossible ? (Support.status(framedoubler, "frame-generation").reason || "")
                 : !quick.adaptivePossible ? qsTr("当前补帧方式只有 2×，无需自适应")
                 : quick.adaptive && quick.liveStats.fgMultiplierNow > 1 && quick.liveStats.contentFps > 0
@@ -1162,7 +1122,7 @@ VGroup {
             objectName: "fd-pacing-row"
             visible: !quick.proPage   // Professional mode's own list has this switch
             label: qsTr("帧节奏修复")
-            help: qsTr("很多锁 30 FPS 的主机游戏出帧并不均匀：有的画面停留 17 毫秒，有的停留 50 毫秒，即使帧率没错，画面也会顿挫。PushFPS 把每一帧放回均匀的位置再补帧，主机自己做不到这一点。每帧最多晚一次刷新显示")
+            help: qsTr("很多锁 30 FPS 的主机游戏出帧并不均匀：有的画面停留 17 毫秒，有的停留 50 毫秒，即使帧率没错，画面也会顿挫。FrameDoubler 把每一帧放回均匀的位置再补帧，主机自己做不到这一点。每帧最多晚一次刷新显示")
             hint: !quick.fgPossible ? (Support.status(framedoubler, "frame-generation").reason || "")
                 : quick.pacingOn && quick.pacingShare >= 0
                   ? (quick.pacingShare > 0.05 ? qsTr("正在修复：%1% 的画面重新对齐").arg(Math.round(quick.pacingShare * 100))
@@ -1205,7 +1165,7 @@ VGroup {
             label: "G-SYNC"
             help: qsTr("屏幕支持可变刷新时，画面一准备好屏幕就刷新：不撕裂，每一帧显示的时间都一样长。NVIDIA 驱动要为每个程序单独允许窗口和全屏 G-SYNC")
             hint: quick.gsyncWanted || (quick.gsyncTools && quick.gsyncTools.busy) ? qsTr("正在检查驱动配置…")
-                : qsTr("屏幕支持可变刷新，但驱动还没有确认对 PushFPS 生效，画面可能不如录像流畅。点「一键设置」为 PushFPS 允许窗口和全屏 G-SYNC，然后重启 PushFPS")
+                : qsTr("屏幕支持可变刷新，但驱动还没有确认对 FrameDoubler 生效，画面可能不如录像流畅。点「一键设置」为 FrameDoubler 允许窗口和全屏 G-SYNC，然后重启 FrameDoubler")
             hintBelow: true
             VButton {
                 objectName: "fd-gsync-fix"
@@ -1436,7 +1396,7 @@ VGroup {
             objectName: "fd-crosshair-row"
             visible: !quick.proPage   // Professional mode's own list has this switch
             label: qsTr("准星保持")
-            help: qsTr("准星静止而背后的画面在动时，补帧会把准星当成背景一起移动：它从原位消失，在两侧各出现一个较淡的重影。开启后，PushFPS 在屏幕中央找出准星，补帧前先把它从画面里取出，补帧后再原样放回。准星刚出现或其线条正在收放时，需要先静止片刻才会被识别。")
+            help: qsTr("准星静止而背后的画面在动时，补帧会把准星当成背景一起移动：它从原位消失，在两侧各出现一个较淡的重影。开启后，FrameDoubler 在屏幕中央找出准星，补帧前先把它从画面里取出，补帧后再原样放回。准星刚出现或其线条正在收放时，需要先静止片刻才会被识别。")
             readonly property int holdState: Number(quick.liveStats.crosshairHoldState || 0)
             // What the engine says it holds (pixels of the zone in the frame sampled last): the row says whether the
             // pass really runs and whether it has a crosshair, never only that the switch is on.
@@ -1484,7 +1444,7 @@ VGroup {
             objectName: "fd-hudlock-row"
             visible: !quick.proPage   // Professional mode's own list has this switch
             label: qsTr("实时 HUD 锁定")
-            help: qsTr("补出来的帧会把画面上静止的文字、准星和血条跟着背景一起拉动，看起来发糊或抖动。开启后 PushFPS 每一帧都会找出静止的 HUD 像素，补帧时直接用主机原来的像素，不需要画框")
+            help: qsTr("补出来的帧会把画面上静止的文字、准星和血条跟着背景一起拉动，看起来发糊或抖动。开启后 FrameDoubler 每一帧都会找出静止的 HUD 像素，补帧时直接用主机原来的像素，不需要画框")
             // What actually runs (EnhanceGraph::hudLockState): a pass that could not start says so.
             readonly property int hudState: Number(quick.liveStats.hudLockState || 0)
             hint: !quick.fgPossible ? (Support.status(framedoubler, "frame-generation").reason || "")

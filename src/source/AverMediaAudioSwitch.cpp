@@ -4,62 +4,116 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/source/AverMediaAudioSwitch.h"
 
-#include "framedoubler/Log.h"
+#include "AverMediaCalls.h"
+#include "framedoubler/source/AverMediaVendorProtocol.h"
 
-#include <windows.h>
 #include <setupapi.h>
-
-#include <cstdint>
-#include <cstdio>
-#include <format>
 #include <functional>
-#include <string>
-#include <vector>
+#include <mutex>
+#include <unordered_set>
 
 #pragma comment(lib, "setupapi.lib")
 
 namespace framedoubler::source {
 namespace {
+using namespace avermedia::sdk;
+using avermedia::lower;
+using State = AverMediaSwitchState;
 
-bool containsCaseInsensitive(std::wstring_view haystack, std::wstring_view needle) {
-    if (needle.empty() || haystack.size() < needle.size()) return false;
-    for (size_t start = 0; start + needle.size() <= haystack.size(); ++start) {
-        bool match = true;
-        for (size_t i = 0; i < needle.size(); ++i) {
-            if (towlower(haystack[start + i]) != towlower(needle[i])) { match = false; break; }
-        }
-        if (match) return true;
-    }
-    return false;
+std::wstring environment(const wchar_t* name) {
+    DWORD n = GetEnvironmentVariableW(name, nullptr, 0);
+    if (n == 0) return {};
+    std::wstring text(n, L'\0');
+    const auto used = GetEnvironmentVariableW(name, text.data(), n);
+    if (used >= n) return {};
+    text.resize(used);
+    return text;
 }
 
-std::wstring deviceProperty(HDEVINFO set, SP_DEVINFO_DATA* info, DWORD property) {
-    wchar_t buffer[1024] = {};
-    DWORD type = 0;
+std::wstring installedRoot() {
+    constexpr auto key = LR"(SOFTWARE\AVerMedia\OBS_Plugins\AVerMediaMultichannelAudio)";
     DWORD bytes = 0;
-    if (!SetupDiGetDeviceRegistryPropertyW(set, info, property, &type, reinterpret_cast<BYTE*>(buffer), sizeof(buffer), &bytes)) return {};
-    if (type != REG_SZ && type != REG_EXPAND_SZ) return {};
-    return std::wstring(buffer, bytes / sizeof(wchar_t) > 0 ? (bytes / sizeof(wchar_t)) - 1 : 0);
+    constexpr DWORD types = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    auto read = [&](void* data) {
+        return RegGetValueW(HKEY_LOCAL_MACHINE, key, L"Path", types, nullptr, data, &bytes);
+    };
+    if (read(nullptr) != ERROR_SUCCESS || !bytes) return {};
+    std::vector<wchar_t> root(bytes / sizeof(wchar_t) + 1);
+    return read(root.data()) == ERROR_SUCCESS ? root.data() : std::wstring{};
 }
 
-// Device interface classes that carry the real "\\?\usb#vid_...#{guid}" path a
-// USB audio function is reached by. Declared locally so this translation unit
-// does not need INITGUID (which would leak definitions into other TUs).
+bool present(const fs::path& file) {
+    const auto attrs = GetFileAttributesW(file.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+bool installed(const fs::path& dir) {
+    if (dir.empty() || !present(dir / coreFolder / openerFile)) return false;
+    const auto data = dir / dataFolder;
+    return present(data / L"RTICE_SDK_x64.dll") && present(data / L"RTK_IO_x64.dll");
+}
+
+struct DeviceList {
+    HDEVINFO set;
+    explicit DeviceList(const GUID* category)
+        : set(SetupDiGetClassDevsW(category, nullptr, nullptr, DIGCF_PRESENT |
+                     (category ? DIGCF_DEVICEINTERFACE : DIGCF_ALLCLASSES))) {}
+    DeviceList(const DeviceList&) = delete;
+    ~DeviceList() { if (set != INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(set); }
+
+    std::wstring name(SP_DEVINFO_DATA& device) const {
+        wchar_t value[1024]{};
+        DWORD type = 0;
+        if (!SetupDiGetDeviceRegistryPropertyW(set, &device, SPDRP_FRIENDLYNAME, &type,
+                reinterpret_cast<BYTE*>(value), sizeof(value) - sizeof(wchar_t), nullptr)) return {};
+        if (type != REG_SZ && type != REG_EXPAND_SZ) return {};
+        return value;
+    }
+};
+
+struct Functions {
+    std::wstring token;
+    std::vector<AverMediaUsbFunction> list;
+    std::unordered_set<std::wstring> seen;
+
+    void scan(const GUID* category) {
+        DeviceList devices(category);
+        if (devices.set == INVALID_HANDLE_VALUE) return;
+        std::vector<BYTE> buffer;
+        for (DWORD i = 0; list.size() < 65; ++i) {
+            SP_DEVINFO_DATA device{sizeof(SP_DEVINFO_DATA)};
+            const wchar_t* path = nullptr;
+            if (category) {
+                SP_DEVICE_INTERFACE_DATA entry{sizeof(SP_DEVICE_INTERFACE_DATA)};
+                if (!SetupDiEnumDeviceInterfaces(devices.set, nullptr, category, i, &entry)) break;
+                DWORD n = 0;
+                SetupDiGetDeviceInterfaceDetailW(devices.set, &entry, nullptr, 0, &n, nullptr);
+                if (n < sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) continue;
+                buffer.resize(n);
+                auto* item = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
+                item->cbSize = sizeof(*item);
+                if (!SetupDiGetDeviceInterfaceDetailW(devices.set, &entry, item, n, nullptr, &device)) continue;
+                path = item->DevicePath;
+            } else if (!SetupDiEnumDeviceInfo(devices.set, i, &device)) break;
+
+            wchar_t instance[512]{};
+            if (!SetupDiGetDeviceInstanceIdW(devices.set, &device, instance, 512, nullptr)) continue;
+            auto id = lower(instance);
+            if (id.find(token) == id.npos || !seen.insert(id).second) continue;
+            std::replace(id.begin(), id.end(), L'\\', L'#');
+            list.push_back({instance, devices.name(device), path ? std::wstring(path) : L"\\\\?\\" + id});
+        }
+    }
+};
+
+int audioRank(const AverMediaUsbFunction& f) {
+    if (lower(f.instanceId).find(L"mi_02") != std::wstring::npos) return 3;
+    if (lower(f.interfacePath).find(L"audio") != std::wstring::npos) return 2;
+    return lower(f.friendlyName).find(L"audio") != std::wstring::npos ? 1 : 0;
+}
+
 constexpr GUID kCategoryAudio = {0x6994AD04, 0x93EF, 0x11D0, {0xA3, 0xCC, 0x00, 0xA0, 0xC9, 0x22, 0x31, 0x96}};
 constexpr GUID kCategoryCapture = {0x65E8773D, 0x8F56, 0x11D0, {0xA3, 0xB9, 0x00, 0xA0, 0xC9, 0x22, 0x31, 0x96}};
-
-// Lower-case display-name form the vendor parser expects: it looks for the
-// literal tokens "vid_" and "&pid_", so an upper-case instance id would never
-// match. Used only when no real interface path could be resolved.
-std::wstring syntheticInterfacePath(const std::wstring& instanceId) {
-    std::wstring lowered;
-    lowered.reserve(instanceId.size() + 8);
-    for (wchar_t character : instanceId) lowered.push_back(wchar_t(towlower(character)));
-    for (wchar_t& character : lowered) if (character == L'\\') character = L'#';
-    return L"\\\\?\\" + lowered;
-}
-
-// ---------------------------------------------------------------------------
 // ABI mirror of the component's public headers (GPLv2, shipped in
 // AVerMedia-Technologies-Inc/obs-MultichannelAudio). Only the layout matters:
 // both the component and FrameDoubler are built with the MSVC x64 toolchain, so these
@@ -69,31 +123,6 @@ struct VendorDeviceOpenerParam {
     std::wstring name;  // +0x00
     std::wstring path;  // +0x20
 };
-
-using RawFn = long long (*)(void*, void*, void*, void*, void*);
-
-struct RawCall {
-    RawFn fn = nullptr;
-    void* self = nullptr;
-    void* a = nullptr;
-    void* b = nullptr;
-    void* c = nullptr;
-    void* d = nullptr;
-    long long result = -1;
-    unsigned sehCode = 0;
-};
-
-// SEH must live in a function that owns no C++ objects, which is why the
-// invocation is split away from everything else. Foreign code can both throw
-// (their wrappers use std::string/throw) and fault, so both are handled.
-void invokeRaw(RawCall* call) noexcept {
-    __try {
-        call->result = call->fn(call->self, call->a, call->b, call->c, call->d);
-    } __except (call->sehCode = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
-        call->result = -1;
-    }
-}
-
 // Entry points of avt_device_opener.dll, decorated names as exported.
 constexpr const char* kExportVendorSdkCtor = "??0VendorSdk@AVerMedia@@QEAA@PEBD@Z";
 constexpr const char* kExportVendorSdkDtor = "??1VendorSdk@AVerMedia@@QEAA@XZ";
@@ -112,644 +141,258 @@ constexpr const char* kExportOpenerSwitch = "?SwitchDeviceThenDetectAudioFormat@
 constexpr const char* kExportOpenerIsNonPcm = "?IsAudioFormatNonPcm@DeviceOpener@AVerMedia@@QEBA_NXZ";
 constexpr const char* kExportOpenerStartChecking = "?StartChecking@DeviceOpener@AVerMedia@@QEAAXXZ";
 constexpr const char* kExportOpenerStopChecking = "?StopChecking@DeviceOpener@AVerMedia@@QEAAXXZ";
-// Static log sinks of the component. Plain function pointers (not
-// std::function), so installing them crosses no C++ ABI that could bite us.
-// Their own plugin installs the same four before it calls anything else.
-constexpr const char* kExportSetDebugHandler = "?setDebugHandler@LogHelper@@YAXP6AXPEBDPEAD@Z@Z";
-constexpr const char* kExportSetErrorHandler = "?setErrorHandler@LogHelper@@YAXP6AXPEBDPEAD@Z@Z";
-constexpr const char* kExportSetInfoHandler = "?setInfoHandler@LogHelper@@YAXP6AXPEBDPEAD@Z@Z";
-constexpr const char* kExportSetWarningHandler = "?setWarningHandler@LogHelper@@YAXP6AXPEBDPEAD@Z@Z";
-
-// The component prints its diagnostics through these; without them the reason a
-// switch failed stays invisible (the 2026-09-17 run only ever showed our own
-// "card not reached" line). Signature matches their void(const char*, va_list).
-void vendorLogSink(const char* format, char* args) noexcept {
-    if (format == nullptr) return;
-    char buffer[1024] = {};
-    try {
-        if (args != nullptr) vsnprintf(buffer, sizeof(buffer), format, args);
-        else snprintf(buffer, sizeof(buffer), "%s", format);
-    } catch (...) {
-        return;
-    }
-    framedoubler::log::info("capture-audio-vendor", std::string("vendor: ") + buffer);
-}
-
-using SetVendorLogHandler = void (*)(void (*)(const char*, char*));
-
-// DeviceOpener's own sink: the documented way their plugin collects these
-// messages ("SetLogHandler" with a std::function<void(int,const char*)>).
-// std::wstring already crossed this boundary correctly (the component read the
-// DeviceOpenerParam we built), and the call is guarded, so a surprise here is
-// reported instead of fatal.
 constexpr const char* kExportOpenerSetLogHandler =
     "?SetLogHandler@DeviceOpener@AVerMedia@@QEAAXAEBV?$function@$$A6AXHPEBD@Z@std@@@Z";
 
-void vendorOpenerLog(int level, const char* message) noexcept {
-    if (message == nullptr) return;
-    try {
-        if (level == 1) framedoubler::log::warn("capture-audio-vendor", std::string("vendor: ") + message);
-        else framedoubler::log::info("capture-audio-vendor", std::string("vendor: ") + message);
-    } catch (...) {
+using Message = std::function<void(int, const char*)>;
+struct SwitchApi {
+    Export<void*, void*, const char*> constructSdk;
+    Export<void*, void*> constructOpener;
+    Export<void, void*> destroySdk, destroyOpener, monitor, halt;
+    Export<int, void*> init, uninit, close;
+    Export<int, void*, int*> format;
+    Export<int, void*, unsigned*> read;
+    Export<int, void*, int> write;
+    Export<void, void*, const Message*> setLog;
+    Export<void, void*, void*> bind;
+    Export<void, void*, const VendorDeviceOpenerParam*> select;
+    Export<bool, void*> nonPcm;
+
+    bool resolve(HMODULE mod) {
+        read.bind(mod, kExportSdkGetNonPcmOnOff);
+        write.bind(mod, kExportSdkSetNonPcmOnOff);
+        setLog.bind(mod, kExportOpenerSetLogHandler);
+        return constructSdk.bind(mod, kExportVendorSdkCtor) && destroySdk.bind(mod, kExportVendorSdkDtor)
+            && init.bind(mod, kExportSdkInitialize) && uninit.bind(mod, kExportSdkUninitialize)
+            && close.bind(mod, kExportSdkClosePort) && format.bind(mod, kExportSdkGetAudioFormat)
+            && constructOpener.bind(mod, kExportOpenerCtor) && destroyOpener.bind(mod, kExportOpenerDtor)
+            && select.bind(mod, kExportOpenerSwitch) && bind.bind(mod, kExportOpenerSetVendorSdk)
+            && nonPcm.bind(mod, kExportOpenerIsNonPcm) && monitor.bind(mod, kExportOpenerStartChecking)
+            && halt.bind(mod, kExportOpenerStopChecking);
     }
-}
-
-// The chip reports this value while the HDMI source sends a compressed
-// (non-PCM) stream; their enable path refuses to switch for anything else.
-constexpr int kChipFormatNonPcm = 20;
-
-// Both classes hold a single opaque implementation pointer, but the storage is
-// over-sized on purpose: the constructor only writes what it needs, and a
-// larger zeroed block keeps a layout surprise from corrupting the stack.
-struct ObjectStorage {
-    alignas(16) unsigned char bytes[64] = {};
-    void* raw() noexcept { return bytes; }
 };
 
-std::string narrowUtf8(const std::wstring& text) {
-    if (text.empty()) return {};
-    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0, nullptr, nullptr);
-    if (size <= 0) return {};
-    std::string out(size_t(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), out.data(), size, nullptr, nullptr);
-    return out;
-}
-
-bool fileExists(const std::wstring& path) {
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-}
-
-bool directoryExists(const std::wstring& path) {
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
-
-std::wstring registryPathValue(HKEY root, const wchar_t* subKey, const wchar_t* valueName) {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(root, subKey, 0, KEY_READ | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS) return {};
-    DWORD type = 0;
-    DWORD bytes = 0;
-    std::wstring value;
-    if (RegQueryValueExW(key, valueName, nullptr, &type, nullptr, &bytes) == ERROR_SUCCESS && type == REG_SZ && bytes > sizeof(wchar_t)) {
-        value.resize(bytes / sizeof(wchar_t));
-        if (RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<BYTE*>(value.data()), &bytes) != ERROR_SUCCESS) value.clear();
-        while (!value.empty() && value.back() == L'\0') value.pop_back();
+// Keep one set of module references per installation for the vendor monitor.
+bool acquire(const fs::path& root, SwitchApi& api) {
+    static std::mutex guard;
+    static std::vector<std::pair<fs::path, SwitchApi>> loaded;
+    std::lock_guard lock(guard);
+    for (const auto& [path, existing] : loaded) {
+        if (path == root) {
+            api = existing;
+            return true;
+        }
     }
-    RegCloseKey(key);
-    return value;
+    HMODULE qt = nullptr;
+    for (auto dir : {L"bin\\64bit", coreFolder, L""}) {
+        const auto file = root / dir / L"Qt6Core.dll";
+        if (present(file)) {
+            qt = load(file);
+            break;
+        }
+    }
+    auto opener = load(root / coreFolder / openerFile);
+    if (!opener || !api.resolve(opener)) {
+        if (opener) FreeLibrary(opener);
+        if (qt) FreeLibrary(qt);
+        api = {};
+        return false;
+    }
+    captureLogs(opener);
+    loaded.emplace_back(root, api);
+    return true;
 }
+} // namespace
 
-std::wstring joinPath(const std::wstring& base, const wchar_t* relative) {
-    if (base.empty()) return {};
-    std::wstring out = base;
-    if (out.back() != L'\\' && out.back() != L'/') out.push_back(L'\\');
-    out.append(relative);
-    return out;
-}
-
-bool looksLikeComponent(const std::wstring& root) {
-    if (root.empty()) return false;
-    return fileExists(joinPath(root, L"obs-plugins\\64bit\\avt_device_opener.dll")) &&
-           fileExists(joinPath(root, L"data\\obs-plugins\\AVerMediaMultichannelAudio\\RTICE_SDK_x64.dll")) &&
-           fileExists(joinPath(root, L"data\\obs-plugins\\AVerMediaMultichannelAudio\\RTK_IO_x64.dll"));
-}
-
-// Qt6Core.dll is what avt_device_opener.dll links against and what OBS ships
-// next to its own executable. Loading it first by absolute path keeps the
-// dependency from resolving against whatever else happens to be on PATH; we
-// never add OBS directories to this process's search path.
-std::wstring findQt6Core(const std::wstring& root) {
-    const wchar_t* candidates[] = {
-        L"bin\\64bit\\Qt6Core.dll",
-        L"obs-plugins\\64bit\\Qt6Core.dll",
-        L"Qt6Core.dll",
-    };
-    for (const wchar_t* candidate : candidates) {
-        const std::wstring path = joinPath(root, candidate);
-        if (fileExists(path)) return path;
+std::wstring AverMediaAudioSwitch::locateComponentRoot() {
+    auto dir = environment(L"FRAMEDOUBLER_AVERMEDIA_COMPONENT");
+    if (installed(dir)) return dir;
+    dir = installedRoot();
+    if (installed(dir)) return dir;
+    for (auto variable : {L"ProgramFiles", L"ProgramFiles(x86)"}) {
+        const auto base = environment(variable);
+        if (base.empty()) continue;
+        for (auto folder : {L"obs-studio", L"OBS Studio"}) {
+            const auto candidate = fs::path(base) / folder;
+            if (installed(candidate)) return candidate.wstring();
+        }
     }
     return {};
 }
 
-// Applies one vendor call, converting both C++ exceptions and SEH faults into
-// a negative result so a foreign component can never take the capture down.
-bool callVendor(RawCall& call, std::string& error) {
-    if (call.fn == nullptr) {
-        error = "entry point missing";
-        return false;
-    }
-    try {
-        invokeRaw(&call);
-    } catch (...) {
-        error = "component raised a C++ exception";
-        return false;
-    }
-    if (call.sehCode != 0) {
-        error = std::format("component faulted (SEH 0x{:08X})", call.sehCode);
-        return false;
-    }
-    return true;
+std::vector<AverMediaUsbFunction> AverMediaAudioSwitch::findUsbFunctions(std::wstring_view vendorToken) {
+    Functions matches{lower(vendorToken)};
+    matches.scan(&kCategoryAudio);
+    matches.scan(&kCategoryCapture);
+    if (matches.list.empty()) matches.scan(nullptr);
+    return std::move(matches.list);
 }
 
-} // namespace
-
 struct AverMediaAudioSwitch::Impl {
-    struct Exports {
-        RawFn vendorCtor = nullptr;
-        RawFn vendorDtor = nullptr;
-        RawFn initialize = nullptr;
-        RawFn uninitialize = nullptr;
-        RawFn closePort = nullptr;
-        RawFn getAudioFormat = nullptr;
-        RawFn getNonPcmOnOff = nullptr;  // optional
-        RawFn setNonPcmOnOff = nullptr;  // optional
-        RawFn openerCtor = nullptr;
-        RawFn openerDtor = nullptr;
-        RawFn setVendorSdk = nullptr;
-        RawFn switchDevice = nullptr;
-        RawFn setLogHandler = nullptr;  // optional
-        RawFn isNonPcm = nullptr;
-        RawFn startChecking = nullptr;
-        RawFn stopChecking = nullptr;
-        SetVendorLogHandler setDebugHandler = nullptr;
-        SetVendorLogHandler setErrorHandler = nullptr;
-        SetVendorLogHandler setInfoHandler = nullptr;
-        SetVendorLogHandler setWarningHandler = nullptr;
-        bool complete() const {
-            return vendorCtor && vendorDtor && initialize && uninitialize && closePort && getAudioFormat &&
-                   openerCtor && openerDtor && setVendorSdk && switchDevice && isNonPcm &&
-                   startChecking && stopChecking;
-        }
-    };
-
+    SwitchApi api;
     AverMediaSwitchStatus status;
-    std::wstring componentRoot;   // install root (owns obs-plugins\64bit)
-    std::wstring dataDirectory;   // ...\data\obs-plugins\AVerMediaMultichannelAudio
-    std::string dataDirectoryUtf8;
-    HMODULE avtModule = nullptr;
-    HMODULE qtModule = nullptr;
-    Exports exports;
-    ObjectStorage sdkStorage;
-    ObjectStorage openerStorage;
-    bool sdkConstructed = false;
-    bool openerConstructed = false;
-    bool sdkInitialized = false;
+    Object sdk, opener;
+    std::wstring selectedPath;
+    std::string dataDirectory;
+    bool sdkAlive = false;
+    bool bound = false;
     bool checking = false;
-    std::wstring lastAppliedPath;
 
-    void* sdk() noexcept { return sdkStorage.raw(); }
-    void* opener() noexcept { return openerStorage.raw(); }
+    bool fail(const char* reason, State state = State::Failed) {
+        status.state = state;
+        status.detail = reason;
+        return false;
+    }
 
-    bool resolveExports() {
-        struct Entry { const char* name; RawFn* target; };
-        const Entry entries[] = {
-            {kExportVendorSdkCtor, &exports.vendorCtor},
-            {kExportVendorSdkDtor, &exports.vendorDtor},
-            {kExportSdkInitialize, &exports.initialize},
-            {kExportSdkUninitialize, &exports.uninitialize},
-            {kExportSdkClosePort, &exports.closePort},
-            {kExportSdkGetAudioFormat, &exports.getAudioFormat},
-            {kExportSdkGetNonPcmOnOff, &exports.getNonPcmOnOff},
-            {kExportSdkSetNonPcmOnOff, &exports.setNonPcmOnOff},
-            {kExportOpenerCtor, &exports.openerCtor},
-            {kExportOpenerDtor, &exports.openerDtor},
-            {kExportOpenerSetVendorSdk, &exports.setVendorSdk},
-            {kExportOpenerSwitch, &exports.switchDevice},
-            {kExportOpenerSetLogHandler, &exports.setLogHandler},
-            {kExportOpenerIsNonPcm, &exports.isNonPcm},
-            {kExportOpenerStartChecking, &exports.startChecking},
-            {kExportOpenerStopChecking, &exports.stopChecking},
-        };
-        for (const Entry& entry : entries) {
-            FARPROC address = GetProcAddress(avtModule, entry.name);
-            if (address == nullptr) {
-                // The log sink is optional: keep working with components that
-                // do not export it, we just lose their internal trace.
-                if (entry.target == &exports.setLogHandler ||
-                    entry.target == &exports.getNonPcmOnOff ||
-                    entry.target == &exports.setNonPcmOnOff) continue;
-                status.detail = std::format("missing export {}", entry.name);
-                return false;
+    bool prepare() {
+        if (!status.dllsLoaded) {
+            status.componentRoot = locateComponentRoot();
+            status.componentFound = !status.componentRoot.empty();
+            if (!status.componentFound) return fail("AVerMedia Multichannel Audio is not installed", State::Unavailable);
+            const auto root = fs::absolute(status.componentRoot);
+            const auto data = (root / dataFolder).u8string();
+            dataDirectory.assign(reinterpret_cast<const char*>(data.data()), data.size());
+            if (!acquire(root, api)) return fail("cannot load AVerMedia device opener or its exports", State::Unavailable);
+            status.dllsLoaded = true;
+        }
+        if (!status.sdkReady) {
+            sdkAlive = api.constructSdk(sdk.clear(), dataDirectory.c_str()) != nullptr;
+            if (!sdkAlive) return fail("vendor SDK construction failed");
+            if (api.init(sdk.address()) != 0) {
+                api.destroySdk(sdk.address());
+                sdkAlive = false;
+                return fail("vendor initialize failed");
             }
-            *entry.target = reinterpret_cast<RawFn>(address);
+            // The device needs a settling interval after init and after closing the port.
+            Sleep(1000);
+            status.sdkReady = true;
+        }
+        if (bound) return true;
+        if (!api.constructOpener(opener.clear())) return fail("device opener construction failed");
+        if (!api.bind(opener.address(), sdk.address())) {
+            api.destroyOpener(opener.address());
+            return fail("SetVendorSdk failed");
+        }
+        bound = true;
+        if (api.setLog) {
+            const Message sink = [](int, const char* text) { if (text) log::info(tag, text); };
+            if (!api.setLog(opener.address(), &sink)) log::warn(tag, "cannot attach device opener log");
         }
         return true;
     }
 
-    // Log sinks are optional: an older component without them must still load.
-    void installLogSinks() {
-        const struct { const char* name; SetVendorLogHandler* slot; } sinks[] = {
-            {kExportSetDebugHandler, &exports.setDebugHandler},
-            {kExportSetErrorHandler, &exports.setErrorHandler},
-            {kExportSetInfoHandler, &exports.setInfoHandler},
-            {kExportSetWarningHandler, &exports.setWarningHandler},
-        };
-        for (const auto& sink : sinks) {
-            const FARPROC address = GetProcAddress(avtModule, sink.name);
-            if (address == nullptr) continue;
-            *sink.slot = reinterpret_cast<SetVendorLogHandler>(address);
-            (*sink.slot)(vendorLogSink);
-        }
+    bool pause() noexcept {
+        if (checking && !api.halt(opener.address())) return false;
+        checking = false;
+        return true;
     }
 
-    bool loadComponent() {
-        if (avtModule != nullptr) return true;
-        componentRoot = AverMediaAudioSwitch::locateComponentRoot();
-        status.componentRoot = componentRoot;
-        status.componentFound = !componentRoot.empty();
-        if (!status.componentFound) {
-            status.detail = "AVerMedia Multichannel Audio is not installed";
+    void clearReadings() noexcept {
+        status.passthroughKnown = status.passthroughEnabled = false;
+        status.chipAudioFormat = -1;
+    }
+
+    bool readFormat() {
+        int value = -1;
+        if (api.format(sdk.address(), &value) != 0) {
+            status.detail = "getAudioFormat failed";
             return false;
         }
-        dataDirectory = joinPath(componentRoot, L"data\\obs-plugins\\AVerMediaMultichannelAudio");
-        // Qt is optional here: if it is already loaded (or absent because the
-        // component does not need it) the loader resolves it on its own.
-        const std::wstring qtPath = findQt6Core(componentRoot);
-        if (!qtPath.empty()) {
-            qtModule = LoadLibraryExW(qtPath.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        status.chipAudioFormat = value;
+        return true;
+    }
+
+    bool switchTo(const std::wstring& name, const std::wstring& path, bool monitor) {
+        if (!monitor && !pause()) return fail("cannot suspend vendor monitor");
+        if (!prepare()) return false;
+        if (!path.empty() && path == selectedPath && status.state == State::Switched) {
+            status.nonPcmActive = api.nonPcm(opener.address());
+            return true;
         }
-        const std::wstring avtPath = joinPath(componentRoot, L"obs-plugins\\64bit\\avt_device_opener.dll");
-        avtModule = LoadLibraryExW(avtPath.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-        if (avtModule == nullptr) {
-            status.detail = std::format("LoadLibraryExW failed (error {})", GetLastError());
-            if (qtModule != nullptr) { FreeLibrary(qtModule); qtModule = nullptr; }
-            return false;
-        }
-        status.dllsLoaded = true;
-        if (!resolveExports()) {
-            FreeLibrary(avtModule);
-            avtModule = nullptr;
-            status.dllsLoaded = false;
-            if (qtModule != nullptr) { FreeLibrary(qtModule); qtModule = nullptr; }
-            return false;
-        }
-        // Do this before anything else calls into the component: from here on
-        // its own diagnostics land in the FrameDoubler log instead of a console the
-        // GUI process does not have.
-        installLogSinks();
+        selectedPath.clear();
+        clearReadings();
+        status.nonPcmActive = false;
+        const VendorDeviceOpenerParam selection{name, path};
+        if (!api.select(opener.address(), &selection)) return fail("device switch failed");
+        status.nonPcmActive = api.nonPcm(opener.address());
+        if (!readFormat()) return fail("card not reached: getAudioFormat failed");
+        status.state = State::Switched;
+        status.detail = std::format("chipAudioFormat={}", status.chipAudioFormat);
+        selectedPath = path;
         return true;
     }
 };
 
 AverMediaAudioSwitch::AverMediaAudioSwitch() : p_(std::make_unique<Impl>()) {}
-AverMediaAudioSwitch::~AverMediaAudioSwitch() { stop(); }
-
-std::wstring AverMediaAudioSwitch::locateComponentRoot() {
-    // Diagnostic override: a user whose component lives outside the OBS default
-    // layout can point FrameDoubler at the folder that owns obs-plugins\64bit. The
-    // layout is still validated, so a bad value is ignored rather than loaded.
-    wchar_t overrideBuffer[32768] = {};
-    const DWORD overrideLength = GetEnvironmentVariableW(L"FRAMEDOUBLER_AVERMEDIA_COMPONENT", overrideBuffer, 32768);
-    if (overrideLength > 0 && overrideLength < 32768) {
-        const std::wstring candidate(overrideBuffer);
-        if (looksLikeComponent(candidate)) return candidate;
-    }
-    std::wstring root = registryPathValue(HKEY_LOCAL_MACHINE,
-                                          L"SOFTWARE\\AVerMedia\\OBS_Plugins\\AVerMediaMultichannelAudio", L"Path");
-    if (looksLikeComponent(root)) return root;
-    // Fall back to the default OBS locations when the registry entry is missing
-    // (portable installs, or a plugin folder copied by hand).
-    const wchar_t* environmentRoots[] = {L"ProgramFiles", L"ProgramFiles(x86)"};
-    for (const wchar_t* variable : environmentRoots) {
-        wchar_t buffer[MAX_PATH] = {};
-        const DWORD length = GetEnvironmentVariableW(variable, buffer, MAX_PATH);
-        if (length == 0 || length >= MAX_PATH) continue;
-        for (const wchar_t* suffix : {L"\\obs-studio", L"\\OBS Studio"}) {
-            const std::wstring candidate = std::wstring(buffer) + suffix;
-            if (looksLikeComponent(candidate)) return candidate;
-        }
-    }
-    return {};
+AverMediaAudioSwitch::~AverMediaAudioSwitch() {
+    stop();
+    if (active()) p_.release(); // A failed monitor stop can still reference SDK storage.
 }
 
-bool AverMediaAudioSwitch::isAverMediaDevicePath(std::wstring_view devicePath) {
-    std::wstring lowered(devicePath);
-    for (wchar_t& character : lowered) character = wchar_t(towlower(character));
-    return lowered.find(L"vid_07ca") != std::wstring::npos;
-}
-
-std::vector<AverMediaUsbFunction> AverMediaAudioSwitch::findUsbFunctions(std::wstring_view vendorToken) {
-    std::vector<AverMediaUsbFunction> result;
-    if (vendorToken.empty()) return result;
-    // Preferred route: enumerate the device interface classes directly. This is
-    // what yields the "\\?\usb#vid_...#{guid}" strings the vendor component
-    // parses; enumerating interfaces of a class-less device set returns none.
-    for (const GUID* category : {&kCategoryAudio, &kCategoryCapture}) {
-        HDEVINFO interfaces = SetupDiGetClassDevsW(category, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-        if (interfaces == INVALID_HANDLE_VALUE) continue;
-        for (DWORD index = 0;; ++index) {
-            SP_DEVICE_INTERFACE_DATA interfaceData{};
-            interfaceData.cbSize = sizeof(interfaceData);
-            if (!SetupDiEnumDeviceInterfaces(interfaces, nullptr, category, index, &interfaceData)) break;
-            DWORD required = 0;
-            SetupDiGetDeviceInterfaceDetailW(interfaces, &interfaceData, nullptr, 0, &required, nullptr);
-            if (required == 0) continue;
-            std::vector<BYTE> buffer(required);
-            auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
-            detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-            SP_DEVINFO_DATA info{};
-            info.cbSize = sizeof(info);
-            if (!SetupDiGetDeviceInterfaceDetailW(interfaces, &interfaceData, detail, required, nullptr, &info)) continue;
-            wchar_t instance[512] = {};
-            if (!SetupDiGetDeviceInstanceIdW(interfaces, &info, instance, 512, nullptr)) continue;
-            if (!containsCaseInsensitive(instance, vendorToken)) continue;
-            bool duplicate = false;
-            for (const auto& existing : result) {
-                if (_wcsicmp(existing.instanceId.c_str(), instance) == 0) { duplicate = true; break; }
-            }
-            if (duplicate) continue;
-            AverMediaUsbFunction function;
-            function.instanceId = instance;
-            function.friendlyName = deviceProperty(interfaces, &info, SPDRP_FRIENDLYNAME);
-            function.interfacePath = detail->DevicePath;
-            result.push_back(std::move(function));
-            if (result.size() > 64) break;  // sanity bound
-        }
-        SetupDiDestroyDeviceInfoList(interfaces);
-    }
-    if (!result.empty()) return result;
-    // Fallback: class-less enumeration, which still gives the instance id (that
-    // alone carries vid_/pid_ once lower-cased).
-    HDEVINFO set = SetupDiGetClassDevsW(nullptr, nullptr, nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
-    if (set == INVALID_HANDLE_VALUE) return result;
-    for (DWORD index = 0;; ++index) {
-        SP_DEVINFO_DATA info{};
-        info.cbSize = sizeof(info);
-        if (!SetupDiEnumDeviceInfo(set, index, &info)) break;
-        wchar_t instance[512] = {};
-        if (!SetupDiGetDeviceInstanceIdW(set, &info, instance, 512, nullptr)) continue;
-        if (!containsCaseInsensitive(instance, vendorToken)) continue;
-        AverMediaUsbFunction function;
-        function.instanceId = instance;
-        function.friendlyName = deviceProperty(set, &info, SPDRP_FRIENDLYNAME);
-        // No interface class matched: give the vendor parser the lower-cased
-        // display-name shape anyway, because it only needs vid_/pid_ from here
-        // and re-enumerates the device tree itself afterwards.
-        function.interfacePath = syntheticInterfacePath(instance);
-        result.push_back(std::move(function));
-    }
-    SetupDiDestroyDeviceInfoList(set);
-    return result;
-}
-
-const AverMediaUsbFunction* AverMediaAudioSwitch::pickAudioFunction(const std::vector<AverMediaUsbFunction>& functions) {
-    // A UVC/UAC composite puts the audio streaming interface on a later
-    // function (mi_00/mi_01 are the camera); prefer that, then an audio-looking
-    // friendly name, then the only candidate.
-    for (const auto& function : functions) {
-        if (containsCaseInsensitive(function.instanceId, L"mi_02")) return &function;
-    }
-    for (const auto& function : functions) {
-        if (containsCaseInsensitive(function.interfacePath, L"audio")) return &function;
-    }
-    for (const auto& function : functions) {
-        if (containsCaseInsensitive(function.friendlyName, L"audio")) return &function;
-    }
-    return functions.size() == 1 ? &functions.front() : nullptr;
-}
-
-bool AverMediaAudioSwitch::apply(const std::wstring& deviceName, const std::wstring& devicePath,bool monitor) {
-    auto& impl = *p_;
-    // A graph rebuild reuses this SDK object. Quiesce its old monitor before
-    // reading the flag and conditionally enabling; never contend with our own
-    // monitoring thread between the read and the write.
-    if(!monitor&&impl.checking){
-        RawCall stop{impl.exports.stopChecking,impl.opener()};std::string error;
-        if(!callVendor(stop,error)){impl.status.detail="StopChecking before graph setup failed: "+error;log::warn("capture-audio-vendor",impl.status.detail);return false;}
-        impl.checking=false;
-    }
-    if (impl.sdkInitialized && !devicePath.empty() && devicePath == impl.lastAppliedPath) {
-        // Already armed (for example after an audio reconnect); the vendor
-        // monitor thread keeps the mode applied, so refreshing the status is
-        // enough. This deliberately avoids a second setDevice/setPort cycle.
-        RawCall refresh{impl.exports.isNonPcm, impl.opener()};
-        std::string refreshError;
-        impl.status.nonPcmActive = callVendor(refresh, refreshError) && (refresh.result & 0xFF) != 0;
-        if(monitor)startMonitoring();
-        return true;
-    }
-    if (!impl.loadComponent()) {
-        impl.status.state = AverMediaSwitchState::Unavailable;
-        return false;
-    }
-    if (!impl.status.sdkReady) {
-        impl.dataDirectoryUtf8 = narrowUtf8(impl.dataDirectory);
-        // The component keeps no reference to this string; const_cast only
-        // satisfies the raw-call signature.
-        RawCall ctor{impl.exports.vendorCtor, impl.sdk(), const_cast<char*>(impl.dataDirectoryUtf8.c_str())};
-        if (!callVendor(ctor, impl.status.detail)) {
-            impl.status.state = AverMediaSwitchState::Failed;
-            return false;
-        }
-        impl.sdkConstructed = true;
-        RawCall initialize{impl.exports.initialize, impl.sdk()};
-        if (!callVendor(initialize, impl.status.detail) || initialize.result != 0) {
-            impl.status.detail = std::format("vendor initialize failed (ret={})", initialize.result);
-            impl.status.state = AverMediaSwitchState::Failed;
-            return false;
-        }
-        // Their own plugin sleeps one second after initialize() before it
-        // touches the device; without it the SDK is not ready yet and
-        // setDevice/getAudioFormat fail ("card not reached"). Same one second
-        // on teardown, between closePort and uninitialize.
-        Sleep(1000);
-        impl.sdkInitialized = true;
-        impl.status.sdkReady = true;
-    }
-    if (!impl.openerConstructed) {
-        RawCall ctor{impl.exports.openerCtor, impl.opener()};
-        if (!callVendor(ctor, impl.status.detail)) {
-            impl.status.state = AverMediaSwitchState::Failed;
-            return false;
-        }
-        impl.openerConstructed = true;
-        RawCall bind{impl.exports.setVendorSdk, impl.opener(), impl.sdk()};
-        std::string error;
-        if (!callVendor(bind, error)) {
-            impl.status.detail = "SetVendorSdk failed: " + error;
-            impl.status.state = AverMediaSwitchState::Failed;
-            return false;
-        }
-        if (impl.exports.setLogHandler != nullptr) {
-            std::function<void(int, const char*)> sink = vendorOpenerLog;
-            RawCall attachLog{impl.exports.setLogHandler, impl.opener(), &sink};
-            std::string logError;
-            if (!callVendor(attachLog, logError)) {
-                // Losing the trace is not fatal, but say so.
-                log::warn("capture-audio-vendor", std::string("component log sink could not be attached: ") + logError);
-            }
-        }
-    }
-    VendorDeviceOpenerParam param{deviceName, devicePath};
-    RawCall switchCall{impl.exports.switchDevice, impl.opener(), &param};
-    if (!callVendor(switchCall, impl.status.detail)) {
-        impl.status.state = AverMediaSwitchState::Failed;
-        return false;
-    }
-    int chipFormat = -1;
-    RawCall formatCall{impl.exports.getAudioFormat, impl.sdk(), &chipFormat};
-    std::string formatError;
-    const bool formatOk = callVendor(formatCall, formatError) && formatCall.result == 0;
-    impl.status.chipAudioFormat = formatOk ? chipFormat : -1;
-    RawCall nonPcmCall{impl.exports.isNonPcm, impl.opener()};
-    std::string nonPcmError;
-    impl.status.nonPcmActive = callVendor(nonPcmCall, nonPcmError) && (nonPcmCall.result & 0xFF) != 0;
-    if (!formatOk) {
-        // SwitchDeviceThenDetectAudioFormat returns void and swallows its own
-        // errors, so the chip query is the only confirmation we get. If it does
-        // not answer, the card was not reached and the mode is not armed.
-        impl.status.state = AverMediaSwitchState::Failed;
-        impl.status.detail = std::format("card not reached: getAudioFormat ret={}{}{}",
-            formatCall.result, formatError.empty() ? "" : " ", formatError);
-        return false;
-    }
-    // The SDK returns the format sign-extended (measured -236 = 0xFFFFFF14).
-    const int formatByte = chipFormat & 0xFF;
-    impl.status.detail = std::format("chipAudioFormat={}{}", chipFormat,
-        formatByte == kChipFormatNonPcm ? " (non-PCM/Dolby)" : " (PCM)");
-    impl.status.state = AverMediaSwitchState::Switched;
-    impl.lastAppliedPath = devicePath;
-    if(monitor)startMonitoring();
-    return true;
-}
-
-void AverMediaAudioSwitch::stop() noexcept {
-    if (!p_) return;
-    auto& impl = *p_;
+bool AverMediaAudioSwitch::apply(const std::wstring& name, const std::wstring& path, bool monitor) {
     try {
-        if (impl.checking && impl.avtModule != nullptr) {
-            RawCall stopChecking{impl.exports.stopChecking, impl.opener()};
-            std::string error;
-            callVendor(stopChecking, error);
-            impl.checking = false;
-        }
-        if (impl.sdkInitialized) {
-            RawCall close{impl.exports.closePort, impl.sdk()};
-            std::string error;
-            callVendor(close, error);
-            Sleep(1000);  // matches the component's own unload sequence
-            RawCall uninitialize{impl.exports.uninitialize, impl.sdk()};
-            callVendor(uninitialize, error);
-            impl.sdkInitialized = false;
-            impl.status.sdkReady = false;
-        }
-        if (impl.openerConstructed) {
-            RawCall dtor{impl.exports.openerDtor, impl.opener()};
-            std::string error;
-            callVendor(dtor, error);
-            impl.openerConstructed = false;
-        }
-        if (impl.sdkConstructed) {
-            RawCall dtor{impl.exports.vendorDtor, impl.sdk()};
-            std::string error;
-            callVendor(dtor, error);
-            impl.sdkConstructed = false;
-        }
+        if (!p_->switchTo(name, path, monitor)) return false;
+        if (monitor) startMonitoring();
+        return true;
     } catch (...) {
-        // Teardown must never throw; the vendors' worker threads are already
-        // stopped by the calls above.
+        p_->status.state = State::Failed;
+        return false;
     }
-    impl.lastAppliedPath.clear();
-    impl.status.passthroughKnown=false;impl.status.passthroughEnabled=false;
-    impl.status.chipAudioFormat=-1;impl.status.nonPcmActive=false;
-    // The modules stay loaded on purpose: their monitor thread and the Qt
-    // runtime are not safe to unload while other threads may still touch them.
-}
-
-bool AverMediaAudioSwitch::refreshChipState() {
-    if (!p_) return false;
-    auto& impl = *p_;
-    impl.status.passthroughKnown=false;
-    impl.status.passthroughEnabled=false;
-    impl.status.chipAudioFormat=-1;
-    if (!impl.sdkInitialized || impl.exports.getAudioFormat == nullptr) return false;
-    std::string error;
-    int chipFormat = -1;
-    RawCall formatCall{impl.exports.getAudioFormat, impl.sdk(), &chipFormat};
-    const bool formatOk = callVendor(formatCall, error) && formatCall.result == 0;
-    if (formatOk) impl.status.chipAudioFormat = chipFormat;
-    else {
-        impl.status.detail=std::format("getAudioFormat failed result={} {}",int32_t(uint32_t(formatCall.result)),error);
-        log::warn("capture-audio-vendor",impl.status.detail);
-    }
-    if (impl.exports.getNonPcmOnOff != nullptr) {
-        unsigned onOff = 0;
-        error.clear();
-        RawCall onOffCall{impl.exports.getNonPcmOnOff, impl.sdk(), &onOff};
-        if (callVendor(onOffCall, error) && onOffCall.result == 0) {
-            impl.status.passthroughEnabled = onOff != 0;
-            impl.status.passthroughKnown=true;
-        }else{
-            impl.status.detail=std::format("getNonPcmOnOff failed result={} {}",int32_t(uint32_t(onOffCall.result)),error);
-            log::warn("capture-audio-vendor",impl.status.detail);
-        }
-    }
-    return formatOk;
-}
-
-bool AverMediaAudioSwitch::sourceIsBitstream() {
-    return refreshChipState() && (p_->status.chipAudioFormat & 0xFF) == kChipFormatNonPcm;
-}
-
-bool AverMediaAudioSwitch::passthroughEnabled() const {
-    return p_ && p_->status.passthroughEnabled;
-}
-
-bool AverMediaAudioSwitch::setPassthrough(bool enable) {
-    if (!p_ || !enable) return false;
-    auto& impl = *p_;
-    if (!refreshChipState() || !impl.status.passthroughKnown) {
-        log::warn("capture-audio-vendor","passthrough query unavailable/failed; refusing a blind forced enable");return false;
-    }
-    if(impl.status.passthroughEnabled)return true;
-    if(impl.exports.setNonPcmOnOff == nullptr){log::warn("capture-audio-vendor","setNonPcmOnOff export unavailable; leaving current mode unchanged");return false;}
-    // The raw invoker passes void* arguments; an int parameter travels in the
-    // low 32 bits of the register on x64, which is how the component reads it.
-    RawCall call{impl.exports.setNonPcmOnOff, impl.sdk(),
-        reinterpret_cast<void*>(static_cast<intptr_t>(enable ? 1 : 0))};
-    std::string error;
-    const bool ok = callVendor(call, error) && call.result == 0;
-    log::info("capture-audio-vendor", std::format("setNonPcmOnOff({}) result={}{}",
-        enable ? 1 : 0, int32_t(uint32_t(call.result)), ok ? "" : (error.empty() ? " failed" : " failed: " + error)));
-    // A successful write is not proof that the chip actually armed.
-    const bool readback=ok&&refreshChipState()&&impl.status.passthroughKnown&&impl.status.passthroughEnabled;
-    if(ok&&!readback)log::warn("capture-audio-vendor","passthrough enable did not read back as armed");
-    return readback;
-}
-
-void AverMediaAudioSwitch::alignPassthroughOnce() {
-    if (!p_ || !p_->sdkInitialized) return;
-    const bool bitstream = sourceIsBitstream();
-    const bool armed = passthroughEnabled();
-    log::info("capture-audio-vendor", std::format(
-        "HDMI source audio format: chipFormat={} ({}); passthrough known={} armed={}",
-        p_->status.chipAudioFormat, bitstream ? "bitstream" : "PCM/unknown",p_->status.passthroughKnown, armed ? 1 : 0));
-    // Forcing this call when the component already reports armed left the KS
-    // pin silent (2026-10-01). Only top it up when it is actually off, and
-    // never disarm: the monitor thread treats a disarm as something to undo.
-    if (p_->status.passthroughKnown&&!armed) setPassthrough(true);
-    else if(!p_->status.passthroughKnown)log::warn("capture-audio-vendor","passthrough flag unknown; preserving existing mode");
 }
 
 void AverMediaAudioSwitch::startMonitoring() {
-    auto& impl = *p_;
-    if (!impl.sdkInitialized || impl.checking || impl.avtModule == nullptr) return;
-    RawCall start{impl.exports.startChecking, impl.opener()};
-    std::string error;
-    if (!callVendor(start, error)) {
-        impl.status.detail = "StartChecking failed: " + error;
-        return;
+    auto& op = *p_;
+    if (!op.bound || op.checking) return;
+    op.checking = op.api.monitor(op.opener.address());
+    if (!op.checking) op.status.detail = "StartChecking failed";
+}
+
+void AverMediaAudioSwitch::stop() noexcept {
+    auto& op = *p_;
+    if (!op.pause()) return;
+    if (op.status.sdkReady) {
+        op.api.close(op.sdk.address());
+        Sleep(1000);
+        op.api.uninit(op.sdk.address());
+        op.status.sdkReady = false;
     }
-    impl.checking = true;
+    if (std::exchange(op.bound, false)) op.api.destroyOpener(op.opener.address());
+    if (std::exchange(op.sdkAlive, false)) op.api.destroySdk(op.sdk.address());
+    op.selectedPath.clear();
+    op.clearReadings();
+    op.status.nonPcmActive = false;
 }
 
-bool AverMediaAudioSwitch::active() const {
-    return p_ && p_->checking;
+bool AverMediaAudioSwitch::refreshChipState() {
+    auto& op = *p_;
+    op.clearReadings();
+    if (!op.status.sdkReady) return false;
+    const bool valid = op.readFormat();
+    unsigned flag = 0;
+    if (op.api.read && op.api.read(op.sdk.address(), &flag) == 0) {
+        op.status.passthroughKnown = true;
+        op.status.passthroughEnabled = flag != 0;
+    } else if (op.api.read) {
+        op.status.detail = "getNonPcmOnOff failed";
+    }
+    return valid;
 }
 
-const AverMediaSwitchStatus& AverMediaAudioSwitch::status() const {
-    return p_->status;
+bool AverMediaAudioSwitch::setPassthrough(bool enable) {
+    if (!enable || !refreshChipState() || !p_->status.passthroughKnown) return false;
+    if (passthroughEnabled()) return true;
+    if (!p_->api.write || p_->api.write(p_->sdk.address(), 1) != 0) return false;
+    return refreshChipState() && passthroughEnabled();
 }
+
+void AverMediaAudioSwitch::alignPassthroughOnce() {
+    // Forcing an already armed device can leave its capture pin silent.
+    if (p_->status.sdkReady && !setPassthrough(true))
+        log::warn(tag, "non-PCM passthrough not confirmed; retaining capture fallback");
+}
+
+bool AverMediaAudioSwitch::passthroughEnabled() const { return p_->status.passthroughEnabled; }
+bool AverMediaAudioSwitch::active() const { return p_->checking; }
+const AverMediaSwitchStatus& AverMediaAudioSwitch::status() const { return p_->status; }
 
 } // namespace framedoubler::source

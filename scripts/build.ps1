@@ -71,13 +71,13 @@ else {
     $configureExtra = " -DFRAMEDOUBLER_ENABLE_EXPERIMENTAL_DLSSNR=OFF"
 }
 
-# FFmpeg dependency roots (C:\veyra-deps: the project path contains spaces,
-# which FFmpeg's build refuses; see docs/history/loop/JOURNAL.md).
-$ffmpegRoot = if ($FfmpegRoot) { [IO.Path]::GetFullPath($FfmpegRoot) } else { "C:\veyra-deps\installed\x64-windows" }
+# FFmpeg dependency root: a path without spaces, which FFmpeg's build requires.
+$depsRoot = if ($env:FRAMEDOUBLER_DEPS) { $env:FRAMEDOUBLER_DEPS } else { "C:\framedoubler-deps" }
+$ffmpegRoot = if ($FfmpegRoot) { [IO.Path]::GetFullPath($FfmpegRoot) } else { Join-Path $depsRoot "installed\x64-windows" }
 if (Test-Path -LiteralPath (Join-Path $ffmpegRoot "include\libavformat\avformat.h") -PathType Leaf) {
     $configureExtra = $configureExtra + (' -DFRAMEDOUBLER_FFMPEG_ROOT="{0}"' -f $ffmpegRoot)
 }
-$clipToolsRoot = "C:\veyra-deps\tools-installed\x64-windows"
+$clipToolsRoot = Join-Path $depsRoot "tools-installed\x64-windows"
 if (Test-Path -LiteralPath (Join-Path $clipToolsRoot "include\libavcodec\avcodec.h") -PathType Leaf) {
     $configureExtra = $configureExtra + (' -DFRAMEDOUBLER_CLIP_TOOLS_ROOT="{0}"' -f $clipToolsRoot)
 }

@@ -3,7 +3,7 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
-#include "framedoubler/ngx/NgxCoreHost.h"
+#include "framedoubler/ngx/VideoFeature.h"
 #include "framedoubler/engine/VideoHdrSettings.h"
 #include <windows.h>
 
@@ -17,9 +17,7 @@ public:
     bool evaluate(ID3D12GraphicsCommandList*,ID3D12Resource* sdr,ID3D12Resource* scrgb,const engine::VideoHdrSettings&);
     bool release();
 private:
-    NgxCoreHost* core_=nullptr;
-    NVSDK_NGX_Parameter* params_=nullptr;
-    NVSDK_NGX_Handle* handle_=nullptr;
+    detail::VideoFeature feature_;
     HMODULE module_=nullptr;
     bool first_=true;
 };

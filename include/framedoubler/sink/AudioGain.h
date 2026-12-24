@@ -14,16 +14,33 @@ inline float clampAudioGain(float gain){
 }
 // 5 ms per unit at 48 kHz (at most 15 ms for 0 -> 300%), independent
 // of PTS and renderer clock. Smoothing does not buffer or delay PCM.
-inline void applyPcmGain(float* samples,size_t frames,unsigned channels,float target,float& current){
-    target=clampAudioGain(target);current=clampAudioGain(current);
-    for(size_t i=0;i<frames;++i){current+=std::clamp(target-current,-1.0f/240,1.0f/240);for(unsigned c=0;c<channels;++c)samples[i*channels+c]*=current;}
+inline void applyPcmGain(float* samples, size_t frames, unsigned channels, float target, float& current) {
+    const float goal = clampAudioGain(target);
+    current = clampAudioGain(current);
+    constexpr float step = 1.f / 240;
+    size_t frame = 0;
+    while (frame < frames && current != goal) {
+        current += std::clamp(goal - current, -step, step);
+        for (unsigned channel = 0; channel < channels; ++channel)
+            samples[frame * channels + channel] *= current;
+        ++frame;
+    }
+    if (current == 1.f) return;
+    for (size_t i = frame * channels; i < frames * channels; ++i) samples[i] *= current;
 }
 // Apply only after gain, fades and channel mapping, at the final PCM output.
 // Quiet inputs retain the full requested gain; hot peaks saturate instead of
 // overflowing. This is peak clipping, not loudness normalisation or a compressor.
-inline void limitPcmPeaks(float* samples,size_t frames,unsigned channels){
-    for(size_t i=0;i<frames*channels;++i)
-        samples[i]=std::isfinite(samples[i])?std::clamp(samples[i],-1.0f,1.0f):0.0f;
+inline size_t limitPcmPeaks(float* samples,size_t frames,unsigned channels){
+    size_t clipped=0;
+    for(size_t i=0;i<frames*channels;++i){
+        if(!std::isfinite(samples[i]))samples[i]=0;
+        else if(std::abs(samples[i])>1.0f){
+            samples[i]=std::copysign(1.0f,samples[i]);
+            ++clipped;
+        }
+    }
+    return clipped;
 }
 // Full transition duration is fixed even when the current user gain is low.
 inline void fadePcmTail(float* samples,size_t frames,unsigned channels,float gain){
@@ -44,6 +61,4 @@ inline void fadePcmHead(float* samples,size_t frames,unsigned channels,size_t& r
         --remaining;
     }
 }
-inline void applyStereoGain(float* p,size_t n,float target,float& current){applyPcmGain(p,n,2,target,current);}
-inline void fadeStereoTail(float* p,size_t n,float gain){fadePcmTail(p,n,2,gain);}
 }

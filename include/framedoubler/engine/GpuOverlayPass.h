@@ -10,7 +10,6 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <vector>
 
 namespace framedoubler::engine {
 
@@ -21,8 +20,6 @@ public:
         std::shared_ptr<const GpuOverlayImage> gameSubHud;
 
         bool empty() const noexcept { return !subtitles && !gameSubHud; }
-        uint64_t subtitleSerial() const noexcept { return subtitles ? subtitles->serial : 0; }
-        uint64_t gameSubSerial() const noexcept { return gameSubHud ? gameSubHud->serial : 0; }
     };
 
     static FrameOverlays capture(const OverlayStack* stack);
@@ -45,19 +42,24 @@ private:
     static constexpr UINT kDescriptorRingSlots = 32;
     static constexpr UINT kDescriptorsPerSlot = 4;
 
-    struct LayerState {
-        Microsoft::WRL::ComPtr<ID3D12Resource> texture;
-        uint32_t width = 0;
-        uint32_t height = 0;
+    using Resource = Microsoft::WRL::ComPtr<ID3D12Resource>;
+    struct Layer {
+        Resource texture;
+        UINT width = 0;
+        UINT height = 0;
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-        uint64_t uploadedSerial = 0;
-        uint64_t pendingSerial = 0;
-        std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> uploadSlots;
-    };
+        uint64_t serial = 0;
 
-    struct CommandSlotState {
-        bool submitted = false;
-        std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retired;
+        bool matches(const GpuOverlayImage& image, DXGI_FORMAT fmt) const noexcept {
+            return texture && width == image.rectW && height == image.rectH && format == fmt;
+        }
+    };
+    using Layers = std::array<Layer, kLayerCount>;
+    struct Slot {
+        Layers bound{};
+        Resource background;
+        Resource upload;
+        uint64_t capacity = 0;
     };
 
     bool ensurePipeline(ID3D12Device* device, DXGI_FORMAT outputFormat);
@@ -66,21 +68,16 @@ private:
     DXGI_FORMAT outputFormat_ = DXGI_FORMAT_UNKNOWN;
     bool failed_ = false;
 
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSig_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> blendPso_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> pqOpaquePso_;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> visibleHeap_;
-    UINT descriptorIncrement_ = 0;
+    pipeline::GraphicsPass pass_;
     pipeline::DescriptorStager stager_;
 
-    std::array<LayerState, kLayerCount> layers_{};
-    Microsoft::WRL::ComPtr<ID3D12Resource> hdrBgScratch_;
-    uint32_t hdrBgScratchW_ = 0;
-    uint32_t hdrBgScratchH_ = 0;
-
-    std::vector<CommandSlotState> slotStates_;
-    uint32_t activeCommandSlot_ = 0;
-    bool hasActiveSlot_ = false;
+    Layers committed_{};
+    // The command ring waits for a slot's fence before we replace its resources.
+    std::array<Slot, kDescriptorRingSlots> slots_{};
+    UINT active_ = kDescriptorRingSlots;
+    Resource scratch_;
+    UINT scratchWidth_ = 0;
+    UINT scratchHeight_ = 0;
 };
 
 } // namespace framedoubler::engine

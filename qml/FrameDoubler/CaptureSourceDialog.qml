@@ -9,7 +9,6 @@ import QtQuick.Layouts
 
 DialogLayer {
     required property var legacyPicker
-    signal guideRequested()
     id: captureDialog
     property bool onboardingActive: false
     property string profileName: ""
@@ -61,7 +60,7 @@ DialogLayer {
         Layout.alignment: Qt.AlignLeft
         Layout.bottomMargin: 4
         text: qsTr("如何选择采集格式？")
-        onClicked: captureDialog.guideRequested()
+        onClicked: FdHelpCatalog.requested("format")
     }
 
     // dialogs.js .cap-prev: the picture and a signal line under it. The
@@ -78,21 +77,10 @@ DialogLayer {
         border.width: 1
         border.color: Theme.stroke
         clip: true
-        Image {
-            id: capturePoster
-            objectName: "capture-preview-image"
-            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-            anchors.margins: 1
-            height: 180
-            fillMode: Image.PreserveAspectCrop
-            source: captureDialog.live ? framedoubler.capturePreviewUrl : ""
-            visible: status === Image.Ready
-        }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 90 - height / 2
             spacing: 8
-            visible: !capturePoster.visible
             VIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "video"; size: 22; color: Theme.t3 }
             Text {
                 text: captureDialog.live ? qsTr("画面在主窗口播放") : qsTr("连接后在主窗口显示画面")

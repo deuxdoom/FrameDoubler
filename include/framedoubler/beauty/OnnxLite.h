@@ -3,6 +3,7 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
+#include "TensorShape.h"
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -24,11 +25,7 @@ struct OnnxTensor {
     int32_t dataType = 0;            // ONNX TensorProto.DataType (1 = float, 7 = int64)
     std::vector<float> floats;       // filled for float tensors
     std::vector<int64_t> ints;       // filled for int64 tensors
-    size_t elementCount() const {
-        size_t n = 1;
-        for (const auto d : dims) n *= size_t(d < 0 ? 0 : d);
-        return n;
-    }
+    size_t elementCount() const noexcept { return tensorElements(dims); }
 };
 
 struct OnnxNode {

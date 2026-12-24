@@ -32,7 +32,6 @@ public:
     bool start(const std::wstring&,const std::wstring&,EnhancementSettings,bool hevc,unsigned maxFrames=0,int audioStreamIndex=-1,double trimStartSeconds=0.0,double trimEndSeconds=0.0,sink::ExportRateControl rateControl=sink::ExportRateControl::Cq,ExportMediaOptions media={});
     bool enqueue(const std::wstring&,const std::wstring&,EnhancementSettings,bool hevc,unsigned maxFrames=0,int audioStreamIndex=-1,double trimStartSeconds=0.0,double trimEndSeconds=0.0,sink::ExportRateControl rateControl=sink::ExportRateControl::Cq);
     void clearQueue();
-    size_t queuedCount() const;
     void cancel();void pause(bool);void watching(bool);
     ExportJobSnapshot poll();
 private:struct Impl;std::unique_ptr<Impl> p_;

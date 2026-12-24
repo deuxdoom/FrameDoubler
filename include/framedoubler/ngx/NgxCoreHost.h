@@ -50,6 +50,7 @@ public:
     uint64_t initResult() const { return initResult_; }
     uint32_t liveParameterBlockCount() const { return liveParameterBlockCount_; }
     bool healthy() const { return initialized_ && healthy_; }
+    bool healthyFor(ID3D12Device* device) const { return healthy() && device_ == device; }
 
     // Parameter blocks are tracked; shutdown() destroys any still-live block
     // before core Shutdown1 (defense in depth; consumers should destroy them

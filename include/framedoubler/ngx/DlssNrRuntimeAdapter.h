@@ -63,7 +63,7 @@ public:
     // Canonicalizes `runtimeDir`, loads nvngx_dlssnr.dll from it with
     // restricted search flags and resolves all five exports (fail-closed on
     // any missing one). The caller must have verified the file identity
-    // beforehand (framedoubler_base FileIdentity).
+    // beforehand (framedoubler_base hashFile).
     bool load(const std::wstring& runtimeDir, Status& status);
 
     // Caller-name compatibility shim on the snippet's GetModuleFileNameW IAT
@@ -73,9 +73,7 @@ public:
     // Opt-in RTX30 route. Intercepts only this NR module's NVAPI lookup;
     // the driver entry point and other NGX consumers remain untouched.
     bool installAmpereCompatibility(ID3D12Device* device, Status& status);
-    bool verifyAmpereCompatibilityForTest();
     void restoreCallerCompatibility();
-    bool callerCompatibilityInstalled() const { return shimInstalled_; }
 
     // Reverse-order teardown: restores the IAT shim if installed, then frees
     // the snippet module. Safe to call after partial initialization.
@@ -85,11 +83,6 @@ public:
     const Exports& exports() const { return exports_; }
     HMODULE module() const { return module_; }
     const std::wstring& dllPath() const { return dllPath_; }
-
-    // Test hooks for the --shim-test battery (P1.3). Callers must install the
-    // shim first; the hooks invoke the installed shim function directly.
-    static DWORD WINAPI testShimGetModuleFileNameW(HMODULE module, LPWSTR filename, DWORD size);
-    static HMODULE testCallerModule();
 
     // --- SEH-guarded snippet calls (Playbook 7.2/8.4). Each writes the raw
     // result and the SEH code (0 when none); returns false only on SEH.

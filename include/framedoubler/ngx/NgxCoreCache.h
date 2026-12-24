@@ -33,6 +33,7 @@ public:
     bool empty() const { return !core_; }
     bool close(const char* reason = "device-close");
 private:
+    bool idle(const char* operation) const;
     Key key_;
     bool enabled_ = false;
     std::shared_ptr<NgxCoreHost> core_;

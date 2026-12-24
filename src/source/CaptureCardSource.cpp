@@ -28,10 +28,9 @@
 #include "framedoubler/source/AverMediaAudioSwitch.h"
 #include "framedoubler/source/AverMediaVendorAudio.h"
 #include "framedoubler/source/AverMediaDolby.h"
-#include "framedoubler/source/CaptureAudioDeliveryPolicy.h"
 #include "framedoubler/source/ElgatoHdrControl.h"
 #include "framedoubler/pipeline/ColorMetadata.h"
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "framedoubler/Log.h"
 #include "framedoubler/sink/AudioFormat.h"
 #include "framedoubler/sink/BitstreamAudio.h"
@@ -239,7 +238,7 @@ namespace {
 std::wstring deviceLeaseName(std::wstring path) {
     if (path.empty()) return {};
     CharLowerBuffW(path.data(), DWORD(path.size()));
-    const auto key = sha256Hex(reinterpret_cast<const uint8_t*>(path.data()), path.size() * sizeof(wchar_t));
+    const auto key = sha256Hex(path.data(), path.size() * sizeof(wchar_t));
     return key.empty() ? std::wstring{} : L"Local\\FrameDoubler.Capture." + std::wstring(key.begin(), key.end());
 }
 
@@ -249,7 +248,10 @@ struct __declspec(uuid("0579154A-2B53-4994-B0D0-E773148EFF85")) ISampleGrabberCB
 struct __declspec(uuid("6B652FFF-11FE-4FCE-92AD-0266B5D7C78F")) ISampleGrabber:IUnknown {virtual HRESULT STDMETHODCALLTYPE SetOneShot(BOOL)=0;virtual HRESULT STDMETHODCALLTYPE SetMediaType(const AM_MEDIA_TYPE*)=0;virtual HRESULT STDMETHODCALLTYPE GetConnectedMediaType(AM_MEDIA_TYPE*)=0;virtual HRESULT STDMETHODCALLTYPE SetBufferSamples(BOOL)=0;virtual HRESULT STDMETHODCALLTYPE GetCurrentBuffer(long*,long*)=0;virtual HRESULT STDMETHODCALLTYPE GetCurrentSample(IMediaSample**)=0;virtual HRESULT STDMETHODCALLTYPE SetCallback(ISampleGrabberCB*,long)=0;};
 const CLSID SampleGrabberClass={0xc1f400a0,0x3f08,0x11d3,{0x9f,0x0b,0x00,0x60,0x08,0x03,0x9e,0x37}};
 const CLSID NullRendererClass={0xc1f400a4,0x3f08,0x11d3,{0x9f,0x0b,0x00,0x60,0x08,0x03,0x9e,0x37}};
-void freeType(AM_MEDIA_TYPE* t,bool pointer=true){if(!t)return;CoTaskMemFree(t->pbFormat);if(t->pUnk)t->pUnk->Release();if(pointer)CoTaskMemFree(t);}
+void freeType(AM_MEDIA_TYPE* type, bool allocated = true) {
+    if (allocated) dshow::destroyCaptureType(type);
+    else if (type) dshow::clearMedia(*type);
+}
 // Adapted from obsproject/libdshowcapture c13d4b7b0c66979396ba0a9060c9aafc15bb7b22,
 // source/device-vendor.cpp SetTonemapperAvermedia (Lain Bailey, LGPL-2.1-or-later).
 // FrameDoubler scopes the request to the selected AVerMedia PCI/USB filter, logs Set
@@ -495,7 +497,7 @@ bool createConfiguration(ComPtr<IGraphBuilder>& g,ComPtr<ICaptureGraphBuilder2>&
     if(SUCCEEDED(hr))hr=CoCreateInstance(CLSID_CaptureGraphBuilder2,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&b));
     if(SUCCEEDED(hr))hr=b->SetFiltergraph(g.Get());if(status)*status=hr;return SUCCEEDED(hr);
 }
-bool videoConfiguration(ComPtr<IGraphBuilder>& g,ComPtr<ICaptureGraphBuilder2>& b,ComPtr<IBaseFilter>& f,ComPtr<IAMStreamConfig>& c,HRESULT* status){
+bool videoConfiguration(ComPtr<IGraphBuilder>& g,ComPtr<IBaseFilter>& f,ComPtr<IAMStreamConfig>& c,HRESULT* status){
     HRESULT hr=g->AddFilter(f.Get(),L"Capture card");
     ComPtr<IPin> pin;
     if(SUCCEEDED(hr))hr=dshow::findCaptureVideoPin(f.Get(),pin);
@@ -509,14 +511,14 @@ bool configuration(unsigned device,ComPtr<IGraphBuilder>& g,ComPtr<ICaptureGraph
     const auto list=monikers(false);
     const HRESULT hr=device<list.size()?bindCaptureFilter(list[device].Get(),f):VFW_E_NOT_FOUND;
     if(FAILED(hr)){if(status)*status=hr;return false;}
-    return videoConfiguration(g,b,f,c,status);
+    return videoConfiguration(g,f,c,status);
 }
 bool configuration(std::wstring_view path,ComPtr<IGraphBuilder>& g,ComPtr<ICaptureGraphBuilder2>& b,ComPtr<IBaseFilter>& f,ComPtr<IAMStreamConfig>& c,HRESULT* status=nullptr){
     if(!createConfiguration(g,b,status))return false;
     HRESULT hr=VFW_E_NOT_FOUND;
     for(auto& moniker:monikers(false))if(monikerPath(moniker.Get())==path){hr=bindCaptureFilter(moniker.Get(),f);break;}
     if(FAILED(hr)){if(status)*status=hr;return false;}
-    return videoConfiguration(g,b,f,c,status);
+    return videoConfiguration(g,f,c,status);
 }
 HRESULT audioPinFor(ICaptureGraphBuilder2* builder,IBaseFilter* filter,ComPtr<IPin>& pin){
     if(!builder||!filter)return E_POINTER;
@@ -532,9 +534,63 @@ HRESULT audioPinFor(ICaptureGraphBuilder2* builder,IBaseFilter* filter,ComPtr<IP
     if(best){pin=best;return S_OK;}
     pin.Reset();return findAudioOutputPin(filter,pin);
 }
-std::wstring encodePath(std::wstring_view value){
-    static constexpr wchar_t digits[]=L"0123456789ABCDEF";std::wstring encoded;encoded.reserve(value.size()*4);
-    for(const wchar_t character:value){const uint16_t unit=static_cast<uint16_t>(character);for(int shift=12;shift>=0;shift-=4)encoded.push_back(digits[(unit>>shift)&0xF]);}return encoded;
+namespace capture_path {
+using Text = std::wstring_view;
+
+template<class Char>
+void appendEncoded(std::basic_string<Char>& result, Text input) {
+    constexpr char digits[] = "0123456789ABCDEF";
+    auto index = result.size();
+    result.resize(index + input.size() * 4);
+    for (const auto unit : input) {
+        result[index++] = digits[unit >> 12];
+        result[index++] = digits[(unit >> 8) & 15];
+        result[index++] = digits[(unit >> 4) & 15];
+        result[index++] = digits[unit & 15];
+    }
+}
+
+bool number(Text input, int& value) {
+    while (!input.empty() && iswspace(input.front())) input.remove_prefix(1);
+    const bool negative = input.starts_with(L'-');
+    if (negative || input.starts_with(L'+')) input.remove_prefix(1);
+    if (input.empty()) return false;
+    int64_t result = 0;
+    for (const auto c : input) {
+        if (c < L'0' || c > L'9') return false;
+        result = result * 10 + (c - L'0');
+        if (result > int64_t(INT_MAX) + int(negative)) return false;
+    }
+    value = int(negative ? -result : result);
+    return true;
+}
+
+Text take(Text& body) {
+    const auto end = body.find(L':');
+    auto part = body.substr(0, end);
+    body.remove_prefix(end == Text::npos ? body.size() : end + 1);
+    return part;
+}
+
+constexpr Text stable = L"capture2:";
+constexpr Text ordinal = L"capture:";
+
+std::wstring join(Text video, int format, int mode, Text audio, unsigned color, Text options) {
+    std::wstring target;
+    target.reserve(48 + 4 * (video.size() + audio.size()) + options.size());
+    target.append(stable);
+    appendEncoded(target, video);
+    std::format_to(std::back_inserter(target), L":{}:{}:", format, mode);
+    appendEncoded(target, audio);
+    std::format_to(std::back_inserter(target), L":{}{}", color, options);
+    return target;
+}
+} // namespace capture_path
+
+std::wstring encodePath(std::wstring_view value) {
+    std::wstring result;
+    capture_path::appendEncoded(result, value);
+    return result;
 }
 // The card's Windows endpoint for a DirectShow audio device; the names differ at most in spacing or a
 // 31-character cut.
@@ -548,55 +604,110 @@ std::wstring matchingWasapiEndpoint(std::wstring_view name){
     }
     return {};
 }
-std::string pathTag(std::wstring_view value){const auto encoded=encodePath(value);std::string tag;tag.reserve(encoded.size());for(const wchar_t character:encoded)tag.push_back(static_cast<char>(character));return tag;}
+std::string pathTag(std::wstring_view value) {
+    std::string text;
+    capture_path::appendEncoded(text, value);
+    return text;
+}
 // Audio devices are selected by ordinal in the legacy path form, so the log has
 // to carry the friendly name: without it a field log cannot say which endpoint
 // actually produced the samples.
 std::string narrowForLog(const std::wstring& value){if(value.empty())return {};const int size=WideCharToMultiByte(CP_UTF8,0,value.c_str(),int(value.size()),nullptr,0,nullptr,nullptr);if(size<=0)return {};std::string out(size_t(size),'\0');WideCharToMultiByte(CP_UTF8,0,value.c_str(),int(value.size()),out.data(),size,nullptr,nullptr);return out;}
 std::wstring filterName(IBaseFilter* filter){if(!filter)return {};FILTER_INFO info{};if(FAILED(filter->QueryFilterInfo(&info)))return {};std::wstring name=info.achName;if(info.pGraph)info.pGraph->Release();return name;}
-int hexValue(wchar_t character){if(character>=L'0'&&character<=L'9')return character-L'0';if(character>=L'A'&&character<=L'F')return character-L'A'+10;if(character>=L'a'&&character<=L'f')return character-L'a'+10;return -1;}
-bool decodePath(std::wstring_view encoded,std::wstring& value){
-    if(encoded.size()%4!=0)return false;value.clear();value.reserve(encoded.size()/4);
-    for(size_t i=0;i<encoded.size();i+=4){int unit=0;for(size_t j=0;j<4;++j){const int nibble=hexValue(encoded[i+j]);if(nibble<0)return false;unit=(unit<<4)|nibble;}value.push_back(static_cast<wchar_t>(unit));}return true;
-}
-bool parseInt(std::wstring_view text,int& value){
-    if(text.empty())return false;const std::wstring copy(text);size_t consumed=0;try{value=std::stoi(copy,&consumed);}catch(...){return false;}return consumed==copy.size();
-}
-bool parseUnsigned(std::wstring_view text,unsigned& value){int parsed=0;if(!parseInt(text,parsed)||parsed<0)return false;value=static_cast<unsigned>(parsed);return true;}
-struct CaptureSelection {unsigned videoIndex=0;int format=0;int audio=kCaptureAudioDisabled;unsigned colorOverride=0,audioChannels=0;double requestedFps=0;bool stable=false;std::wstring videoPath,audioPath,formatKey;};
-bool parseCapturePath(std::wstring_view path,CaptureSelection& selection){
-    selection={};
-    if(const auto query=path.find(L'?');query!=std::wstring_view::npos){
-        std::wstring encodedKey;
-        if(!parseCapturePathOptions(path.substr(query+1),selection.requestedFps,encodedKey,selection.audioChannels)||!decodePath(encodedKey,selection.formatKey))return false;
-        path=path.substr(0,query);
+bool decodePath(std::wstring_view text, std::wstring& destination) {
+    if (text.size() % 4) return false;
+    destination.resize(text.size() / 4);
+    size_t index = 0;
+    for (auto& unit : destination) {
+        unsigned parsed = 0;
+        for (unsigned shift = 0; shift < 4; ++shift) {
+            const unsigned c = text[index++];
+            const auto lower = c | 32u;
+            unsigned digit;
+            if (c - '0' < 10) digit = c - '0';
+            else if (lower - 'a' < 6) digit = lower - 'a' + 10;
+            else return false;
+            parsed = 16 * parsed + digit;
+        }
+        unit = wchar_t(parsed);
     }
-    constexpr std::wstring_view prefix=L"capture2:";
-    if(path.starts_with(prefix)){
-        std::array<std::wstring_view,5> fields{};size_t cursor=prefix.size();
-        for(size_t i=0;i<fields.size();++i){const size_t end=path.find(L':',cursor);if(i+1<fields.size()){if(end==std::wstring_view::npos)return false;fields[i]=path.substr(cursor,end-cursor);cursor=end+1;}else{if(end!=std::wstring_view::npos)return false;fields[i]=path.substr(cursor);}}
-        if(fields[0].empty()||!decodePath(fields[0],selection.videoPath)||!parseInt(fields[1],selection.format)||!parseInt(fields[2],selection.audio)||!decodePath(fields[3],selection.audioPath)||!parseUnsigned(fields[4],selection.colorOverride)||selection.format<0||!validCaptureColorOverride(selection.colorOverride))return false;
-        if(selection.audio!=kCaptureAudioDisabled&&selection.audio!=kCaptureAudioFromVideoDevice&&!captureAudioIsWasapi(selection.audio)&&selection.audio<0)return false;
-        if(selection.audioChannels&&selection.audio<0&&
-            (selection.audio!=kCaptureAudioFromVideoDevice||decklink::isPath(selection.videoPath)))return false;
-        if((selection.audio>=0||captureAudioIsWasapi(selection.audio))&&selection.audioPath.empty())return false;selection.stable=true;return true;
-    }
-    unsigned videoIndex=0,colorOverride=0;int format=0,audio=kCaptureAudioDisabled;const std::wstring legacy(path);
-    const int fields=swscanf_s(legacy.c_str(),L"capture:%u:%d:%d:%u",&videoIndex,&format,&audio,&colorOverride);
-    if(fields<3||format<0||audio<kCaptureAudioFromVideoDevice||!validCaptureColorOverride(colorOverride)||selection.audioChannels)return false;
-    selection.videoIndex=videoIndex;selection.format=format;selection.audio=audio;selection.colorOverride=fields>=4?colorOverride:0;return true;
+    return true;
 }
-// capture2 path with another audio input path; other fields and options unchanged.
-std::wstring replaceCaptureAudioPath(std::wstring_view path,std::wstring_view audioPath){
-    constexpr std::wstring_view prefix=L"capture2:";
-    const auto query=path.find(L'?');
-    const auto body=path.substr(0,query);
-    if(!body.starts_with(prefix))return std::wstring(path);
-    size_t cursor=prefix.size();
-    for(int field=0;field<3;++field){cursor=body.find(L':',cursor);if(cursor==std::wstring_view::npos)return std::wstring(path);++cursor;}
-    const auto end=body.find(L':',cursor);
-    if(end==std::wstring_view::npos)return std::wstring(path);
-    return std::wstring(path.substr(0,cursor))+encodePath(audioPath)+std::wstring(path.substr(end));
+
+struct CaptureSelection {
+    unsigned videoIndex = 0;
+    int format = 0, audio = kCaptureAudioDisabled;
+    unsigned colorOverride = 0, audioChannels = 0;
+    double requestedFps = 0;
+    bool stable = false;
+    std::wstring videoPath, audioPath, formatKey;
+
+    bool canRecoverAudio() const {
+        return stable && audio != kCaptureAudioDisabled && !captureAudioIsWasapi(audio);
+    }
+
+    bool read(std::wstring_view path) {
+        using namespace capture_path;
+        stable = path.starts_with(capture_path::stable);
+        if (!stable && !path.starts_with(ordinal)) return false;
+        path.remove_prefix(stable ? capture_path::stable.size() : ordinal.size());
+        if (auto q = path.find(L'?'); q != Text::npos) {
+            std::wstring key;
+            if (!parseCapturePathOptions(path.substr(q + 1), requestedFps, key, audioChannels) ||
+                !decodePath(key, formatKey)) return false;
+            path = path.substr(0, q);
+        }
+        const auto video = take(path);
+        if (video.empty() || !number(take(path), format) || format < 0) return false;
+        const auto separator = path.find(L':');
+        if (!number(take(path), audio)) return false;
+        if (!stable) {
+            int index = 0;
+            if (audioChannels || audio < kCaptureAudioFromVideoDevice ||
+                !number(video, index) || index < 0) return false;
+            videoIndex = unsigned(index);
+            if (separator == Text::npos) return true;
+        } else {
+            const auto endpoint = take(path);
+            if (audio < kCaptureAudioFromVideoDevice && !captureAudioIsWasapi(audio)) return false;
+            if ((audio >= 0 || captureAudioIsWasapi(audio)) && endpoint.empty()) return false;
+            if (!decodePath(video, videoPath) || !decodePath(endpoint, audioPath)) return false;
+            if (audioChannels && audio < 0 &&
+                (audio != kCaptureAudioFromVideoDevice || decklink::isPath(videoPath))) return false;
+        }
+        int color = 0;
+        if (!number(path, color) || color < 0 || !validCaptureColorOverride(unsigned(color))) return false;
+        colorOverride = unsigned(color);
+        return true;
+    }
+};
+
+bool parseCapturePath(std::wstring_view path, CaptureSelection& selection) {
+    CaptureSelection parsed;
+    if (parsed.read(path)) {
+        selection = std::move(parsed);
+        return true;
+    }
+    selection = {};
+    return false;
+}
+
+std::wstring replaceCaptureAudioPath(std::wstring_view path, std::wstring_view endpoint) {
+    using namespace capture_path;
+    const auto original = path;
+    if (!path.starts_with(stable)) return std::wstring(path);
+    path.remove_prefix(stable.size());
+    path = path.substr(0, path.find(L'?'));
+    for (int i = 0; i < 3; ++i) take(path);
+    const auto end = path.find(L':');
+    if (end == Text::npos) return std::wstring(original);
+    const auto offset = size_t(path.data() - original.data());
+    std::wstring updated;
+    updated.reserve(original.size() - end + 4 * endpoint.size());
+    updated.append(original.substr(0, offset));
+    appendEncoded(updated, endpoint);
+    updated.append(original.substr(offset + end));
+    return updated;
 }
 }
 // Content dedup (ContentDedup.h): compares the driver sample - every payload
@@ -630,14 +741,9 @@ static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t* 
     pipeline::PicturePlane planes[3];const unsigned count=capturePicturePlanes(layout,data,planes);
     reference.commit(planes,count);
 }
-// One native sample into a mailbox frame. Upload-backed frames
-// (CaptureUploadFrame.h) are written once, straight into GPU upload memory, or
-// into their CPU planes while the GPU still reads the buffer; planar I420/YV12
-// is interleaved into the frame's NV12 layout here instead of in the graph.
-// commit: the caller copies a new picture into `pictures` after publishing the
-// frame (commitCaptureSample); without it the copy happens here.
-static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* data,size_t bytes,AVFrame& frame,bool flipRows,pipeline::PictureReference* pictures,bool* commit=nullptr){
-    pipeline::selectCaptureUploadTarget(frame);
+static bool writeCaptureFrame(const CaptureMediaLayout& layout, const uint8_t* data, size_t bytes,
+                              AVFrame& frame, bool flipRows, pipeline::PictureReference* pictures,
+                              bool& commit) {
     const bool flip=layout.bottomUp!=flipRows;
     if(layout.planes==3&&frame.format==AV_PIX_FMT_NV12&&pipeline::captureUploadFrame(&frame)){
         if(!data||bytes<layout.sampleBytes)return false;
@@ -645,14 +751,13 @@ static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da
     }else if(!copyCaptureSample(layout,data,bytes,frame,flipRows))return false;
     if(layout.packing==CapturePacking::V210)pipeline::sampleCaptureV210Proxy(frame,data,layout.stride,flip);
     else pipeline::sampleCaptureUploadProxy(frame,data,layout.stride,flip);
-    if(pictures&&compareCaptureSample(layout,data,frame,*pictures)){
-        if(commit)*commit=true;else commitCaptureSample(layout,data,*pictures);
-    }
+    commit = pictures && compareCaptureSample(layout, data, frame, *pictures);
     return true;
 }
 struct CaptureCardSource::Impl:ISampleGrabberCB {
     using Clock=std::chrono::steady_clock;
     static constexpr auto videoGapTimeout=std::chrono::seconds(3);
+    CaptureSelection selection;
     HANDLE deviceLease = nullptr;
     const std::atomic<bool>* cancelled = nullptr;
     std::atomic<bool> deliveryPaused{true};
@@ -668,16 +773,17 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
         if (hdmiBitstream) hdmiBitstream->reset();
     }
     CaptureInterfaceMonitor interfaceMonitor;
-    std::atomic<ULONG> refs{1};std::mutex mutex;std::condition_variable wake;
+    std::atomic<ULONG> refs{1};std::mutex mutex;
     // One pending frame plus one reader-owned frame, never an IMediaSample
     // reference. Holding the producer's sole RGB32 sample starves its allocator.
     AVFrame* frame=nullptr;AVFrame* pendingFrame=nullptr;bool pending=false,callbackError=false,configured=false;
     // Native path only: the callback copies the driver sample into
     // stagingFrame WITHOUT holding the mailbox lock (a 4K NV12 copy is
-    // 1-3 ms and used to block tryRead for its whole duration, sweep
+    // 1-3 ms and used to block read for its whole duration, sweep
     // 2026-09-22 C3), then publishes it by pointer swap.
-    AVFrame* stagingFrame=nullptr;bool stagingBusy=false;
-    // Owner wake event for tryRead callers that prefer an event over a timer
+    AVFrame* stagingFrame = nullptr;
+    std::atomic<bool> stagingBusy{false};
+    // The engine waits on this event for the next frame
     // (capture latency review item 2).
     HANDLE frameEvent=nullptr;
     double pendingTime=0,lastPts=0,readAgeMs=0;bool pendingDiscontinuity=false,forceDiscontinuity=false;
@@ -765,7 +871,8 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     bool compressedPath=false;CaptureCodec codec=CaptureCodec::None;
     unsigned compressedRangeOverride=0;
     CaptureCompressedDecoder compressedDecoder;
-    ID3D12Device* decodeDevice=nullptr;ID3D12CommandQueue* decodeQueue=nullptr;
+    ComPtr<ID3D12Device> decodeDevice;
+    ComPtr<ID3D12CommandQueue> decodeQueue;
     uint64_t compressedDecoded=0,compressedErrors=0;
     // D3D12VA frames are decoder-owned surfaces, so they travel through their
     // own mailbox slot instead of the preallocated NV12 buffer.
@@ -773,8 +880,46 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     // Decode worker: keeps the DirectShow callback cheap (payload copy only)
     // and lets the decode overlap with graph work. The worker owns workerFrame
     // and swaps it into the mailbox once a frame is ready.
-    struct CompressedSample{std::vector<uint8_t> payload;double time=0;Clock::time_point arrival;REFERENCE_TIME start=0,end=0;bool completeTime=false,bad=false,reset=false;uint64_t order=0;};
-    std::deque<CompressedSample> compressedQueue;size_t compressedQueueLimit=3;
+    struct SampleStamp {
+        double time = 0;
+        Clock::time_point arrival;
+        REFERENCE_TIME start = 0, end = 0;
+        bool completeTime = false, bad = false;
+        int64_t ticks() const { return static_cast<int64_t>(time * 1e7); }
+    };
+    struct CompressedSample : SampleStamp {
+        std::vector<uint8_t> payload;
+        bool reset = false;
+        uint64_t order = 0;
+    };
+    static constexpr size_t compressedQueueLimit = 3;
+    std::deque<CompressedSample> compressedQueue;
+
+    void enqueue(const uint8_t* data, size_t size, SampleStamp stamp) {
+        const bool intra = codec == CaptureCodec::Mjpeg;
+        const bool full = compressedQueue.size() >= compressedQueueLimit;
+        if (full) {
+            const size_t remove = intra ? 1 : compressedQueue.size();
+            compressedDropped += remove;
+            dropped += remove;
+            for (size_t i = 0; i < remove; ++i) {
+                returnPayload(std::move(compressedQueue.front().payload));
+                compressedQueue.pop_front();
+            }
+            if (!intra) {
+                stamp.bad = true;
+                log::warn("capture-decode", "compressed queue overflow: discard damaged history and recover at keyframe");
+            }
+        }
+        auto packet = takePayload();
+        packet.assign(data, data + size);
+        auto& entry = compressedQueue.emplace_back();
+        static_cast<SampleStamp&>(entry) = stamp;
+        entry.payload = std::move(packet);
+        entry.order = ++compressedOrder;
+        entry.reset = stamp.bad && !intra;
+        lastCallbackTime = stamp.time;
+    }
     // MJPEG is intra-only, so several decoders work on consecutive payloads at
     // once (mjpegLoop). One software decoder manages about 110 fps at 1440p;
     // at 144 fps the queue stayed full and every frame waited ~18 ms for its
@@ -786,7 +931,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     // returns the buffer after decode (sweep 2026-09-22 C4).
     std::vector<std::vector<uint8_t>> payloadPool;
     std::vector<uint8_t> takePayload(){if(payloadPool.empty())return {};auto v=std::move(payloadPool.back());payloadPool.pop_back();v.clear();return v;}
-    void returnPayload(std::vector<uint8_t>&& v){if(payloadPool.size()<8){v.clear();payloadPool.push_back(std::move(v));}}
+    void returnPayload(std::vector<uint8_t>&& v){if(v.capacity() && payloadPool.size()<8){v.clear();payloadPool.push_back(std::move(v));}}
     std::thread decodeThread;std::condition_variable decodeWake;bool decodeStop=false;
     AVFrame* workerFrame=nullptr;uint64_t compressedDropped=0;double lastCallbackTime=0;
     // NV12 frames the decode worker may write into. A frame enters this pool
@@ -818,14 +963,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
         };
         if(!remove(audioSink)||(audioFilter.Get()!=device.Get()&&!remove(audioFilter)))return false;
         if(magewellAudio){if(vendorDelivering)vendorDelivering->store(false);magewellAudio->stop();magewellAudio.reset();}
-        if(audioSession)audioSession->stop();
-        audioSession.reset();
-        audioSessionDeferred=false;
-        if(audioPassthrough)audioPassthrough->close();
-        audioPassthrough.reset();
-        audioBitstream.reset();
-        audioBitstreamKind.clear();
-        carrierProbe.reset();
+        releaseAudioRenderer();
         if(hdmiBitstream)hdmiBitstream->reset();
         return true;
     }
@@ -887,189 +1025,306 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
     long driverBuffers=0;
     bool externalTimeAnchored=false;double externalTimeOffset=0;
     int64_t pendingNativePts100ns=0;
-    void deliverExternal(const uint8_t* data,size_t bytes,double deviceSeconds,bool discontinuity,int64_t duration100ns=0,int64_t nativePts100ns=0){
-        if(!acceptingSamples())return;
-        const auto arrival=Clock::now();
-        AVFrame* staged=nullptr;bool written=false,commitPicture=false;
-        // A new picture's reference copy runs when this call returns, after the publish below.
-        struct CommitAfterPublish{Impl& p;const uint8_t* data;bool& owed;~CommitAfterPublish(){if(owed)commitCaptureSample(p.layout,data,p.pictureReference);}} commitLater{*this,data,commitPicture};
-        {std::lock_guard lock(mutex);if(stagingFrame&&!stagingBusy){stagingBusy=true;staged=stagingFrame;}}
-        if(staged)written=writeCaptureFrame(layout,data,bytes,*staged,verticalFlip.load(),pictureCompare.load(std::memory_order_relaxed)?&pictureReference:nullptr,&commitPicture);
-        {
-            std::lock_guard lock(mutex);
-            if(staged)stagingBusy=false;
-            if(!staged||!written||!pendingFrame){++dropped;return;}
-            // Continue the stream's timeline from the last DirectShow sample instead of jumping
-            // to the card's clock, so the audio mapping and cadence checks see one timeline.
-            if(!externalTimeAnchored||(discontinuity&&received&&deviceSeconds+externalTimeOffset<=pendingTime)){
-                externalTimeOffset=(received?pendingTime+(nominalDuration100ns>0?double(nominalDuration100ns)/1e7:1.0/60):0.0)-deviceSeconds;
-                externalTimeAnchored=true;
+    struct Incoming {
+        Impl& owner;
+        const uint8_t* data;
+        AVFrame* target = nullptr;
+        bool commit = false;
+        bool retry = false;
+        bool ready = false;
+        bool probe = false;
+        CaptureSignalSample signal;
+
+        void prepare(size_t length, Clock::time_point arrival, bool inspect) {
+            {
+                std::lock_guard guard(owner.mutex);
+                if (owner.stagingBusy.load(std::memory_order_acquire) || !owner.stagingFrame) {
+                    retry = true;
+                    return;
+                }
+                owner.stagingBusy.store(true, std::memory_order_relaxed);
+                target = owner.stagingFrame;
+                if (inspect && owner.signalProbeEnabled && arrival >= owner.nextSignalProbe) {
+                    probe = true;
+                    owner.nextSignalProbe = arrival + std::chrono::seconds(1);
+                }
             }
-            const double time=deviceSeconds+externalTimeOffset;
-            std::swap(stagingFrame,pendingFrame);
-            if(pending)++dropped;
-            pendingDiscontinuity=captureDiscontinuity(pending,pendingDiscontinuity,discontinuity,received>0,pendingTime,time,info.averageFps);
-            pending=true;pendingTime=time;pendingArrival=arrival;
-            pendingNativePts100ns=nativePts100ns;
-            pendingDuration=captureDuration(0,duration100ns,duration100ns>0,nominalDuration100ns);
-            if(!received)firstArrival=arrival;
-            ++received;latestArrival=arrival;
-            recentArrivals.push_back(arrival);
-            while(recentArrivals.size()>1&&(recentArrivals.size()>1024||arrival-recentArrivals.front()>std::chrono::seconds(2)))recentArrivals.pop_front();
+            if (probe) signal = sampleCaptureSignal(owner.layout, data, length);
+            if (!pipeline::selectCaptureUploadTarget(*target)) {
+                retry = true;
+                return;
+            }
+            const bool compare = owner.pictureCompare.load(std::memory_order_relaxed);
+            ready = writeCaptureFrame(owner.layout, data, length, *target, owner.verticalFlip.load(),
+                                      compare ? &owner.pictureReference : nullptr, commit);
         }
-        wake.notify_one();
-        if(frameEvent)SetEvent(frameEvent);
+
+        ~Incoming() {
+            if (!target) return;
+            // A following callback must not compare against a half-written reference.
+            if (commit) {
+                try { commitCaptureSample(owner.layout, data, owner.pictureReference); }
+                catch (const std::bad_alloc&) { owner.pictureReference.reset(); }
+            }
+            owner.stagingBusy.store(false, std::memory_order_release);
+        }
+    };
+
+    void noteArrival(Clock::time_point arrival) {
+        if (received++ == 0) firstArrival = arrival;
+        latestArrival = arrival;
+        recentArrivals.push_back(arrival);
+        const auto earliest = arrival - std::chrono::seconds(2);
+        while (recentArrivals.size() > 1024 || recentArrivals.front() < earliest)
+            recentArrivals.pop_front();
     }
-    bool allocateFrames(const SourceOpenDesc& desc){auto& p=*this;
-    // Native capture with the graph's device: the three mailbox frames are
-    // D3D12 upload buffers, so the callback's copy is the only CPU copy of a
-    // frame (CaptureUploadFrame.h). Semiplanar and packed layouts keep their
-    // format; planar I420/YV12 becomes NV12. Layouts that are converted per
-    // pixel on the CPU (NV21, legacy rollback, 32-bit RGB) keep ordinary frames,
-    // as does FRAMEDOUBLER_TEST_CAPTURE_CPU_FRAMES=1 for A/B runs.
-    const bool packed10=p.layout.packing==CapturePacking::V210||p.layout.packing==CapturePacking::Rgb10xLE;
-    AVPixelFormat uploadFormat=AV_PIX_FMT_NONE;
-    if(desc.d3d12Device&&!p.compressedPath&&GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_CPU_FRAMES",nullptr,0)==0){
-        const bool legacyYuy2=p.layout.format==AV_PIX_FMT_YUYV422&&(p.layout.packing==CapturePacking::Uyvy||p.layout.packing==CapturePacking::Yvyu);
-        if(packed10)uploadFormat=AV_PIX_FMT_BGRA;
-        else if(p.layout.planes==3&&p.layout.format==AV_PIX_FMT_YUV420P&&p.info.width%2==0&&p.info.height%2==0)uploadFormat=AV_PIX_FMT_NV12;
-        else if(p.layout.planes==(pipeline::captureUploadPixelBytes(p.layout.format)&&pipeline::captureUploadSemiplanar(p.layout.format)?2u:1u)&&
-            p.layout.packing!=CapturePacking::Nv21&&!legacyYuy2)uploadFormat=p.layout.format;
+
+    void publishRaw(double time, Clock::time_point arrival, bool discontinuity,
+                    pipeline::Rational duration, int64_t nativePts = 0) {
+        std::swap(stagingFrame, pendingFrame);
+        if (pending) ++dropped;
+        pendingDiscontinuity = captureDiscontinuity(pending, pendingDiscontinuity, discontinuity,
+                                                    received != 0, pendingTime, time, info.averageFps);
+        pendingArrival = arrival;
+        pendingDuration = duration;
+        pendingNativePts100ns = nativePts;
+        pendingTime = time;
+        pending = true;
     }
-    const bool uploadFrames=uploadFormat!=AV_PIX_FMT_NONE;
-    unsigned uploadBacked=0;
-    for(auto** f:{&p.frame,&p.pendingFrame,&p.stagingFrame}){
-        *f=uploadFrames?pipeline::allocCaptureUploadFrame(static_cast<ID3D12Device*>(desc.d3d12Device),uploadFormat,unsigned(p.info.width),unsigned(p.info.height),packed10):nullptr;
-        if(*f){++uploadBacked;continue;}
-        *f=av_frame_alloc();if(!*f)return false;
-        (*f)->format=p.layout.format;(*f)->width=p.info.width;(*f)->height=p.info.height;
-        // 256-byte row alignment matches the graph's D3D12 upload pitch, so
-        // the ingest copy is one memcpy per plane instead of one per row.
-        if(av_frame_get_buffer(*f,256)<0)return false;
+
+    void deliverExternal(const uint8_t* data, size_t bytes, double deviceSeconds, bool discontinuity,
+                         int64_t duration100ns = 0, int64_t nativePts100ns = 0) {
+        if (!acceptingSamples()) return;
+        const auto arrival = Clock::now();
+        Incoming incoming{*this, data};
+        if (std::isfinite(deviceSeconds) && std::abs(deviceSeconds) < double(INT64_MAX) / 1e7)
+            incoming.prepare(bytes, arrival, false);
+        {
+            std::lock_guard guard(mutex);
+            if (!incoming.ready || !pendingFrame || !acceptingSamples()) {
+                ++dropped;
+                return;
+            }
+            if (!externalTimeAnchored ||
+                (discontinuity && received && deviceSeconds + externalTimeOffset <= pendingTime)) {
+                const double step = nominalDuration100ns > 0 ? double(nominalDuration100ns) / 1e7 : 1.0 / 60;
+                externalTimeOffset = (received ? pendingTime + step : 0.) - deviceSeconds;
+                externalTimeAnchored = true;
+            }
+            publishRaw(deviceSeconds + externalTimeOffset, arrival, discontinuity,
+                       captureDuration(0, duration100ns, duration100ns > 0, nominalDuration100ns),
+                       nativePts100ns);
+            noteArrival(arrival);
+        }
+        if (frameEvent) SetEvent(frameEvent);
     }
-    log::info("capture",std::format("mailbox frames uploadBacked={} of 3 layoutFormat={} frameFormat={} (single CPU copy when 3)",uploadBacked,int(p.layout.format),int(uploadFrames&&uploadBacked==3?uploadFormat:p.layout.format)));
-    p.stagingBusy=false;
-    if(!p.frameEvent)p.frameEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    return p.frameEvent!=nullptr;
+
+    AVPixelFormat directFormat(const SourceOpenDesc& desc, bool carrier) const {
+        if (!desc.d3d12Device || GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_CPU_FRAMES", nullptr, 0))
+            return AV_PIX_FMT_NONE;
+        if (carrier) return AV_PIX_FMT_BGRA;
+        if (layout.planes == 3 && layout.format == AV_PIX_FMT_YUV420P && !(info.width % 2 || info.height % 2))
+            return AV_PIX_FMT_NV12;
+        if (layout.packing == CapturePacking::Nv21 ||
+            (layout.format == AV_PIX_FMT_YUYV422 && layout.packing != CapturePacking::Yuy2))
+            return AV_PIX_FMT_NONE;
+        if (!pipeline::captureUploadPixelBytes(layout.format)) return AV_PIX_FMT_NONE;
+        const unsigned planes = pipeline::captureUploadSemiplanar(layout.format) ? 2u : 1u;
+        return layout.planes == planes ? layout.format : AV_PIX_FMT_NONE;
+    }
+
+    AVFrame* cpuFrame(AVPixelFormat format, int alignment) const {
+        AVFrame* image = av_frame_alloc();
+        if (image) {
+            image->format = format;
+            image->width = int(info.width);
+            image->height = int(info.height);
+            if (av_frame_get_buffer(image, alignment) < 0) av_frame_free(&image);
+        }
+        return image;
+    }
+
+    bool allocateFrames(const SourceOpenDesc& desc) {
+        if (!frameEvent) frameEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!frameEvent) return false;
+        if (compressedPath) return true;
+
+        const bool carrier = layout.packing == CapturePacking::V210 || layout.packing == CapturePacking::Rgb10xLE;
+        const auto format = directFormat(desc, carrier);
+        unsigned uploads = 0;
+        for (auto** slot : {&frame, &pendingFrame, &stagingFrame}) {
+            if (format != AV_PIX_FMT_NONE) {
+                *slot = pipeline::allocCaptureUploadFrame(static_cast<ID3D12Device*>(desc.d3d12Device),
+                                                         format, info.width, info.height, carrier);
+                if (*slot) {
+                    ++uploads;
+                    continue;
+                }
+            }
+            *slot = cpuFrame(layout.format, 256);
+            if (!*slot) return false;
+        }
+        stagingBusy = false;
+        log::info("capture", std::format(
+            "mailbox frames uploadBacked={} of 3 layoutFormat={} frameFormat={} (single CPU copy when 3)",
+            uploads, int(layout.format), int(uploads == 3 ? format : layout.format)));
+        return true;
     }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** pp)override{if(!pp)return E_POINTER;*pp=nullptr;if(id==IID_IUnknown||id==__uuidof(ISampleGrabberCB)){*pp=static_cast<ISampleGrabberCB*>(this);AddRef();return S_OK;}return E_NOINTERFACE;}
     ULONG STDMETHODCALLTYPE AddRef()override{return ++refs;}ULONG STDMETHODCALLTYPE Release()override{return --refs;}
     // Decode worker loop: pop a compressed payload, decode it with our own
     // backend (software MJPEG / D3D12VA for H.264/HEVC/AV1/VP9), then hand the
     // result to the mailbox. No source lock is held during decoding.
-    void mjpegLoop(CaptureCompressedDecoder& decoder){
-        for(;;){
-            CompressedSample sample;AVFrame* target=nullptr;
-            {
-                std::unique_lock lock(mutex);
-                decodeWake.wait(lock,[&]{return decodeStop||(!compressedQueue.empty()&&!compressedFree.empty());});
-                if(decodeStop)return;
-                sample=std::move(compressedQueue.front());compressedQueue.pop_front();
-                target=compressedFree.back();compressedFree.pop_back();
-            }
-            // Upload-backed target: written once, straight into GPU upload memory.
-            pipeline::selectCaptureUploadTarget(*target);
-            AVFrame* decodedFrame=nullptr;bool hardware=false;
-            const bool produced=decoder.decode(sample.payload.data(),sample.payload.size(),int64_t(sample.time*1e7),target,&decodedFrame,hardware)&&!hardware;
-            {
-                std::lock_guard lock(mutex);
-                if(sample.payload.capacity())returnPayload(std::move(sample.payload));
-                if(!produced){++compressedErrors;compressedFree.push_back(target);continue;}
-                if(sample.order<=lastPublishedOrder){
-                    // A newer picture is already in the mailbox.
-                    ++reorderDrops;++compressedDropped;++dropped;compressedFree.push_back(target);continue;
-                }
-                lastPublishedOrder=sample.order;
-                if(pendingFrame){compressedFree.push_back(pendingFrame);if(pending)++dropped;}
-                pendingFrame=target;pendingIsHardware=false;
-                pendingDiscontinuity=(pending&&pendingDiscontinuity)||sample.bad;
-                pending=true;pendingTime=sample.time;pendingArrival=sample.arrival;
-                pendingDuration=captureDuration(sample.start,sample.end,sample.completeTime,nominalDuration100ns);
-                ++compressedDecoded;
-                if((compressedDecoded%600)==0)log::info("capture-decode",std::format("decoded={} errors={} queueDrops={} reorderDrops={} decodeMs={:.3f} convertMs={:.3f} workers={} backend={} (parallel MJPEG)",
-                    compressedDecoded,compressedErrors,compressedDropped,reorderDrops,decoder.decodeMsAverage(),decoder.convertMsAverage(),1+extraDecodeThreads.size(),decoder.backendName()));
-            }
-            wake.notify_one();decodeWake.notify_one();
-            if(frameEvent)SetEvent(frameEvent);
+    void publishDecoded(const SampleStamp& stamp, bool hardware, bool recovered,
+                        CaptureCompressedDecoder& decoder) {
+        if (pending) ++dropped;
+        pendingDiscontinuity = (pending && pendingDiscontinuity) || stamp.bad || recovered;
+        pendingIsHardware = hardware;
+        pendingTime = stamp.time;
+        pendingArrival = stamp.arrival;
+        pendingDuration = captureDuration(stamp.start, stamp.end, stamp.completeTime, nominalDuration100ns);
+        pending = true;
+        if (++compressedDecoded % 600 == 0) {
+            log::info("capture-decode", std::format(
+                "decoded={} errors={} queueDrops={} reorderDrops={} decodeMs={:.3f} convertMs={:.3f} workers={} backend={} ({})",
+                compressedDecoded, compressedErrors, compressedDropped, reorderDrops,
+                decoder.decodeMsAverage(), decoder.convertMsAverage(), 1 + extraDecoders.size(),
+                decoder.backendName(), mjpegParallel ? "parallel MJPEG" : "decode worker"));
         }
     }
-    void decodeLoop(){
-        std::deque<CompressedSample> metadata;
-        bool recoveryBoundary=false;
-        bool draining=false;
-        for(;;){
-            CompressedSample sample;AVFrame* target=nullptr;
+
+    void notifyDecoded() {
+        decodeWake.notify_one();
+        if (frameEvent) SetEvent(frameEvent);
+    }
+
+    AVFrame* freeTarget() {
+        if (compressedFree.empty()) return nullptr;
+        auto* target = compressedFree.back();
+        compressedFree.pop_back();
+        return target;
+    }
+
+    void mjpegLoop(CaptureCompressedDecoder& decoder) {
+        for (;;) {
+            CompressedSample item;
+            AVFrame* target;
             {
-                std::unique_lock lock(mutex);
-                // The worker needs both a payload and a frame it may write
-                // into; the pool is refilled by read() releasing the caller's
-                // previous frame.
-                decodeWake.wait(lock,[&]{return decodeStop||((draining||!compressedQueue.empty())&&workerFrame!=nullptr);});
-                if(decodeStop)return; // close() clears the queue; do not decode without a write target
-                if(!draining){sample=std::move(compressedQueue.front());compressedQueue.pop_front();}
-                target=workerFrame;workerFrame=nullptr;
+                std::unique_lock guard(mutex);
+                decodeWake.wait(guard, [&] {
+                    return decodeStop || (!compressedFree.empty() && !compressedQueue.empty());
+                });
+                if (decodeStop) return;
+                target = freeTarget();
+                item = std::move(compressedQueue.front());
+                compressedQueue.pop_front();
             }
-            AVFrame* decodedFrame=nullptr;bool hardware=false;
-            if(sample.reset){compressedDecoder.recoverAtKeyframe();metadata.clear();recoveryBoundary=true;}
-            CompressedSample stamp;
-            stamp.time=sample.time;stamp.arrival=sample.arrival;stamp.start=sample.start;stamp.end=sample.end;
-            stamp.completeTime=sample.completeTime;stamp.bad=sample.bad;
-            if(!draining){metadata.push_back(stamp);if(metadata.size()>64)metadata.pop_front();}
-            const bool produced=compressedDecoder.decode(draining?nullptr:sample.payload.data(),draining?0:sample.payload.size(),
-                int64_t(sample.time*1e7),target,&decodedFrame,hardware);
-            if(!draining&&sample.payload.capacity()){std::lock_guard lock(mutex);returnPayload(std::move(sample.payload));}
-            if(!produced){
-                draining=false;
-                // A decoder that needs more input before it can emit a frame is
-                // normal for the first payload; a real error is not.
-                if(!compressedDecoder.waitingForInput())++compressedErrors;
-                std::lock_guard lock(mutex);
-                workerFrame=target; // no output consumed the frame
+
+            AVFrame* decoded = nullptr;
+            bool hardware = false;
+            const bool writable = pipeline::selectCaptureUploadTarget(*target);
+            const bool ok = writable && decoder.decode(item.payload.data(), item.payload.size(),
+                                                       item.ticks(), target, &decoded, hardware);
+            {
+                std::lock_guard guard(mutex);
+                returnPayload(std::move(item.payload));
+                if (!ok || hardware || item.order <= lastPublishedOrder) {
+                    compressedFree.push_back(target);
+                    if (!ok || hardware) {
+                        ++compressedErrors;
+                        if (!writable) ++dropped;
+                    } else {
+                        ++reorderDrops;
+                        ++compressedDropped;
+                        ++dropped;
+                    }
+                    continue;
+                }
+                lastPublishedOrder = item.order;
+                if (pendingFrame) compressedFree.push_back(pendingFrame);
+                pendingFrame = target;
+                publishDecoded(item, false, false, decoder);
+            }
+            notifyDecoded();
+        }
+    }
+
+    void decodeLoop() {
+        std::deque<SampleStamp> stamps;
+        bool recovery = false, drain = false;
+        for (;;) {
+            CompressedSample packet;
+            AVFrame* target;
+            {
+                std::unique_lock guard(mutex);
+                decodeWake.wait(guard, [&] {
+                    return decodeStop || (workerFrame && (drain || !compressedQueue.empty()));
+                });
+                if (decodeStop) return;
+                target = std::exchange(workerFrame, nullptr);
+                if (!drain) {
+                    packet = std::move(compressedQueue.front());
+                    compressedQueue.pop_front();
+                }
+            }
+            if (packet.reset) {
+                compressedDecoder.recoverAtKeyframe();
+                stamps.clear();
+                recovery = true;
+            }
+            if (!drain) {
+                if (stamps.size() == 64) stamps.pop_front();
+                stamps.push_back(packet);
+            }
+            AVFrame* output = nullptr;
+            bool hardware = false;
+            drain = compressedDecoder.decode(drain ? nullptr : packet.payload.data(), packet.payload.size(),
+                                             packet.ticks(), target, &output, hardware);
+            if (!drain) {
+                std::lock_guard guard(mutex);
+                returnPayload(std::move(packet.payload));
+                if (!compressedDecoder.waitingForInput()) ++compressedErrors;
+                workerFrame = target;
                 continue;
             }
-            draining=true;
-            const int64_t decodedPts=decodedFrame->pts!=AV_NOPTS_VALUE?decodedFrame->pts:decodedFrame->best_effort_timestamp;
-            if(decodedPts==AV_NOPTS_VALUE){
-                log::warn("capture-decode","discarding decoded frame without a presentation timestamp");
-                recoveryBoundary=true;
-                std::lock_guard lock(mutex);workerFrame=target;++compressedErrors;++dropped;continue;
+            const auto pts = output->pts == AV_NOPTS_VALUE ? output->best_effort_timestamp : output->pts;
+            const auto found = std::find_if(stamps.begin(), stamps.end(), [pts](const SampleStamp& stamp) {
+                return stamp.ticks() == pts;
+            });
+            if (pts == AV_NOPTS_VALUE || found == stamps.end()) {
+                log::warn("capture-decode", pts == AV_NOPTS_VALUE
+                    ? "discarding decoded frame without a presentation timestamp"
+                    : "discarding decoded frame without matching input metadata");
+                std::lock_guard guard(mutex);
+                returnPayload(std::move(packet.payload));
+                recovery = true;
+                workerFrame = target;
+                ++compressedErrors;
+                ++dropped;
+                continue;
             }
-            const auto match=std::find_if(metadata.begin(),metadata.end(),[&](const auto& item){return int64_t(item.time*1e7)==decodedPts;});
-            if(match!=metadata.end()){stamp=*match;metadata.erase(match);}
-            else{
-                log::warn("capture-decode","discarding decoded frame without matching input metadata");
-                recoveryBoundary=true;
-                std::lock_guard lock(mutex);workerFrame=target;++compressedErrors;++dropped;continue;
-            }
+
+            const SampleStamp stamp = *found;
+            stamps.erase(found);
+            AVFrame* surface = hardware ? av_frame_clone(output) : nullptr;
             {
-                std::lock_guard lock(mutex);
-                if(hardware){
-                    AVFrame* cloned=av_frame_clone(decodedFrame);
-                    if(!cloned){++compressedErrors;workerFrame=target;continue;}
-                    if(pending)++dropped;          // mailbox semantics: newest wins
-                    if(pendingHardware)av_frame_free(&pendingHardware);
-                    pendingHardware=cloned;
-                    workerFrame=target;
-                }else{
-                    // The caller only releases its frame on the next read, so
-                    // a replaced pending frame goes back to the pool instead of
-                    // being reused directly.
-                    if(pending){compressedFree.push_back(pendingFrame);++dropped;}
-                    pendingFrame=target;
-                    if(!compressedFree.empty()){workerFrame=compressedFree.back();compressedFree.pop_back();}
+                std::lock_guard guard(mutex);
+                returnPayload(std::move(packet.payload));
+                if (hardware && !surface) {
+                    ++compressedErrors;
+                    workerFrame = target;
+                    continue;
                 }
-                pendingIsHardware=hardware;
-                pendingDiscontinuity=(pending&&pendingDiscontinuity)||stamp.bad||recoveryBoundary;
-                recoveryBoundary=false;
-                pending=true;pendingTime=stamp.time;pendingArrival=stamp.arrival;
-                pendingDuration=captureDuration(stamp.start,stamp.end,stamp.completeTime,nominalDuration100ns);
-                ++compressedDecoded;
-                if((compressedDecoded%600)==0)log::info("capture-decode",std::format("decoded={} errors={} queueDrops={} decodeMs={:.3f} convertMs={:.3f} backend={} (decode worker)",compressedDecoded,compressedErrors,compressedDropped,compressedDecoder.decodeMsAverage(),compressedDecoder.convertMsAverage(),compressedDecoder.backendName()));
+                // Audio recovery can drop the pending mark while the frame is still here.
+                if (pendingFrame) compressedFree.push_back(std::exchange(pendingFrame, nullptr));
+                if (pendingHardware) av_frame_free(&pendingHardware);
+                pendingHardware = surface;
+                if (!hardware) pendingFrame = target;
+                workerFrame = hardware ? target : freeTarget();
+                publishDecoded(stamp, hardware, recovery, compressedDecoder);
+                recovery = false;
             }
-            wake.notify_one();decodeWake.notify_one();
-            // The engine waits on this event; the callback's signal fired before
-            // the picture existed.
-            if(frameEvent)SetEvent(frameEvent);
+            notifyDecoded();
         }
     }
     HRESULT STDMETHODCALLTYPE SampleCB(double time,IMediaSample* sample)override{
@@ -1081,22 +1336,25 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
         REFERENCE_TIME sampleStart=0,sampleEnd=0;
         const bool sampleTime=sample&&sample->GetTime(&sampleStart,&sampleEnd)==S_OK;
         const auto driverAge=sampleTime&&!compressedPath?observeDriverAge(sampleStart,arrival):-1;
-        const bool valid=sample&&std::isfinite(time)&&SUCCEEDED(sample->GetPointer(&data))&&data&&
-            (compressedPath?sample->GetActualDataLength()>0:sample->GetActualDataLength()>=LONG(layout.sampleBytes));
-        bool enqueued=false;uint64_t timingSequence=0;int64_t copied100ns=0;double lockWaitMs=0,arrivalDeltaMs=0,ptsDeltaMs=0;
-        // Native path: claim the staging frame, copy outside the lock.
-        AVFrame* staged=nullptr;bool stagedOk=false,probeNow=false,commitPicture=false;CaptureSignalSample signalSample;
-        // A new picture's reference copy runs when this call returns (every path), after the publish below.
-        struct CommitAfterPublish{Impl& p;const uint8_t* data;bool& owed;~CommitAfterPublish(){if(owed)commitCaptureSample(p.layout,data,p.pictureReference);}} commitLater{*this,data,commitPicture};
-        if(valid&&!compressedPath){
-            {std::lock_guard lock(mutex);if(stagingFrame&&!stagingBusy){stagingBusy=true;staged=stagingFrame;}
-                if(signalProbeEnabled&&arrival>=nextSignalProbe){nextSignalProbe=arrival+std::chrono::seconds(1);probeNow=true;}}
-            if(probeNow)signalSample=sampleCaptureSignal(layout,data,size_t(sample->GetActualDataLength()));
-            if(staged)stagedOk=writeCaptureFrame(layout,data,size_t(sample->GetActualDataLength()),*staged,verticalFlip.load(),pictureCompare.load(std::memory_order_relaxed)?&pictureReference:nullptr,&commitPicture);
-        }
+        const auto length = sample ? sample->GetActualDataLength() : 0;
+        const bool valid = sample && std::isfinite(time) && std::abs(time) < double(INT64_MAX) / 1e7 &&
+            SUCCEEDED(sample->GetPointer(&data)) && data && length > 0 &&
+            (compressedPath || size_t(length) >= layout.sampleBytes);
+        bool enqueued = false;
+        uint64_t timingSequence = 0;
+        int64_t copied100ns = 0;
+        double lockWaitMs = 0, arrivalDeltaMs = 0, ptsDeltaMs = 0;
+        Incoming incoming{*this, data};
+        if (valid && !compressedPath) incoming.prepare(size_t(length), arrival, true);
         {
             std::lock_guard lock(mutex);
-            if(probeNow){
+            if (!acceptingSamples()) return S_OK;
+            if (incoming.retry) {
+                ++dropped;
+                return S_OK;
+            }
+            if (incoming.probe) {
+                const auto& signalSample = incoming.signal;
                 const bool wasBlack=signalProbe.persistentBlack();signalProbe.observe(signalSample);
                 if(signalProbe.samples<=6||wasBlack!=signalProbe.persistentBlack()||signalProbe.samples%30==0)
                     log::info("capture-source-pixels",std::format("samples={} known={} points={} min={} max={} mean={:.2f} chromaDeviation={} blackLike={} blackStreak={} persistentBlack={} sourceCpuSample=1 notSignalDetection=1",
@@ -1106,7 +1364,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
             // The compressed path decodes in its own worker and keeps its own
             // frame pool, so the preallocated NV12 mailbox is legitimately
             // empty between reads; only the native path requires it here.
-            if(!valid||(!compressedPath&&!pendingFrame)){callbackError=true;if(staged)stagingBusy=false;}
+            if (!valid || (!compressedPath && (!pendingFrame || !incoming.ready))) callbackError = true;
             else {
                 const double previous=compressedPath?lastCallbackTime:pendingTime;
                 if(received){arrivalDeltaMs=std::chrono::duration<double,std::milli>(arrival-latestArrival).count();ptsDeltaMs=(time-previous)*1000;}
@@ -1143,51 +1401,13 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                 // under this lock, so the frame consumed by the GPU is untouched.
                 // Compressed payloads are decoded by our own backend instead of
                 // being expanded by the system graph's decoder/color converter.
-                if(compressedPath){
-                    // MPEG chain: the callback only copies the compressed
-                    // payload; the decode worker produces the NV12 frame.
-                    const auto* payload=reinterpret_cast<const uint8_t*>(data);
-                    const size_t bytes=size_t(sample->GetActualDataLength());
-                    CompressedSample entry;entry.payload=takePayload();entry.payload.assign(payload,payload+bytes);
-                    if(compressedQueue.size()>=compressedQueueLimit){
-                        // MJPEG is intra-only: dropping a queued packet skips one picture and
-                        // leaves every other frame and its timestamp intact. It is counted
-                        // as a drop (bounded skip keeps NR/FG history), never as a
-                        // discontinuity - marking it bad reset the whole temporal history
-                        // on every overflow (field log: ~20 resets per second at 1440p144).
-                        if(codec==CaptureCodec::Mjpeg){returnPayload(std::move(compressedQueue.front().payload));compressedQueue.pop_front();++compressedDropped;++dropped;}
-                        else{
-                            compressedDropped+=compressedQueue.size();dropped+=compressedQueue.size();
-                            for(auto& queued:compressedQueue)returnPayload(std::move(queued.payload));
-                            compressedQueue.clear();entry.reset=true;entry.bad=true;
-                            log::warn("capture-decode","compressed queue overflow: discard damaged history and recover at keyframe");
-                        }
-                    }
-                    entry.time=time;entry.arrival=arrival;entry.start=sampleStart;entry.end=sampleEnd;entry.completeTime=sampleTime;
-                    entry.order=++compressedOrder;
-                    entry.bad=entry.bad||driverBreak||clockBreak;
-                    entry.reset=entry.reset||((driverBreak||clockBreak)&&codec!=CaptureCodec::Mjpeg);
-                    lastCallbackTime=time;
-                    compressedQueue.push_back(std::move(entry));enqueued=true;
-                }else{
-                    if(staged){
-                        stagingBusy=false;
-                        if(!stagedOk){callbackError=true;wake.notify_one();return S_OK;}
-                        // Publish: the copied frame becomes pendingFrame; the
-                        // previous pendingFrame is the next staging target.
-                        std::swap(stagingFrame,pendingFrame);
-                    }else{
-                        // Staging frame unavailable (should not happen once
-                        // configured); keep the locked copy as a safe fallback.
-                        if(!writeCaptureFrame(layout,data,size_t(sample->GetActualDataLength()),*pendingFrame,verticalFlip.load(),pictureCompare.load(std::memory_order_relaxed)?&pictureReference:nullptr)){callbackError=true;wake.notify_one();return S_OK;}
-                    }
-                    if(pending)++dropped;
-                    // Inspect consecutive callbacks, not consecutive mailbox reads.
-                    // Preserve a driver/clock break when its sample is overwritten.
-                    pendingDiscontinuity=captureDiscontinuity(pending,pendingDiscontinuity,
-                        driverBreak,received>0,pendingTime,time,info.averageFps);
-                    pending=true;pendingTime=time;pendingArrival=arrival;
-                    pendingDuration=captureDuration(sampleStart,sampleEnd,sampleTime,nominalDuration100ns);
+                if (compressedPath) {
+                    enqueue(data, size_t(length), {time, arrival, sampleStart, sampleEnd, sampleTime,
+                                                   driverBreak || clockBreak});
+                    enqueued = true;
+                } else {
+                    publishRaw(time, arrival, driverBreak,
+                               captureDuration(sampleStart, sampleEnd, sampleTime, nominalDuration100ns));
                     if(watchDriverCadence){
                         if(driverBreak||clockBreak||!sampleTime)driverCadence.reset();
                         else if(driverCadence.observe(
@@ -1199,19 +1419,172 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                         }
                     }
                 }
-                if(!received)firstArrival=arrival;
-                ++received;latestArrival=arrival;
-                recentArrivals.push_back(arrival);
-                while(recentArrivals.size()>1&&(recentArrivals.size()>1024||arrival-recentArrivals.front()>std::chrono::seconds(2)))recentArrivals.pop_front();
+                noteArrival(arrival);
                 timingSequence=received;copied100ns=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count()/100;
             }
         }
         if(enqueued)decodeWake.notify_one();
         if(frameEvent)SetEvent(frameEvent);
-        if(timingSequence&&(timingSequence%120==0||lockWaitMs>5))log::info("capture-callback",std::format("source={} entryToLockMs={:.3f} entryToCopiedMs={:.3f} bytes={} compressed={} arrivalDeltaMs={:.3f} ptsDeltaMs={:.3f} sampleDurationMs={:.3f} (callback cost, not display latency)",timingSequence,lockWaitMs,(copied100ns-std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100)/10000.0,sample->GetActualDataLength(),compressedPath,arrivalDeltaMs,ptsDeltaMs,sampleTime?double(sampleEnd-sampleStart)/10000:-1));
+        if(timingSequence&&(timingSequence%120==0||lockWaitMs>5))log::info("capture-callback",std::format("source={} entryToLockMs={:.3f} entryToCopiedMs={:.3f} bytes={} compressed={} arrivalDeltaMs={:.3f} ptsDeltaMs={:.3f} sampleDurationMs={:.3f} (callback cost, not display latency)",timingSequence,lockWaitMs,(copied100ns-std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100)/10000.0,sample->GetActualDataLength(),compressedPath,arrivalDeltaMs,ptsDeltaMs,sampleTime?(double(sampleEnd)-double(sampleStart))/10000:-1));
         if(log::verboseFrameLogs()&&timingSequence)log::info("capture-ingress-sample",std::format("source={} arrival={} copied={} compressed={}",timingSequence,std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100,copied100ns,compressedPath));
-        wake.notify_one();return S_OK;
+        return S_OK;
     }
+    struct Delivery {
+        AVFrame* image = nullptr;
+        AVFrame* expired = nullptr;
+        bool resume = false;
+        uint32_t flags = 0;
+        uint64_t serial = 0;
+        int64_t pts = 0;
+        Clock::time_point arrival;
+        pipeline::Rational duration;
+    };
+
+    Delivery consumePending() {
+        Delivery result;
+        if (pendingIsHardware) {
+            result.expired = std::exchange(hardwareRead, std::exchange(pendingHardware, nullptr));
+            result.image = hardwareRead;
+        } else {
+            if (compressedPath) {
+                if (frame) compressedFree.push_back(frame);
+                frame = std::exchange(pendingFrame, nullptr);
+                if (mjpegParallel) result.resume = true;
+                else if (!workerFrame) {
+                    workerFrame = freeTarget();
+                    result.resume = workerFrame != nullptr;
+                }
+            } else std::swap(frame, pendingFrame);
+            result.image = frame;
+        }
+        using Flag = pipeline::FrameFlagBits;
+        if (!sequence) result.flags |= uint32_t(Flag::Open);
+        if (lastDrop != dropped) result.flags |= uint32_t(Flag::Drop);
+        if (pendingDiscontinuity || forceDiscontinuity) result.flags |= uint32_t(Flag::Discontinuity);
+        pending = forceDiscontinuity = false;
+        lastDrop = dropped;
+        lastPts = pendingTime;
+        ++sequence;
+        result.serial = compressedPath ? compressedDecoded : received;
+        result.pts = decklink ? pendingNativePts100ns : int64_t(pendingTime * 1e7);
+        result.duration = pendingDuration;
+        result.arrival = readArrival = pendingArrival;
+        readAgeMs = std::chrono::duration<double, std::milli>(Clock::now() - readArrival).count();
+        return result;
+    }
+
+    void stopDecoder() {
+        if (decodeThread.joinable() || !extraDecodeThreads.empty()) {
+            {
+                std::lock_guard guard(mutex);
+                decodeStop = true;
+            }
+            decodeWake.notify_all();
+            if (decodeThread.joinable()) decodeThread.join();
+            for (auto& worker : extraDecodeThreads)
+                if (worker.joinable()) worker.join();
+        }
+        extraDecodeThreads.clear();
+        extraDecoders.clear();
+        compressedQueue.clear();
+        payloadPool.clear();
+        for (auto*& image : compressedFree) av_frame_free(&image);
+        compressedFree.clear();
+        for (auto** image : {&workerFrame, &frame, &pendingFrame, &stagingFrame, &pendingHardware, &hardwareRead})
+            av_frame_free(image);
+        stagingBusy = false;
+        mjpegParallel = false;
+        pictureReference.reset();
+        compressedDecoder.close();
+        decodeQueue.Reset();
+        decodeDevice.Reset();
+    }
+
+    void releaseAudioRenderer() {
+        if (audioSession) audioSession->stop();
+        if (audioPassthrough) audioPassthrough->close();
+        audioSession.reset();
+        audioPassthrough.reset();
+        audioBitstream.reset();
+        carrierProbe.reset();
+        audioSessionDeferred = false;
+        audioBitstreamKind.clear();
+        lastAudioGain = -1;
+        audioGainSupported = false;
+    }
+
+    void detachInputs() {
+        magewellDelivering = false;
+        decklink.reset();
+        magewell.reset();
+        if (grab) {
+            const auto hr = grab->SetCallback(nullptr, 0);
+            if (FAILED(hr)) log::error("capture-close", std::format("detach callback hr=0x{:08X}", uint32_t(hr)));
+        }
+        auto shutdown = [](auto& service) {
+            if (service) service->stop();
+            service.reset();
+        };
+        shutdown(wasapi);
+        shutdown(dolbyArm);
+        elgatoHdr.reset();
+        shutdown(vendorAudio);
+        shutdown(magewellAudio);
+        vendorDelivering.reset();
+        averMediaSwitch.stop();
+
+        events.Reset();
+        control.Reset();
+        grab.Reset();
+        nullFilter.Reset();
+        grabFilter.Reset();
+        audioSink.Reset();
+        audioFilter.Reset();
+        config.Reset();
+        device.Reset();
+        builder.Reset();
+        graph.Reset();
+        referenceClock.Reset();
+        releaseAudioRenderer();
+    }
+
+    void clearSession() {
+        if (info.opened) {
+            const auto age = std::chrono::duration<double, std::milli>(Clock::now() - lastFrame);
+            log::info("capture-session", std::format(
+                "end received={} delivered={} dropped={} lastFrameAgeMs={:.2f}",
+                received, sequence, dropped, sequence ? age.count() : -1.));
+        }
+        if (frameEvent) ResetEvent(frameEvent);
+        selection = {};
+        info = {};
+        cancelled = nullptr;
+        configured = false;
+        pendingAudioName.clear();
+        directShowAudioName.clear();
+        audioError.clear();
+        audioInputMissing = embeddedAudioUnavailable = audioStartFailed = audioRecoveryExhausted = false;
+        carrierAltered = false;
+        carrierExact = false;
+
+        magewellWanted = magewellDeferredGraph = externalTimeAnchored = false;
+        compressedPath = pendingIsHardware = false;
+        codec = CaptureCodec::None;
+        compressedDecoded = compressedErrors = compressedDropped = 0;
+        driverRunAt = {};
+        driverCadence.reset();
+        driverCadenceLost = watchDriverCadence = false;
+        driverDiscontinuity.reset();
+        suppressedDriverDiscontinuities = discontinuitySamples = 0;
+        received = dropped = sequence = lastDrop = 0;
+        recentArrivals.clear();
+        pending = callbackError = forceDiscontinuity = false;
+        readAgeMs = lastPts = 0;
+        signalProbeEnabled = false;
+        signalProbe = {};
+        nextSignalProbe = {};
+    }
+
     HRESULT STDMETHODCALLTYPE BufferCB(double,BYTE*,long)override{return E_NOTIMPL;}
 };
 CaptureCardSource::CaptureCardSource():p_(std::make_unique<Impl>()){}
@@ -1307,21 +1680,24 @@ std::wstring capturePnpParent(std::wstring_view id) {
     return lowerDeviceId(parentId);
 }
 
-std::wstring elgatoAudioModel(std::wstring name) {
-    std::ranges::transform(name, name.begin(), [](wchar_t ch) { return wchar_t(std::towlower(ch)); });
-    std::wstring_view model = name;
-    const auto parenthesis = model.find(L" (");
-    if (parenthesis != std::wstring_view::npos && model.ends_with(L")")) {
-        const auto prefix = model.substr(0, parenthesis);
-        const auto wrapped = model.substr(parenthesis + 2, model.size() - parenthesis - 3);
-        if ((prefix == L"audio interface" || prefix == L"digital audio interface" ||
-             prefix.starts_with(L"elgato ") || prefix.starts_with(L"game capture ")) &&
-            (wrapped.starts_with(L"elgato ") || wrapped.starts_with(L"game capture "))) model = wrapped;
+std::wstring elgatoAudioModel(std::wstring text) {
+    for (auto& ch : text) ch = wchar_t(std::towlower(ch));
+    std::wstring_view value(text);
+    const auto branded = [](std::wstring_view s) {
+        return s.starts_with(L"elgato ") || s.starts_with(L"game capture ");
+    };
+    const auto pos = value.find(L" (");
+    if (pos != value.npos && value.back() == L')') {
+        const auto wrapper = value.substr(0, pos);
+        const auto device = value.substr(pos + 2, value.size() - pos - 3);
+        if (branded(device) && (branded(wrapper) || wrapper == L"audio interface" || wrapper == L"digital audio interface"))
+            value = device;
     }
-    for (const std::wstring_view brand : {L"elgato ", L"game capture "})
-        if (model.starts_with(brand)) model.remove_prefix(brand.size());
-    if (model.ends_with(L" audio")) model.remove_suffix(6);
-    return std::wstring(model);
+    if (value.starts_with(L"elgato ")) value.remove_prefix(7);
+    if (value.starts_with(L"game capture ")) value.remove_prefix(13);
+    if (value.ends_with(L" audio")) value.remove_suffix(6);
+    if (value.size() == text.size()) return text;
+    return std::wstring(value);
 }
 }
 
@@ -1354,118 +1730,210 @@ std::optional<int> CaptureCardSource::recommendPnpCaptureAudio(std::wstring_view
 
 std::optional<int> CaptureCardSource::recommendElgatoCaptureAudio(std::wstring_view videoPath,
     std::span<const CaptureDevice> videoDevices, std::span<const CaptureDevice> audioDevices) {
-    const auto video = std::ranges::find_if(videoDevices, [&](const auto& device) { return device.path == videoPath; });
-    if (video == videoDevices.end()) return {};
-    const auto instance = captureHardwareInstance(video->path);
-    if (instance.empty() || !isElgatoDevice(video->name)) return {};
-    const std::optional<int> embedded = video->hasEmbeddedAudio ? std::optional{kCaptureAudioFromVideoDevice} : std::nullopt;
-
-    // The MK.2 advertises a separate filter on the same PCI instance. Its
-    // similarly named Wave wrapper is not the hardware moniker.
-    std::optional<int> match;
-    for (size_t i = 0; i < audioDevices.size(); ++i) {
-        const auto& audio = audioDevices[i];
-        if (audio.wasapi || audio.virtualSpeaker || !sameCaptureHardwareInstance(instance, captureHardwareInstance(audio.path))) continue;
-        if (match) return embedded;
-        match = int(i);
-    }
-    if (match) return match;
-
-    // USB audio can appear as a DirectShow Wave wrapper. Accept an exact model
-    // name only when there is one card of that model and one eligible input.
-    const auto model = elgatoAudioModel(video->name);
-    if (model.empty() || std::ranges::count_if(videoDevices, [&](const auto& device) { return elgatoAudioModel(device.name) == model; }) != 1)
-        return embedded;
-    for (size_t i = 0; i < audioDevices.size(); ++i) {
-        const auto& audio = audioDevices[i];
-        if (audio.wasapi || audio.virtualSpeaker || !audio.path.starts_with(L"@device:cm:") ||
-            elgatoAudioModel(audio.name) != model) continue;
-        if (match) return embedded;
-        match = int(i);
-    }
-    return match ? match : embedded;
-}
-
-std::wstring CaptureCardSource::makeCapturePath(unsigned videoIndex,const CaptureDevice& video,int format,int audioMode,const CaptureDevice* audio,unsigned colorOverride,double requestedFps,std::wstring_view formatKey,unsigned audioChannels){
-    if(!validCaptureFrameRate(requestedFps)||!validCaptureColorOverride(colorOverride)||!validCaptureAudioChannels(audioChannels))return {};
-    if(audioChannels&&(video.path.empty()||(audioMode==kCaptureAudioFromVideoDevice
-        ? audio||decklink::isPath(video.path) : audioMode<0||!audio||audio->wasapi||audio->path.empty())))return {};
-    const auto suffix=capturePathOptions(requestedFps,encodePath(formatKey),audioChannels);
-    if(audio&&audio->wasapi){
-        if(video.path.empty()||audio->path.empty())return {};
-        return std::format(L"capture2:{}:{}:{}:{}:{}{}",encodePath(video.path),format,audio->audioMode(),encodePath(audio->path),colorOverride,suffix);
-    }
-    if(video.path.empty()||(audioMode>=0&&(!audio||audio->path.empty())))return std::format(L"capture:{}:{}:{}:{}{}",videoIndex,format,audioMode,colorOverride,suffix);
-    return std::format(L"capture2:{}:{}:{}:{}:{}{}",encodePath(video.path),format,audioMode,audioMode>=0?encodePath(audio->path):L"",colorOverride,suffix);
-}
-std::vector<CaptureFormat> enumerateFormats(IAMStreamConfig* config,bool preferDriverCurrent=false,IBaseFilter* device=nullptr,IPin* capturePin=nullptr,
-        std::span<const CaptureModeHint> hints={},dshow::CaptureNativeCapabilities* saved=nullptr,CaptureFormatQueryInfo* query=nullptr){
-    std::vector<CaptureFormat> out;
-    ComPtr<IPin> pin=capturePin;if(!pin&&config)config->QueryInterface(IID_PPV_ARGS(&pin));
-    auto discovered=dshow::discoverCaptureTypes(config,pin.Get());
-    if(query){query->code=discovered.result;query->stage=discovered.stage;query->advertised=discovered.advertised;
-        query->rejected=discovered.rejected;query->partial=discovered.failed>0;query->fallback=discovered.fallback;}
-    ComPtr<IAMVideoControl> control;if(device)device->QueryInterface(IID_PPV_ARGS(&control));
-    if(!control&&pin)pin->QueryInterface(IID_PPV_ARGS(&control));
-    std::wstring currentKey;
-    if(preferDriverCurrent&&config){AM_MEDIA_TYPE* raw=nullptr;const auto hr=dshow::guardDriverOutput(&raw, [&](auto out) { return config->GetFormat(out); });auto current=dshow::ownCaptureType(raw);
-        if(SUCCEEDED(hr)&&current)currentKey=captureFormatIdentity(*current);
-        log::info("capture-default-format",std::format("GetFormat hr=0x{:08X} key={} configurationOnly=1 notSignalDetection=1",uint32_t(hr),narrowForLog(currentKey)));}
-    std::unordered_set<std::wstring> keys;
-    for(size_t capabilityIndex=0;capabilityIndex<discovered.types.size();++capabilityIndex){
-        const auto& capability=discovered.types[capabilityIndex];
-        const auto header=dshow::captureVideoHeader(*capability.media);
-        const auto originalWidth=header.bitmap->biWidth>0?unsigned(header.bitmap->biWidth):0;
-        const auto originalHeight=std::abs(int64_t(header.bitmap->biHeight));
-        const auto sizes=captureCandidateSizes(capability.range,originalWidth,originalHeight<=16384?unsigned(originalHeight):0,hints);
-        log::info("capture-formats",std::format("cap={} origin={} template={}x{} interval={} range={}x{}..{}x{} step={},{} intervals={}..{} sizeCandidates={}",
-            capability.nativeIndex,capability.origin==dshow::CaptureTypeOrigin::StreamCaps?"StreamCaps":"EnumMediaTypes",header.bitmap->biWidth,header.bitmap->biHeight,*header.interval,
-            capability.range.minWidth,capability.range.minHeight,capability.range.maxWidth,capability.range.maxHeight,capability.range.stepX,capability.range.stepY,
-            capability.range.minInterval,capability.range.maxInterval,sizes.size()));
-        for(auto [width,height]:sizes){
-            std::vector<int64_t> discrete;
-            if(capability.origin==dshow::CaptureTypeOrigin::StreamCaps){
-                HRESULT ratesHr=E_NOINTERFACE;
-                const auto rates=captureFrameIntervals(control.Get(),pin.Get(),capability.nativeIndex,{LONG(width),LONG(height)},*header.interval,&ratesHr);
-                discrete.assign(rates.begin(),rates.end());
-            }
-            const auto intervals=captureCandidateIntervals(*header.interval,discrete,capability.range,hints);
-            for(const auto interval:intervals){
-                auto type=dshow::captureTypeForMode(capability,width,height,interval);if(!type){if(query)++query->rejected;continue;}
-                const auto key=captureFormatIdentity(*type);if(key.empty()||!keys.insert(key).second)continue;
-                const auto pixel=capturePixelName(type->subtype);CaptureMediaLayout layout;
-                const bool valid=captureMediaLayout(*type,layout),knownRaw=capturePacking(type->subtype)!=CapturePacking::Unknown;
-                const wchar_t* support=valid?L"原生":knownRaw?L"布局/颜色暂不支持":L"需系统解码/转换";
-                const auto tier=valid?captureFormatTier(layout.packing):CaptureFormatTier::Decoded;
-                const int rank=valid?captureFormatRank(layout.packing):captureFormatRank(CapturePacking::Unknown);
-                const double fps=interval>0?1e7/interval:0;
-                const auto rateLabel=interval>0?std::format(L"{:.3f} fps",fps):L"设备默认帧率";
-                const auto candidateHeader=dshow::captureVideoHeader(*type);
-                const bool interlaced=(candidateHeader.scan&AMINTERLACE_IsInterlaced)!=0;
-                std::wstring scan;
-                if(type->formattype==FORMAT_VideoInfo2)scan=interlaced?std::format(L"隔行（{:.2f} 场/秒）",fps*((candidateHeader.scan&AMINTERLACE_1FieldPerSample)?1:2)):L"逐行";
-                const auto scanMark=scan.empty()?std::wstring{}:L" · "+scan;
-                const bool supported=width<=3840&&height<=2160&&(!knownRaw||valid);
-                const bool current=!currentKey.empty()&&currentKey==key;
-                const bool rangeCandidate=width!=originalWidth||height!=originalHeight||
-                    (interval!=*header.interval&&std::find(discrete.begin(),discrete.end(),interval)==discrete.end());
-                const auto rangeMark=rangeCandidate?L" · 范围候选（连接时验证）":L"";
-                CaptureFormat format{capability.nativeIndex,width,height,fps,
-                    std::format(L"{} x {} @ {}{} · {} · {} · {}{}{}{} [format {}]",width,height,rateLabel,scanMark,pixel,support,captureFormatTierLabel(tier),
-                        current?L" · 驱动默认":L"",supported?L"":L" · 当前播放器不支持",rangeMark,capability.nativeIndex),key,rank,int(tier),current,pixel,scan,interlaced,interval,supported};
-                format.capability=int(capabilityIndex);format.rangeCandidate=rangeCandidate;out.push_back(std::move(format));
-                if(out.size()>=131072){if(query){query->partial=true;query->code=E_OUTOFMEMORY;query->stage=L"Capability candidate limit";}break;}
-            }
-            if(out.size()>=131072)break;
+    const auto card = std::ranges::find(videoDevices, videoPath, &CaptureDevice::path);
+    if (card == videoDevices.end() || !isElgatoDevice(card->name)) return {};
+    const auto instance = captureHardwareInstance(videoPath);
+    if (instance.empty()) return {};
+    const auto fallback = card->hasEmbeddedAudio ? std::optional{kCaptureAudioFromVideoDevice} : std::nullopt;
+    const auto unique = [&](auto accept) -> std::optional<int> {
+        std::optional<int> selected;
+        for (size_t i = 0; i < audioDevices.size(); ++i) {
+            const auto& candidate = audioDevices[i];
+            if (candidate.wasapi || candidate.virtualSpeaker || !accept(candidate)) continue;
+            if (selected) return -1;
+            selected = int(i);
         }
-        if(out.size()>=131072)break;
+        return selected;
+    };
+
+    auto match = unique([&](const auto& device) {
+        return sameCaptureHardwareInstance(instance, captureHardwareInstance(device.path));
+    });
+    if (match) return *match < 0 ? fallback : match;
+
+    // Wave endpoints lack a hardware path. Require one video and one audio model.
+    const auto model = elgatoAudioModel(card->name);
+    if (model.empty()) return fallback;
+    for (const auto& candidate : videoDevices)
+        if (&candidate != &*card && elgatoAudioModel(candidate.name) == model) return fallback;
+    match = unique([&](const auto& device) {
+        return device.path.starts_with(L"@device:cm:") && elgatoAudioModel(device.name) == model;
+    });
+    return !match || *match < 0 ? fallback : match;
+}
+
+std::wstring CaptureCardSource::makeCapturePath(unsigned index, const CaptureDevice& video,
+        int format, int mode, const CaptureDevice* audio, unsigned color, double fps,
+        std::wstring_view key, unsigned channels) {
+    if (!validCaptureColorOverride(color) || !validCaptureFrameRate(fps) ||
+        !validCaptureAudioChannels(channels)) return {};
+    const bool hasEndpoint = audio && !audio->path.empty();
+    const bool wasapi = audio && audio->wasapi;
+    if (channels) {
+        if (video.path.empty()) return {};
+        if (mode == kCaptureAudioFromVideoDevice) {
+            if (audio || decklink::isPath(video.path)) return {};
+        } else if (mode < 0 || wasapi || !hasEndpoint) return {};
     }
-    log::info("capture-formats",std::format("discovery hr=0x{:08X} raw={} failed={} rejected={} fallback={} concrete={}",
-        uint32_t(discovered.result),discovered.advertised,discovered.failed,query?query->rejected:discovered.rejected,discovered.fallback,out.size()));
-    if(query&&out.empty()&&SUCCEEDED(query->code)&&query->advertised){query->code=VFW_E_INVALIDMEDIATYPE;query->stage=L"Parse video capabilities";}
-    std::stable_sort(out.begin(),out.end(),[](const CaptureFormat& a,const CaptureFormat& b){return a.driverCurrent!=b.driverCurrent?a.driverCurrent:a.rank<b.rank;});
-    if(saved)*saved=std::move(discovered);
-    return out;
+    const auto options = capturePathOptions(fps, encodePath(key), channels);
+    if (wasapi) {
+        if (!hasEndpoint || video.path.empty()) return {};
+        mode = audio->audioMode();
+    } else if (video.path.empty() || (mode >= 0 && !hasEndpoint)) {
+        return std::format(L"capture:{}:{}:{}:{}{}", index, format, mode, color, options);
+    }
+    std::wstring_view endpoint;
+    if (wasapi || mode >= 0) endpoint = audio->path;
+    return capture_path::join(video.path, format, mode, endpoint, color, options);
+}
+namespace {
+struct ModeList {
+    static constexpr size_t limit = 131072;
+    std::vector<CaptureFormat> entries;
+    std::wstring preferred;
+    CaptureFormatQueryInfo* report;
+    IAMVideoControl* control;
+    IPin* pin;
+    std::unordered_map<std::wstring, std::unordered_set<int64_t>> offered;
+
+    bool add(const dshow::CaptureNativeCapability& cap, int index, unsigned w, unsigned h,
+             std::span<const CaptureModeHint> hints) {
+        const auto original = dshow::inspect(*cap.media);
+        const bool resized = original.dib->biWidth != LONG(w) || std::abs(int64_t(original.dib->biHeight)) != h;
+        std::vector<int64_t> rates;
+        if (cap.origin == dshow::CaptureTypeOrigin::StreamCaps) {
+            rates = captureFrameIntervals(control, pin, cap.nativeIndex, {LONG(w), LONG(h)}, original.duration);
+            if (original.duration < 0) rates.erase(rates.begin());
+        } else if (original.duration >= 0) rates.push_back(original.duration);
+        const size_t discrete = rates.size();
+        appendCaptureRangeIntervals(rates, cap.range, hints);
+        if (rates.empty()) return true;
+
+        // Pitch, field order and subtype are shared by every rate at this size.
+        const auto type = dshow::captureTypeForMode(cap, w, h, rates.front());
+        if (!type) {
+            if (report) report->rejected += rates.size();
+            return true;
+        }
+        const auto header = dshow::inspect(*type);
+        const auto prefix = std::format(L"{}:{}:", header.dib->biWidth, header.dib->biHeight);
+        const auto suffix = captureFormatSuffix(*type, header);
+        auto& seen = offered[prefix + suffix];
+        CaptureMediaLayout layout;
+        const auto raw = capturePacking(type->subtype);
+        const bool valid = captureMediaLayout(*type, layout);
+        const bool known = raw != CapturePacking::Unknown;
+        const auto support = valid ? L"原生" : known ? L"布局/颜色暂不支持" : L"需系统解码/转换";
+        const auto tier = valid ? captureFormatTier(raw) : CaptureFormatTier::Decoded;
+        const int rank = captureFormatRank(valid ? raw : CapturePacking::Unknown);
+        const auto pixel = capturePixelName(type->subtype);
+        const bool interlaced = header.scan && (*header.scan & AMINTERLACE_IsInterlaced);
+        const bool supported = w <= 3840 && h <= 2160 && (!known || valid);
+
+        for (size_t i = 0; i < rates.size(); ++i) {
+            const auto ticks = rates[i];
+            if (!seen.insert(ticks).second) continue;
+            auto& f = entries.emplace_back();
+            f.index = cap.nativeIndex;
+            f.capability = index;
+            f.width = w;
+            f.height = h;
+            f.pixel = pixel;
+            f.rank = rank;
+            f.tier = int(tier);
+            f.interval100ns = ticks;
+            f.fps = ticks > 0 ? 1e7 / ticks : 0;
+            f.interlaced = interlaced;
+            f.supported = supported;
+            f.rangeCandidate = resized || i >= discrete;
+            f.key.reserve(prefix.size() + suffix.size() + 20);
+            f.key.append(prefix);
+            std::format_to(std::back_inserter(f.key), L"{}", ticks);
+            f.key.append(suffix);
+            f.driverCurrent = preferred == f.key;
+            if (interlaced) {
+                const double fields = f.fps * ((*header.scan & AMINTERLACE_1FieldPerSample) ? 1 : 2);
+                f.scan = std::format(L"隔行（{:.2f} 场/秒）", fields);
+            } else if (header.scan) f.scan = L"逐行";
+
+            auto& text = f.label;
+            text.reserve(120);
+            std::format_to(std::back_inserter(text), L"{} x {} @ ", w, h);
+            if (ticks > 0) std::format_to(std::back_inserter(text), L"{:.3f} fps", f.fps);
+            else text.append(L"设备默认帧率");
+            if (!f.scan.empty()) text.append(L" · ").append(f.scan);
+            text.append(L" · ").append(pixel).append(L" · ").append(support);
+            text.append(L" · ").append(captureFormatTierLabel(tier));
+            if (f.driverCurrent) text.append(L" · 驱动默认");
+            if (!supported) text.append(L" · 当前播放器不支持");
+            if (f.rangeCandidate) text.append(L" · 范围候选（连接时验证）");
+            std::format_to(std::back_inserter(text), L" [format {}]", cap.nativeIndex);
+            if (entries.size() == limit) return false;
+        }
+        return true;
+    }
+
+    bool expand(const dshow::CaptureNativeCapability& cap, int index, std::span<const CaptureModeHint> hints) {
+        const auto header = dshow::inspect(*cap.media);
+        const auto& bitmap = *header.dib;
+        const auto height = std::abs(int64_t(bitmap.biHeight));
+        const auto& range = cap.range;
+        const auto sizes = captureCandidateSizes(range, bitmap.biWidth > 0 ? unsigned(bitmap.biWidth) : 0,
+                                                 height <= 16384 ? unsigned(height) : 0, hints);
+        log::info("capture-formats", std::format(
+            "cap={} origin={} template={}x{} interval={} range={}x{}..{}x{} step={},{} intervals={}..{} sizeCandidates={}",
+            cap.nativeIndex, cap.origin == dshow::CaptureTypeOrigin::StreamCaps ? "StreamCaps" : "EnumMediaTypes",
+            bitmap.biWidth, bitmap.biHeight, header.duration, range.minWidth, range.minHeight,
+            range.maxWidth, range.maxHeight, range.stepX, range.stepY, range.minInterval, range.maxInterval, sizes.size()));
+        for (auto [w, h] : sizes) if (!add(cap, index, w, h, hints)) return false;
+        return true;
+    }
+};
+} // namespace
+
+std::vector<CaptureFormat> enumerateFormats(IAMStreamConfig* config, bool preferDriverCurrent = false,
+        IBaseFilter* device = nullptr, IPin* capturePin = nullptr, std::span<const CaptureModeHint> hints = {},
+        dshow::CaptureNativeCapabilities* saved = nullptr, CaptureFormatQueryInfo* query = nullptr) {
+    ComPtr<IPin> pin = capturePin;
+    if (!pin && config) config->QueryInterface(IID_PPV_ARGS(&pin));
+    auto caps = dshow::discoverCaptureTypes(config, pin.Get());
+    if (query) {
+        *query = {caps.result, caps.stage, caps.advertised, caps.rejected, caps.failed > 0, caps.fallback};
+    }
+    ComPtr<IAMVideoControl> control;
+    if (device) device->QueryInterface(IID_PPV_ARGS(&control));
+    if (!control && pin) pin.As(&control);
+    ModeList list{{}, {}, query, control.Get(), pin.Get(), {}};
+    if (preferDriverCurrent && config) {
+        HRESULT status;
+        auto current = dshow::discovery::queryMedia(status, [&](auto out) { return config->GetFormat(out); });
+        if (SUCCEEDED(status) && current) list.preferred = captureFormatIdentity(*current);
+        log::info("capture-default-format", std::format(
+            "GetFormat hr=0x{:08X} key={} configurationOnly=1 notSignalDetection=1",
+            uint32_t(status), narrowForLog(list.preferred)));
+    }
+    for (size_t i = 0; i < caps.types.size(); ++i) {
+        if (list.expand(caps.types[i], int(i), hints)) continue;
+        if (query) {
+            query->partial = true;
+            query->code = E_OUTOFMEMORY;
+            query->stage = L"Capability candidate limit";
+        }
+        break;
+    }
+    log::info("capture-formats", std::format("discovery hr=0x{:08X} raw={} failed={} rejected={} fallback={} concrete={}",
+        uint32_t(caps.result), caps.advertised, caps.failed, query ? query->rejected : caps.rejected,
+        caps.fallback, list.entries.size()));
+    if (query && query->advertised && list.entries.empty() && SUCCEEDED(query->code)) {
+        query->stage = L"Parse video capabilities";
+        query->code = VFW_E_INVALIDMEDIATYPE;
+    }
+    std::stable_sort(list.entries.begin(), list.entries.end(), [](const CaptureFormat& a, const CaptureFormat& b) {
+        if (a.driverCurrent != b.driverCurrent) return a.driverCurrent;
+        return a.rank < b.rank;
+    });
+    if (saved) *saved = std::move(caps);
+    return std::move(list.entries);
 }
 std::vector<CaptureFormat> CaptureCardSource::formats(unsigned device){
     const auto details=deviceDetails();if(device<details.size()&&decklink::isPath(details[device].path))return formatsByPath(details[device].path);
@@ -1599,10 +2067,16 @@ sink::CaptureAudioState CaptureCardSource::audioState()const{
     }
     return state;
 }
-bool CaptureCardSource::open(const SourceOpenDesc& desc){return configure(desc)&&start();}
+bool CaptureCardSource::open(const SourceOpenDesc& desc) {
+    if (!configure(desc)) return false;
+    if (start()) return true;
+    close();
+    return false;
+}
 bool CaptureCardSource::compressedVideo()const{return p_->compressedPath;}
 bool CaptureCardSource::configureDeckLink(const SourceOpenDesc& desc){
-    auto& p=*p_;CaptureSelection selection;if(!parseCapturePath(desc.path,selection))return false;
+    auto& p = *p_;
+    const auto& selection = p.selection;
     const auto formats=formatsByPath(selection.videoPath);
     const auto* selected=selectCaptureFormat(formats,selection.format,selection.formatKey);
     if(!selected){error_=L"此采集卡无此格式，请重新选择分辨率、帧率和像素格式。";return false;}
@@ -1638,14 +2112,15 @@ bool CaptureCardSource::configureDeckLink(const SourceOpenDesc& desc){
         if(!p.audioSession->configure(wave,sizeof(wave))){p.audioSession.reset();p.audioError=L"BMD PCM 音频配置失败；视频继续运行";}
     }else if(captureAudioIsWasapi(selection.audio)){
         p.wasapi=std::make_unique<WasapiAudioInput>();
-        if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点无效；视频继续运行";}
+        if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker,
+                                !selection.audioChannels&&p.audioIngressMode!=1)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点无效；视频继续运行";}
     }else if(selection.audio>=0){
         // Optional independent DirectShow audio, retaining the user's explicit
         // endpoint. Native video never opens a second DirectShow video stream.
         HRESULT hr=CoCreateInstance(CLSID_FilterGraph,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&p.graph));
         if(SUCCEEDED(hr))hr=CoCreateInstance(CLSID_CaptureGraphBuilder2,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&p.builder));
         if(SUCCEEDED(hr))hr=p.builder->SetFiltergraph(p.graph.Get());
-        if(SUCCEEDED(hr)&&connectDirectShowAudio(desc))hr=p.graph.As(&p.control);
+        if(SUCCEEDED(hr)&&connectDirectShowAudio())hr=p.graph.As(&p.control);
         else if(SUCCEEDED(hr))hr=E_FAIL;
         log::info("decklink-audio",std::format("separate DirectShow audio hr=0x{:08X}",uint32_t(hr)));
         if(FAILED(hr))p.audioError=selection.audioChannels?kSurroundInputUnavailable:L"独立采集音频配置失败；BMD 原生视频继续运行";
@@ -1656,9 +2131,9 @@ bool CaptureCardSource::configureDeckLink(const SourceOpenDesc& desc){
 bool CaptureCardSource::configure(const SourceOpenDesc& desc) {
     close();
     clearFailure();
-    p_->lastAudioGain = -1;
+    if (desc.cancelled && desc.cancelled->load()) return false;
+    if (!parseCapturePath(desc.path, p_->selection)) return false;
     p_->cancelled = desc.cancelled;
-    if(desc.cancelled&&desc.cancelled->load())return false;
     {
         DriverCall driver(*this, CaptureDriverStage::Configure);
         if (configureDevice(desc)) return true;
@@ -1669,8 +2144,7 @@ bool CaptureCardSource::configure(const SourceOpenDesc& desc) {
 
 bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     auto& p = *p_;
-    CaptureSelection selection;
-    if (!parseCapturePath(desc.path, selection)) return false;
+    const auto& selection = p.selection;
     const unsigned index = selection.videoIndex;
     int format = selection.format;
     const int audio = selection.audio;
@@ -1723,12 +2197,8 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     const auto interval=selection.requestedFps>0?captureFrameInterval(selection.requestedFps):chosen->interval100ns;
     auto requested=dshow::captureTypeForMode(capabilities.types[size_t(chosen->capability)],chosen->width,chosen->height,interval);
     if(!requested){error_=L"无法构造所选采集格式，请检查分辨率、帧率与驱动能力。";return false;}
-    auto nativeOwner=dshow::cloneCaptureType(*requested);
-    if(!nativeOwner){error_=L"采集格式内存分配失败";return false;}
-    // Existing connection code owns this pointer through freeType().
-    AM_MEDIA_TYPE* native=static_cast<AM_MEDIA_TYPE*>(CoTaskMemAlloc(sizeof(AM_MEDIA_TYPE)));
-    if(!native)return false;
-    *native=*nativeOwner;nativeOwner->pbFormat=nullptr;nativeOwner->cbFormat=0;nativeOwner->pUnk=nullptr;
+    auto native=dshow::cloneCaptureType(*requested);
+    if(!native){error_=L"采集格式内存分配失败";return false;}
     log::info("capture-rate",std::format("requestFps={:.6f} interval100ns={} deviceNegotiation=1 softwareLimiter=0",expectedFps,interval));
     const auto deviceName=captureDeviceName(devicePath);p.signalProbeEnabled=isBlackmagicCaptureDevice(deviceName,devicePath);
     wchar_t legacyFlag[2]{};
@@ -1737,30 +2207,29 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     if(p.signalProbeEnabled)log::info("capture-bmd-compat",std::format("enabled={} legacyOverride={} allocator={} bufferRequirements={} connectType={} dibOrientation={} notSignalDetection=1",bmdCompat,bmdLegacy,bmdCompat?"upstream":"sink-default",bmdCompat?"driver":"N4",bmdCompat?"output-selected":"explicit",bmdCompat?"driver":"request-top-down"));
     const auto upstream=dshow::connectCaptureCrossbar(p.graph.Get(),p.builder.Get(),p.device.Get());
     log::info("capture-upstream",std::format("name={} inputMediums={} crossbar={} existing={} hr=0x{:08X} routeChanged=0",narrowForLog(deviceName),upstream.inputMediums,bool(upstream.filter),upstream.existing,uint32_t(upstream.hr)));
-    if(FAILED(upstream.hr)){setFailure(L"DirectShow crossbar",upstream.hr);freeType(native);return false;}
+    if(FAILED(upstream.hr)){setFailure(L"DirectShow crossbar",upstream.hr);return false;}
     configureAverToneMap(p.device.Get(),devicePath,native->subtype.Data1==MAKEFOURCC('P','0','1','0')||native->subtype.Data1==MAKEFOURCC('P','0','1','6'));
     log::info("capture-device",std::format("path={} selectedFormat={} requestedFps={} nativeSubtype=0x{:X}",narrowForLog(devicePath),format,expectedFps,native->subtype.Data1));
-    HRESULT hr=p.config->SetFormat(native);const GUID requestedSubtype=native->subtype;
+    HRESULT hr=p.config->SetFormat(native.get());const GUID requestedSubtype=native->subtype;
     const bool connectionNegotiation=hr==E_NOTIMPL;
     log::info("capture",std::format("SetFormat device={} nativeIndex={} subtype=0x{:08X} hr=0x{:08X} verifyConnection={}",index,format,native->subtype.Data1,uint32_t(hr),connectionNegotiation));
-    freeType(native);native=nullptr;
     if(FAILED(hr)&&!connectionNegotiation){setFailure(L"DirectShow SetFormat",hr);return false;}
-    hr=p.config->GetFormat(&native);
-    if(FAILED(hr)&&hr!=E_NOTIMPL&&hr!=E_NOINTERFACE){error_=std::format(L"读取协商后的采集格式失败（0x{:08X}）。",uint32_t(hr));freeType(native);return false;}
+    auto activeType = dshow::discovery::queryMedia(hr, [&](auto out) { return p.config->GetFormat(out); });
+    native = dshow::ownCaptureType(activeType.release());
+    if(FAILED(hr)&&hr!=E_NOTIMPL&&hr!=E_NOINTERFACE){error_=std::format(L"读取协商后的采集格式失败（0x{:08X}）。",uint32_t(hr));return false;}
     if(SUCCEEDED(hr)&&native&&!connectionNegotiation&&!dshow::captureTypesMatch(*requested,*native)){
-        error_=L"驱动返回的分辨率、帧率、像素格式或扫描方式与所选模式不同，请重新选择。";freeType(native);return false;
+        error_=L"驱动返回的分辨率、帧率、像素格式或扫描方式与所选模式不同，请重新选择。";return false;
     }
     // Drivers with unimplemented configuration methods must still accept the
     // exact type in ConnectDirect, whose actual media type is checked below.
     if(connectionNegotiation||FAILED(hr)||!native){
-        freeType(native);auto copy=dshow::cloneCaptureType(*requested);if(!copy)return false;
-        native=static_cast<AM_MEDIA_TYPE*>(CoTaskMemAlloc(sizeof(AM_MEDIA_TYPE)));if(!native)return false;
-        *native=*copy;copy->pbFormat=nullptr;copy->cbFormat=0;copy->pUnk=nullptr;
+        native = dshow::cloneCaptureType(*requested);
+        if (!native) return false;
     }
     hr=S_OK;
     CaptureMediaLayout nativeLayout;const bool nativeSupported=captureMediaLayout(*native,nativeLayout);
-    if(!nativeSupported&&capturePacking(native->subtype)!=CapturePacking::Unknown){log::error("capture","Known raw format has unsupported layout/color metadata; refusing implicit RGB conversion");freeType(native);return false;}
-    if(nativeSupported&&captureUses16BitWords(nativeLayout.packing)&&desc.legacyCaptureRgbForDiagnostic){log::error("capture","10/16-bit capture cannot use the legacy 8-bit RGB diagnostic converter");freeType(native);return false;}
+    if(!nativeSupported&&capturePacking(native->subtype)!=CapturePacking::Unknown){log::error("capture","Known raw format has unsupported layout/color metadata; refusing implicit RGB conversion");return false;}
+    if(nativeSupported&&captureUses16BitWords(nativeLayout.packing)&&desc.legacyCaptureRgbForDiagnostic){log::error("capture","10/16-bit capture cannot use the legacy 8-bit RGB diagnostic converter");return false;}
     // Some drivers advertise a bottom-up DIB (biHeight>0) while their samples
     // actually arrive top-down, which users reported as "RGB24 captures upside
     // down". Ask for an explicit top-down connection first: an accepted request
@@ -1770,12 +2239,15 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     if(nativeSupported&&!bmdCompat&&captureIsRgbDib(nativeLayout.packing)){
         if(auto* header=captureBitmapHeader(*native);header&&header->biHeight>0){
             const LONG advertised=header->biHeight;header->biHeight=-advertised;
-            const HRESULT topDownHr=p.config->SetFormat(native);
+            const HRESULT topDownHr=p.config->SetFormat(native.get());
             if(SUCCEEDED(topDownHr)){
-                AM_MEDIA_TYPE* refreshed=nullptr;CaptureMediaLayout refreshedLayout;
-                if(SUCCEEDED(p.config->GetFormat(&refreshed))&&refreshed&&captureMediaLayout(*refreshed,refreshedLayout)){
-                    freeType(native);native=refreshed;nativeLayout=refreshedLayout;
-                }else freeType(refreshed);
+                HRESULT refreshStatus{};
+                auto refreshed = dshow::discovery::queryMedia(refreshStatus, [&](auto out) { return p.config->GetFormat(out); });
+                CaptureMediaLayout topDown;
+                if (SUCCEEDED(refreshStatus) && refreshed && captureMediaLayout(*refreshed, topDown)) {
+                    native = dshow::ownCaptureType(refreshed.release());
+                    nativeLayout = topDown;
+                }
                 log::info("capture",std::format("DIB top-down request hr=0x{:08X} subtype=0x{:08X} accepted=1 bottomUp={}",uint32_t(topDownHr),native->subtype.Data1,nativeLayout.bottomUp));
             }else{
                 header->biHeight=advertised;
@@ -1786,7 +2258,7 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     if(native->subtype!=requestedSubtype){
         log::error("capture",std::format("Driver changed requested subtype 0x{:08X} to 0x{:08X}",requestedSubtype.Data1,native->subtype.Data1));
         error_=L"采集卡返回的像素格式与所选格式不符，请重新选择采集格式。";
-        freeType(native);return false;
+        return false;
     }
     const bool direct=nativeSupported&&!desc.legacyCaptureRgbForDiagnostic;
     const CaptureCodec codec=captureCodecOf(native->subtype);
@@ -1797,14 +2269,14 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     // silently open another format or an intelligent-connect RGB converter.
     const bool compressedPath=!direct&&!nativeSupported&&codec!=CaptureCodec::None&&!desc.legacyCaptureRgbForDiagnostic;
     if(compressedPath){p.compressedPath=true;p.codec=codec;}
-    AM_MEDIA_TYPE connected{};
+    dshow::StoredMedia connected;
     if(compressedPath){
         ComPtr<IPin> input,output;
         hr=createCompressedCaptureSink(*native,timedCaptureDelivery([&p](double time,IMediaSample* sample){return p.SampleCB(time,sample);}),p.grabFilter,input);
         if(SUCCEEDED(hr))hr=p.graph->AddFilter(p.grabFilter.Get(),L"Compressed frame mailbox");
         if(SUCCEEDED(hr))output=formatPin;
         if(SUCCEEDED(hr))suggestCaptureVideoBuffering(output.Get(),4,512*1024);
-        if(SUCCEEDED(hr))hr=p.graph->ConnectDirect(output.Get(),input.Get(),native);
+        if(SUCCEEDED(hr))hr=p.graph->ConnectDirect(output.Get(),input.Get(),native.get());
         if(SUCCEEDED(hr))hr=input->ConnectionMediaType(&connected);
         if(SUCCEEDED(hr)){
             if(connected.formattype==FORMAT_VideoInfo2&&connected.cbFormat>=sizeof(VIDEOINFOHEADER2)){const auto& v=*reinterpret_cast<const VIDEOINFOHEADER2*>(connected.pbFormat);compressedWidth=unsigned(v.bmiHeader.biWidth);compressedHeight=unsigned(std::abs(int64_t(v.bmiHeader.biHeight)));compressedDuration=int64_t(v.AvgTimePerFrame);}
@@ -1820,14 +2292,14 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
                 hr=VFW_E_INVALIDMEDIATYPE;
             }else{
                 // Keep the shared device/queue alive for the decode worker.
-                if(desc.d3d12Device){p.decodeDevice=static_cast<ID3D12Device*>(desc.d3d12Device);p.decodeDevice->AddRef();}
-                if(desc.d3d12Queue){p.decodeQueue=static_cast<ID3D12CommandQueue*>(desc.d3d12Queue);p.decodeQueue->AddRef();}
+                p.decodeDevice = static_cast<ID3D12Device*>(desc.d3d12Device);
+                p.decodeQueue = static_cast<ID3D12CommandQueue*>(desc.d3d12Queue);
             }
         }
         log::info("capture-decode",std::format("compressed ConnectDirect codec={} subtype=0x{:08X} size={}x{} hr=0x{:08X}",captureCodecKey(codec),native->subtype.Data1,compressedWidth,compressedHeight,uint32_t(hr)));
         if(FAILED(hr)){
             if(error_.empty())setFailure(L"DirectShow compressed connection",hr);
-            freeType(native);freeType(&connected,false);return false;
+            return false;
         }
     }else if(direct){
         // N4: suggest the video-pin allocator size before ConnectDirect. The
@@ -1843,7 +2315,7 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         // OBS HDevice::ConnectPins (fixed commit/license in NativeCaptureSink.cpp)
         // lets the output pin supply its configured media type. Check the actual
         // layout after connection so this cannot silently pick another mode.
-        if(SUCCEEDED(hr))hr=p.graph->ConnectDirect(output.Get(),input.Get(),bmdCompat?nullptr:native);
+        if(SUCCEEDED(hr))hr=p.graph->ConnectDirect(output.Get(),input.Get(),bmdCompat?nullptr:native.get());
         if(SUCCEEDED(hr))hr=input->ConnectionMediaType(&connected);
         if(SUCCEEDED(hr)&&bmdCompat){
             const bool same=nativeCaptureContractsMatch(*native,connected);
@@ -1871,23 +2343,21 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         if(SUCCEEDED(hr))hr=p.builder->RenderStream(nullptr,&MEDIATYPE_Video,formatPin.Get(),p.grabFilter.Get(),p.nullFilter.Get());
         if(SUCCEEDED(hr))hr=p.grab->GetConnectedMediaType(&connected);
         if(SUCCEEDED(hr)){
-            AM_MEDIA_TYPE sourceConnected{};hr=formatPin->ConnectionMediaType(&sourceConnected);
+            dshow::StoredMedia sourceConnected;hr=formatPin->ConnectionMediaType(&sourceConnected);
             if(SUCCEEDED(hr)&&!dshow::captureTypesMatch(*requested,sourceConnected))hr=VFW_E_INVALIDMEDIATYPE;
-            freeType(&sourceConnected,false);
         }
     }
     if(FAILED(hr)){
         setFailure(L"DirectShow connection",hr);
-        freeType(native);freeType(&connected,false);return false;
+        return false;
     }
     if(SUCCEEDED(hr)&&(direct||compressedPath)&&!dshow::captureTypesMatch(*requested,connected)){
         error_=L"实际连接的采集格式与所选模式不同，请刷新并重新选择。";
         log::error("capture-formats","connected media type differs from exact selection; refusing implicit mode substitution");
-        freeType(native);freeType(&connected,false);return false;
+        return false;
     }
     bool layoutValid=false;
     if(compressedPath){
-        freeType(native);freeType(&connected,false);
         p.layout={};
         p.layout.width=compressedWidth;p.layout.height=compressedHeight;
         p.layout.planes=2;p.layout.format=AV_PIX_FMT_NV12;
@@ -1910,7 +2380,7 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         p.layout.color.rangeAssumed=p.layout.color.matrixAssumed=p.layout.color.transferAssumed=true;
         layoutValid=true;
     }else{
-        freeType(native);layoutValid=SUCCEEDED(hr)&&captureMediaLayout(connected,p.layout);freeType(&connected,false);
+        layoutValid=SUCCEEDED(hr)&&captureMediaLayout(connected,p.layout);
     }
     if(!layoutValid){log::error("capture",std::format("unsupported negotiated layout/connect failure hr=0x{:08X}",uint32_t(hr)));if(error_.empty())setFailure(L"DirectShow negotiated layout",FAILED(hr)?hr:VFW_E_INVALIDMEDIATYPE);return false;}
     if(p.cpuUnpack&&captureLegacyCpuLayout(p.layout))log::warn("capture-unpack",std::format("legacy CPU unpack path active packing={} format={} (per-pixel conversion stays on the callback thread)",int(p.layout.packing),int(p.layout.format)));
@@ -1926,12 +2396,12 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
     const bool wordPacking=captureUses16BitWords(p.layout.packing);
     const bool otherWide=(wordPacking&&p.layout.format!=AV_PIX_FMT_P010)||p.layout.packing==CapturePacking::V210||p.layout.packing==CapturePacking::Rgb10xLE;
     if(!compressedPath&&!otherWide){
-        std::wstring deviceName;
-        const auto devices=monikers(false);
-        for(size_t i=0;i<devices.size();++i){
-            if(selection.stable?monikerPath(devices[i].Get())==selection.videoPath:i==index){deviceName=propertyString(devices[i].Get(),L"FriendlyName");break;}
+        std::wstring hdrName = deviceName;
+        if (devicePath.empty() && !selection.stable) {
+            const auto inputs = monikers(false);
+            if (index < inputs.size()) hdrName = propertyString(inputs[index].Get(), L"FriendlyName");
         }
-        if(!elgatoHdr->configure(p.device.Get(),deviceName,p.layout.format==AV_PIX_FMT_P010,colorOverride,p.layout.color)){
+        if(!elgatoHdr->configure(p.device.Get(),hdrName,p.layout.format==AV_PIX_FMT_P010,colorOverride,p.layout.color)){
             error_=L"Elgato HDR 输出模式设置失败，请关闭其他采集程序后重新连接，并检查日志中的 capture-elgato。";
             return false;
         }
@@ -1989,7 +2459,8 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         const bool sdk=audio==kCaptureAudioWasapi&&magewell::audioInputOnCard(devicePath,selection.audioPath)&&connectMagewellAudio(devicePath);
         if(!sdk){
             p.wasapi=std::make_unique<WasapiAudioInput>();
-            if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点ID无效；视频继续运行";}
+            if(!p.wasapi->configure(selection.audioPath,selection.audio==kCaptureAudioVirtualSpeaker,
+                                    !selection.audioChannels&&p.audioIngressMode!=1)){p.wasapi.reset();p.audioError=L"WASAPI 音频端点ID无效；视频继续运行";}
             log::info("capture-audio",selection.audio==kCaptureAudioVirtualSpeaker ? "binding=virtual-speaker loopback=1 explicitEndpoint=1" : "binding=wasapi shared=1 explicitEndpoint=1 videoClock=ingress-host-estimate");
         }
     }else if(audio!=kCaptureAudioDisabled){
@@ -2018,11 +2489,11 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         bool audioReady=useMagewell&&connectMagewellAudio(devicePath);
         if(!audioReady&&p.audioIngressMode==2){
             if(useVendor)applyVendorAudioSwitch(wantedName,wantedPath);
-            audioReady=connectDirectShowAudio(desc);
+            audioReady=connectDirectShowAudio();
             if(!audioReady&&useVendor){p.averMediaSwitch.stop();audioReady=connectVendorAudio(wantedName,wantedName,wantedPath);}
         }else if(!audioReady){
             if(useVendor)audioReady=connectVendorAudio(wantedName,wantedName,wantedPath);
-            if(!audioReady)audioReady=connectDirectShowAudio(desc);
+            if(!audioReady)audioReady=connectDirectShowAudio();
         }
         if(!audioReady){
             p.audioError=selection.audioChannels?kSurroundInputUnavailable
@@ -2079,32 +2550,31 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
                 if(!decoder->open(p.codec,p.layout.width,p.layout.height,nullptr,0,nullptr,nullptr))break;
                 p.extraDecoders.push_back(std::move(decoder));
             }
-            // Every worker holds one target while it decodes; two more cover the
-            // mailbox and the frame the reader owns. The ordinary mailbox frames
-            // are not part of this pool.
-            av_frame_free(&p.frame);av_frame_free(&p.pendingFrame);
-            unsigned uploadTargets=0;
-            for(size_t i=0;i<p.extraDecoders.size()+3;++i){
-                AVFrame* frame=GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_CPU_FRAMES",nullptr,0)==0?
-                    pipeline::allocCaptureUploadFrame(static_cast<ID3D12Device*>(desc.d3d12Device),AV_PIX_FMT_NV12,p.layout.width,p.layout.height):nullptr;
-                if(frame)++uploadTargets;
-                else{
-                    frame=av_frame_alloc();if(!frame)return false;
-                    frame->format=AV_PIX_FMT_NV12;frame->width=int(p.layout.width);frame->height=int(p.layout.height);
-                    if(av_frame_get_buffer(frame,32)<0){av_frame_free(&frame);return false;}
-                }
-                p.compressedFree.push_back(frame);
+            unsigned uploadTargets = 0;
+            const auto count = p.extraDecoders.size() + 3;
+            p.compressedFree.reserve(count);
+            const bool directUpload = desc.d3d12Device &&
+                !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_CAPTURE_CPU_FRAMES", nullptr, 0);
+            for (size_t i = 0; i < count; ++i) {
+                AVFrame* image = directUpload ? pipeline::allocCaptureUploadFrame(
+                    static_cast<ID3D12Device*>(desc.d3d12Device), AV_PIX_FMT_NV12,
+                    p.layout.width, p.layout.height) : nullptr;
+                if (image) ++uploadTargets;
+                else image = p.cpuFrame(AV_PIX_FMT_NV12, 32);
+                if (!image) return false;
+                p.compressedFree.push_back(image);
             }
             p.decodeStop=false;p.decodeThread=std::thread([&p]{p.mjpegLoop(p.compressedDecoder);});
             for(auto& decoder:p.extraDecoders)p.extraDecodeThreads.emplace_back([&p,raw=decoder.get()]{p.mjpegLoop(*raw);});
             log::info("capture-decode",std::format("parallel MJPEG decode workers={} targets={} uploadBacked={} queue={}",1+p.extraDecoders.size(),p.compressedFree.size(),uploadTargets,p.compressedQueueLimit));
         }else{
-        for(int i=0;i<2;++i){
-            AVFrame* frame=av_frame_alloc();if(!frame)return false;
-            frame->format=AV_PIX_FMT_NV12;frame->width=int(p.layout.width);frame->height=int(p.layout.height);
-            if(av_frame_get_buffer(frame,32)<0){av_frame_free(&frame);return false;}
-            if(i==0)p.workerFrame=frame;else p.compressedFree.push_back(frame);
+        p.compressedFree.reserve(4);
+        for (int i = 0; i < 4; ++i) {
+            auto* image = p.cpuFrame(AV_PIX_FMT_NV12, 32);
+            if (!image) return false;
+            p.compressedFree.push_back(image);
         }
+        p.workerFrame = p.freeTarget();
         p.decodeStop=false;p.decodeThread=std::thread([&p]{p.decodeLoop();});
         log::info("capture-decode",std::format("decode worker started queue={} backend={} (single decode thread)",p.compressedQueueLimit,p.compressedDecoder.backendName()));
         }
@@ -2138,112 +2608,50 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
         p.info.width,p.info.height,p.info.averageFps,actual?unsigned(actual->subtype.Data1):0,unsigned(formatHr),audio));freeType(actual);
     return true;
 }
-bool CaptureCardSource::applyVendorAudioSwitch(const std::wstring& audioName,const std::wstring& audioPath){
-    auto& p=*p_;
-    std::wstring name=audioName,path=audioPath;
-    bool applied=false;
-    if(!AverMediaAudioSwitch::isAverMediaDevicePath(path)){
-        // These cards' DirectShow audio monikers often carry no DevicePath, so
-        // the stored path is the class-manager display name
-        // ("@device:cm:{...}\wave:{...}") and contains no vid_/pid_ - exactly
-        // the tokens the vendor component parses. Ask the device tree instead:
-        // the USB functions are still there.
-        if(!avermedia::eligible(name,path,p.audioIngressMode))return false;
-        auto functions=AverMediaAudioSwitch::findUsbFunctions(L"vid_07ca");
-        const auto audioFunction=[](const AverMediaUsbFunction& f){
-            return avermedia::lower(f.instanceId).find(L"mi_02")!=std::wstring::npos
-                ||avermedia::lower(f.friendlyName).find(L"audio")!=std::wstring::npos;
+bool CaptureCardSource::applyVendorAudioSwitch(const std::wstring& audioName, const std::wstring& audioPath) {
+    if (!avermedia::eligible(audioName, audioPath, p_->audioIngressMode)) return false;
+    avermedia::DeviceInfo target{audioName, audioPath};
+    if (!avermedia::vendorPath(audioPath)) {
+        // A class-manager endpoint lacks the USB instance required by DeviceOpener.
+        auto devices = AverMediaAudioSwitch::findUsbFunctions(L"vid_07ca");
+        const auto audio = [](const AverMediaUsbFunction& device) {
+            return avermedia::lower(device.instanceId).find(L"mi_02") != std::wstring::npos
+                || avermedia::lower(device.friendlyName).find(L"audio") != std::wstring::npos;
         };
-        if(std::any_of(functions.begin(),functions.end(),audioFunction))
-            std::erase_if(functions,[&](const auto& f){return !audioFunction(f);});
-        // A class-manager audio moniker has no USB serial. Require one unique
-        // matching audio function, rather than arming every installed card.
-        std::vector<avermedia::DeviceInfo> identities;
-        for(const auto& f:functions)identities.push_back({f.friendlyName,f.interfacePath.empty()?f.instanceId:f.interfacePath});
-        const auto selected=avermedia::selectDevice(identities,name,path);
-        if(!selected){log::warn("capture-audio-vendor","non-PCM switch device identity absent/ambiguous; skipped");return false;}
-        const auto chosenFunction=functions[*selected];functions={chosenFunction};
-        for(const auto& function:functions)
-            log::info("capture-audio-vendor",std::format("device tree: instance=\"{}\" friendly=\"{}\" interfacePath={}",
-                narrowForLog(function.instanceId),narrowForLog(function.friendlyName),
-                function.interfacePath.empty()?std::string("<none>"):pathTag(function.interfacePath)));
-        const auto* chosen=AverMediaAudioSwitch::pickAudioFunction(functions);
-        if(chosen==nullptr){
-            log::info("capture-audio-vendor",std::format("skipped: no AVerMedia USB audio function present (selected device=\"{}\" directShowPath={})",
-                narrowForLog(name),pathTag(path)));
+        auto end = std::partition(devices.begin(), devices.end(), audio);
+        if (end == devices.begin()) end = devices.end();
+        std::vector<avermedia::DeviceInfo> candidates;
+        candidates.reserve(end - devices.begin());
+        for (auto it = devices.begin(); it != end; ++it) {
+            auto& path = it->interfacePath.empty() ? it->instanceId : it->interfacePath;
+            candidates.push_back({std::move(it->friendlyName), std::move(path)});
+        }
+        const auto selected = avermedia::selectDevice(candidates, audioName, audioPath);
+        if (!selected) {
+            log::warn("capture-audio-vendor", "no unambiguous USB audio device");
             return false;
         }
-        // Use the *device-tree* name, not the DirectShow endpoint name. The
-        // component turns the UVC name into the camera name by replacing
-        // "-Audio" with "-Video"; the DirectShow name here is
-        // "HDMI/Line In (Live Gamer Ultra 2.1-Audio)", which would map to
-        // "HDMI/Line In (Live Gamer Ultra 2.1-Video)" and never match the real
-        // "Live Gamer Ultra 2.1-Video" function.
-        const std::wstring directShowName=name;
-        if(!chosen->friendlyName.empty())name=chosen->friendlyName;
-        path=chosen->interfacePath.empty()?chosen->instanceId:chosen->interfacePath;
-        log::info("capture-audio-vendor",std::format("using device-tree audio function instance=\"{}\" name=\"{}\" (directShowName=\"{}\")",
-            narrowForLog(chosen->instanceId),narrowForLog(name),narrowForLog(directShowName)));
-        // One hedge, no extra round trip: if the audio function is refused, try
-        // the card's other USB function before giving up. The component maps
-        // "-Audio" to "-Video" internally, so both are plausible inputs.
-        applied=p.averMediaSwitch.apply(name,path);
-        if(!applied){
-            for(const auto& function:functions){
-                if(&function==chosen)continue;
-                std::wstring fallbackName=function.friendlyName.empty()?directShowName:function.friendlyName;
-                const std::wstring fallbackPath=function.interfacePath.empty()?function.instanceId:function.interfacePath;
-                log::info("capture-audio-vendor",std::format("retrying switch with function instance=\"{}\" name=\"{}\"",
-                    narrowForLog(function.instanceId),narrowForLog(fallbackName)));
-                if(p.averMediaSwitch.apply(fallbackName,fallbackPath)){applied=true;name=fallbackName;path=fallbackPath;break;}
-            }
-        }
+        target = std::move(candidates[*selected]);
+        if (target.friendlyName.empty()) target.friendlyName = audioName;
     }
-    else applied=p.averMediaSwitch.apply(name,path);
-    const auto& status=p.averMediaSwitch.status();
-    if(applied){
-        log::info("capture-audio-vendor",std::format("non-PCM switch armed device=\"{}\" component=\"{}\" chipFormat={} nonPcmNow={} monitoring={}",
-            narrowForLog(name),narrowForLog(status.componentRoot),status.chipAudioFormat,status.nonPcmActive?1:0,
-            p.averMediaSwitch.active()?1:0));
-    }else{
-        log::warn("capture-audio-vendor",std::format("non-PCM switch unavailable device=\"{}\" componentFound={} dllsLoaded={} detail=\"{}\"",
-            narrowForLog(name),status.componentFound?1:0,status.dllsLoaded?1:0,status.detail));
+
+    auto& mode = p_->averMediaSwitch;
+    if (!mode.apply(target.friendlyName, target.devicePath)) {
+        log::warn("capture-audio-vendor", "cannot arm passthrough: " + mode.status().detail);
+        return false;
     }
-    return applied;
+    log::info("capture-audio-vendor", std::format("chipFormat={} nonPcmNow={} monitoring={}",
+              mode.status().chipAudioFormat, mode.status().nonPcmActive, mode.active()));
+    return true;
 }
-// Float blocks from a vendor path into the session; the session follows layout changes.
-static AverMediaAudioCarrier::Callback vendorSessionSink(sink::CaptureAudioSession* target,std::shared_ptr<std::atomic<bool>> delivering,const char* tag){
-    struct FormatState {unsigned channels=0;uint32_t rate=0,mask=0;CaptureAudioClock clock;CaptureAudioDeliveryPolicy delivery;};
-    auto format=std::make_shared<FormatState>();
-    return [target,format,delivering=std::move(delivering),tag](const VendorPcmBlock& block){
-        // Vendor Start may preroll during configure(). Owner gain/sync and video
-        // Run must be committed before any sample reaches the output session.
-        if(!delivering->load())return true;
-        if(!block.samples||!block.frames||!block.channels||!block.rate||!block.mask)return false;
-        const bool changed=format->channels!=block.channels||format->rate!=block.rate||format->mask!=block.mask;
-        if(changed){
-            target->stop();
-            WAVEFORMATEXTENSIBLE wfx{};
-            wfx.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;wfx.Format.nChannels=WORD(block.channels);
-            wfx.Format.nSamplesPerSec=block.rate;wfx.Format.wBitsPerSample=32;
-            wfx.Format.nBlockAlign=WORD(block.channels*sizeof(float));
-            wfx.Format.nAvgBytesPerSec=block.rate*wfx.Format.nBlockAlign;
-            wfx.Format.cbSize=sizeof(wfx)-sizeof(WAVEFORMATEX);wfx.Samples.wValidBitsPerSample=32;
-            wfx.dwChannelMask=block.mask;wfx.SubFormat=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
-            if(!target->configure(wfx.Format,sizeof(wfx))||!target->start())return false;
-            format->channels=block.channels;format->rate=block.rate;format->mask=block.mask;
-            log::info(tag,std::format("session format channels={} mask=0x{:X} rate={} float=1",block.channels,block.mask,block.rate));
-        }
-        target->setInputBitstream(std::wstring(block.codec.begin(),block.codec.end()));
-        const bool discontinuity=format->delivery.discontinuity(changed||block.discontinuity);
-        const double arrival=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        const double pts=format->clock.observe(std::nullopt,arrival,1000.0*double(block.frames)/block.rate,discontinuity);
-        const size_t bytes=block.frames*block.channels*sizeof(float);
-        const bool accepted=target->push(block.samples,bytes,pts,discontinuity);
-        const bool keep=format->delivery.delivered(accepted);
-        if(!accepted&&format->delivery.logRejection())
-            log::warn(tag,std::format("audio session rejected block bytes={} channels={} rate={} consecutive={} keepingStream={}",bytes,block.channels,block.rate,format->delivery.rejected(),keep));
-        return keep;
+static AverMediaAudioCarrier::Callback vendorSessionSink(sink::CaptureAudioSession* target,
+        std::shared_ptr<std::atomic<bool>> delivering, const char* tag) {
+    auto feed = std::make_shared<DecodedCarrierFeed>(target, tag);
+    return [feed, delivering = std::move(delivering)](const VendorPcmBlock& block) {
+        // Ignore SDK preroll until video, gain and sync have been committed.
+        if (!delivering->load()) return true;
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        return feed->pushVendor(block, std::chrono::duration<double, std::milli>(now).count());
     };
 }
 bool CaptureCardSource::connectVendorAudio(const std::wstring& deviceName,const std::wstring& preferName,const std::wstring& preferPath){
@@ -2259,7 +2667,7 @@ bool CaptureCardSource::connectVendorAudio(const std::wstring& deviceName,const 
     const auto state=vendor->state();
     if(!started){
         log::warn("capture-audio-vendor",std::format("vendor graph unavailable device=\"{}\" error=\"{}\" callbacks={}",
-            narrowForLog(deviceName),std::string(state.error.begin(),state.error.end()),state.callbacks));
+            narrowForLog(deviceName),narrowForLog(state.error),state.callbacks));
         return false;
     }
     log::info("capture-audio-vendor",std::format("binding=vendor-graph device=\"{}\" carrier=\"{}\" bitstream={} channels={} rate={}",
@@ -2282,10 +2690,10 @@ bool CaptureCardSource::connectMagewellAudio(const std::wstring& videoPath){
     const bool started=audio->start(videoPath,[pcm,carrier,paused,delivering](const magewell::AudioCapture::Block& block){
         if(!delivering->load()){*paused=true;return;}
         const bool resumed=std::exchange(*paused,false);
-        if(block.bitstream){
+        if(block.carrierWords){
             if(resumed||block.discontinuity)carrier->reset();
             const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            if(!carrier->feed({static_cast<const uint8_t*>(block.data),block.frames*4},{2,16,block.rate},now))carrier->reset();
+            if(!carrier->feed({static_cast<const uint8_t*>(block.data),block.frames*4},{2,16,block.rate},now,block.nonPcm))carrier->reset();
             return;
         }
         if(block.discontinuity)carrier->reset();
@@ -2301,8 +2709,9 @@ bool CaptureCardSource::connectMagewellAudio(const std::wstring& videoPath){
     p.magewellAudio=std::move(audio);
     return true;
 }
-bool CaptureCardSource::connectDirectShowAudio(const SourceOpenDesc& desc){
-    auto& p=*p_;CaptureSelection selection;if(!parseCapturePath(desc.path,selection))return false;
+bool CaptureCardSource::connectDirectShowAudio(){
+    auto& p = *p_;
+    const auto& selection = p.selection;
     const int audio=selection.audio;HRESULT hr=S_OK;
     ComPtr<IBaseFilter> audioFilter;const bool embedded=audio==kCaptureAudioFromVideoDevice;
     if(embedded){
@@ -2501,7 +2910,7 @@ if(audioTypes.empty()&&(!allowBitstream||bitstreamTypes.empty())){log::warn("cap
                             const auto& sinkState=passthrough->state();
                             log::info("capture-audio-bitstream",std::string("passthrough to receiver kind=")+sink::bitstreamKindName(kind)+
                                 std::format(" rate={} endpoint=\"{}\" (no in-player decode)",rate,
-                                    std::string(sinkState.endpointName.begin(),sinkState.endpointName.end())));
+                                    narrowForLog(sinkState.endpointName)));
                             connectedAudio=true;
                         }else if(candidate)p.graph->RemoveFilter(candidate.Get());
                     }else{
@@ -2597,7 +3006,11 @@ bool CaptureCardSource::start(){
         if(p.control){const HRESULT hr=p.control->Run();log::info("decklink-audio",std::format("Run separate audio hr=0x{:08X}",uint32_t(hr)));}
         p.info.opened=p.decklink->start([&p](const decklink::Frame& frame){p.deliverExternal(frame.data,frame.bytes,double(frame.pts100ns)/1e7,false,frame.duration100ns,frame.pts100ns);},
             [&p](const void* data,size_t bytes,int64_t pts){if(p.acceptingSamples()&&p.audioSession)p.audioSession->push(data,bytes,double(pts)/10000,false);});
-        if(!p.info.opened){error_=p.decklink->error();return false;}
+        if (!p.info.opened) {
+            p.deliveryPaused = true;
+            error_ = p.decklink->error();
+            return false;
+        }
         p.lastFrame=Impl::Clock::now();
         if(p.wasapi&&!p.wasapi->start())p.audioError=L"WASAPI 音频启动失败；视频继续运行";
         return true;
@@ -2642,12 +3055,11 @@ bool CaptureCardSource::start(){
         log::warn("capture-audio-fallback",std::format("withAudio=0x{:08X} videoOnly=0x{:08X}",uint32_t(started.initial),uint32_t(hr)));
         if(SUCCEEDED(hr)){
             p.audioStartFailed=true;
-            CaptureSelection selection;
-            parseCapturePath(reconnectDesc_.path,selection);
+            const auto& selection = p.selection;
             const auto endpoint=selection.audioChannels?std::wstring{}:matchingWasapiEndpoint(p.directShowAudioName);
             if(!endpoint.empty()){
                 p.wasapi=std::make_unique<WasapiAudioInput>();
-                if(!p.wasapi->configure(endpoint))p.wasapi.reset();
+                if(!p.wasapi->configure(endpoint,false,p.audioIngressMode!=1))p.wasapi.reset();
             }
             log::warn("capture-audio-fallback",std::format("device=\"{}\" wasapiEndpoint={}",narrowForLog(p.directShowAudioName),p.wasapi?"matched":"none"));
             p.audioError=selection.audioChannels?kSurroundInputUnavailable:p.wasapi?L"采集卡音频无法与画面一起启动，已改用该采集卡的 Windows 音频输入。"
@@ -2656,8 +3068,12 @@ bool CaptureCardSource::start(){
     }
     p.info.opened=SUCCEEDED(hr);
     p.lastFrame=Impl::Clock::now();
-    if (!p.info.opened) setFailure(L"DirectShow Run", hr);
-    if(!p.info.opened&&p.magewell){p.magewell->stop();p.magewellDelivering=false;}
+    if (!p.info.opened) {
+        p.deliveryPaused = true;
+        if (p.magewell) p.magewell->stop();
+        p.magewellDelivering = false;
+        setFailure(L"DirectShow Run", hr);
+    }
     if(p.vendorDelivering)p.vendorDelivering->store(p.info.opened);
     if(p.info.opened&&p.wasapi&&!p.wasapi->start())p.audioError=L"WASAPI 音频启动失败；视频继续运行";
     framedoubler::log::info("capture",std::format("Run hr=0x{:08X} actual={}x{} nominalFps={:.3f} mailbox=1 ownedBuffers=2",unsigned(hr),p.info.width,p.info.height,p.info.averageFps));return p.info.opened;
@@ -2667,9 +3083,8 @@ bool CaptureCardSource::audioRecoveryNeeded(){
     if(p.magewellAudio)return p.info.opened&&!p.audioStartFailed&&p.magewellAudio->state().failed;
     if(!p.info.opened||!p.control||p.wasapi||p.magewellDeferredGraph||p.audioStartFailed)return false;
     if(p.vendorAudio)return p.vendorAudio->state().failed; // Its watchdog owns this graph.
-    CaptureSelection selection;
-    if(!parseCapturePath(reconnectDesc_.path,selection)||!selection.stable
-       ||selection.audio==kCaptureAudioDisabled||captureAudioIsWasapi(selection.audio))return false;
+    const auto& selection = p.selection;
+    if (!selection.canRecoverAudio()) return false;
     // This filter has no embedded audio pin for recovery to reconnect.
     if(selection.audio==kCaptureAudioFromVideoDevice&&p.embeddedAudioUnavailable){
         static std::atomic<bool> reported=false;
@@ -2706,10 +3121,10 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
         p.magewellAudio->stop();p.magewellAudio.reset();p.vendorDelivering.reset();
         if(p.audioSession){p.audioSession->stop();p.audioSession.reset();}
         log::warn("magewell-audio","SDK audio stopped; returning to the selected audio input");
-        CaptureSelection chosen;
-        if(parseCapturePath(reconnectDesc_.path,chosen)&&chosen.audio==kCaptureAudioWasapi){
+        const auto& chosen = p.selection;
+        if (chosen.audio == kCaptureAudioWasapi) {
             p.wasapi=std::make_unique<WasapiAudioInput>();
-            if(p.wasapi->configure(chosen.audioPath,false)){
+            if(p.wasapi->configure(chosen.audioPath,false,!chosen.audioChannels&&p.audioIngressMode!=1)){
                 p.wasapi->setGain(gain);p.wasapi->setSync(syncMode,offsetMs);
                 if(p.wasapi->start()){p.audioError.clear();return;}
             }
@@ -2724,10 +3139,9 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
         p.audioError=L"AVerMedia audio graph failed; trying the original DirectShow audio input";
         log::warn("capture-audio-vendor","vendor recovery exhausted; reconnecting the original DirectShow audio input");
     }
-    CaptureSelection selection;
-    if(!parseCapturePath(reconnectDesc_.path,selection)||!selection.stable
-       ||selection.audio==kCaptureAudioDisabled||captureAudioIsWasapi(selection.audio)
-       ||(selection.audio==kCaptureAudioFromVideoDevice&&p.embeddedAudioUnavailable))return;
+    auto& selection = p.selection;
+    if (!selection.canRecoverAudio() ||
+        (selection.audio == kCaptureAudioFromVideoDevice && p.embeddedAudioUnavailable)) return;
     // Stopping the graph also stops video: never do it for an input that is gone.
     if(selection.audio>=0&&!audioInputPresent(selection.audioPath)){
         const auto renamed=audioPathByName(p.directShowAudioName);
@@ -2738,7 +3152,8 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
             return;
         }
         reconnectDesc_.path=replaceCaptureAudioPath(reconnectDesc_.path,renamed);
-        selection.audioPath=renamed;
+        selection.audioPath = renamed;
+        p.pendingAudioName = p.directShowAudioName;
         log::info("capture-audio-reconnect",std::format("audio input \"{}\" re-created under a new id; rebinding by name",narrowForLog(p.directShowAudioName)));
     }
     p.audioInputMissing=false;
@@ -2768,7 +3183,7 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
             p.wasapi->setGain(gain);p.wasapi->setSync(syncMode,offsetMs);
             return true;
         }
-        if(!connectDirectShowAudio(reconnectDesc_))return false;
+        if(!connectDirectShowAudio())return false;
         if(p.audioPassthrough)return true;
         if(!p.audioSession)return false;
         p.audioSession->setGain(gain);p.audioSession->setSync(syncMode,offsetMs);
@@ -2795,23 +3210,40 @@ void CaptureCardSource::recoverAudio(float gain,unsigned syncMode,int offsetMs,b
         return true;
     });
     p.info.opened=SUCCEEDED(started.result);
-    if(!p.info.opened)setFailure(L"DirectShow Run",started.result);
+    if (!p.info.opened) {
+        p.deliveryPaused = true;
+        setFailure(L"DirectShow Run", started.result);
+    }
     if(!connected||started.retried){
         p.audioStartFailed=true;
         p.audioError=selection.audioChannels?kSurroundInputUnavailable:kCaptureAudioUnavailable;
-    }else if(p.wasapi&&!p.wasapi->start()){
+    }else if(p.info.opened && p.wasapi && !p.wasapi->start()){
         p.audioError=L"WASAPI 音频启动失败；视频继续运行";
     }else p.audioError.clear();
     log::info("capture-audio-reconnect",std::format("connected={} withAudio=0x{:08X} Run hr=0x{:08X} videoOnlyRetry={} epoch={}",
         connected&&!started.retried,uint32_t(started.initial),uint32_t(started.result),started.retried,epoch_));
 }
 void CaptureCardSource::releaseForRetry() {
-    {
-        std::lock_guard lock(p_->mutex);
-        receivedOffset_+=p_->received;deliveredOffset_+=p_->sequence;droppedOffset_+=p_->dropped;
-    }
-    close();
+    closeGraph(CloseMode::Retry);
 }
+
+namespace {
+int reconnectIndex(std::span<const CaptureFormat> modes, std::wstring_view key) {
+    for (const auto& mode : modes)
+        if (mode.key == key) return mode.index;
+    return -1;
+}
+
+bool reconnectCompatible(const SourceInfo& previous, const SourceInfo& current, int64_t interval) {
+    auto contract = [](const SourceInfo& source) {
+        const auto& color = source.color;
+        return std::tie(source.width, source.height, color.pixelFormat, color.transfer, color.matrix,
+                        color.primaries, color.range, color.displayReferred709, color.preserveSdrCodeValues);
+    };
+    return contract(previous) == contract(current) &&
+           captureFrameRateMatches(previous.averageFps, interval);
+}
+} // namespace
 
 bool CaptureCardSource::reconnect(float gain,unsigned syncMode,int offsetMs){
     clearFailure();
@@ -2832,25 +3264,7 @@ bool CaptureCardSource::reconnect(float gain,unsigned syncMode,int offsetMs){
             log::warn("capture-reconnect",std::format("embedded audio delivered {} blocks but no video; next graph clock={}",audioBlocks,embeddedAudioDeviceClock_?"directshow-default":"system"));
         }
     }
-    p_->pauseDelivery();
-    // Stop callbacks before carrying counters into the next device session.
-    // Never hold the mailbox lock while DirectShow Stop waits for a callback.
-    if (p_->decklink || p_->magewell || p_->control) {
-        DriverCall driver(*this, CaptureDriverStage::Stop);
-        if (p_->decklink) p_->decklink->stop();
-        if (p_->magewell) p_->magewell->stop();
-        if (p_->control) {
-            const HRESULT hr = p_->control->Stop();
-            log::info("capture-reconnect", std::format("Stop hr=0x{:08X}", uint32_t(hr)));
-            if (FAILED(hr) && !isCaptureDisconnect(hr) && hr != HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_CONNECTED)) {
-                setFailure(L"DirectShow Stop", hr);
-                return false;
-            }
-        }
-    }
-    {std::lock_guard lock(p_->mutex);
-        receivedOffset_+=p_->received;deliveredOffset_+=p_->sequence;droppedOffset_+=p_->dropped;}
-    closeGraph(true);
+    if (!closeGraph(CloseMode::Reconnect)) return false;
     if (cancelled()) return false;
     CaptureFormatQueryInfo query;
     int format = -1;
@@ -2859,9 +3273,7 @@ bool CaptureCardSource::reconnect(float gain,unsigned syncMode,int offsetMs){
         DriverCall driver(*this, CaptureDriverStage::Enumerate);
         const auto formats = formatsByPath(selection.videoPath, &query, key);
         hasFormats = !formats.empty();
-        for (const auto& candidate : formats) {
-            if (candidate.key == key) { format = candidate.index; break; }
-        }
+        format = reconnectIndex(formats, key);
     }
     if (cancelled()) return false;
     if (format < 0) {
@@ -2869,22 +3281,31 @@ bool CaptureCardSource::reconnect(float gain,unsigned syncMode,int offsetMs){
             hasFormats ? VFW_E_INVALIDMEDIATYPE : VFW_E_NOT_FOUND);
         return false;
     }
-    auto reopen=desc;reopen.path=std::format(L"capture2:{}:{}:{}:{}:{}",encodePath(selection.videoPath),format,selection.audio,encodePath(selection.audioPath),selection.colorOverride);
-    reopen.path+=capturePathOptions(selection.requestedFps,encodePath(key),selection.audioChannels);
-    bool ok=configure(reopen);
-    if(ok&&!decklink::isPath(selection.videoPath)){const auto& current=p_->info;
-        ok=current.width==expected.width&&current.height==expected.height&&captureFrameRateMatches(expected.averageFps,p_->layout.duration)&&current.color.pixelFormat==expected.color.pixelFormat&&
-           current.color.transfer==expected.color.transfer&&current.color.matrix==expected.color.matrix&&current.color.primaries==expected.color.primaries&&
-           current.color.range==expected.color.range&&current.color.displayReferred709==expected.color.displayReferred709&&current.color.preserveSdrCodeValues==expected.color.preserveSdrCodeValues;
-        if(!ok){
-            log::warn("capture-reconnect","Negotiated input contract changed; explicit reselection required");
-            setFailure(L"DirectShow negotiated layout",VFW_E_INVALIDMEDIATYPE);
-        }
+    auto reopen = desc;
+    const auto options = capturePathOptions(selection.requestedFps, encodePath(key), selection.audioChannels);
+    reopen.path = capture_path::join(selection.videoPath, format, selection.audio,
+                                     selection.audioPath, selection.colorOverride, options);
+    auto restore = [&] {
+        close();
+        reconnectDesc_ = desc;
+        reconnectFormat_ = key;
+        reconnectInfo_ = expected;
+        return false;
+    };
+    if (!configure(reopen) || cancelled()) return restore();
+    if (!decklink::isPath(selection.videoPath) &&
+        !reconnectCompatible(expected, p_->info, p_->layout.duration)) {
+        log::warn("capture-reconnect", "Negotiated input contract changed; explicit reselection required");
+        setFailure(L"DirectShow negotiated layout", VFW_E_INVALIDMEDIATYPE);
+        return restore();
     }
-    if(ok&&!cancelled()){setAudioGain(gain);setAudioSync(syncMode,offsetMs);ok=start();}
-    else ok=false;
-    if(ok){++epoch_;log::info("capture-reconnect",std::format("reconnected epoch={} formatIndex={} history reset required",epoch_,format));return true;}
-    close();reconnectDesc_=desc;reconnectFormat_=key;reconnectInfo_=expected;return false;
+    setAudioGain(gain);
+    setAudioSync(syncMode, offsetMs);
+    if (cancelled() || !start()) return restore();
+    ++epoch_;
+    log::info("capture-reconnect", std::format(
+        "reconnected epoch={} formatIndex={} history reset required", epoch_, format));
+    return true;
 }
 CaptureMetrics CaptureCardSource::metrics()const{
     auto& p=*p_;std::lock_guard lock(p.mutex);CaptureMetrics m;
@@ -2923,17 +3344,15 @@ bool CaptureCardSource::resumeDirectShowVideo() {
     return true;
 }
 
-SourceReadStatus CaptureCardSource::read(pipeline::FramePacket& packet,const AVFrame** frame){return readWithWait(packet,frame,30,true);}
-SourceReadStatus CaptureCardSource::tryRead(pipeline::FramePacket& packet,const AVFrame** frame){return readWithWait(packet,frame,0,false);}
-SourceReadStatus CaptureCardSource::readWithWait(pipeline::FramePacket& packet,const AVFrame** frame,unsigned milliseconds,bool allowDriverFallback){auto& p=*p_;*frame=nullptr;if(!p.info.opened)return SourceReadStatus::Error;
+SourceReadStatus CaptureCardSource::read(pipeline::FramePacket& packet, const AVFrame** frame) {
+    if (!frame) return SourceReadStatus::Error;
+    *frame = nullptr;
+    auto& p = *p_;
+    if (!p.info.opened) return SourceReadStatus::Error;
     p.interfaceMonitor.flush();
     if(p.decklink&&p.decklink->needsReopen()){error_=p.decklink->error();log::warn("decklink-reconnect",narrowForLog(error_));return SourceReadStatus::Error;}
-    if(videoFallbackNeeded()){
-        // The player sees Waiting and dispatches the fallback to its driver
-        // owner. Synchronous capture probes retain their existing contract.
-        if(!allowDriverFallback)return SourceReadStatus::Waiting;
-        if(!resumeDirectShowVideo())return SourceReadStatus::Error;
-    }
+    // The engine sees Waiting and runs the fallback on the driver thread.
+    if(videoFallbackNeeded())return SourceReadStatus::Waiting;
     long event = 0;
     LONG_PTR param1 = 0, param2 = 0;
     while (p.events && p.events->GetEvent(&event, &param1, &param2, 0) == S_OK) {
@@ -2957,9 +3376,9 @@ SourceReadStatus CaptureCardSource::readWithWait(pipeline::FramePacket& packet,c
             log::info("capture-event",std::format("DirectShow event={} param1=0x{:X} param2=0x{:X}",
                                                    event,uint64_t(param1),uint64_t(param2)));
     }
-    double time=0;int64_t nativeTime100ns=0;uint32_t flags=0;uint64_t sequence=0;pipeline::Rational duration;AVFrame* delivered=nullptr;AVFrame* expiredHardware=nullptr;bool feedDecode=false;
+    Impl::Delivery delivery;
     {
-        std::unique_lock lock(p.mutex);if(milliseconds)p.wake.wait_for(lock,std::chrono::milliseconds(milliseconds),[&]{return p.pending||p.callbackError||p.driverCadenceLost;});
+        std::lock_guard lock(p.mutex);
         if(p.callbackError)return SourceReadStatus::Error;
         if(p.driverCadenceLost){
             p.driverCadenceLost=false;
@@ -2977,107 +3396,80 @@ SourceReadStatus CaptureCardSource::readWithWait(pipeline::FramePacket& packet,c
                 p.received,p.sequence,p.dropped,p.info.averageFps,p.info.width,p.info.height,int(p.layout.format),p.compressedPath));
             return SourceReadStatus::Error;
         }
-        if(p.pendingIsHardware){
-            // D3D12VA surfaces cannot be copied into the preallocated NV12
-            // buffer; the read slot owns the cloned frame and the previous one
-            // is released after the lock is dropped.
-            expiredHardware=p.hardwareRead;p.hardwareRead=p.pendingHardware;p.pendingHardware=nullptr;delivered=p.hardwareRead;
-        }else if(p.compressedPath){
-            // The caller's ownership of the previous frame ends with this read,
-            // so it goes back into the decode pool and the worker continues.
-            if(p.frame)p.compressedFree.push_back(p.frame);
-            p.frame=p.pendingFrame;p.pendingFrame=nullptr;delivered=p.frame;
-            if(p.mjpegParallel)feedDecode=true; // the released frame is a decode target again
-            else if(p.workerFrame==nullptr&&!p.compressedFree.empty()){p.workerFrame=p.compressedFree.back();p.compressedFree.pop_back();feedDecode=true;}
-        }else{
-            // Native path keeps the original mailbox rotation: the frame the
-            // caller releases becomes the next ingest target, and pendingFrame
-            // must never be null here (SampleCB rejects that as an error).
-            std::swap(p.frame,p.pendingFrame);delivered=p.frame;
-        }
-        p.pending=false;time=p.pendingTime;nativeTime100ns=p.pendingNativePts100ns;p.readArrival=p.pendingArrival;
-        duration=p.pendingDuration;
-        p.readAgeMs=std::chrono::duration<double,std::milli>(Impl::Clock::now()-p.readArrival).count();
-        if(!p.sequence)flags|=static_cast<uint32_t>(pipeline::FrameFlagBits::Open);
-        if(p.dropped!=p.lastDrop)flags|=static_cast<uint32_t>(pipeline::FrameFlagBits::Drop);
-        if(p.pendingDiscontinuity)flags|=static_cast<uint32_t>(pipeline::FrameFlagBits::Discontinuity);
-        if(p.forceDiscontinuity){flags|=static_cast<uint32_t>(pipeline::FrameFlagBits::Discontinuity);p.forceDiscontinuity=false;}
-        p.lastDrop=p.dropped;p.lastPts=time;++p.sequence;sequence=p.compressedPath?p.compressedDecoded:p.received;
+        delivery = p.consumePending();
     }
-    if(feedDecode)p.decodeWake.notify_all();
-    if(expiredHardware)av_frame_free(&expiredHardware);
-    if(delivered==nullptr)return SourceReadStatus::Error;
-    auto colorInfo=p.info.color;
-    if(p.compressedPath){
-        // Compressed video carries its own VUI metadata; the negotiated layout
-        // stays the declared fallback. D3D12VA surfaces report NV12 by
-        // contract (the capture ingress contract is 8-bit for this path).
-        colorInfo=resolveCompressedCaptureColor(*delivered,p.layout.color,p.compressedRangeOverride);
-        if(delivered->format==AV_PIX_FMT_D3D12&&colorInfo.pixelFormat==pipeline::SourcePixelFormat::Unknown)colorInfo.pixelFormat=pipeline::SourcePixelFormat::NV12;
+    if (delivery.resume) p.decodeWake.notify_all();
+    av_frame_free(&delivery.expired);
+    auto* image = delivery.image;
+    if (!image) return SourceReadStatus::Error;
+    auto color = p.info.color;
+    if (p.compressedPath) {
+        color = resolveCompressedCaptureColor(*image, p.layout.color, p.compressedRangeOverride);
+        if (image->format == AV_PIX_FMT_D3D12 && color.pixelFormat == pipeline::SourcePixelFormat::Unknown)
+            color.pixelFormat = pipeline::SourcePixelFormat::NV12;
     }
-    delivered->pts=p.decklink?nativeTime100ns:static_cast<int64_t>(time*10000000);delivered->duration=duration.isUnknown()?0:duration.to100ns();delivered->time_base={1,10000000};packet={};packet.pts={delivered->pts,10000000};packet.duration=duration;packet.colorInfo=colorInfo;packet.sourceKind=pipeline::SourceKind::CaptureCard;packet.sequence=sequence;packet.flags=flags;packet.sourceEpoch=1;
-    packet.sequence+=receivedOffset_;packet.sourceEpoch=epoch_;
-    packet.arrivalHost100ns=std::chrono::duration_cast<std::chrono::nanoseconds>(p.readArrival.time_since_epoch()).count()/100;
-    if(log::verboseFrameLogs())log::info("capture-read-sample",std::format("source={} arrival={} read={} width={} height={} format={}",packet.sequence,packet.arrivalHost100ns,std::chrono::duration_cast<std::chrono::nanoseconds>(Impl::Clock::now().time_since_epoch()).count()/100,delivered->width,delivered->height,delivered->format));
-    *frame=delivered;p.lastFrame=Impl::Clock::now();return SourceReadStatus::Frame;
+    image->pts = delivery.pts;
+    image->time_base = {1, 10'000'000};
+    image->duration = delivery.duration.isUnknown() ? 0 : delivery.duration.to100ns();
+    packet = {};
+    packet.sourceKind = pipeline::SourceKind::CaptureCard;
+    packet.pts = {delivery.pts, 10'000'000};
+    packet.duration = delivery.duration;
+    packet.sourceEpoch = epoch_;
+    packet.sequence = receivedOffset_ + delivery.serial;
+    packet.flags = delivery.flags;
+    packet.colorInfo = color;
+    auto toTicks = [](Impl::Clock::time_point x) {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(x.time_since_epoch()).count() / 100;
+    };
+    packet.arrivalHost100ns = toTicks(delivery.arrival);
+    if (log::verboseFrameLogs()) {
+        log::info("capture-read-sample", std::format("source={} arrival={} read={} width={} height={} format={}",
+            packet.sequence, packet.arrivalHost100ns, toTicks(Impl::Clock::now()),
+            image->width, image->height, image->format));
+    }
+    *frame = image;
+    p.lastFrame = Impl::Clock::now();
+    return SourceReadStatus::Frame;
 }
-void CaptureCardSource::close()noexcept{closeGraph();}
+void CaptureCardSource::close() noexcept {
+    closeGraph(CloseMode::Discard);
+}
 
-void CaptureCardSource::closeGraph(bool stopped)noexcept{
-    auto& p=*p_;
+bool CaptureCardSource::closeGraph(CloseMode mode) noexcept {
+    auto& p = *p_;
     p.pauseDelivery();
-    // Native stop detaches and joins callbacks before freeing mailbox/audio.
-    if (!stopped && (p.decklink || p.magewell || p.control)) {
-        DriverCall driver(*this, CaptureDriverStage::Stop);
+    if (p.decklink || p.magewell || p.control) {
+        DriverCall stopping(*this, CaptureDriverStage::Stop);
         if (p.decklink) p.decklink->stop();
         if (p.magewell) p.magewell->stop();
-        if (p.control) {
-            const HRESULT hr = p.control->Stop();
-            if (FAILED(hr)) log::error("capture-close", std::format("Stop failed hr=0x{:08X}; releasing graph", uint32_t(hr)));
+        const HRESULT status = p.control ? p.control->Stop() : S_OK;
+        if (FAILED(status)) {
+            if (mode == CloseMode::Reconnect && !isCaptureDisconnect(status) &&
+                status != HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_CONNECTED)) {
+                setFailure(L"DirectShow Stop", status);
+                return false;
+            }
+            log::warn("capture-close", std::format("releasing stopped input hr=0x{:08X}", uint32_t(status)));
         }
     }
-    DriverCall release(*this, (p.graph || p.decklink || p.magewell) ? CaptureDriverStage::Release : driverStage_);
-    if(p.info.opened){
-        std::lock_guard lock(p.mutex);
-        const double lastFrameAge=p.sequence?std::chrono::duration<double,std::milli>(Impl::Clock::now()-p.lastFrame).count():-1.0;
-        log::info("capture-session",std::format("end received={} delivered={} dropped={} lastFrameAgeMs={:.2f}",
-                                                p.received,p.sequence,p.dropped,lastFrameAge));
+
+    const bool hasGraph = p.graph || p.decklink || p.magewell;
+    DriverCall releasing(*this, hasGraph ? CaptureDriverStage::Release : driverStage_);
+    p.detachInputs();
+    p.stopDecoder();
+    // Collect the last callback and decode worker results before resetting the counters.
+    {
+        std::lock_guard guard(p.mutex);
+        if (mode != CloseMode::Discard) {
+            receivedOffset_ += p.received;
+            deliveredOffset_ += p.sequence;
+            droppedOffset_ += p.dropped;
+        }
+        p.clearSession();
     }
-    p.decklink.reset();
-    p.magewell.reset();
-    if(p.grab){const HRESULT hr=p.grab->SetCallback(nullptr,0);if(FAILED(hr))log::error("capture-close",std::format("detach callback hr=0x{:08X}",uint32_t(hr)));}
-    p.magewellDelivering=false;p.magewellDeferredGraph=false;
-    if(p.wasapi)p.wasapi->stop();p.wasapi.reset();
-    if(p.dolbyArm){p.dolbyArm->stop();p.dolbyArm.reset();}
-    p.elgatoHdr.reset();
-    if(p.vendorDelivering)p.vendorDelivering->store(false);
-    if(p.vendorAudio){p.vendorAudio->stop();p.vendorAudio.reset();}
-    if(p.magewellAudio){p.magewellAudio->stop();p.magewellAudio.reset();}p.vendorDelivering.reset();
-    p.averMediaSwitch.stop();p.embeddedAudioUnavailable=false;p.audioStartFailed=false;p.audioRecoveryExhausted=false;p.directShowAudioName.clear();p.carrierAltered=false;p.carrierExact=false;
-    if(p.audioSession)p.audioSession->stop();p.audioError.clear();
-    if(p.audioPassthrough)p.audioPassthrough->close();
-    p.events.Reset();p.control.Reset();p.grab.Reset();p.nullFilter.Reset();p.grabFilter.Reset();p.audioSink.Reset();p.audioFilter.Reset();p.config.Reset();p.device.Reset();p.builder.Reset();p.graph.Reset();p.referenceClock.Reset();p.driverRunAt={};p.driverCadence.reset();p.driverCadenceLost=false;p.watchDriverCadence=false;p.audioSession.reset();p.audioPassthrough.reset();
-    p.audioSessionDeferred=false;p.audioBitstream.reset();p.audioBitstreamKind.clear();
-    if(p.decodeThread.joinable()){{std::lock_guard lock(p.mutex);p.decodeStop=true;p.compressedQueue.clear();p.payloadPool.clear();}p.decodeWake.notify_all();p.decodeThread.join();}
-    for(auto& thread:p.extraDecodeThreads)if(thread.joinable())thread.join();
-    p.extraDecodeThreads.clear();p.extraDecoders.clear();p.mjpegParallel=false;
-    if(p.workerFrame)av_frame_free(&p.workerFrame);
-    for(auto*& frame:p.compressedFree)if(frame)av_frame_free(&frame);
-    p.compressedFree.clear();
-    av_frame_free(&p.frame);av_frame_free(&p.pendingFrame);av_frame_free(&p.stagingFrame);p.stagingBusy=false;
-    if(p.pendingHardware)av_frame_free(&p.pendingHardware);if(p.hardwareRead)av_frame_free(&p.hardwareRead);
-    p.compressedDecoder.close();
-    if(p.decodeDevice){p.decodeDevice->Release();p.decodeDevice=nullptr;}if(p.decodeQueue){p.decodeQueue->Release();p.decodeQueue=nullptr;}
-    p.pendingIsHardware=false;p.compressedPath=false;p.codec=CaptureCodec::None;p.compressedDecoded=p.compressedErrors=0;
-    p.info={};
-    p.sequence=p.received=p.dropped=p.lastDrop=0;p.pending=p.callbackError=p.configured=p.forceDiscontinuity=false;p.lastPts=p.readAgeMs=0;
-    p.recentArrivals.clear();
-    p.signalProbeEnabled=false;p.signalProbe={};p.nextSignalProbe={};
-    p.driverDiscontinuity.reset();p.suppressedDriverDiscontinuities=p.discontinuitySamples=0;
     p.interfaceMonitor.flush();
-    if (p.deviceLease) {
-        CloseHandle(p.deviceLease);
-        p.deviceLease = nullptr;
-    }
+    if (HANDLE lease = std::exchange(p.deviceLease, nullptr)) CloseHandle(lease);
+    return true;
 }
 }

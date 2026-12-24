@@ -8,42 +8,24 @@
 
 namespace framedoubler {
 
-// FrameDoubler-internal status codes, kept separate from HRESULT/NGX results which
-// are always logged as their raw hex value plus a readable name.
-enum class Status : int32_t {
-    Ok = 0,
-    InvalidArgument = 1,
-    FileNotFound = 2,
-    IoFailure = 3,
-    CryptoFailure = 4,
-    SignatureFailure = 5,
-    VersionInfoFailure = 6,
-    LoadLibraryFailure = 7,
-    MissingExport = 8,
-    DeviceFailure = 9,
-    WindowFailure = 10,
-    JsonFailure = 11,
-    Cancelled = 12,
-};
+// The index is the stable code used by diagnostics.
+#define FRAMEDOUBLER_STATUSES(X) \
+    X(Ok) X(InvalidArgument) X(FileNotFound) X(IoFailure) \
+    X(CryptoFailure) X(SignatureFailure) X(VersionInfoFailure) \
+    X(LoadLibraryFailure) X(MissingExport) X(DeviceFailure) \
+    X(WindowFailure) X(JsonFailure) X(Cancelled)
 
-inline const char* statusString(Status status)
-{
-    switch (status) {
-    case Status::Ok: return "Ok";
-    case Status::InvalidArgument: return "InvalidArgument";
-    case Status::FileNotFound: return "FileNotFound";
-    case Status::IoFailure: return "IoFailure";
-    case Status::CryptoFailure: return "CryptoFailure";
-    case Status::SignatureFailure: return "SignatureFailure";
-    case Status::VersionInfoFailure: return "VersionInfoFailure";
-    case Status::LoadLibraryFailure: return "LoadLibraryFailure";
-    case Status::MissingExport: return "MissingExport";
-    case Status::DeviceFailure: return "DeviceFailure";
-    case Status::WindowFailure: return "WindowFailure";
-    case Status::JsonFailure: return "JsonFailure";
-    case Status::Cancelled: return "Cancelled";
-    default: return "Unknown";
-    }
+#define FD_STATUS_CODE(name) name,
+enum class Status : int32_t { FRAMEDOUBLER_STATUSES(FD_STATUS_CODE) };
+#undef FD_STATUS_CODE
+
+#define FD_STATUS_TEXT(name) #name,
+inline constexpr const char* statusString(Status status) noexcept {
+    constexpr const char* names[] = { FRAMEDOUBLER_STATUSES(FD_STATUS_TEXT) };
+    const auto index = static_cast<uint32_t>(status);
+    return index < sizeof(names) / sizeof(*names) ? names[index] : "Unknown";
 }
+#undef FD_STATUS_TEXT
+#undef FRAMEDOUBLER_STATUSES
 
 } // namespace framedoubler

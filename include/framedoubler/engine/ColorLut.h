@@ -15,22 +15,20 @@ struct ColorLutData {
     int size=0;
     std::string title;
     std::vector<float> rgb;
-    // Raw .cube domain as declared by DOMAIN_MIN / DOMAIN_MAX; normalizeCubeDomain
-    // maps the grid onto 0..1 and resets these to the default.
+    // Input range declared by the file; normalizeCubeDomain resamples it to 0..1.
     double domainMin[3]={0,0,0},domainMax[3]={1,1,1};
     bool valid()const{return size>=2&&size<=64&&rgb.size()==std::size_t(size)*std::size_t(size)*std::size_t(size)*3;}
 };
 // Adobe Cube LUT Specification 1.0 parser. Accepts TITLE / LUT_1D_SIZE /
-// LUT_3D_SIZE / DOMAIN_MIN / DOMAIN_MAX / comments and the numeric rows; rejects
-// anything else (bad counts, NaN, non-monotonic domain) with size == 0.
+// LUT_3D_SIZE / DOMAIN_MIN / DOMAIN_MAX / LUT_*_INPUT_RANGE / comments and the
+// numeric rows; rejects anything else (bad counts, NaN, non-monotonic domain) with size == 0.
 ColorLutData parseCube(std::string_view text);
-// Re-samples a parsed LUT so its domain starts at 0 and spans 1, which is what
-// the shader assumes; identity when the domain already is 0..1.
-ColorLutData normalizeCubeDomain(const ColorLutData& lut);
+// The shader reads the grid as 0..1 input, so other input ranges are resampled.
+ColorLutData normalizeCubeDomain(ColorLutData lut);
 
 // User-facing store: every imported .cube lives as a file under
-// <applicationRoot>/user_data/luts with a manifest line (name, size, bytes,
-// SHA-256, origin) so the same folder can be resolved by the export worker.
+// <applicationRoot>/user_data/luts. The manifest records the file name,
+// grid size, byte count and SHA-256 of each import.
 class ColorLutStore {
 public:
     explicit ColorLutStore(std::filesystem::path dataDirectory);

@@ -3,14 +3,12 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/engine/VideoPresenter.h"
-#include "framedoubler/engine/DoviCurveAdapter.h" // custom: Dolby Vision level 1 -> curve
 #include "framedoubler/engine/PresentationGeometry.h"
 #include "framedoubler/engine/FdAmbient.h"
 #include "framedoubler/pipeline/EnhanceGraph.h"
 #include "framedoubler/gfx/D3D12DeviceContext.h"
 #include "framedoubler/gfx/CommandSlotRing.h"
 #include "framedoubler/sink/ImageExportSink.h"
-#include <cstdlib> // std::getenv (custom: Dolby Vision follow switch)
 #include <array>
 #include <memory>
 namespace framedoubler::engine {
@@ -48,7 +46,7 @@ bool VideoPresenter::prepareOpening(gfx::D3D12DeviceContext& ctx,pipeline::Enhan
 }
 
 bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::EnhanceGraph& graph,bool captureCompatible,
-                          bool mediaClockPaced,std::unique_ptr<PreparedOpening> prepared,HWND temporarySurface) {
+                          std::unique_ptr<PreparedOpening> prepared,HWND temporarySurface) {
     const bool reuse=sink_.swapChain()&&window_==window&&
         presentationDevice_==ctx.device()&&presentationFormat_==graph.outputFormat()&&
         captureCompatible_==captureCompatible&&presentationQueue_&&temporarySurface_==temporarySurface;
@@ -64,9 +62,6 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
     viewWidth_=viewHeight_=0;
     refreshMonitor_=nullptr;
     hdrPeakInfo_={};
-    latestDovi_={}; // A new chain never inherits the previous source's RPU.
-    smoothedStartNits_=0.0f;
-    avgEmaSeeded_=false; peakEmaSeeded_=false;
     ++generation_;
     Status st=Status::Ok;
     // Keep one presentation queue for the native chain's lifetime. A later
@@ -97,7 +92,6 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
     d.width=std::max(1L,rc.right);d.height=std::max(1L,rc.bottom);d.vsync=false;d.tearing=false;
     d.waitable=!GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_LEGACY_SWAPCHAIN",nullptr,0);
     d.hdr=graph.hdrOutput();d.hdr10=graph.hdr10Output();d.captureCompatible=captureCompatible;
-    (void)mediaClockPaced;
     if(!reuse&&!sink_.initialize(ctx.device(),queue,d,st))return false;
     if(reuse)framedoubler::log::info("present-reuse",std::format("retained native swapchain generation={} format={} fg={} output={}x{}; rebinding drained graph descriptors",generation_,unsigned(graph.outputFormat()),graph.fgEnabled(),graph.workWidth(),graph.workHeight()));
     pass_={};ambient_={};frameStats_.resetPass();subtitleCompositor_.reset();rtvs_.Reset();compositeTarget_.Reset();
@@ -129,7 +123,7 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
 }
 bool VideoPresenter::prepareGraphChange(){
     if(presentationRing_.initialized()&&!presentationRing_.drainQueue())return false;
-    hasPresented_=false;retainedFrame_.reset();gpuTimer_.close();
+    gpuTimer_.close();
     // Retain metadataSent_: a new graph disabling metadata must clear the
     // hint that is still attached to the retained DXGI chain.
     metadataDirty_=true;metadataAttempt_={};sourceMetadata_={};
@@ -166,7 +160,7 @@ bool VideoPresenter::refresh(ID3D12Device* device){
     }
     return true;
 }
-bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& sharedRing,pipeline::EnhanceGraph& graph,unsigned slot,bool generated,bool referencesValid,int comparison,bool baseReference,float split,pipeline::FrameIdentity identity,PreviewView view,int64_t sourcePts100ns,bool retainUnchanged) {
+bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& sharedRing,pipeline::EnhanceGraph& graph,unsigned slot,bool generated,bool referencesValid,int comparison,bool baseReference,float split,pipeline::FrameIdentity identity,PreviewView view,int64_t sourcePts100ns) {
     const auto reflexFrame=reflexFrame_;reflexFrame_=0;
     auto& ring=presentationQueue_?presentationRing_:sharedRing;
     auto* fence=presentationFence_?presentationFence_.Get():ctx.fence();
@@ -212,8 +206,6 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
             peak={known->color.peakNits,known->color.fullFrameNits,known->color.minNits,
                   known->color.peakValid,known->color.peakPlausible};
         hdrBaseline.displayPeakNits=resolveHdrDisplayPeakNits(0,peak.peakNits,peak.plausible);
-        if(hdrBaseline.displayPeakNits!=resolveHdrDisplayPeakNits(0,hdrPeakInfo_.peakNits,hdrPeakInfo_.plausible))
-            retainedFrame_.reset();
         hdrPeakInfo_=peak;
     }
     {
@@ -231,82 +223,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     }
     HdrCurveSettings hdrCurve;HdrMetadataSettings hdrMetadata;
     resolveHdrTuning(hdrBaseline,graph.hdrMetadata(),hdrCurve,hdrMetadata);
-    // Custom: follow Dolby Vision level 1. Only the highlight start (and the
-    // peak cap under the user's ceiling) moves; shadow lift, mid-gray and
-    // roll-off strength stay exactly what the user set, so the picture is never
-    // silently re-shaded. hdrCurve itself stays the static curve for the
-    // display metadata and the coverage probe, and nothing is applied at all
-    // unless the switch is on: the delivered image is unchanged otherwise.
-    // FRAMEDOUBLER_DOVI_FOLLOW stays as a test override while the switch is checked.
-    const bool followDovi=latestDovi_.valid&&(graph.doviFollow()||std::getenv("FRAMEDOUBLER_DOVI_FOLLOW")!=nullptr);
-    // Average brightness, smoothed over ~0.5 s so the knee does not breathe with
-    // every frame. A large jump (scene change) resets the window instead of
-    // dragging the old value along.
-    double smoothedAvgPq=-1.0;
-    if(followDovi&&latestDovi_.valid){
-        const double avgPq=latestDovi_.avgPq;
-        if(avgPq>0.0){
-            const bool reset=!avgEmaSeeded_||(avgEma_>0.0&&(avgPq>avgEma_*3.0||avgPq<avgEma_/3.0));
-            if(reset){avgEma_=avgPq;avgEmaSeeded_=true;}
-            else avgEma_+=(avgPq-avgEma_)*0.2;
-            smoothedAvgPq=avgEma_;
-        }
-    }
-    // Custom: smooth the peak the same way. The knee is peak * 0.85, so an
-    // unsmoothed peak turns every bright frame into a step in the curve - which is
-    // what "the follow flickers" meant in practice. Same window and same
-    // scene-change reset as the average, so a cut does not drag the old value in.
-    double smoothedPeakPq=-1.0;
-    if(followDovi&&latestDovi_.valid){
-        const double peakPq=latestDovi_.maxPq;
-        // A frame claiming more than 4000 nits is not a real master - the HDR10+ test
-        // clip carries frames at maxscl = 1.0, i.e. 10000 nits. Following such a frame
-        // pins the knee at its ceiling for one frame and drops it the next, which is
-        // exactly the flicker being chased. Ignore it and hold the last sane value.
-        constexpr double kMaxSanePeakNits=4000.0;
-        const bool sane=peakPq>0.0&&engine::pqToNits(peakPq)<=kMaxSanePeakNits;
-        if(sane){
-            const bool reset=!peakEmaSeeded_||(peakEma_>0.0&&(peakPq>peakEma_*3.0||peakPq<peakEma_/3.0));
-            if(reset){peakEma_=peakPq;peakEmaSeeded_=true;}
-            else peakEma_+=(peakPq-peakEma_)*0.2;
-            smoothedPeakPq=peakEma_;
-        }else if(peakEmaSeeded_){
-            smoothedPeakPq=peakEma_;   // hold: an implausible frame must not move the curve
-        }
-    }
-    HdrCurveSettings effective=followDovi?engine::doviCurveFromLevel1(latestDovi_,hdrCurve,graph.doviFollowAverage(),smoothedAvgPq,smoothedPeakPq):hdrCurve;
-    // Custom: smooth the value that actually reaches the blit. Smoothing the peak is
-    // not enough: the knee goes through clamp() and min(user), both of which flatten
-    // or step, so the output can jump while the input is already smooth. This is what
-    // the sky flicker on the HDR10+ test clip actually was.
-    if(followDovi&&graph.hdrOutput()){
-        const float target=float(effective.highlightStartNits);
-        if(smoothedStartNits_<=0.0f)smoothedStartNits_=target;
-        else smoothedStartNits_+=(target-smoothedStartNits_)*0.12f;
-        effective.highlightStartNits=unsigned(std::lround(smoothedStartNits_));
-    }else{
-        smoothedStartNits_=0.0f;
-    }
-    // The trace is its own gate: a user who turns the switch on must not get a
-    // line per frame pair for the length of a film. It also records the switch
-    // itself, so "RPU present but the setting did not arrive" is diagnosable.
-    const bool traceDovi=latestDovi_.valid&&std::getenv("FRAMEDOUBLER_DOVI_TRACE")!=nullptr;
     const auto overlays = GpuOverlayCompositor::capture(subtitleOverlays_);
-    const RetainedFrame retained{graph.presentationReadyFenceObject(slot,generated),graph.presentationReadyFence(slot,generated),
-        slot,unsigned(rc.right),unsigned(rc.bottom),generated,referencesValid,baseReference,IsWindowVisible(window_)!=FALSE,
-        comparison,split,view,identity,MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),graph.hdrOutput()?effective:HdrCurveSettings{},frameStatsCorner_,
-        overlays.subtitleSerial(),overlays.gameSubSerial()};
-    // Pausing keeps the last flip-model buffer visible. Re-submit only when
-    // its producer fence, view, comparison, visibility, monitor or size changes.
-    // Deferred resize must keep polling until the actual buffers match.
-    if(retainUnchanged&&(!capture_||!capture_->needsFrame())&&retained.producer&&retained.fence&&retainedFrame_&&*retainedFrame_==retained&&
-        !windowChanging&&targetWidth==sink_.width()&&targetHeight==sink_.height()&&
-        SUCCEEDED(ctx.device()->GetDeviceRemovedReason())&&
-        !GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_DISABLE_PAUSED_PRESENT_REUSE",nullptr,0)){
-        applyHdrMetadata(graph,hdrMetadata,effective,identity);
-        return true;
-    }
-    retainedFrame_.reset(); // A failed present never seeds an idle cache.
     // A cancelled drag can leave the move mark on a borderless fullscreen window.
     if(drawable&&(targetWidth!=sink_.width()||targetHeight!=sink_.height())&&GetTickCount64()>=deferUntil&&
        now-lastResize_>=std::chrono::milliseconds(100)&&sink_.resizeDue()&&
@@ -324,7 +241,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
             metadataDirty_=true;
         }
     }
-    applyHdrMetadata(graph,hdrMetadata,effective,identity);
+    applyHdrMetadata(graph,hdrMetadata,hdrCurve,identity);
     const auto resizeEnd=std::chrono::steady_clock::now();
     const auto beginEnd=resizeEnd;
     if(presentationQueue_){
@@ -367,59 +284,19 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     // tuning, then encode back; disabled tuning keeps the original exact blit.
     // Display tuning also applies after RTX Video HDR converted an SDR source.
     const float curveFlag=(hdrCurve.enabled&&graph.hdrOutput())?16.0f:0.0f;
-    // 抖动位：HDR 输出、且这一帧来自 P7 重建时开启。
-    // 重建出的是 12 位，而交换链是 R10G10B10A2（10 位），硬件在 resolve 时截断，
-    // 平滑渐变会因此出现色带。加一个亚于 1 个台阶的偏移把台阶变成人眼会平均掉的噪声。
-    // The dither bit: on for HDR output when this frame came from the P7 reconstruction.
-    // The reconstruction produces 12 bits and the swapchain takes 10, and the hardware
-    // truncates on resolve, which leaves banding in smooth gradients. A sub-LSB offset
-    // turns that step into noise the eye averages away.
-    const bool p7Frame=graph.doviP7Active();
-    const float ditherFlag=(graph.hdrOutput()&&p7Frame)?512.0f:0.0f;   // 256 is the alpha round trip in 2.1.6
-    const float mainFlags=samplingFlags+curveFlag+(curveFlag&&graph.hdr10Output()?36.0f:0.0f)+ditherFlag;
+    const float mainFlags=samplingFlags+curveFlag+(curveFlag&&graph.hdr10Output()?36.0f:0.0f);
     float dims[16]={renderW,renderH,mainFlags,inverseFit,float(rc.right),float(rc.bottom),view.centerX,view.centerY};
-    // The blit sees the per-frame curve when Dolby Vision follow is on; every
-    // other frame (and every non-DV source) passes the user's settings through.
-    dims[8]=float(effective.shadowLiftEv100)/100.0f;
-    dims[9]=float(effective.shadowRangeNits);
-    dims[10]=float(effective.midGrayNits);
-    dims[11]=float(effective.highlightStartNits);
+    dims[8]=float(hdrCurve.shadowLiftEv100)/100.0f;
+    dims[9]=float(hdrCurve.shadowRangeNits);
+    dims[10]=float(hdrCurve.midGrayNits);
+    dims[11]=float(hdrCurve.highlightStartNits);
     {
-        // The roll-off has to close at a real ceiling. Following the frame means
-        // closing at the frame's own peak, so the knee is not a slope stretched
-        // across the whole panel range (a 4000 nit ceiling with a 286 nit knee
-        // would barely compress anything the frame actually contains). The hard
-        // ceiling itself (dims[13]) stays the user's: it also anchors the mid-gray
-        // gamma, so moving it would reshape the whole tone scale.
-        float peak=effective.peakCapNits?float(effective.peakCapNits):1000.0f;
-        const float start=float(effective.highlightStartNits);
-        if(followDovi){
-            const float framePeak=float(engine::pqToNits(latestDovi_.maxPq));
-            peak=std::min(peak,std::max(framePeak,start+1.0f));
-        }
-        dims[12]=std::max(1.0f,peak-start)*float(effective.rollOffPercent)/100.0f;
-        dims[13]=float(effective.peakCapNits);
+        const float peak=hdrCurve.peakCapNits?float(hdrCurve.peakCapNits):1000.0f;
+        const float start=float(hdrCurve.highlightStartNits);
+        dims[12]=std::max(1.0f,peak-start)*float(hdrCurve.rollOffPercent)/100.0f;
+        dims[13]=float(hdrCurve.peakCapNits);
     }
     dims[14]=0.0f;dims[15]=0.0f;
-    if(traceDovi){
-        // Gated trace: proves the per-frame curve reached the blit constants.
-        // Throttled like the source-side dovi-probe so a long file stays small.
-        static int doviFollowCount=0;
-        if(doviFollowCount<3||doviFollowCount%200==0){
-            const std::string sourceLabel=latestDovi_.profile==pipeline::kHdr10PlusProfile?"HDR10+":
-                (latestDovi_.profile==0?"none":std::format("DV{}",int(latestDovi_.profile)));
-            framedoubler::log::info("dovi-follow",std::format("n={} follow={} applied={} source={} maxPq={:.4f} smoothedMaxPq={:.4f} peakNits={:.1f} highlightStartNits={} (user={}) peakCapNits={} (user={})",
-                doviFollowCount,followDovi?1:0,curveFlag!=0.0f?1:0,sourceLabel,latestDovi_.maxPq,
-                // -1 means no value survived the plausibility filter (all frames claimed
-                // over 4000 nits, e.g. Dolby's P10 test signal at ~10000); fall back to
-                // the raw peak so the trace does not print a bare -1.0000.
-                smoothedPeakPq>0.0?smoothedPeakPq:latestDovi_.maxPq,
-                engine::pqToNits(smoothedPeakPq>0.0?smoothedPeakPq:latestDovi_.maxPq),effective.highlightStartNits,hdrCurve.highlightStartNits,
-                effective.peakCapNits,hdrCurve.peakCapNits));
-        }
-        // The counter advances outside the branch, so the periodic sample fires.
-        ++doviFollowCount;
-    }
     if(ambientFill){
         float backdrop[16]{};
         const auto [coverW,coverH]=fdAmbientCover(float(rc.right),float(rc.bottom),renderW,renderH);
@@ -546,7 +423,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     // Custom: collect the previous probe as soon as the GPU reports it complete.
     // GetCompletedValue is a plain read, so presentation never waits here.
     if(probePending_&&probeReadback_&&pipeline::fenceComplete(fence,probeFenceValue_))
-        publishLiveCoverage(hdrCurve,identity);lastBuffer_=backBufferIndex;hasPresented_=true;
+        publishLiveCoverage(hdrCurve,identity);
     if(presentationQueue_)graph.presentationSubmitted(slot,fence,ring.lastSignaledValue());
     const auto dxgiStart=std::chrono::steady_clock::now();
     lastPresentCallHost100ns_=std::chrono::duration_cast<std::chrono::nanoseconds>(dxgiStart.time_since_epoch()).count()/100;
@@ -597,15 +474,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
             ms(presentEnd-dxgiStart),slow,identity.sourceFrameId,identity.epoch,"DXGI",resized,
             ms(resizeEnd-presentStart),ms(beginEnd-resizeEnd),ms(dxgiStart-beginEnd),timing.beforeMs,timing.callMs,timing.bufferMs,timing.afterMs,unsigned(timing.result)));
     }
-    if(presented&&!sink_.occluded())retainedFrame_=retained;
-    else retainedFrame_.reset();
     return presented;
-}
-bool VideoPresenter::readPresentedFrameForTest(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& ring,sink::RgbaImage& image){
-    if(presentationQueue_&&!presentationRing_.drainQueue())return false;
-    if(!hasPresented_||!sink_.swapChain()||!ring.drainQueue())return false;
-    Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
-    return SUCCEEDED(sink_.swapChain()->GetBuffer(lastBuffer_,IID_PPV_ARGS(&buffer)))&&sink::readRgba8(ctx,ring,buffer.Get(),image);
 }
 bool VideoPresenter::ensureCoverageProbe(ID3D12Device* device){
     if(probeStats_)return true;
@@ -685,13 +554,12 @@ void VideoPresenter::close(){
     refreshMonitor_=nullptr;refreshHz_=0;vrr_={};refreshQueried_=false;vrrSync_=false;displayStateSerial_=0;vrrConfirmAt_.reset();
     
     if(presentationRing_.initialized())presentationRing_.drainForRelease();
-    retainedFrame_.reset();
     reflex_.close();reflexFrame_=reflexInputFrame_=0;
     subtitleCompositor_.reset();
     captureSubtitleCompositor_.reset();
     subtitleCaptureViews_.Reset();
     subtitleCaptureTextures_={};
-    hasPresented_=false;gpuTimer_.close();compositeTarget_.Reset();copyBeforePresent_=copyEligible_=false;rtvs_.Reset();
+    gpuTimer_.close();compositeTarget_.Reset();copyBeforePresent_=copyEligible_=false;rtvs_.Reset();
     probeStats_.Reset();probeReadback_.Reset();probeCpuViews_.Reset();probePass_={};probePending_=false;probeFailed_=false;probeNext_={};probeCurve_={};probeIdentity_={};liveCoverage_={};pass_={};ambient_={};sink_.shutdown();
     presentationRing_.shutdown();presentationFence_.Reset();presentationQueue_.Reset();
     if(presentationEvent_){CloseHandle(presentationEvent_);presentationEvent_=nullptr;}
@@ -846,12 +714,6 @@ PresentationSettings VideoPresenter::configurePresentation(gfx::D3D12DeviceConte
     }
     status=join({latency,cap,queue,syncMode,syncDetail});
     return effective;
-}
-Microsoft::WRL::ComPtr<ID3D12Resource> VideoPresenter::presentedResourceForTest() {
-    Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
-    if(presentationQueue_&&!presentationRing_.drainQueue())return buffer;
-    if(hasPresented_&&sink_.swapChain())sink_.swapChain()->GetBuffer(lastBuffer_,IID_PPV_ARGS(&buffer));
-    return buffer;
 }
 
 // Optional HDR10 metadata hint. Windows/monitors may ignore it; the curve itself

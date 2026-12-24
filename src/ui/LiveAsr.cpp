@@ -127,17 +127,6 @@ QString LiveAsr::status() const {
     return status_;
 }
 
-QString LiveAsr::installLayout() const {
-    QStringList paths;
-    for (const auto& asset : asr::assets(model_)) {
-        const auto destination = QString::fromLatin1(asset.destination);
-        if (asset.members.empty()) paths.append(destination);
-        for (const auto& member : asset.members)
-            paths.append(destination + QLatin1Char('/') + QString::fromLatin1(member.name));
-    }
-    return paths.join(QLatin1Char('\n'));
-}
-
 void LiveAsr::download() {
     if (process_.state() == QProcess::NotRunning) assets_.download();
 }

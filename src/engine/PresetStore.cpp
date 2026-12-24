@@ -5,22 +5,27 @@
 #include "framedoubler/engine/PresetStore.h"
 #include "framedoubler/engine/NrCorrectionCodec.h"
 #include "framedoubler/engine/ProtectionCodec.h"
-#include <windows.h>
-#include <fstream>
+#include "SettingsFiles.h"
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
 #include <limits>
 namespace framedoubler::engine {
 namespace {
-// 64 presets may each contain six full-precision grades and UTF-8 LUT names.
-// This is metadata only; retain a finite bound before allocating/parsing it.
-constexpr size_t kMaxPresetBytes=2u*1024u*1024u;
-std::string utf8(const std::wstring& s){int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,s.data(),int(s.size()),nullptr,0,nullptr,nullptr);std::string r(n,0);if(n)WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,s.data(),int(s.size()),r.data(),n,nullptr,nullptr);return r;}
-std::wstring wide(const std::string& s){int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),int(s.size()),nullptr,0);std::wstring r(n,0);if(n)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),int(s.size()),r.data(),n);return r;}
-bool nameOk(const std::wstring& s){return !s.empty()&&s.size()<=48&&s.front()!=L' '&&s.back()!=L' '&&std::none_of(s.begin(),s.end(),[](wchar_t c){return c<32;});}
-std::wstring trim(std::wstring s){auto a=s.find_first_not_of(L" \t\r\n");if(a==s.npos)return {};auto b=s.find_last_not_of(L" \t\r\n");return s.substr(a,b-a+1);}
+using namespace settings_file;
+std::string strictUtf8(std::wstring_view text) {
+    return encodeUtf8(text, WC_ERR_INVALID_CHARS);
 }
+
+constexpr size_t kMaxPresetBytes = 2 * 1024 * 1024;
+
+void trim(std::wstring& name) {
+    constexpr auto whitespace = L" \t\r\n";
+    name.erase(name.find_last_not_of(whitespace) + 1);
+    name.erase(0, name.find_first_not_of(whitespace));
+}
+} // namespace
+
 std::string PresetStore::serialize()const{
     // Leave single-instance files readable by 1.4.4. A multi-grade preset
     // explicitly opts into v22; older readers reject rather than lose nodes.
@@ -39,7 +44,7 @@ std::string PresetStore::serialize()const{
         return p.settings.nrAntiFlicker!=NrAntiFlicker::Flow;});
     const bool higher=std::any_of(entries_.begin(),entries_.end(),[](const auto& p){return p.settings.srTarget>pipeline::SrTarget::Uhd8K;});
     const bool rendering=std::any_of(entries_.begin(),entries_.end(),[](const auto& p){const auto& s=p.settings;return s.hdrOutputMode!=HdrOutputMode::Hdr10||s.fgMotion!=MotionSource::Automatic||s.srMotion!=MotionSource::OpticalFlow||s.nrMotion!=MotionSource::OpticalFlow;});
-    const bool vfg=std::any_of(entries_.begin(),entries_.end(),[](const auto& p){return (p.settings.frameGenerationBackend==FrameGenerationBackend::Vfg||p.settings.frameGenerationBackend==FrameGenerationBackend::Anr)||p.settings.vfgQuality!=1;});
+    const bool vfg=std::any_of(entries_.begin(),entries_.end(),[](const auto& p){return p.settings.frameGenerationBackend==FrameGenerationBackend::Vfg||p.settings.vfgQuality!=1;});
     const bool correction=std::any_of(entries_.begin(),entries_.end(),[](const auto& p){
         if(p.settings.residual.extendedSchema())return true;
         for(unsigned i=0;i<p.settings.nrLayerCount;++i)if(p.settings.nrLayers[i].residual.extendedSchema())return true;
@@ -82,9 +87,9 @@ std::string PresetStore::serialize()const{
         for(unsigned i=0;i<p.settings.nrLayerCount;++i)if(p.settings.nrLayers[i].residual.correction.extendedControls())return true;
         return false;});
     // v26 introduces appended resolution IDs; old readers reject this schema.
-    std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(std::numeric_limits<float>::max_digits10)<<"VEYRA_PRESETS "<<(newFrameOptions?39:individualModes?38:exclusion?37:anySr?36:videoAi?35:dual?34:srStage?33:nrModel?32:dlss?31:correctionExtended?30:correction?29:vfg?28:rendering?27:higher?26:hold?24:stack?23:multi?22:21)<<'\n'<<std::quoted(utf8(default_))<<' '<<entries_.size()<<'\n';
-    for(auto& p:entries_){const auto& s=p.settings;const auto& m=s.model;const auto& r=s.residual;o<<std::quoted(utf8(p.name))<<' '<<m.intensity<<' '<<m.tone<<' '<<m.structure<<' '<<m.skin<<' '<<m.style<<' '<<m.autoMask<<' '<<m.uiCorrection<<' '<<r.total<<' '<<r.darken<<' '<<r.brighten<<' '<<r.color<<' '<<r.luminance<<' '<<s.nr<<' '<<s.sr<<' '<<s.multiplier<<' '<<int(s.nrPolicy)<<' '<<int(s.flow)<<' '<<int(s.content)<<' '<<s.protection.enabled<<' '<<s.protection.featherPixels;for(auto q:s.protection.regions){const auto box=protectionConstants(q);for(float coordinate:box)o<<' '<<coordinate;}o<<' '<<s.videoSrQuality<<' '<<int(s.frameGenerationBackend)<<' '<<int(s.srTarget)<<' '<<int(s.opticalFlowBackend)<<' '<<0<<' '<<int(s.audioSync)<<' '<<s.audioOffsetMs<<' '<<int(s.nrRuntime)<<' '<<s.captureCompatible<<' '<<s.lowLatency<<' '<<s.forceSdrPreview<<' '<<int(s.captureAudio)<<' '<<s.exportBitrateMbps<<' '<<s.captureFlipVertical<<' '<<int(s.captureBuffer)<<' ';writeColorSettings(o,s.color,utf8(s.color.lutNameString()));o<<' '<<s.videoHdr.enabled<<' '<<s.videoHdr.contrast<<' '<<s.videoHdr.saturation<<' '<<s.videoHdr.middleGray<<' '<<s.videoHdr.peakNits<<' '<<s.nrTemporal;
-        if(multi||fullSchema){o<<' '<<s.additionalColorCount;for(unsigned i=0;i<s.additionalColorCount;++i){o<<' ';writeColorSettings(o,s.additionalColors[i],utf8(s.additionalColors[i].lutNameString()));}}
+    std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(std::numeric_limits<float>::max_digits10)<<"VEYRA_PRESETS "<<(newFrameOptions?39:individualModes?38:exclusion?37:anySr?36:videoAi?35:dual?34:srStage?33:nrModel?32:dlss?31:correctionExtended?30:correction?29:vfg?28:rendering?27:higher?26:hold?24:stack?23:multi?22:21)<<'\n'<<std::quoted(strictUtf8(default_))<<' '<<entries_.size()<<'\n';
+    for(auto& p:entries_){const auto& s=p.settings;const auto& m=s.model;const auto& r=s.residual;o<<std::quoted(strictUtf8(p.name))<<' '<<m.intensity<<' '<<m.tone<<' '<<m.structure<<' '<<m.skin<<' '<<m.style<<' '<<m.autoMask<<' '<<m.uiCorrection<<' '<<r.total<<' '<<r.darken<<' '<<r.brighten<<' '<<r.color<<' '<<r.luminance<<' '<<s.nr<<' '<<s.sr<<' '<<s.multiplier<<' '<<int(s.nrPolicy)<<' '<<int(s.flow)<<' '<<int(s.content)<<' '<<s.protection.enabled<<' '<<s.protection.featherPixels;for(auto q:s.protection.regions){const auto box=protectionConstants(q);for(float coordinate:box)o<<' '<<coordinate;}o<<' '<<s.videoSrQuality<<' '<<int(s.frameGenerationBackend)<<' '<<int(s.srTarget)<<' '<<int(s.opticalFlowBackend)<<' '<<0<<' '<<int(s.audioSync)<<' '<<s.audioOffsetMs<<' '<<int(s.nrRuntime)<<' '<<s.captureCompatible<<' '<<s.lowLatency<<' '<<s.forceSdrPreview<<' '<<int(s.captureAudio)<<' '<<s.exportBitrateMbps<<' '<<s.captureFlipVertical<<' '<<int(s.captureBuffer)<<' ';writeColorSettings(o,s.color,strictUtf8(s.color.lutNameString()));o<<' '<<s.videoHdr.enabled<<' '<<s.videoHdr.contrast<<' '<<s.videoHdr.saturation<<' '<<s.videoHdr.middleGray<<' '<<s.videoHdr.peakNits<<' '<<s.nrTemporal;
+        if(multi||fullSchema){o<<' '<<s.additionalColorCount;for(unsigned i=0;i<s.additionalColorCount;++i){o<<' ';writeColorSettings(o,s.additionalColors[i],strictUtf8(s.additionalColors[i].lutNameString()));}}
         if(stack||fullSchema){
             o<<' '<<s.nrLayerCount;
             for(unsigned i=0;i<s.nrLayerCount;++i){const auto& n=s.nrLayers[i];
@@ -169,7 +174,7 @@ bool PresetStore::parse(const std::string& data,std::vector<UserPreset>& out,std
                    ||temporal<0||temporal>1||low<0||low>1||enabled<0||enabled>1)return false;
                 layer.runtime=currentNrRuntime(static_cast<NrRuntime>(runtime));layer.temporal=temporal!=0;
                 layer.lowLatencyPairing=low!=0;layer.enabled=enabled!=0;
-                layer.sizePolicy=static_cast<pipeline::NrSizePolicy>(size);
+                layer.sizePolicy=pipeline::savedNrSizePolicy(size);
                 // v24 appends the tier after the size policy. A v23 store has no
                 // tier, and Flow is what its `temporal=true` meant, which is
                 // exactly the field default.
@@ -196,7 +201,7 @@ bool PresetStore::parse(const std::string& data,std::vector<UserPreset>& out,std
         if(version>=33){uint32_t prescale=0,output=0;if(!(in>>prescale>>output))return false;s.srPrescale=pipeline::SrPrescale(prescale);s.srOutput=pipeline::SrOutput(output);}
         if(version>=34){int enabled=0;uint32_t target=0;if(!(in>>enabled>>target>>s.dualSrQuality)||enabled<0||enabled>1)return false;s.dualSrEnabled=enabled!=0;s.dualSrTarget=pipeline::SrTarget(target);s.dualSrQuality=currentVideoSrQuality(s.dualSrQuality);}
         p.name=wide(n);if(!nameOk(p.name)||std::any_of(out.begin(),out.end(),[&](auto& a){return a.name==p.name;})||nr<0||nr>1||sr<0||sr>1)return false;
-        s.nr=nr;s.sr=sr;s.nrPolicy=static_cast<pipeline::NrSizePolicy>(policy);s.flow=static_cast<FlowQuality>(flow);s.content=static_cast<ContentRate>(content);
+        s.nr=nr;s.sr=sr;s.nrPolicy=pipeline::savedNrSizePolicy(policy);s.flow=static_cast<FlowQuality>(flow);s.content=static_cast<ContentRate>(content);
         if(version<39&&s.content==ContentRate::Capture60To30Original)return false;
         if(version>=37&&!readProtection(in,s.exclusion))return false;
         if(version>=38&&!readExclusionModes(in,s.exclusion))return false;
@@ -205,25 +210,95 @@ bool PresetStore::parse(const std::string& data,std::vector<UserPreset>& out,std
     in>>std::ws;if(!in.eof())return false;
     return def.empty()||std::any_of(out.begin(),out.end(),[&](auto& a){return a.name==def;});
 }
-bool PresetStore::load(){
-    error_.clear();if(!std::filesystem::exists(path_))return true;if(std::filesystem::file_size(path_)>kMaxPresetBytes){corrupt_=true;error_=L"预设文件超过2MiB，原文件保留";return false;}std::ifstream f(path_,std::ios::binary);std::string data((std::istreambuf_iterator<char>(f)),{});std::vector<UserPreset> loaded;std::wstring def;
-    if(!f||!parse(data,loaded,def)){corrupt_=true;error_=L"预设文件损坏或版本不支持；原文件已保留，禁止覆盖。当前使用内建设置。";return false;}
-    entries_=std::move(loaded);default_=std::move(def);corrupt_=false;return true;
+bool PresetStore::load() {
+    error_.clear();
+    std::string bytes;
+    const auto result = settings_file::read(path_, kMaxPresetBytes, bytes);
+    if (result == Read::Missing) return true;
+    std::vector<UserPreset> loaded;
+    std::wstring selected;
+    corrupt_ = result != Read::Ok || !parse(bytes, loaded, selected);
+    if (corrupt_) {
+        return fail(error_, result == Read::Oversize ? L"预设文件超过2MiB，原文件保留"
+            : L"预设文件损坏或版本不支持；原文件已保留，禁止覆盖。当前使用内建设置。");
+    }
+    entries_.swap(loaded);
+    default_.swap(selected);
+    return true;
 }
-bool PresetStore::save(){
-    if(corrupt_){error_=L"损坏原文件受保护，未写入任何设置；请先备份并移走该文件";return false;}
-    const auto data=serialize();std::vector<UserPreset> check;std::wstring def;if(!parse(data,check,def)){error_=L"预设校验失败";return false;}
-    std::error_code ec;std::filesystem::create_directories(path_.parent_path(),ec);if(ec){error_=L"无法创建预设目录";return false;}
-    auto tmp=path_;tmp+=L".tmp-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());
-    HANDLE h=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(h==INVALID_HANDLE_VALUE){error_=L"无法创建预设临时文件";return false;}
-    DWORD written=0;bool ok=WriteFile(h,data.data(),DWORD(data.size()),&written,nullptr)&&written==data.size()&&FlushFileBuffers(h);CloseHandle(h);
-    std::ifstream verify(tmp,std::ios::binary);std::string back((std::istreambuf_iterator<char>(verify)),{});verify.close();check.clear();ok=ok&&back==data&&parse(back,check,def);
-    if(ok)ok=MoveFileExW(tmp.c_str(),path_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
-    if(!ok){error_=L"预设原子保存失败，原文件未替换；临时文件保留";return false;}error_.clear();return true;
+
+bool PresetStore::save() {
+    if (corrupt_) return fail(error_, L"损坏原文件受保护，未写入任何设置；请先备份并移走该文件");
+    const auto bytes = serialize();
+    std::wstring selected;
+    std::vector<UserPreset> verified;
+    if (!parse(bytes, verified, selected)) return fail(error_, L"预设校验失败");
+    switch (publish(path_, bytes, true, FailedReplace::Keep)) {
+    case Write::Ok:
+        error_.clear();
+        return true;
+    case Write::Directory: return fail(error_, L"无法创建预设目录");
+    case Write::Open: return fail(error_, L"无法创建预设临时文件");
+    case Write::Data: return fail(error_, L"预设原子保存失败，原文件未替换");
+    case Write::Replace: return fail(error_, L"预设原子保存失败，原文件未替换；临时文件保留");
+    }
+    return false;
 }
-bool PresetStore::put(std::wstring name,EnhancementSettings s,bool replace){name=trim(name);if(!nameOk(name)||!s.validate().empty()){error_=L"预设名称或参数无效（名称最多48字）";return false;}auto old=entries_;auto i=std::find_if(entries_.begin(),entries_.end(),[&](auto& p){return p.name==name;});if(i!=entries_.end()){if(!replace){error_=L"预设名称已存在";return false;}i->settings=s;}else{if(entries_.size()>=64){error_=L"最多保存64套预设";return false;}entries_.push_back({name,s});}if(save())return true;entries_=old;return false;}
-bool PresetStore::rename(size_t i,std::wstring name){name=trim(name);if(i>=entries_.size()||!nameOk(name)||std::any_of(entries_.begin(),entries_.end(),[&](auto& p){return p.name==name;})){error_=L"名称无效或重复";return false;}auto old=entries_;auto d=default_;if(default_==entries_[i].name)default_=name;entries_[i].name=name;if(save())return true;entries_=old;default_=d;return false;}
-bool PresetStore::erase(size_t i){if(i>=entries_.size())return false;auto old=entries_;auto d=default_;if(default_==entries_[i].name)default_.clear();entries_.erase(entries_.begin()+i);if(save())return true;entries_=old;default_=d;return false;}
-bool PresetStore::setDefault(size_t i){if(i>=entries_.size())return false;auto old=default_;default_=entries_[i].name;if(save())return true;default_=old;return false;}
-EnhancementSettings PresetStore::defaultSettings()const{for(auto& p:entries_)if(p.name==default_)return p.settings;return {};}
+
+bool PresetStore::put(std::wstring name, EnhancementSettings value, bool replace) {
+    trim(name);
+    if (!nameOk(name) || !value.validate().empty())
+        return fail(error_, L"预设名称或参数无效（名称最多48字）");
+
+    auto it = std::ranges::find(entries_, name, &UserPreset::name);
+    if (it == entries_.end()) {
+        if (entries_.size() >= maxEntries) return fail(error_, L"最多保存64套预设");
+        entries_.push_back({std::move(name), std::move(value)});
+        if (save()) return true;
+        entries_.pop_back();
+    } else {
+        if (!replace) return fail(error_, L"预设名称已存在");
+        std::swap(it->settings, value);
+        if (save()) return true;
+        std::swap(it->settings, value);
+    }
+    return false;
 }
+
+bool PresetStore::rename(size_t index, std::wstring name) {
+    trim(name);
+    if (index >= entries_.size() || !nameOk(name) ||
+        std::ranges::find(entries_, name, &UserPreset::name) != entries_.end())
+        return fail(error_, L"名称无效或重复");
+    auto& current = entries_[index].name;
+    const bool selected = current == default_;
+    current.swap(name);
+    if (selected) default_ = current;
+    if (save()) return true;
+    current.swap(name);
+    if (selected) default_ = current;
+    return false;
+}
+
+bool PresetStore::erase(size_t index) {
+    if (index >= entries_.size()) return false;
+    auto removed = std::move(entries_[index]);
+    entries_.erase(entries_.begin() + index);
+    const bool selected = default_ == removed.name;
+    if (selected) default_.clear();
+    if (save()) return true;
+    if (selected) default_ = removed.name;
+    entries_.insert(entries_.begin() + index, std::move(removed));
+    return false;
+}
+
+bool PresetStore::setDefault(size_t index) {
+    if (index >= entries_.size()) return false;
+    auto next = entries_[index].name;
+    default_.swap(next);
+    if (save()) return true;
+    default_.swap(next);
+    return false;
+}
+
+} // namespace framedoubler::engine

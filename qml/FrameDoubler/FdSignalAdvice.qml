@@ -83,7 +83,7 @@ Rectangle {
         if (!advice.undoState) framedoubler.setPreference("fdSignalAdviceUndo", JSON.stringify({
             session: Number(advice.last.sessionId), contentRate: Number(framedoubler.contentRate),
             gameFps: Number(framedoubler.preferences.fdGameFps || 30), fgOn: framedoubler.fgEnabled === true,
-            multiplier: Number(framedoubler.fgMultiplier || 1), rateMode: Number(framedoubler.outputRateMode),
+            multiplier: framedoubler.configuredFgMultiplier(), rateMode: Number(framedoubler.outputRateMode),
             customFps: Number(framedoubler.outputCustomFps) }))
         if (p.dedup) framedoubler.contentRate = 1
         if (p.setGame) framedoubler.setPreference("fdGameFps", p.gameFps)
@@ -96,7 +96,7 @@ Rectangle {
         if (!u) return
         framedoubler.contentRate = u.contentRate
         framedoubler.setPreference("fdGameFps", u.gameFps)
-        if (u.fgOn && u.multiplier >= 2) framedoubler.fgMultiplier = u.multiplier
+        if (u.multiplier >= 2) framedoubler.restoreFgState(u.fgOn === true, u.multiplier)
         else framedoubler.fgEnabled = false
         framedoubler.outputCustomFps = u.customFps
         framedoubler.outputRateMode = u.rateMode

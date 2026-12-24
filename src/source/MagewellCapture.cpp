@@ -20,6 +20,8 @@
 #include <format>
 #include <limits>
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -63,25 +65,17 @@ std::wstring lower(std::wstring_view text) {
     return out;
 }
 
-// "\\?\pci#ven_1cd7&dev_0010&...#4&2b0f...&0&00e0#{guid}\global" -> "pci#ven_1cd7&dev_0010&...#4&2b0f...&0&00e0"
-std::wstring instanceOf(std::wstring_view path) {
-    std::wstring text = lower(path);
-    if (text.starts_with(L"\\\\?\\")) text.erase(0, 4);
-    if (const auto guid = text.find(L"#{"); guid != std::wstring::npos) text.erase(guid);
-    return text;
-}
 
-std::filesystem::path programDirectory() {
-    wchar_t buffer[MAX_PATH * 4]{};
-    const DWORD length = GetModuleFileNameW(nullptr, buffer, DWORD(std::size(buffer)));
-    return std::filesystem::path(std::wstring(buffer, length)).parent_path();
+std::wstring_view instanceOf(std::wstring_view path) {
+    if (path.starts_with(L"\\\\?\\")) path.remove_prefix(4);
+    return path.substr(0, path.find(L"#{"));
 }
 
 #ifdef FRAMEDOUBLER_HAS_MAGEWELL
 struct Api {
     HMODULE module = nullptr;
     std::wstring where;
-    bool ready = false;
+    bool ready = false, audio = false;
     decltype(&MWCaptureInitInstance) initInstance = nullptr;
     decltype(&MWRefreshDevice) refreshDevice = nullptr;
     decltype(&MWGetChannelCount) channelCount = nullptr;
@@ -102,108 +96,124 @@ struct Api {
     decltype(&MWGetDeviceTime) deviceTime = nullptr;
     decltype(&MWCaptureVideoFrameToVirtualAddressEx) captureFrame = nullptr;
     decltype(&MWGetVideoCaptureStatus) captureStatus = nullptr;
-    // Audio (Pro/Eco): optional, so an older system DLL still serves low-latency video.
-    bool audio = false;
     decltype(&MWStartAudioCapture) startAudio = nullptr;
     decltype(&MWStopAudioCapture) stopAudio = nullptr;
     decltype(&MWCaptureAudioFrame) captureAudio = nullptr;
     decltype(&MWGetAudioSignalStatus) audioStatus = nullptr;
     decltype(&MWGetHDMIInfoFrameValidFlag) infoFrameFlags = nullptr;
     decltype(&MWGetHDMIInfoFramePacket) infoFrame = nullptr;
+
+    bool load() {
+        wchar_t image[32768];
+        const auto n = GetModuleFileNameW(nullptr, image, DWORD(std::size(image)));
+        if (n && n < std::size(image)) {
+            const auto local = std::filesystem::path(image).parent_path() / L"runtime" / L"magewell" / L"LibMWCapture.dll";
+            module = LoadLibraryExW(local.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (module) where = local.wstring();
+        }
+        if (!module) {
+            module = LoadLibraryExW(L"LibMWCapture.dll", nullptr,
+                                    LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+            where = module ? L"LibMWCapture.dll (system)" : L"LibMWCapture.dll not found";
+        }
+        if (!module) return false;
+        auto resolve = [&](auto& fn, const char* symbol) {
+            fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(GetProcAddress(module, symbol));
+            return fn != nullptr;
+        };
+        bool complete = true;
+        auto required = [&](auto& fn, const char* symbol) {
+            if (!resolve(fn, symbol)) {
+                complete = false;
+                log::error("magewell", std::format("missing export {}", symbol));
+            }
+        };
+        required(initInstance, "MWCaptureInitInstance");
+        required(refreshDevice, "MWRefreshDevice");
+        required(channelCount, "MWGetChannelCount");
+        required(channelInfo, "MWGetChannelInfoByIndex");
+        required(devicePath, "MWGetDevicePath");
+        required(openChannel, "MWOpenChannelByPath");
+        required(closeChannel, "MWCloseChannel");
+        required(pinBuffer, "MWPinVideoBuffer");
+        required(unpinBuffer, "MWUnpinVideoBuffer");
+        required(startCapture, "MWStartVideoCapture");
+        required(stopCapture, "MWStopVideoCapture");
+        required(bufferInfo, "MWGetVideoBufferInfo");
+        required(frameInfo, "MWGetVideoFrameInfo");
+        required(signalStatus, "MWGetVideoSignalStatus");
+        required(registerNotify, "MWRegisterNotify");
+        required(unregisterNotify, "MWUnregisterNotify");
+        required(notifyStatus, "MWGetNotifyStatus");
+        required(deviceTime, "MWGetDeviceTime");
+        required(captureFrame, "MWCaptureVideoFrameToVirtualAddressEx");
+        required(captureStatus, "MWGetVideoCaptureStatus");
+        audio = resolve(startAudio, "MWStartAudioCapture")
+             && resolve(stopAudio, "MWStopAudioCapture")
+             && resolve(captureAudio, "MWCaptureAudioFrame")
+             && resolve(audioStatus, "MWGetAudioSignalStatus");
+        resolve(infoFrameFlags, "MWGetHDMIInfoFrameValidFlag");
+        resolve(infoFrame, "MWGetHDMIInfoFramePacket");
+        if (!complete) {
+            where += L" (incomplete exports)";
+            return false;
+        }
+        if (!initInstance()) {
+            where += L" (MWCaptureInitInstance failed)";
+            return false;
+        }
+        return true;
+    }
 };
 
-// Loaded once and kept for the life of the process (the SDK instance is never torn down).
 Api& api() {
-    static Api a = [] {
-        Api x;
-        const auto bundled = programDirectory() / L"runtime" / L"magewell" / L"LibMWCapture.dll";
-        if (std::filesystem::exists(bundled)) {
-            x.module = LoadLibraryExW(bundled.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-            if (x.module) x.where = bundled.wstring();
-        }
-        if (!x.module) {
-            // Installed by Magewell's own software (driver / SDK runtime).
-            x.module = LoadLibraryExW(L"LibMWCapture.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
-            if (x.module) x.where = L"LibMWCapture.dll (system)";
-        }
-        if (!x.module) { x.where = L"LibMWCapture.dll not found"; return x; }
-        bool all = true;
-        const auto bind = [&](auto& slot, const char* name) {
-            slot = reinterpret_cast<std::remove_reference_t<decltype(slot)>>(GetProcAddress(x.module, name));
-            if (!slot) { all = false; log::error("magewell", std::format("missing export {}", name)); }
-        };
-        bind(x.initInstance, "MWCaptureInitInstance");
-        bind(x.refreshDevice, "MWRefreshDevice");
-        bind(x.channelCount, "MWGetChannelCount");
-        bind(x.channelInfo, "MWGetChannelInfoByIndex");
-        bind(x.devicePath, "MWGetDevicePath");
-        bind(x.openChannel, "MWOpenChannelByPath");
-        bind(x.closeChannel, "MWCloseChannel");
-        bind(x.pinBuffer, "MWPinVideoBuffer");
-        bind(x.unpinBuffer, "MWUnpinVideoBuffer");
-        bind(x.startCapture, "MWStartVideoCapture");
-        bind(x.stopCapture, "MWStopVideoCapture");
-        bind(x.bufferInfo, "MWGetVideoBufferInfo");
-        bind(x.frameInfo, "MWGetVideoFrameInfo");
-        bind(x.signalStatus, "MWGetVideoSignalStatus");
-        bind(x.registerNotify, "MWRegisterNotify");
-        bind(x.unregisterNotify, "MWUnregisterNotify");
-        bind(x.notifyStatus, "MWGetNotifyStatus");
-        bind(x.deviceTime, "MWGetDeviceTime");
-        bind(x.captureFrame, "MWCaptureVideoFrameToVirtualAddressEx");
-        bind(x.captureStatus, "MWGetVideoCaptureStatus");
-        const auto optional = [&](auto& slot, const char* name) {
-            slot = reinterpret_cast<std::remove_reference_t<decltype(slot)>>(GetProcAddress(x.module, name));
-            return slot != nullptr;
-        };
-        x.audio = optional(x.startAudio, "MWStartAudioCapture") & optional(x.stopAudio, "MWStopAudioCapture") &
-                  optional(x.captureAudio, "MWCaptureAudioFrame") & optional(x.audioStatus, "MWGetAudioSignalStatus");
-        optional(x.infoFrameFlags, "MWGetHDMIInfoFrameValidFlag");
-        optional(x.infoFrame, "MWGetHDMIInfoFramePacket");
-        if (!all) { x.where += L" (incomplete exports)"; return x; }
-        x.ready = x.initInstance() != FALSE;
-        if (!x.ready) x.where += L" (MWCaptureInitInstance failed)";
-        log::info("magewell", std::format("runtime {} ready={} audio={}", narrow(x.where), x.ready, x.audio));
-        return x;
+    static Api instance = [] {
+        Api sdk;
+        sdk.ready = sdk.load();
+        log::info("magewell", std::format("runtime {} ready={} audio={}", narrow(sdk.where), sdk.ready, sdk.audio));
+        return sdk;
     }();
-    return a;
+    return instance;
 }
 
 struct ChannelMatch {
-    int index = -1;
-    int onInstance = 0;   // channels on the DirectShow device's PCI instance
+    int index = -1, onInstance = 0;
+    std::wstring path;
 };
 
-// The exact path, else the only eligible channel on the device instance, else the only one.
-ChannelMatch findChannel(Api& a, std::wstring_view directShowPath, bool proOnly, const char* tag) {
-    a.refreshDevice();
-    const int count = a.channelCount();
-    const std::wstring wantedPath = lower(directShowPath), wantedInstance = instanceOf(directShowPath);
-    int exact = -1, byInstance = -1, eligible = 0, only = -1;
-    ChannelMatch match;
-    for (int i = 0; i < count; ++i) {
+ChannelMatch findChannel(Api& sdk, std::wstring_view requested, bool proOnly, const char* tag) {
+    sdk.refreshDevice();
+    const auto target = lower(requested);
+    const auto id = instanceOf(target);
+    ChannelMatch selected;
+    unsigned eligible = 0;
+    bool exact = false;
+    const auto count = sdk.channelCount();
+    for (int index = 0; index < count; ++index) {
         MWCAP_CHANNEL_INFO info{};
-        if (a.channelInfo(i, &info) != MW_SUCCEEDED) continue;
+        if (sdk.channelInfo(index, &info) != MW_SUCCEEDED) continue;
+        if (info.wFamilyID != MW_FAMILY_ID_PRO_CAPTURE &&
+            (proOnly || info.wFamilyID != MW_FAMILY_ID_ECO_CAPTURE)) continue;
         wchar_t path[MAX_PATH * 2]{};
-        if (a.devicePath(i, path) != MW_SUCCEEDED) continue;
-        const bool usable = info.wFamilyID == MW_FAMILY_ID_PRO_CAPTURE || (!proOnly && info.wFamilyID == MW_FAMILY_ID_ECO_CAPTURE);
-        log::info(tag, std::format("channel {} family={} product={} board={} channel={} path={}", i, info.wFamilyID,
-            info.szProductName, int(info.byBoardIndex), int(info.byChannelIndex), narrow(path)));
-        if (!usable) continue;
-        ++eligible; only = i;
-        if (lower(path) == wantedPath) exact = i;
-        if (instanceOf(path) == wantedInstance) { byInstance = i; ++match.onInstance; }
+        if (sdk.devicePath(index, path) != MW_SUCCEEDED) continue;
+        ++eligible;
+        const auto candidate = lower(path);
+        const bool same = instanceOf(candidate) == id;
+        if (same) ++selected.onInstance;
+        if (candidate == target || (!exact && (same || eligible == 1))) {
+            selected.index = index;
+            selected.path = path;
+            exact = candidate == target;
+        }
     }
-    match.index = exact >= 0 ? exact : match.onInstance == 1 ? byInstance : -1;
-    if (match.index < 0 && eligible == 1) {
-        match.index = only;
-        log::warn(tag, "no channel path matched the DirectShow device; using the only eligible channel");
+    if (!exact && eligible != 1 && selected.onInstance != 1) {
+        selected.index = -1;
+        selected.path.clear();
     }
-    log::info(tag, std::format("directshow path={} chosen channel={} (exact={} instance={}x{} eligible={})",
-        narrow(std::wstring(directShowPath)), match.index, exact, byInstance, match.onInstance, eligible));
-    return match;
+    log::info(tag, std::format("chosen channel={} exact={} instanceCount={} eligible={}",
+                               selected.index, exact, selected.onInstance, eligible));
+    return selected;
 }
-
 DWORD fourccOf(Format format) {
     switch (format) {
     case Format::Nv12: return MWFOURCC_NV12;
@@ -276,49 +286,55 @@ bool LowLatencyVideo::start(const VideoRequest& request, Deliver deliver, std::w
 
 bool LowLatencyVideo::startImpl(const VideoRequest& request, Deliver deliver, std::wstring& error) {
 #ifdef FRAMEDOUBLER_HAS_MAGEWELL
-    auto& a = api();
-    if (!a.ready) { error = std::format(L"没有可用的美乐威运行库（{}）", a.where); return false; }
-    if (!request.width || !request.height || !request.stride || !request.frameBytes ||
-        request.frameBytes > (std::numeric_limits<DWORD>::max)() || !deliver) {
+
+    auto& sdk = api();
+    if (!sdk.ready) {
+        error = std::format(L"没有可用的美乐威运行库（{}）", sdk.where);
+        return false;
+    }
+    const auto& r = request;
+    const bool planar = r.format == Format::Nv12 || r.format == Format::P010;
+    const size_t rows = r.height + (planar ? (size_t(r.height) + 1) / 2 : 0);
+    const size_t pixel = r.format == Format::Nv12 ? 1 : r.format == Format::Bgra ? 4 : 2;
+    if (!deliver || !r.width || !r.height || r.width > INT_MAX || r.height > INT_MAX || !fourccOf(r.format)
+        || r.stride < pixel * r.width || r.frameBytes > MAXDWORD || r.frameBytes / r.stride < rows) {
         error = L"采集格式无效";
         return false;
     }
-    const int chosen = findChannel(a, request.directShowPath, true, "magewell").index;
-    if (chosen < 0) { error = L"找不到与所选设备对应的美乐威 Pro Capture 通道"; return false; }
-    wchar_t path[MAX_PATH * 2]{};
-    if (a.devicePath(chosen, path) != MW_SUCCEEDED) {
+    auto chosen = findChannel(sdk, r.directShowPath, true, "magewell");
+    if (chosen.index < 0) {
+        error = L"找不到与所选设备对应的美乐威 Pro Capture 通道";
+        return false;
+    }
+    auto& video = *p_;
+    video.request = r;
+    video.deliver = std::move(deliver);
+    video.channel = sdk.openChannel(chosen.path.c_str());
+    if (!video.channel) {
+        video.deliver = {};
         error = L"打开美乐威采集通道失败";
         return false;
     }
-    p_->channel = a.openChannel(path);
-    if (!p_->channel) { error = L"打开美乐威采集通道失败"; return false; }
-    p_->request = request;
-    p_->deliver = std::move(deliver);
     {
-        std::lock_guard lock(p_->statsMutex);
-        p_->stats = {};
+        std::lock_guard lock(video.statsMutex);
+        video.stats = {};
     }
-    p_->stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!p_->stopEvent) {
-        log::error("magewell", std::format("CreateEventW(stop) failed error={}", GetLastError()));
-        error = L"美乐威采集启动失败";
-        stop();
-        return false;
+    video.stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (video.stopEvent) {
+        g_latencyMs = 0;
+        video.running = true;
+        try {
+            video.thread = std::thread(&Impl::loop, &video);
+            log::info("magewell", std::format("low-latency video started {}x{} fourcc=0x{:08X} stride={} bytes={} partialLines={}",
+                r.width, r.height, fourccOf(r.format), r.stride, r.frameBytes, partialLinesFor(r.height, r.frameBytes)));
+            return true;
+        } catch (const std::system_error& ex) {
+            log::error("magewell", ex.what());
+        }
     }
-    p_->running = true;
-    g_latencyMs = 0;
-    try {
-        p_->thread = std::thread([impl = p_.get()] { impl->loop(); });
-    } catch (const std::system_error& e) {
-        log::error("magewell", std::format("capture thread start failed: {}", e.what()));
-        error = L"美乐威采集启动失败";
-        stop();
-        return false;
-    }
-    log::info("magewell", std::format("low-latency video started {}x{} fourcc=0x{:08X} stride={} bytes={} partialLines={}",
-        request.width, request.height, fourccOf(request.format), request.stride, request.frameBytes,
-        partialLinesFor(request.height, request.frameBytes)));
-    return true;
+    error = L"美乐威采集启动失败";
+    stop();
+    return false;
 #else
     (void)request; (void)deliver;
     error = L"此版本未包含美乐威 SDK 支持";
@@ -333,228 +349,238 @@ void LowLatencyVideo::stop() {
     if (p_->channel) { api().closeChannel(p_->channel); p_->channel = nullptr; }
 #endif
     if (p_->stopEvent) { CloseHandle(p_->stopEvent); p_->stopEvent = nullptr; }
+    p_->deliver = {};
     g_active = false;
     p_->running = false;
 }
 
+
 #ifdef FRAMEDOUBLER_HAS_MAGEWELL
-void LowLatencyVideo::Impl::loop() {
-    using Clock = std::chrono::steady_clock;
-    auto& a = api();
-    DWORD taskIndex = 0;
-    HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Capture", &taskIndex);
-    if (!mmcss) log::warn("magewell", std::format("Capture MMCSS unavailable error={}", GetLastError()));
-    struct Slot {
-        uint8_t* buffer = nullptr;
-        bool pinned = false;
-        bool discontinuity = false;
-        int64_t frameStart = 0;
-        uint32_t framePeriod = 0;
-        unsigned ringIndex = 0, ringSize = 0;
-        MWCAP_PTR64 context = 0;
-        Clock::time_point armedAt;
-    };
+namespace {
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+struct Slot {
+    uint8_t* buffer = nullptr;
+    bool pinned = false;
+    bool discontinuity = false;
+    int64_t pts = 0;
+    uint32_t period = 0;
+    unsigned index = 0, ring = 0;
+    MWCAP_PTR64 token{};
+    Clock::time_point submitted;
+};
+
+struct DmaStream {
+    Api& sdk;
+    HCHANNEL channel;
+    HANDLE stop;
+    const VideoRequest& request;
     std::array<Slot, 2> slots{};
-    HANDLE captureEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    HANDLE notifyEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    HNOTIFY notify = 0;
-    bool capturing = false;
-    const DWORD fourcc = fourccOf(request.format);
-    const int partialLines = partialLinesFor(request.height, request.frameBytes);
+    HANDLE completed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE notified = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE scheduler = nullptr;
+    HNOTIFY subscription = 0;
+    bool active = false;
+    uintptr_t sequence = 0;
+    std::optional<int64_t> previous;
+    Clock::time_point progress = Clock::now();
+    double waitMs = 0;
+    VideoStats stats;
     const wchar_t* failure = nullptr;
-    VideoStats counters{};
-    CaptureCadence cadence;
-    auto lastProgress = Clock::now();
-    auto reportStart = lastProgress;
-    uint64_t reportFrames = 0;
-    double dmaMs = 0, publishMs = 0;
-    do {
-        failure = L"美乐威采集启动失败，已回到普通采集（详见日志 magewell）";
-        if (!captureEvent || !notifyEvent) { log::error("magewell", "capture event allocation failed"); break; }
+
+    ~DmaStream() {
+        if (subscription) sdk.unregisterNotify(channel, subscription);
+        const bool safe = !active || sdk.stopCapture(channel) == MW_SUCCEEDED;
+        if (!safe) log::error("magewell", "cannot confirm DMA stop; closing the channel before releasing buffers");
+        if (safe) {
+            for (auto& slot : slots) {
+                if (slot.pinned && sdk.unpinBuffer(channel, slot.buffer) != MW_SUCCEEDED)
+                    log::warn("magewell", "unpin failed; releasing via channel close");
+            }
+        }
+        sdk.closeChannel(channel);
+        for (auto& slot : slots) if (slot.buffer) VirtualFree(slot.buffer, 0, MEM_RELEASE);
+        if (completed) CloseHandle(completed);
+        if (notified) CloseHandle(notified);
+        if (scheduler) AvRevertMmThreadCharacteristics(scheduler);
+    }
+
+    bool begin() {
+        DWORD task = 0;
+        scheduler = AvSetMmThreadCharacteristicsW(L"Capture", &task);
+        if (!scheduler) log::warn("magewell", "Capture MMCSS unavailable");
+        if (!completed || !notified) return false;
+        const auto bytes = request.frameBytes;
         for (auto& slot : slots) {
-            slot.buffer = static_cast<uint8_t*>(VirtualAlloc(nullptr, request.frameBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-            if (!slot.buffer) { log::error("magewell", std::format("DMA buffer allocation failed error={}", GetLastError())); break; }
-            const auto result = a.pinBuffer(channel, slot.buffer, DWORD(request.frameBytes));
-            if (result != MW_SUCCEEDED) { log::error("magewell", std::format("MWPinVideoBuffer failed result={}", int(result))); break; }
+            slot.buffer = static_cast<uint8_t*>(VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+            if (!slot.buffer || sdk.pinBuffer(channel, slot.buffer, DWORD(bytes)) != MW_SUCCEEDED) return false;
             slot.pinned = true;
         }
-        if (!slots.back().pinned) break;
-        const auto started = a.startCapture(channel, captureEvent);
-        if (started != MW_SUCCEEDED) { log::error("magewell", std::format("MWStartVideoCapture failed result={}", int(started))); break; }
-        capturing = true;
-        notify = a.registerNotify(channel, notifyEvent,
-            MWCAP_NOTIFY_VIDEO_FRAME_BUFFERING | MWCAP_NOTIFY_VIDEO_SIGNAL_CHANGE | MWCAP_NOTIFY_VIDEO_INPUT_SOURCE_CHANGE);
-        if (!notify) { log::error("magewell", "MWRegisterNotify failed"); break; }
-        failure = nullptr;
-        bool discontinuity = true;
-        bool havePreviousStart = false;
-        int64_t previousStart = 0;
-        uintptr_t nextContext = 0;
-        const auto arm = [&](unsigned index, bool wait) {
-            if (Clock::now() - lastProgress >= std::chrono::seconds(2)) {
-                ++counters.timeouts;
-                log::warn("magewell", "no completed frame for two seconds; returning to DirectShow");
-                failure = L"美乐威低延迟采集超时，已回到普通采集";
-                return ArmResult::Stop;
-            }
-            HANDLE waitOn[] = {stopEvent, notifyEvent};
-            const DWORD woken = WaitForMultipleObjects(2, waitOn, FALSE, wait ? 250 : 0);
-            if (woken == WAIT_OBJECT_0) return ArmResult::Stop;
-            if (woken == WAIT_TIMEOUT) return ArmResult::NoFrame;
-            if (woken != WAIT_OBJECT_0 + 1) {
-                log::error("magewell", std::format("frame notification wait failed wait={} error={}", woken, GetLastError()));
-                failure = L"美乐威低延迟采集失败，已回到普通采集";
-                return ArmResult::Stop;
-            }
-            ULONGLONG bits = 0;
-            if (a.notifyStatus(channel, notify, &bits) != MW_SUCCEEDED) return ArmResult::NoFrame;
-            if (bits & (MWCAP_NOTIFY_VIDEO_SIGNAL_CHANGE | MWCAP_NOTIFY_VIDEO_INPUT_SOURCE_CHANGE)) {
-                discontinuity = true;
-                havePreviousStart = false;
-                ++counters.signalChanges;
-            }
-            if (!(bits & MWCAP_NOTIFY_VIDEO_FRAME_BUFFERING)) return ArmResult::NoFrame;
-            MWCAP_VIDEO_SIGNAL_STATUS signal{};
-            if (a.signalStatus(channel, &signal) != MW_SUCCEEDED || signal.state != MWCAP_VIDEO_SIGNAL_LOCKED) {
-                discontinuity = true;
-                havePreviousStart = false;
-                return ArmResult::NoFrame;
-            }
-            MWCAP_VIDEO_BUFFER_INFO bufferInfo{};
-            if (a.bufferInfo(channel, &bufferInfo) != MW_SUCCEEDED) return ArmResult::NoFrame;
-            MWCAP_VIDEO_FRAME_INFO frameInfo{};
-            if (a.frameInfo(channel, bufferInfo.iNewestBuffering, &frameInfo) != MW_SUCCEEDED ||
-                frameInfo.state == MWCAP_VIDEO_FRAME_STATE_INITIAL) return ArmResult::NoFrame;
-            const int64_t frameStart = frameInfo.allFieldStartTimes[0];
-            if (havePreviousStart && frameStart == previousStart) return ArmResult::NoFrame;
-
-            auto& slot = slots[index];
-            // The SDK returns this opaque cookie in the DMA completion status.
-            const auto context = reinterpret_cast<MWCAP_PTR64>(++nextContext);
-            slot.armedAt = Clock::now();
-            const auto result = a.captureFrame(channel, bufferInfo.iNewestBuffering, slot.buffer, DWORD(request.frameBytes), DWORD(request.stride),
-                request.bottomUp ? TRUE : FALSE, context, fourcc, int(request.width), int(request.height), 0, partialLines,
-                0, nullptr, 0, 100, 0, 100, 0, MWCAP_VIDEO_DEINTERLACE_BLEND, MWCAP_VIDEO_ASPECT_RATIO_IGNORE, nullptr, nullptr, 0, 0,
-                MWCAP_VIDEO_COLOR_FORMAT_UNKNOWN, MWCAP_VIDEO_QUANTIZATION_UNKNOWN, MWCAP_VIDEO_SATURATION_UNKNOWN);
-            if (result != MW_SUCCEEDED) return ArmResult::NoFrame;
-            slot.discontinuity = discontinuity || (havePreviousStart && frameStart < previousStart);
-            slot.frameStart = frameStart;
-            slot.framePeriod = signal.bInterlaced ? 0 : signal.dwFrameDuration;
-            slot.ringIndex = bufferInfo.iNewestBuffering;
-            slot.ringSize = bufferInfo.cMaxFrames;
-            slot.context = context;
-            discontinuity = false;
-            previousStart = frameStart;
-            havePreviousStart = true;
-            if (!wait) ++counters.earlySubmissions;
-            return ArmResult::Armed;
-        };
-        const auto complete = [&](unsigned index) {
-            const auto& slot = slots[index];
-            const auto deadline = slot.armedAt + std::chrono::milliseconds(200);
-            for (;;) {
-                const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
-                HANDLE partWait[] = {stopEvent, captureEvent};
-                // Poll once even at the deadline in case it completed while publishing the previous frame.
-                const DWORD part = WaitForMultipleObjects(2, partWait, FALSE, DWORD(std::max<int64_t>(0, remaining)));
-                if (part == WAIT_OBJECT_0) return false;
-                if (part != WAIT_OBJECT_0 + 1) {
-                    if (part != WAIT_TIMEOUT) log::error("magewell", std::format("DMA event wait failed wait={} error={}", part, GetLastError()));
-                    break;
-                }
-                MWCAP_VIDEO_CAPTURE_STATUS status{};
-                const auto result = a.captureStatus(channel, &status);
-                if (result != MW_SUCCEEDED) {
-                    log::error("magewell", std::format("MWGetVideoCaptureStatus failed result={}", int(result)));
-                    break;
-                }
-                if (status.pvContext == slot.context && status.bFrameCompleted) {
-                    lastProgress = Clock::now();
-                    dmaMs += std::chrono::duration<double, std::milli>(lastProgress - slot.armedAt).count();
-                    LONGLONG now = 0;
-                    if (a.deviceTime(channel, &now) == MW_SUCCEEDED && slot.frameStart >= 0 && now >= slot.frameStart) {
-                        const double ms = double(now - slot.frameStart) / 10000.0;
-                        auto& value = counters.frameStartToHostMs;
-                        value = value > 0 ? value * 0.97 + ms * 0.03 : ms;
-                    }
-                    return true;
-                }
-                if (Clock::now() >= deadline) break;
-            }
-            // Do not reuse either pinned buffer with an unconfirmed DMA. End the SDK stream
-            // and let CaptureCardSource resume the already negotiated DirectShow path.
-            ++counters.timeouts;
-            log::warn("magewell", std::format("DMA completion failed context={} frameIndex={}; returning to DirectShow", slot.context, slot.ringIndex));
-            failure = L"美乐威低延迟采集超时，已回到普通采集";
-            return false;
-        };
-        const auto publish = [&](unsigned index) {
-            const auto& slot = slots[index];
-            const auto health = cadence.observe(slot.frameStart, slot.framePeriod, slot.ringIndex, slot.ringSize, slot.discontinuity);
-            counters.missedInputFrames += health.missed;
-            const auto start = Clock::now();
-            deliver(slot.buffer, request.frameBytes, double(slot.frameStart) / 1e7, slot.discontinuity);
-            publishMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-            ++counters.frames;
-            {
-                std::lock_guard lock(statsMutex);
-                stats = counters;
-            }
-            g_latencyMs = counters.frameStartToHostMs;
-            g_active = true;
-            if (counters.frames % 300 == 0 || health.fallback) {
-                const auto now = Clock::now();
-                const auto n = counters.frames - reportFrames;
-                const auto elapsed = std::chrono::duration<double>(now - reportStart).count();
-                log::info("magewell", std::format("frames={} sdkFps={:.2f} inputPeriod100ns={} missedInputFrames={} earlySubmissions={} "
-                    "dmaWaitMs={:.2f} publishMs={:.2f} frameStartToHostMs={:.2f} fallback={}",
-                    counters.frames, elapsed > 0 ? n / elapsed : 0, slot.framePeriod, counters.missedInputFrames,
-                    counters.earlySubmissions, dmaMs / n, publishMs / n, counters.frameStartToHostMs, health.fallback));
-                reportStart = now;
-                reportFrames = counters.frames;
-                dmaMs = publishMs = 0;
-            }
-            if (health.fallback) {
-                log::warn("magewell", "sustained missing device frames; returning to DirectShow at the negotiated format");
-                failure = L"美乐威低延迟模式持续丢帧，已回到普通采集";
-                return false;
-            }
-            return true;
-        };
-        pumpFrames(arm, complete, publish);
-    } while (false);
-    if (notify) a.unregisterNotify(channel, notify);
-    bool stopped = !capturing;
-    if (capturing) {
-        const auto result = a.stopCapture(channel);
-        stopped = result == MW_SUCCEEDED;
-        if (!stopped) log::error("magewell", std::format("MWStopVideoCapture failed result={}", int(result)));
+        active = sdk.startCapture(channel, completed) == MW_SUCCEEDED;
+        if (!active) return false;
+        constexpr auto events = MWCAP_NOTIFY_VIDEO_FRAME_BUFFERING | MWCAP_NOTIFY_VIDEO_SIGNAL_CHANGE |
+                                MWCAP_NOTIFY_VIDEO_INPUT_SOURCE_CHANGE;
+        subscription = sdk.registerNotify(channel, notified, events);
+        return subscription != 0;
     }
-    if (stopped) {
-        for (auto& slot : slots) {
-            if (!slot.pinned) continue;
-            const auto unpinned = a.unpinBuffer(channel, slot.buffer);
-            if (unpinned != MW_SUCCEEDED) log::warn("magewell", std::format("MWUnpinVideoBuffer failed result={}", int(unpinned)));
+
+    DWORD waitOn(HANDLE signal, DWORD ms) const {
+        HANDLE handles[]{stop, signal};
+        return WaitForMultipleObjects(2, handles, FALSE, ms);
+    }
+
+    void timeout() {
+        ++stats.timeouts;
+        failure = L"美乐威低延迟采集超时，已回到普通采集";
+    }
+
+    bool submit(Slot& slot, bool early) {
+        ULONGLONG bits = 0;
+        if (sdk.notifyStatus(channel, subscription, &bits) != MW_SUCCEEDED) return false;
+        if (bits & (MWCAP_NOTIFY_VIDEO_SIGNAL_CHANGE | MWCAP_NOTIFY_VIDEO_INPUT_SOURCE_CHANGE)) {
+            previous.reset();
+            ++stats.signalChanges;
+        }
+        if (!(bits & MWCAP_NOTIFY_VIDEO_FRAME_BUFFERING)) return false;
+        MWCAP_VIDEO_SIGNAL_STATUS signal{};
+        if (sdk.signalStatus(channel, &signal) != MW_SUCCEEDED || signal.state != MWCAP_VIDEO_SIGNAL_LOCKED) {
+            previous.reset();
+            return false;
+        }
+        MWCAP_VIDEO_BUFFER_INFO ring{};
+        if (sdk.bufferInfo(channel, &ring) != MW_SUCCEEDED) return false;
+        MWCAP_VIDEO_FRAME_INFO frame{};
+        const auto index = ring.iNewestBuffering;
+        if (sdk.frameInfo(channel, index, &frame) != MW_SUCCEEDED || frame.state == MWCAP_VIDEO_FRAME_STATE_INITIAL)
+            return false;
+        const int64_t pts = frame.allFieldStartTimes[0];
+        if (previous == pts) return false;
+        const auto& r = request;
+        slot.token = reinterpret_cast<MWCAP_PTR64>(++sequence);
+        slot.submitted = Clock::now();
+        auto result = sdk.captureFrame(channel, index, slot.buffer, DWORD(r.frameBytes), r.stride, r.bottomUp,
+            slot.token, fourccOf(r.format), int(r.width), int(r.height), 0, partialLinesFor(r.height, r.frameBytes),
+            0, nullptr, 0, 100, 0, 100, 0, MWCAP_VIDEO_DEINTERLACE_BLEND, MWCAP_VIDEO_ASPECT_RATIO_IGNORE,
+            nullptr, nullptr, 0, 0, MWCAP_VIDEO_COLOR_FORMAT_UNKNOWN, MWCAP_VIDEO_QUANTIZATION_UNKNOWN,
+            MWCAP_VIDEO_SATURATION_UNKNOWN);
+        if (result != MW_SUCCEEDED) return false;
+        slot.discontinuity = !previous || pts < *previous;
+        slot.pts = pts;
+        slot.period = signal.bInterlaced ? 0 : signal.dwFrameDuration;
+        slot.index = index;
+        slot.ring = ring.cMaxFrames;
+        previous = pts;
+        if (early) ++stats.earlySubmissions;
+        return true;
+    }
+
+    ArmResult arm(unsigned index, bool wait) {
+        if (Clock::now() - progress >= 2s) {
+            timeout();
+            return ArmResult::Stop;
+        }
+        switch (waitOn(notified, wait ? 250 : 0)) {
+        case WAIT_OBJECT_0: return ArmResult::Stop;
+        case WAIT_TIMEOUT: return ArmResult::NoFrame;
+        case WAIT_OBJECT_0 + 1: return submit(slots[index], !wait) ? ArmResult::Armed : ArmResult::NoFrame;
+        default:
+            failure = L"美乐威低延迟采集失败，已回到普通采集";
+            return ArmResult::Stop;
         }
     }
-    // Closing the SDK channel also releases any pins left by partially initialized/failed capture.
-    // Do it before freeing virtual memory and before signaling that DirectShow can resume.
-    a.closeChannel(channel);
-    channel = nullptr;
-    for (auto& slot : slots) if (slot.buffer) VirtualFree(slot.buffer, 0, MEM_RELEASE);
-    if (captureEvent) CloseHandle(captureEvent);
-    if (notifyEvent) CloseHandle(notifyEvent);
-    if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
+
+    bool complete(unsigned index) {
+        const auto& slot = slots[index];
+        const auto until = slot.submitted + 200ms;
+        // Check once at the deadline in case DMA finished during the previous copy.
+        do {
+            auto ms = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
+            auto event = waitOn(completed, DWORD(std::max(0ms, ms).count()));
+            if (event == WAIT_OBJECT_0) return false;
+            MWCAP_VIDEO_CAPTURE_STATUS status{};
+            if (event != WAIT_OBJECT_0 + 1 || sdk.captureStatus(channel, &status) != MW_SUCCEEDED) break;
+            if (status.pvContext != slot.token || !status.bFrameCompleted) continue;
+            progress = Clock::now();
+            waitMs += std::chrono::duration<double, std::milli>(progress - slot.submitted).count();
+            LONGLONG now = 0;
+            if (sdk.deviceTime(channel, &now) == MW_SUCCEEDED && slot.pts >= 0 && now >= slot.pts) {
+                const double elapsed = double(now - slot.pts) / 10000;
+                auto& latency = stats.frameStartToHostMs;
+                latency = latency > 0 ? latency * 0.97 + elapsed * 0.03 : elapsed;
+            }
+            return true;
+        } while (Clock::now() < until);
+        log::warn("magewell", std::format("DMA incomplete context={} frameIndex={}", slot.token, slot.index));
+        timeout();
+        return false;
+    }
+};
+} // namespace
+
+void LowLatencyVideo::Impl::loop() {
+    VideoStats latest{};
+    const wchar_t* failure = nullptr;
+    try {
+        DmaStream stream{api(), std::exchange(channel, nullptr), stopEvent, request};
+        if (!stream.begin()) {
+            failure = L"美乐威采集启动失败，已回到普通采集（详见日志 magewell）";
+            log::error("magewell", "DMA capture initialization failed");
+        } else {
+            auto report = Clock::now();
+            uint64_t reported = 0;
+            CaptureCadence cadence;
+            double copyMs = 0;
+            auto publish = [&](unsigned index) {
+                const auto& f = stream.slots[index];
+                auto& current = stream.stats;
+                const auto health = cadence.observe(f.pts, f.period, f.index, f.ring, f.discontinuity);
+                current.missedInputFrames += health.missed;
+                const auto before = Clock::now();
+                deliver(f.buffer, request.frameBytes, f.pts / 1e7, f.discontinuity);
+                copyMs += std::chrono::duration<double, std::milli>(Clock::now() - before).count();
+                ++current.frames;
+                {
+                    std::lock_guard lock(statsMutex);
+                    stats = current;
+                }
+                g_latencyMs = current.frameStartToHostMs;
+                g_active = true;
+                if (health.fallback || current.frames % 300 == 0) {
+                    const auto now = Clock::now();
+                    const double count = double(current.frames - reported);
+                    const auto elapsed = std::chrono::duration<double>(now - report).count();
+                    log::info("magewell", std::format("frames={} sdkFps={:.2f} inputPeriod100ns={} missedInputFrames={} earlySubmissions={} "
+                        "dmaWaitMs={:.2f} publishMs={:.2f} frameStartToHostMs={:.2f} fallback={}", current.frames,
+                        elapsed > 0 ? count / elapsed : 0, f.period, current.missedInputFrames, current.earlySubmissions,
+                        stream.waitMs / count, copyMs / count, current.frameStartToHostMs, health.fallback));
+                    reported = current.frames;
+                    report = now;
+                    copyMs = stream.waitMs = 0;
+                }
+                if (health.fallback) stream.failure = L"美乐威低延迟模式持续丢帧，已回到普通采集";
+                return !health.fallback;
+            };
+            pumpFrames([&](unsigned i, bool wait) { return stream.arm(i, wait); },
+                       [&](unsigned i) { return stream.complete(i); }, publish);
+            failure = stream.failure;
+        }
+        latest = stream.stats;
+    } catch (...) {
+        failure = L"美乐威低延迟采集失败，已回到普通采集";
+        std::lock_guard lock(statsMutex);
+        latest = stats;
+    }
     {
         std::lock_guard lock(statsMutex);
-        stats = counters;
+        stats = latest;
     }
-    log::info("magewell", std::format("low-latency video stopped frames={} timeouts={} signalChanges={} missedInputFrames={} earlySubmissions={} "
-        "frameStartToHostMs={:.2f}", counters.frames, counters.timeouts, counters.signalChanges, counters.missedInputFrames,
-        counters.earlySubmissions, counters.frameStartToHostMs));
     if (failure) setLastError(failure);
     g_active = false;
     running = false;
+    log::info("magewell", std::format("low-latency video stopped frames={} timeouts={} signalChanges={} missedInputFrames={} "
+        "earlySubmissions={} frameStartToHostMs={:.2f}", latest.frames, latest.timeouts, latest.signalChanges,
+        latest.missedInputFrames, latest.earlySubmissions, latest.frameStartToHostMs));
 }
 #endif
 
@@ -650,11 +676,11 @@ bool AudioCapture::start(std::wstring_view directShowPath, Deliver deliver, std:
 #ifdef FRAMEDOUBLER_HAS_MAGEWELL
     auto& a = api();
     if (!a.ready || !a.audio || !deliver) { error = L"Magewell SDK audio unavailable"; return false; }
-    const int chosen = findChannel(a, directShowPath, false, "magewell-audio").index;
-    wchar_t path[MAX_PATH * 2]{};
-    if (chosen < 0 || a.devicePath(chosen, path) != MW_SUCCEEDED) { error = L"no Magewell channel for the device"; return false; }
+    auto match = findChannel(a, directShowPath, false, "magewell-audio");
+    const int chosen = match.index;
+    if (chosen < 0) { error = L"no Magewell channel for the device"; return false; }
     auto& p = *p_;
-    p.channel = a.openChannel(path);
+    p.channel = a.openChannel(match.path.c_str());
     p.stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     p.notifyEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (p.channel && p.stopEvent && p.notifyEvent)
@@ -777,7 +803,8 @@ void AudioCapture::Impl::loop() {
             block.discontinuity = discontinuity;
             if (!format.lpcm || format.layout.channels <= 2) {
                 carrierWords(samples, block.frames, words.data());
-                block.data = words.data(); block.channels = 2; block.mask = 3; block.bitstream = true;
+                block.data = words.data(); block.channels = 2; block.mask = 3;
+                block.carrierWords = true; block.nonPcm = !format.lpcm;
             } else {
                 convertLpcm(samples, block.frames, format.layout, floats.data());
                 block.data = floats.data(); block.channels = format.layout.channels; block.mask = format.layout.mask;

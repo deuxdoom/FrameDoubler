@@ -164,7 +164,7 @@ DialogLayer {
         return true
     }
     function addImported(p) {
-        if (!p) { games.say(qsTr("这不是有效的 PushFPS 预设代码"), true); return false }
+        if (!p) { games.say(qsTr("这不是有效的 FrameDoubler 预设代码"), true); return false }
         let name = p.name
         if (Presets.builtIn.some(b => b.name === name)) name = (name + " " + qsTr("（分享）")).slice(0, Presets.kMaxName)
         p.name = name

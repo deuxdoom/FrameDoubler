@@ -36,27 +36,6 @@ public:
     CaptureCompressedDecoder(const CaptureCompressedDecoder&) = delete;
     CaptureCompressedDecoder& operator=(const CaptureCompressedDecoder&) = delete;
 
-    // Backend order: MJPEG always decodes in software (drivers disagree on
-    // 4:2:0 vs 4:2:2 and there is no 4:2:2 hardware path); everything else
-    // tries D3D12VA on the shared FrameDoubler device first. A hardware decoder whose
-    // first frame cannot be imported by the graph is closed and replaced by
-    // the software decoder, which converts into `nv12Target` instead.
-    //
-    // `extradata` (SPS/PPS from MPEG2VIDEOINFO) may be empty; the bitstream's
-    // in-band parameter sets are then required.
-    // Streaming sources (PC and Xbox streaming) call this before open(): AV1
-    // then uses the native decoder with D3D12VA (the libdav1d decoder FFmpeg
-    // would pick has no hardware path), HEVC decodes through D3D11VA on its own
-    // device (HEVC D3D12VA fails at 4K and can remove the shared device on
-    // NVIDIA drivers, see FFmpegVideoDecoder::openD3D11VA), a hardware decoder
-    // that fails before its first picture is replaced by the software one, and
-    // the software decoder runs several low-delay threads. Capture cards keep
-    // the original behaviour.
-    void setStreamProfile(bool enabled);
-    // Xbox targets begin with an estimate. In this mode the decoder can resize
-    // an owned CPU target to the actual coded dimensions after the first frame.
-    void preserveSoftwareStreamExtent(bool enabled);
-
     bool open(CaptureCodec codec, unsigned width, unsigned height,
         const uint8_t* extradata, size_t extradataBytes,
         ID3D12Device* device, ID3D12CommandQueue* queue);
@@ -83,8 +62,6 @@ public:
     const char* backendName() const;
     const std::string& lastError() const;
     uint64_t framesDecoded() const;
-    uint64_t decodeFailures() const;
-    uint64_t hardwareFallbacks() const;
     // Running averages of the two halves of a software decode() call.
     double decodeMsAverage() const;
     double convertMsAverage() const;

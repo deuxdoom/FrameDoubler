@@ -12,7 +12,7 @@
 // line. Free of Windows headers, so tests/unit/FdComparePlanTests.cpp builds anywhere.
 //
 // The Reveal layout (CompareLayout::Reveal): one whole picture, no split. It opens on the console's
-// own frames; a line then sweeps from the left edge to the right and uncovers what PushFPS shows; it
+// own frames; a line then sweeps from the left edge to the right and uncovers what FrameDoubler shows; it
 // holds, sweeps back, and so on for as long as the clip runs. A sweep starts every
 // compareRevealInterval seconds. Left of the line is every presented frame, right of it the console
 // side, both of the same moment. When the line is where: compareRevealPosition. Where that is in
@@ -35,7 +35,7 @@ struct RecordingLabel {
 };
 
 // Split: one picture cut down the middle. SideBySide: both whole pictures at half size. Vertical:
-// 1080 x 1920, the console above PushFPS. Reveal: the whole picture, uncovered by a sweeping line.
+// 1080 x 1920, the console above FrameDoubler. Reveal: the whole picture, uncovered by a sweeping line.
 enum class CompareLayout : uint32_t { Split = 0, SideBySide = 1, Vertical = 2, Reveal = 3 };
 
 // ---- Clip quality (RecordingSettings::compareMaxHeight): Split and Reveal, whose picture fills the
@@ -92,8 +92,8 @@ inline double compareRevealInterval(double seconds) { return std::isfinite(secon
 // How long the line takes to cross, inside that interval: quick for a short interval, never rushed
 // and never slow. The rest of the interval the picture holds still on one version.
 inline double compareRevealSweepSeconds(double interval) { return std::clamp(0.3 * compareRevealInterval(interval), 0.5, 1.2); }
-// The share of the picture's width that shows PushFPS, from the left edge, `seconds` into the clip:
-// 0 (all console) for a hold, up to 1 over a sweep, then 1 (all PushFPS) for a hold and back to 0
+// The share of the picture's width that shows FrameDoubler, from the left edge, `seconds` into the clip:
+// 0 (all console) for a hold, up to 1 over a sweep, then 1 (all FrameDoubler) for a hold and back to 0
 // over a sweep, and so on. The sweep eases in and out (smootherstep: no speed and no acceleration
 // at either end), so the line starts and stops without a jolt, and its place follows from the
 // frame's time alone: every frame of the clip puts it exactly where it belongs at that moment.

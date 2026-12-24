@@ -40,24 +40,23 @@ bool samePlayerState(const framedoubler::engine::PlayerSnapshot& a, const framed
     return a.displayVrrMinimumHz==b.displayVrrMinimumHz&&a.displayCompositionMode==b.displayCompositionMode&&
         a.presentationStatus==b.presentationStatus&&a.presentationEffective==b.presentationEffective&&
         a.presentationRevision==b.presentationRevision&&
-        a.transport == b.transport && a.sessionId == b.sessionId && a.duration == b.duration &&
+        a.transport == b.transport && a.sessionId == b.sessionId &&
         a.captureStaticPreview == b.captureStaticPreview && (a.frames == 0) == (b.frames == 0) &&
         a.captureHalfRateSuggested == b.captureHalfRateSuggested &&
-        a.status == b.status && a.savedFramePath == b.savedFramePath && a.backendWarning == b.backendWarning && a.sourceNotice == b.sourceNotice &&
+        a.status == b.status && a.savedFramePath == b.savedFramePath && a.backendWarning == b.backendWarning &&
         a.applying == b.applying && a.captureEnhancementLoading == b.captureEnhancementLoading &&
         a.rejectedRevision == b.rejectedRevision &&
         a.desired == b.desired && a.applied == b.applied && a.nrActive == b.nrActive &&
         a.srActive == b.srActive && a.effectiveVideoSrQuality == b.effectiveVideoSrQuality && a.fgActive == b.fgActive && a.failed == b.failed &&
         a.previewVfgMixed == b.previewVfgMixed &&
-        a.volume == b.volume && a.muted == b.muted && a.selectedAudioTrack == b.selectedAudioTrack &&
-        a.audioTracks.size() == b.audioTracks.size() && a.running == b.running &&
+        a.volume == b.volume && a.muted == b.muted && a.running == b.running &&
         a.sourceWidth == b.sourceWidth && a.sourceHeight == b.sourceHeight &&
         a.colorStatus == b.colorStatus && a.captureColorAssumed == b.captureColorAssumed &&
         a.captureToneMapped == b.captureToneMapped &&
         a.sourceDisplayAspect == b.sourceDisplayAspect && a.sourceRotationDegrees == b.sourceRotationDegrees &&
-        a.capture == b.capture && a.image == b.image && a.captureRecovering == b.captureRecovering &&
+        a.capture == b.capture && a.captureRecovering == b.captureRecovering &&
         a.captureReconnectAttempts == b.captureReconnectAttempts && a.captureDriverWaitMs == b.captureDriverWaitMs &&
-        a.playbackRate == b.playbackRate && a.vramRunawayMiB == b.vramRunawayMiB && a.vramFullscreenUnsafe == b.vramFullscreenUnsafe &&
+        a.vramRunawayMiB == b.vramRunawayMiB && a.vramFullscreenUnsafe == b.vramFullscreenUnsafe &&
         a.metrics.resolution.base.width == b.metrics.resolution.base.width &&
         a.metrics.resolution.base.height == b.metrics.resolution.base.height &&
         a.metrics.resolution.nr.width == b.metrics.resolution.nr.width &&
@@ -103,11 +102,11 @@ PlayerUiFacade::Frame PlayerUiFacade::poll() {
     // A GPU/provider failure arrives after command admission. Match the exact
     // accepted revision so a stale rejection cannot overwrite a newer choice.
     // Opening a source assigns a new revision to the already accepted request.
-    // VFG/ANR startup/runtime recovery keeps that revision and disables only FG.
+    // VFG startup/runtime recovery keeps that revision and disables only FG.
     // Never reconcile a rejection older than the UI's latest accepted edit.
     const bool recoveredGraphFg=snapshot.rejectedRevision>=pendingFgRevision_&&
         snapshot.desired.revision==snapshot.rejectedRevision&&
-        (requestedFgBackend_==framedoubler::engine::FrameGenerationBackend::Vfg||requestedFgBackend_==framedoubler::engine::FrameGenerationBackend::Anr)&&
+        requestedFgBackend_==framedoubler::engine::FrameGenerationBackend::Vfg&&
         snapshot.desired.frameGenerationBackend==requestedFgBackend_&&
         snapshot.desired.vfgQuality==requestedVfgQuality_&&
         requestedFgMultiplier_>1&&snapshot.desired.multiplier==1&&
@@ -149,12 +148,11 @@ PlayerUiFacade::Frame PlayerUiFacade::poll() {
     return frame;
 }
 
-bool PlayerUiFacade::applySettings(const framedoubler::engine::EnhancementSettings& savedSettings,
-                                  std::optional<framedoubler::engine::ChainRuntimeOrder> order) {
+bool PlayerUiFacade::applySettings(const framedoubler::engine::EnhancementSettings& savedSettings) {
     auto settings=savedSettings;
     settings.content=framedoubler::engine::currentContentRate(settings.content);
     uint64_t acceptedRevision=0;
-    if (!engine_.requestSettings(settings, order,&acceptedRevision)) return false;
+    if (!engine_.requestSettings(settings,&acceptedRevision)) return false;
     framedoubler::log::info("ui-settings-request", std::format(
         "accepted srTarget={} quality={} fgBackend={} flowBackend={} srPrescale={} srOutput={}",
         int(settings.srTarget), settings.videoSrQuality, int(settings.frameGenerationBackend), int(settings.opticalFlowBackend),
@@ -188,12 +186,10 @@ bool PlayerUiFacade::savePreset(const framedoubler::engine::PresetEntry& entry, 
 
 bool PlayerUiFacade::importLegacyStores() {
     // The library has to be read first: importing into an unloaded library would
-    // save it as built-ins plus imports and overwrite the user's own presets.v1.
+    // save only the imports and overwrite the user's own presets.v1.
     // A corrupt file stays loaded-as-corrupt, and the library then refuses to save.
     if (!presetsLoaded_) {
         presetsLoaded_ = true;
-        // 2.0 ships no built-in presets (user decision 2026-09-29).
-        presets_.setIncludeBuiltins(false);
         if (!presets_.load()) { error_ = presets_.error(); return false; }
         error_ = presets_.error(); // Successful legacy migration carries an explicit notice.
     }
@@ -211,8 +207,6 @@ bool PlayerUiFacade::importLegacyStores() {
             framedoubler::engine::PresetEntry entry;
             entry.name = legacy.name;
             entry.note = chainOnly ? L"由旧的 NR 预设导入" : L"由旧预设导入";
-            entry.kind = framedoubler::engine::ChainMode::List;
-            entry.builtin = false;
             if (chainOnly) {
                 auto settings = legacy.settings;
                 settings.color = {};

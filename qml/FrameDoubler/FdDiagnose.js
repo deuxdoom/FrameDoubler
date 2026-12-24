@@ -113,7 +113,7 @@ function findings(s) {
     // The desktop composes the picture (a window, not full screen): about one refresh more before it is seen.
     if (Math.round(num(s.displayPath, -1)) === 0 && s.fullscreen !== true)
         out.push({ id: "latency-composed", level: "try" })
-    // The short queue (NVIDIA's low latency, or PushFPS's low queue on other cards) is off.
+    // The short queue (NVIDIA's low latency) is off.
     if (s.lowLatencyKnown === true && s.lowLatencyOn !== true)
         out.push({ id: "latency-queue", level: "try", nvidia: s.nvidiaLatency === true })
     // Frame Pacing Repair re-times frames, up to one capture refresh later.

@@ -585,24 +585,6 @@ inline HdrCurveCoverage hdrCurveCoverage(const double* nits, unsigned count, con
     }
     return coverage;
 }
-// SMPTE ST 2084 (PQ) EOTF: an encoded code value back to absolute nits. The coverage
-// probe renders into the swapchain's 10-bit UNORM format, which can only carry PQ
-// code values - writing linear nits there clamped everything above 1.0 (= 80 nits)
-// flat, so no cycle could ever report a highlight bucket. Keeping the encode on and
-// decoding here preserves the whole 0..10000 nit range.
-inline double pqCodeToNits(double normalized) {
-    const double n = std::clamp(normalized, 0.0, 1.0);
-    const double m1 = 2610.0 / 16384.0;
-    const double m2 = 2523.0 / 4096.0 * 128.0;
-    const double c1 = 3424.0 / 4096.0;
-    const double c2 = 2413.0 / 4096.0 * 32.0;
-    const double c3 = 2392.0 / 4096.0 * 32.0;
-    const double p = std::pow(n, 1.0 / m2);
-    const double numerator = std::max(p - c1, 0.0);
-    const double denominator = c2 - c3 * p;
-    if (denominator <= 0.0) return 10000.0;
-    return 10000.0 * std::pow(numerator / denominator, 1.0 / m1);
-}
 // Optional per-frame metadata is sticky within one source epoch only. The
 // presenter owns this state; reopening it or switching sources must clear it.
 inline unsigned hdrMetadataNits(float value){
@@ -635,23 +617,6 @@ inline HdrMetadataLuminance resolveHdrMetadataLuminance(const HdrMetadataSetting
     result.fall=std::min(m.maxFallNits?m.maxFallNits:source.fall?source.fall:result.cll,result.cll);
     result.minX10000=std::min(m.masteringMinNitsX10000,result.peak*10000u);
     return result;
-}
-
-// The brightness curve runs in the present shader, so what a display should be told is
-// the *output*, not the source: with a cap active the source peak describes a level the
-// picture no longer reaches, and the display's own tone mapping would then work from a
-// value that is too high. Bound the content light levels by the cap the shader really
-// applies (hdrEffectivePeakCapNits resolves the same curve and strength, and returns 0
-// when the curve is inactive, in which case the source values stand as they are).
-inline HdrMetadataLuminance clampMetadataToCurve(HdrMetadataLuminance light,
-                                                 const HdrCurveSettings& curve,
-                                                 const HdrMetadataSettings& settings) {
-    const unsigned cap=hdrEffectivePeakCapNits(curve,settings);
-    if(cap){
-        light.cll=std::min(light.cll,cap);
-        light.fall=std::min(light.fall,light.cll);
-    }
-    return light;
 }
 
 } // namespace framedoubler::engine

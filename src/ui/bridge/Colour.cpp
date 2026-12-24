@@ -43,190 +43,149 @@ void QmlPlayerBridge::resetCurrentPage() {
     s.beauty = engine::BeautySettings{}; s.additionalBeauty = {}; s.additionalBeautyCount = 0; s.beautyDetection = {};
     s.videoHdr = engine::VideoHdrSettings{};
     const auto before=impl_->chain; const auto selected=impl_->selectedNr;
-    const auto oldLayout = impl_->layout;
     const auto selectedColour=impl_->selectedColour;
     impl_->chain=engine::toChain(s); impl_->selectedNr=-1; impl_->selectedColour=-1;
-    impl_->chain.mode = before.mode;
-    if (before.mode == engine::ChainMode::Node) {
-        const auto initialized = impl_->layout.initialize(impl_->chain);
-        if (!initialized.accepted) {
-            impl_->chain = before; impl_->layout = oldLayout;
-            impl_->selectedNr = selected; impl_->selectedColour = selectedColour;
-            emit notice(uiText(initialized.message), true); return;
-        }
-        impl_->initializeDefaultNodePositions();
-    }
     if(!impl_->revalidate(true)){
         const auto error=impl_->validation.message;
-        impl_->chain=before;impl_->layout=oldLayout;impl_->selectedNr=selected;impl_->selectedColour=selectedColour;impl_->revalidate();
+        impl_->chain=before;impl_->selectedNr=selected;impl_->selectedColour=selectedColour;impl_->revalidate();
         emit notice(uiText(error),true);
     }
     emit settingsChanged();
     emitChainChanged();
 }
 
-
-// --- colour page -------------------------------------------------------------
-// One table of the parameters the engine actually carries, so a control can only
-// exist for a real field, and the UI can build itself from this catalogue.
 namespace {
-struct ColourParam {
-    const char* name;
+using Grade = engine::ColorSettings;
+
+struct Slider {
+    const char* key;
+    float Grade::*field;
     const char* label;
-    const char* group;
-    float minimum, maximum, step;
-};
-// Names match ColorSettings' own members; the mixer bands are indexed.
-const ColourParam kColourParams[] = {
-    {"exposure",      "曝光（EV）",    "亮",       -5,     5,   0.05f},
-    {"contrast",      "对比度",        "亮",      -100,   100,   1},
-    {"highlights",    "高光",          "亮",      -100,   100,   1},
-    {"shadows",       "阴影",          "亮",      -100,   100,   1},
-    {"whites",        "白色",          "亮",      -100,   100,   1},
-    {"blacks",        "黑色",          "亮",      -100,   100,   1},
-    {"texture",       "纹理",          "效果",    -100,   100,   1},
-    {"clarity",       "清晰度",        "效果",    -100,   100,   1},
-    {"dehaze",        "去朦胧",        "效果",    -100,   100,   1},
-    {"temperature",   "色温（相对）",  "颜色",    -100,   100,   1},
-    {"tint",          "色调",          "颜色",    -100,   100,   1},
-    {"vibrance",      "自然饱和度",    "颜色",    -100,   100,   1},
-    {"saturation",    "饱和度",        "颜色",    -100,   100,   1},
-    {"paramHighlights","参数化高光",   "曲线",    -100,   100,   1},
-    {"paramLights",   "参数化亮调",    "曲线",    -100,   100,   1},
-    {"paramDarks",    "参数化暗调",    "曲线",    -100,   100,   1},
-    {"paramShadows",  "参数化阴影",    "曲线",    -100,   100,   1},
-    {"splitHighlights","分离高光",     "曲线", -100,  100,   1},
-    {"splitMidtones", "分离中间调",    "曲线", -100,  100,   1},
-    {"splitShadows",  "分离阴影",      "曲线", -100,  100,   1},
-    {"gradingBlending","混合",         "颜色分级",   0,   100,   1},
-    {"gradingBalance","平衡",          "颜色分级", -100,   100,   1},
-    {"calibrationShadowTint","阴影色调","校准",    -100,   100,   1},
-    {"lutStrength",   "LUT 强度",      "LUT",        0,   100,   1},
+    int resetGroup;
+    float low = -100, high = 100, step = 1;
 };
 
-float* colourScalar(engine::ColorSettings& c, const char* name) {
-    const std::string_view n{name};
-    if (n == "exposure") return &c.exposure;
-    if (n == "contrast") return &c.contrast;
-    if (n == "highlights") return &c.highlights;
-    if (n == "shadows") return &c.shadows;
-    if (n == "whites") return &c.whites;
-    if (n == "blacks") return &c.blacks;
-    if (n == "texture") return &c.texture;
-    if (n == "clarity") return &c.clarity;
-    if (n == "dehaze") return &c.dehaze;
-    if (n == "temperature") return &c.temperature;
-    if (n == "tint") return &c.tint;
-    if (n == "vibrance") return &c.vibrance;
-    if (n == "saturation") return &c.saturation;
-    if (n == "paramHighlights") return &c.paramHighlights;
-    if (n == "paramLights") return &c.paramLights;
-    if (n == "paramDarks") return &c.paramDarks;
-    if (n == "paramShadows") return &c.paramShadows;
-    if (n == "splitHighlights") return &c.splitHighlights;
-    if (n == "splitMidtones") return &c.splitMidtones;
-    if (n == "splitShadows") return &c.splitShadows;
-    if (n == "gradingBlending") return &c.gradingBlending;
-    if (n == "gradingBalance") return &c.gradingBalance;
-    if (n == "calibrationShadowTint") return &c.calibrationShadowTint;
-    if (n == "lutStrength") return &c.lutStrength;
-    // Array parameters retain the existing engine units; no UI-only mirrors.
-    const auto parts=QString::fromUtf8(name).split('.');
-    bool ok=false;
-    const int index=parts.size()>=2?parts[1].toInt(&ok):-1;
-    if(!ok||index<0)return nullptr;
-    if(parts.size()==2){
-        if(index<engine::kColorMixerBands){
-            if(parts[0]=="mixerHue")return &c.mixerHue[index];
-            if(parts[0]=="mixerSaturation")return &c.mixerSaturation[index];
-            if(parts[0]=="mixerLuminance")return &c.mixerLuminance[index];
-            if(parts[0]=="blackWhiteMix")return &c.blackWhiteMix[index];
-        }
-        if(index<3){
-            if(parts[0]=="calibrationHue")return &c.calibrationHue[index];
-            if(parts[0]=="calibrationSaturation")return &c.calibrationSaturation[index];
-        }
+constexpr const char* groupTitles[]{"亮", "颜色", "曲线", "", "颜色分级", "校准", "LUT", "效果"};
+constexpr Slider sliders[]{
+    {"exposure", &Grade::exposure, "曝光（EV）", 0, -5, 5, 0.05f},
+    {"contrast", &Grade::contrast, "对比度", 0},
+    {"highlights", &Grade::highlights, "高光", 0},
+    {"shadows", &Grade::shadows, "阴影", 0},
+    {"whites", &Grade::whites, "白色", 0},
+    {"blacks", &Grade::blacks, "黑色", 0},
+    {"texture", &Grade::texture, "纹理", 7},
+    {"clarity", &Grade::clarity, "清晰度", 7},
+    {"dehaze", &Grade::dehaze, "去朦胧", 7},
+    {"temperature", &Grade::temperature, "色温（相对）", 1},
+    {"tint", &Grade::tint, "色调", 1},
+    {"vibrance", &Grade::vibrance, "自然饱和度", 1},
+    {"saturation", &Grade::saturation, "饱和度", 1},
+    {"paramHighlights", &Grade::paramHighlights, "参数化高光", 2},
+    {"paramLights", &Grade::paramLights, "参数化亮调", 2},
+    {"paramDarks", &Grade::paramDarks, "参数化暗调", 2},
+    {"paramShadows", &Grade::paramShadows, "参数化阴影", 2},
+    {"splitHighlights", &Grade::splitHighlights, "分离高光", 2},
+    {"splitMidtones", &Grade::splitMidtones, "分离中间调", 2},
+    {"splitShadows", &Grade::splitShadows, "分离阴影", 2},
+    {"gradingBlending", &Grade::gradingBlending, "混合", 4, 0},
+    {"gradingBalance", &Grade::gradingBalance, "平衡", 4},
+    {"calibrationShadowTint", &Grade::calibrationShadowTint, "阴影色调", 5},
+    {"lutStrength", &Grade::lutStrength, "LUT 强度", 6, 0}
+};
+
+float* editableField(Grade& settings, QStringView key) {
+    const auto dot = key.indexOf(u'.');
+    if (dot < 0) {
+        for (const auto& slider : sliders)
+            if (key == QLatin1StringView(slider.key)) return &(settings.*slider.field);
+        return nullptr;
     }
-    if(parts.size()==3&&parts[0]=="grading"&&index<engine::kColorGradingZones){
-        if(parts[2]=="hue")return &c.grading[index].hue;
-        if(parts[2]=="saturation")return &c.grading[index].saturation;
-        if(parts[2]=="luminance")return &c.grading[index].luminance;
+    const auto family = key.first(dot);
+    const auto suffix = key.sliced(dot + 1);
+    const auto separator = suffix.indexOf(u'.');
+    bool ok = false;
+    const int i = (separator < 0 ? suffix : suffix.first(separator)).toInt(&ok);
+    if (!ok || i < 0) return nullptr;
+    if (separator >= 0) {
+        if (family != u"grading" || i >= engine::kColorGradingZones) return nullptr;
+        const auto channel = suffix.sliced(separator + 1);
+        auto& wheel = settings.grading[i];
+        if (channel == u"hue") return &wheel.hue;
+        if (channel == u"saturation") return &wheel.saturation;
+        if (channel == u"luminance") return &wheel.luminance;
+    } else {
+        auto at = [i](auto& values) -> float* {
+            return size_t(i) < values.size() ? &values[i] : nullptr;
+        };
+        if (family == u"mixerHue") return at(settings.mixerHue);
+        if (family == u"mixerSaturation") return at(settings.mixerSaturation);
+        if (family == u"mixerLuminance") return at(settings.mixerLuminance);
+        if (family == u"blackWhiteMix") return at(settings.blackWhiteMix);
+        if (family == u"calibrationHue") return at(settings.calibrationHue);
+        if (family == u"calibrationSaturation") return at(settings.calibrationSaturation);
     }
     return nullptr;
 }
-} // namespace
+
+QVariantMap sliderItem(const Slider& slider, const QString& label) {
+    return {{"name", QString::fromLatin1(slider.key)}, {"label", label},
+            {"min", double(slider.low)}, {"max", double(slider.high)},
+            {"center", slider.low < 0 && slider.high > 0}};
+}
+
+QVariantList channelValues(const auto& channel) {
+    QVariantList values;
+    values.reserve(channel.size());
+    for (const auto entry : channel) values.append(double(entry));
+    return values;
+}
+}
 
 QVariantList QmlPlayerBridge::colourParameters() const {
-    QVariantList out;
-    engine::ColorSettings defaults;
-    for (const auto& p : kColourParams) {
-        QVariantMap item;
-        item["name"] = QString::fromUtf8(p.name);
-        item["label"] = uiText(std::string_view(p.label));
-        item["group"] = uiText(std::string_view(p.group));
-        item["min"] = double(p.minimum);
-        item["max"] = double(p.maximum);
-        item["step"] = double(p.step);
-        if (const auto* value = colourScalar(defaults, p.name)) item["defaultValue"] = double(*value);
-        // Centred controls read their fill from the middle, as the design's sliders
-        // do for anything that can go either way.
-        item["center"] = p.minimum < 0 && p.maximum > 0;
-        out << item;
+    const Grade defaults;
+    QVariantList result;
+    result.reserve(std::size(sliders));
+    for (const auto& slider : sliders) {
+        auto entry = sliderItem(slider, uiText(std::string_view(slider.label)));
+        entry.insert("group", uiText(std::string_view(groupTitles[slider.resetGroup])));
+        entry.insert("step", double(slider.step));
+        entry.insert("defaultValue", double(defaults.*slider.field));
+        result.append(entry);
     }
-    return out;
+    return result;
 }
 
 QVariantList QmlPlayerBridge::colourGroups() const {
-    // Grouped in catalogue order, so the sections appear in the design's order
-    // rather than in whatever order a hash would produce.
-    QVariantList groups;
-    QStringList order;
-    QHash<QString, QVariantList> buckets;
-    for (const auto& p : kColourParams) {
-        const QString group = uiText(std::string_view(p.group));
-        if (!buckets.contains(group)) order << group;
-        QVariantMap item;
-        item["name"] = QString::fromUtf8(p.name);
-        item["label"] = uiText(std::string_view(p.label));
-        item["min"] = double(p.minimum);
-        item["max"] = double(p.maximum);
-        item["center"] = p.minimum < 0 && p.maximum > 0;
-        buckets[group] << item;
+    QStringList names;
+    std::vector<QVariantList> fields;
+    for (const auto& slider : sliders) {
+        const auto title = uiText(std::string_view(groupTitles[slider.resetGroup]));
+        auto index = names.indexOf(title);
+        if (index < 0) {
+            index = names.size();
+            names.append(title);
+            fields.emplace_back();
+        }
+        fields[index].append(sliderItem(slider, uiText(std::string_view(slider.label))));
     }
-    for (const auto& group : order) {
-        QVariantMap entry;
-        entry["group"] = group;
-        entry["items"] = buckets.value(group);
-        groups << entry;
-    }
-    return groups;
-}
-
-double QmlPlayerBridge::colourParameter(const QString& name) const {
-    auto c = selectedColourSettings();
-    const auto utf8 = name.toUtf8();
-    if (float* field = colourScalar(c, utf8.constData())) return double(*field);
-    return 0.0;
+    QVariantList result;
+    result.reserve(names.size());
+    for (qsizetype i = 0; i < names.size(); ++i)
+        result.append(QVariantMap{{"group", names[i]}, {"items", fields[i]}});
+    return result;
 }
 
 bool QmlPlayerBridge::setColourParameter(const QString& name, double value) {
-    if(!std::isfinite(value)){emit notice(tr("调色值必须是有限数值"),true);return false;}
-    auto c = selectedColourSettings();
-    const auto utf8 = name.toUtf8();
-    float* field = colourScalar(c, utf8.constData());
-    if (field == nullptr) return false;
-    const float next = float(value);
-    if (*field == next) return true;
-    *field = next;
-    return commitColour(c);
-}
-
-bool QmlPlayerBridge::resetColourParameter(const QString& name) {
-    engine::ColorSettings defaults;
-    const auto utf8 = name.toUtf8();
-    float* field = colourScalar(defaults, utf8.constData());
-    if (field == nullptr) return false;
-    return setColourParameter(name,*field);
+    if (!std::isfinite(value)) {
+        emit notice(tr("调色值必须是有限数值"), true);
+        return false;
+    }
+    auto settings = selectedColourSettings();
+    auto* into = editableField(settings, name);
+    if (!into) return false;
+    if (*into == float(value)) return true;
+    *into = float(value);
+    return commitColour(settings);
 }
 
 int QmlPlayerBridge::selectedColourLayer() const {return impl_->colourIndex();}
@@ -274,33 +233,54 @@ QVariantMap QmlPlayerBridge::colourState() const { return colourStateAt(impl_->c
 // Any colour node's full state, so several node cards can show their own
 // values at once; edits still go through the selected-layer setters.
 QVariantMap QmlPlayerBridge::colourStateAt(int index) const {
-    engine::ColorSettings c{};
-    if(index>=0&&uint32_t(index)<impl_->chain.nodeCount&&impl_->chain.nodes[index].type==engine::EffectType::Color){
-        c=impl_->chain.nodes[index].color;c.enabled=impl_->chain.nodes[index].enabled;
-    }else index=-1;
-    QVariantMap out;
-    out["index"]=index;out["enabled"]=c.enabled;
-    out["blackWhite"]=c.blackWhite;out["groupBypassMask"]=int(c.groupBypassMask);
-    for(const auto& p:kColourParams)out[QString::fromUtf8(p.name)]=double(*colourScalar(c,p.name));
-    const auto list=[](const auto& values){QVariantList out;for(const auto v:values)out<<double(v);return out;};
-    out["mixerHue"]=list(c.mixerHue);out["mixerSaturation"]=list(c.mixerSaturation);
-    out["mixerLuminance"]=list(c.mixerLuminance);out["blackWhiteMix"]=list(c.blackWhiteMix);
-    out["calibrationHue"]=list(c.calibrationHue);out["calibrationSaturation"]=list(c.calibrationSaturation);
-    QVariantList curves,wheels,samples;
-    for(const auto& curve:c.curves){
-        QVariantList points;
-        for(int i=0;i<curve.count;++i)points<<QVariantMap{{"x",double(curve.points[i].x)},{"y",double(curve.points[i].y)}};
-        curves<<QVariant(points);
-        QVariantList values;
-        for(int i=0;i<=128;++i)values<<double(pipeline::ColorGradeTables::curveValue(curve,float(i)/128.0f));
-        samples<<QVariant(values);
+    Grade grade;
+    const auto& chain = impl_->chain;
+    if (index < 0 || uint32_t(index) >= chain.nodeCount || chain.nodes[index].type != engine::EffectType::Color) {
+        index = -1;
+    } else {
+        grade = chain.nodes[index].color;
+        grade.enabled = chain.nodes[index].enabled;
     }
-    for(const auto& wheel:c.grading)wheels<<QVariantMap{{"hue",double(wheel.hue)},
-        {"saturation",double(wheel.saturation)},{"luminance",double(wheel.luminance)}};
-    out["curves"]=curves;out["curveSamples"]=samples;out["grading"]=wheels;
-    out["lutName"]=QString::fromStdWString(c.lutNameString());out["lutInputSpace"]=c.lutInputSpace;
-    return out;
+    QVariantMap result{
+        {"index", index}, {"enabled", grade.enabled}, {"blackWhite", grade.blackWhite},
+        {"groupBypassMask", int(grade.groupBypassMask)},
+        {"mixerHue", channelValues(grade.mixerHue)}, {"mixerSaturation", channelValues(grade.mixerSaturation)},
+        {"mixerLuminance", channelValues(grade.mixerLuminance)}, {"blackWhiteMix", channelValues(grade.blackWhiteMix)},
+        {"calibrationHue", channelValues(grade.calibrationHue)},
+        {"calibrationSaturation", channelValues(grade.calibrationSaturation)},
+        {"lutName", QString::fromStdWString(grade.lutNameString())}, {"lutInputSpace", grade.lutInputSpace}
+    };
+    for (const auto& slider : sliders) result.insert(QString::fromLatin1(slider.key), double(grade.*slider.field));
+
+    QVariantList controls, plots, wheels;
+    for (size_t i = 0; i < grade.curves.size(); ++i) {
+        const auto& curve = grade.curves[i];
+        QVariantList points;
+        for (int j = 0; j < curve.count; ++j) {
+            const auto& pt = curve.points[j];
+            points.append(QVariantMap{{"x", double(pt.x)}, {"y", double(pt.y)}});
+        }
+        controls.append(QVariant(points));
+        auto& [previous, samples] = impl_->colourSamples[i];
+        if (samples.isEmpty() || previous != curve) {
+            QVariantList values;
+            values.reserve(129);
+            for (int x = 0; x <= 128; ++x)
+                values.append(double(pipeline::ColorGradeTables::curveValue(curve, float(x) / 128)));
+            previous = curve;
+            samples = std::move(values);
+        }
+        plots.append(QVariant(samples));
+    }
+    for (const auto& wheel : grade.grading)
+        wheels.append(QVariantMap{{"hue", double(wheel.hue)}, {"saturation", double(wheel.saturation)},
+                                  {"luminance", double(wheel.luminance)}});
+    result.insert("curves", controls);
+    result.insert("curveSamples", plots);
+    result.insert("grading", wheels);
+    return result;
 }
+
 bool QmlPlayerBridge::setColourCurve(int channel,const QVariantList& points){
     if(channel<0||channel>=4||points.size()<2||points.size()>engine::kColorCurvePoints)return false;
     auto c=selectedColourSettings();auto& curve=c.curves[channel];curve.reset();curve.count=int(points.size());
@@ -326,29 +306,39 @@ bool QmlPlayerBridge::setColourWheel(int zone,double hue,double saturation,doubl
     auto c=selectedColourSettings();c.grading[zone]={float(hue),float(saturation),float(luminance)};
     return commitColour(c);
 }
-bool QmlPlayerBridge::resetColourGroup(int group){
-    auto c=selectedColourSettings();const engine::ColorSettings d;
-    switch(group){
-    case -1:{const bool enabled=c.enabled;c=d;c.enabled=enabled;break;}
-    case 0:c.exposure=c.contrast=c.highlights=c.shadows=c.whites=c.blacks=0;break;
-    case 1:c.temperature=c.tint=c.vibrance=c.saturation=0;break;
-    case 2:c.paramHighlights=c.paramLights=c.paramDarks=c.paramShadows=0;c.curves=d.curves;
-        c.splitHighlights=c.splitMidtones=c.splitShadows=0;break;
-    case 3:c.mixerHue=d.mixerHue;c.mixerSaturation=d.mixerSaturation;c.mixerLuminance=d.mixerLuminance;
-        c.blackWhite=d.blackWhite;c.blackWhiteMix=d.blackWhiteMix;break;
-    case 4:c.grading=d.grading;c.gradingBlending=d.gradingBlending;c.gradingBalance=0;break;
-    case 5:c.calibrationShadowTint=0;c.calibrationHue=d.calibrationHue;c.calibrationSaturation=d.calibrationSaturation;break;
-    case 6:c.clearLut();c.lutStrength=d.lutStrength;c.lutInputSpace=d.lutInputSpace;break;
-    case 7:c.texture=c.clarity=c.dehaze=0;break;
-    default:return false;
+bool QmlPlayerBridge::resetColourGroup(int group) {
+    if (group < -1 || group > 7) return false;
+    auto settings = selectedColourSettings();
+    Grade defaults;
+    if (group == -1) {
+        defaults.enabled = settings.enabled;
+        return commitColour(defaults);
     }
-    if(group>=0&&group<7)c.groupBypassMask&=~(1u<<group);
-    return commitColour(c);
+    for (const auto& slider : sliders)
+        if (slider.resetGroup == group) settings.*slider.field = defaults.*slider.field;
+    switch (group) {
+    case 2: settings.curves = defaults.curves; break;
+    case 3:
+        settings.mixerHue = defaults.mixerHue;
+        settings.mixerSaturation = defaults.mixerSaturation;
+        settings.mixerLuminance = defaults.mixerLuminance;
+        settings.blackWhite = defaults.blackWhite;
+        settings.blackWhiteMix = defaults.blackWhiteMix;
+        break;
+    case 4: settings.grading = defaults.grading; break;
+    case 5:
+        settings.calibrationHue = defaults.calibrationHue;
+        settings.calibrationSaturation = defaults.calibrationSaturation;
+        break;
+    case 6:
+        settings.clearLut();
+        settings.lutInputSpace = defaults.lutInputSpace;
+        break;
+    }
+    if (group < 7) settings.groupBypassMask &= ~(1u << group);
+    return commitColour(settings);
 }
 
-// --- LUT library and colour looks (P4-g) ------------------------------------
-// LUTs go to the folder the engine and the export worker resolve by name
-// (user_data/luts); looks are user data beside the presets.
 QVariantList QmlPlayerBridge::lutLibrary() const {
     QVariantList out;
     const engine::ColorLutStore store(runtime::userDataDirectory());
@@ -410,7 +400,7 @@ bool QmlPlayerBridge::saveColourLook(const QString& name, bool replace) {
                                     [&](const auto& e) { return e.name == trimmed.toStdWString(); });
     if (exists && !replace) { emit notice(tr("已存在同名颜色预设"), true); return false; }
     auto colour = selectedColourSettings(); colour.enabled = true;
-    if (!store.put(trimmed.toStdWString(), colour, replace) || !store.save()) {
+    if (!store.put(trimmed.toStdWString(), colour, replace)) {
         emit notice(tr("颜色预设保存失败：%1").arg(framedoubler::ui::i18n::text(store.error())), true); return false;
     }
     framedoubler::log::info("ui-colour", std::format("look saved name={} layer={}", trimmed.toStdString(), impl_->colourIndex()));
@@ -438,7 +428,7 @@ bool QmlPlayerBridge::applyColourLook(int index) {
 }
 bool QmlPlayerBridge::deleteColourLook(int index) {
     engine::ColorLookStore store(impl_->dataDir);
-    if (!store.load() || index < 0 || !store.erase(size_t(index)) || !store.save()) {
+    if (!store.load() || index < 0 || !store.erase(size_t(index))) {
         emit notice(tr("删除颜色预设失败"), true); return false;
     }
     emit colourLibraryChanged();
@@ -473,47 +463,6 @@ bool QmlPlayerBridge::exportColourLook(int index, const QString& path) {
     return true;
 }
 
-
-bool QmlPlayerBridge::doviFollow()const{return settings().doviFollow;}
-
-void QmlPlayerBridge::setDoviFollow(bool on){
-    auto s=settings();if(s.doviFollow==on)return;s.doviFollow=on;
-    // The shell preference is the global fallback: it re-applies at the next start
-    // even for a source that has no stored per-film profile yet.
-    auto& i=*impl_;
-    i.prefs[QStringLiteral("doviFollow")]=on;
-    if(!i.savePrefs())framedoubler::log::warn("ui-prefs","dolby vision follow flag not saved");
-    commitHdrTuning(std::move(s));
-}
-
-bool QmlPlayerBridge::doviP7Compose()const{return settings().doviP7Compose;}
-
-void QmlPlayerBridge::setDoviP7Compose(bool on){
-    auto s=settings();if(s.doviP7Compose==on)return;s.doviP7Compose=on;
-    // Lives with the shell preference like the Level 1 follow flag, so it survives
-    // a restart and applies before the next file is opened.
-    auto& i=*impl_;
-    i.prefs[QStringLiteral("doviP7Compose")]=on;
-    if(!i.savePrefs())framedoubler::log::warn("ui-prefs","dolby vision p7 compose flag not saved");
-    commitHdrTuning(std::move(s));
-    // Custom: the enhancement layer is enabled when the source opens (the
-    // descriptor is fixed then), so toggling during playback cannot change the
-    // picture. Say that explicitly instead of leaving the viewer to wonder why
-    // the switch did nothing.
-    if (i.snapshot.running) {
-        emit notice(on ? tr("增强层已开启：重新打开当前文件后生效")
-                       : tr("增强层已关闭：重新打开当前文件后生效"), false);
-    }
-}
-
-bool QmlPlayerBridge::doviFollowAverage()const{return settings().doviFollowAverage;}
-
-void QmlPlayerBridge::setDoviFollowAverage(bool on){
-    auto s=settings();if(s.doviFollowAverage==on)return;s.doviFollowAverage=on;
-    impl_->prefs[QStringLiteral("doviFollowAverage")]=on;
-    impl_->savePrefs();
-    commitHdrTuning(std::move(s));
-}
 // Danmaku rides the same per-frame tick as the subtitle overlay: it reads the
 // engine's own position, so pause, seek and speed changes need no extra wiring.
 

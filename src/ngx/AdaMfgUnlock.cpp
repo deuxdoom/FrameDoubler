@@ -5,7 +5,7 @@
 #include "framedoubler/ngx/AdaMfgUnlock.h"
 
 #include "framedoubler/Log.h"
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "compat/RestoreMemory.h"
 #include "MfgUnlockUtil.h"
 
@@ -207,7 +207,7 @@ bool buildTemporalFatbin(const uint8_t* fat, size_t fatSize, std::vector<uint8_t
         why = "sm_89 entry does not match the audited fatbin layout";
         return false;
     }
-    if (!sha256Equals(fat, fatSize, AdaMfgUnlock::kExpectedSourceFatbinSha256)) {
+    if (sha256Hex(fat, fatSize) != AdaMfgUnlock::kExpectedSourceFatbinSha256) {
         why = "source fatbin SHA-256 does not match the audited runtime";
         return false;
     }
@@ -217,7 +217,7 @@ bool buildTemporalFatbin(const uint8_t* fat, size_t fatSize, std::vector<uint8_t
         why = "LZ4 decompression failed";
         return false;
     }
-    if (!sha256Equals(ptx.data(), ptx.size(), AdaMfgUnlock::kExpectedSourcePtxSha256)) {
+    if (sha256Hex(ptx.data(), ptx.size()) != AdaMfgUnlock::kExpectedSourcePtxSha256) {
         why = "decompressed PTX SHA-256 does not match the audited runtime";
         return false;
     }
@@ -291,7 +291,7 @@ bool buildTemporalFatbin(const uint8_t* fat, size_t fatSize, std::vector<uint8_t
     // Publication gate: the rebuilt image must equal the upstream-verified
     // byte stream exactly, or nothing is published and the caller rolls back.
     if (out.size() != AdaMfgUnlock::kExpectedRebuiltFatbinBytes ||
-        !sha256Equals(out.data(), out.size(), AdaMfgUnlock::kExpectedRebuiltFatbinSha256)) {
+        sha256Hex(out.data(), out.size()) != AdaMfgUnlock::kExpectedRebuiltFatbinSha256) {
         why = "rebuilt fatbin does not match the upstream-verified byte stream";
         return false;
     }
@@ -656,12 +656,6 @@ bool AdaMfgUnlock::applied() {
     auto& g = global();
     std::lock_guard lock(g.mutex);
     return g.installed;
-}
-
-bool AdaMfgUnlock::moduleIsAudited(const std::wstring& path) {
-    FileIdentity identity;IdentityError error;
-    computeFileIdentity(path,identity,error);
-    return identity.sizeBytes==kKnownModuleSize&&identity.sha256Upper==kKnownModuleSha256;
 }
 
 } // namespace framedoubler::ngx

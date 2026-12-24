@@ -222,17 +222,13 @@ void QmlPlayerBridge::setSrTargetIndex(int index) {
 }
 
 QVariantList QmlPlayerBridge::presetChoices() const {
-    // One list for both kinds; the label carries the distinction so the export page
-    // can offer "any preset" without a second control.
     QVariantList out;
     out << QVariantMap{{"id", QStringLiteral("-1")}, {"label", tr("현재 효과 설정")}};
     const auto& entries = impl_->facade.presets().entries();
     for (size_t i = 0; i < entries.size(); ++i) {
         QVariantMap item;
         item["id"] = QString::number(i);
-        item["label"] = utf8Of(entries[i].name)
-                        + (entries[i].kind == engine::ChainMode::Node ? tr(" · 节点") : QString());
-        item["disabled"] = entries[i].kind == engine::ChainMode::Node;
+        item["label"] = utf8Of(entries[i].name);
         out << item;
     }
     return out;
@@ -294,7 +290,7 @@ QString QmlPlayerBridge::diagnosticsReport() const {
         if (!captureAudioFormatText().isEmpty()) lines << tr("캡처 오디오: %1").arg(captureAudioFormatText());
         if (!s.captureAudio.notice.empty()) lines << tr("오디오 안내: %1").arg(uiText(s.captureAudio.notice));
     }
-    if (s.running && !s.image) {
+    if (s.running) {
         const QString backend = s.applied.frameGenerationBackend == engine::FrameGenerationBackend::Vfg ? QStringLiteral("NVIDIA VFG") : tr("DLSS");
         lines << (s.applied.multiplier > 1 ? tr("补帧 %1X · %2").arg(s.applied.multiplier).arg(backend) : tr("未补帧"));
         const bool dedup = engine::currentContentRate(settings().content) != engine::ContentRate::Transport;
@@ -307,7 +303,7 @@ QString QmlPlayerBridge::diagnosticsReport() const {
                  .arg(s.sourceWidth).arg(s.sourceHeight).arg(s.sourceRotationDegrees)
                  .arg(s.nominalSourceFps, 0, 'f', 2);
     lines << tr("提交 FPS: %1").arg(s.submissionFps ? QString::number(*s.submissionFps, 'f', 2) : tr("未测量"));
-    lines << tr("晚点: 当前 %1 ms / P95 %2 ms").arg(s.lateMs, 0, 'f', 2).arg(s.lateP95Ms, 0, 'f', 2);
+    lines << tr("PC 내부 지연: 현재 %1 ms / P95 %2 ms").arg(s.captureAgeMs, 0, 'f', 2).arg(s.captureAgeP95Ms, 0, 'f', 2);
     lines << tr("调度等待 P95: %1 ms").arg(s.schedulingWaitP95Ms, 0, 'f', 2);
     lines << tr("处理 CPU P95: %1 ms").arg(s.processCpuP95Ms, 0, 'f', 2);
     lines << tr("呈现 CPU P95: %1 ms").arg(s.presentCpuP95Ms, 0, 'f', 2);

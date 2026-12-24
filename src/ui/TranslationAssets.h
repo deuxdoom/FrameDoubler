@@ -17,7 +17,6 @@
 
 class QLockFile;
 class QFile;
-class QSaveFile;
 class QTemporaryDir;
 class QThread;
 
@@ -70,9 +69,12 @@ public:
     qint64 totalBytes() const;
     qint64 received() const { return received_; }
     bool downloading() const { return bool(lock_); }
+    bool receiving() const { return downloading() && file_; } // Not yet unpacking.
     bool waitingToRetry() const { return retryTimer_.isActive(); }
     QString status() const { return status_; }
     void download(bool replaceExisting = false, bool localOnly = false);
+    // Installs from this archive, whatever its name, instead of the network.
+    void installFrom(const QString& archive);
     void cancel();
     bool remove(const ModelAsset& asset);
 
@@ -85,6 +87,8 @@ public:
 signals:
     void changed();
 private:
+    void prepareDownload();
+    void advance();
     void next();
     void startSource();
     void startFile();
@@ -109,6 +113,7 @@ private:
     void extractArchive();
     void finishArchive(int code, QProcess::ExitStatus status);
     void finish(QString status);
+    void finishCleanup(QString status);
 
     const QString root_;
     const QString stagingDirectory_;
@@ -119,7 +124,7 @@ private:
     std::unique_ptr<QThread> verification_;
     std::unique_ptr<QLockFile> lock_;
     std::unique_ptr<QTemporaryDir> stage_, transfer_;
-    std::unique_ptr<QSaveFile> file_;
+    std::unique_ptr<QFile> file_;
     std::unique_ptr<QFile> localFile_;
     QTimer localPump_, retryTimer_;
     QUrl downloadUrl_;
@@ -132,9 +137,9 @@ private:
     CheckStaged checkStaged_;
     bool succeeded_ = false;
     bool replacementFailed_ = false;
-    bool replaceExisting_ = false;
+    QList<bool> reusable_;
     bool localOnly_ = false;
-    QString local_;
+    QString local_, archive_;
     QStringList rejectedLocal_;
     QString importDirectory_;
     size_t asset_ = 0, source_ = 0, member_ = 0, volume_ = 0;

@@ -40,14 +40,13 @@ HDMI capture · RTX frame generation · Recording
   <a href="https://www.qt.io/"><img src="https://img.shields.io/badge/QT%206-QML-41cd52?style=flat&logo=qt&logoColor=white&labelColor=2f353a" alt="Qt 6 QML"></a>
   <img src="https://img.shields.io/badge/GPU-NVIDIA%20RTX-76b900?style=flat&logo=nvidia&logoColor=white&labelColor=2f353a" alt="NVIDIA RTX">
   <a href="https://ffmpeg.org/"><img src="https://img.shields.io/badge/MADE%20WITH-FFmpeg-007808?style=flat&logo=ffmpeg&logoColor=white&labelColor=2f353a" alt="Made with FFmpeg"></a>
-  <a href="https://github.com/Likely7/Veyra-NRVideo"><img src="https://img.shields.io/badge/BASED%20ON-Veyra-f97316?style=flat&labelColor=2f353a" alt="Based on Veyra"></a>
 </p>
 
+<a href="#benchmark"><img src="https://img.shields.io/badge/Benchmarks-2f353a?style=flat" alt="Benchmarks"></a>
 <a href="#usage"><img src="https://img.shields.io/badge/Quick%20start-b94622?style=flat" alt="Quick start"></a>
 <a href="#how-it-works"><img src="https://img.shields.io/badge/Frame%20generation-2f353a?style=flat" alt="Frame generation"></a>
 <a href="#features"><img src="https://img.shields.io/badge/Features-2f353a?style=flat" alt="Features"></a>
 <a href="#gta6"><img src="https://img.shields.io/badge/GTA%206%20subtitles-2f353a?style=flat" alt="GTA 6 subtitles"></a>
-<a href="#benchmark"><img src="https://img.shields.io/badge/Benchmarks-2f353a?style=flat" alt="Benchmarks"></a>
 <a href="#shortcuts"><img src="https://img.shields.io/badge/Shortcuts-2f353a?style=flat" alt="Shortcuts"></a>
 <a href="#faq"><img src="https://img.shields.io/badge/FAQ-2f353a?style=flat" alt="FAQ"></a>
 
@@ -64,13 +63,39 @@ HDMI capture · RTX frame generation · Recording
 | Read GTA 6 dialogue and lyrics | [Install the subtitle pack](#gta6) and click **CC** |
 | Convert a recording to 60 fps | Add it to the [File conversion](#conversion) queue |
 
+<a id="benchmark"></a>
+
+## 📊 4K60 capture performance
+
+We compared PC latency in FrameDoubler 3.3.0 and Veyra 2.2.6. Mean differences (FrameDoubler − Veyra) were −1.14 ms with NR off and −0.95 ms with NR on. Negative values mean lower latency for FrameDoubler.
+
+| Metric | FrameDoubler 3.3.0 | Veyra 2.2.6 |
+| --- | ---: | ---: |
+| Average latency · NR off (ms) | 24.70 (24.56–24.82) | 25.84 (25.38–26.42) |
+| Average latency · NR on (ms) | 26.11 (25.84–26.57) | 27.06 (26.75–27.46) |
+| Average submission rate · NR off (fps) | 59.93 | 59.82 |
+| Average submission rate · NR on (fps) | 59.92 | 59.81 |
+
+<details>
+<summary><b>Test setup and how to read the results</b></summary>
+
+On one PC, both apps captured the GTA VI Lucia selection scene at 4K60 NV12 and ran full screen at 4K 144 Hz. Both used NVIDIA VFG DirectML + HLSL, High, 2×, 960×540 flow, automatic duplicate removal and no super resolution.
+
+Each app ran five times with NR off and five times with it on, for 20 runs of 50 seconds. The analysis starts 10 seconds after the first capture callback. Latency runs from callback to Present return. Numbers in parentheses give the range of the five run means.
+
+Both apps used High GPU priority and no capture audio. We set both driver profiles to Prefer maximum performance. Enforcement at runtime could not be independently verified. The order reversed every four runs. The figures exclude delays inside the console, card and display. See the report for power profile checks and uncertainty.
+
+</details>
+
+[English report](docs/benchmark/FrameDoubler-3.3.0-4K60-benchmark-en.pdf) · [Korean report](docs/benchmark/FrameDoubler-3.3.0-4K60-benchmark-ko.pdf) · [Raw data and scripts (ZIP, 5.9 MB)](docs/benchmark/FrameDoubler-3.3.0-4K60-benchmark-data.zip)
+
 <a id="usage"></a>
 
 ## 🚀 Quick start
 
 You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture card. [Check compatibility](#requirements)
 
-1. Download `FrameDoubler_v3211.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
+1. Download `FrameDoubler_v330.zip` from the [latest release](https://github.com/deuxdoom/FrameDoubler/releases/latest), extract it to a new folder and run `FrameDoubler.exe`. Follow the prompts to install the NVIDIA runtime on first launch.
 2. Connect your console's HDMI output to the capture card. On the PC connected to the card, go to **Home → Connect automatically**. If you get no picture or sound, open **Capture card settings** and select the video and audio inputs manually.
 3. In **Pro mode → ⭐ Favorites**, turn on **Frame Gen**. For a 30 fps game, start with **NVIDIA VFG** at **2X**. Turn on **Remove duplicate frames** and choose **Automatic removal**. New profiles start with both features off.
 4. Pan the camera slowly. Hold `V` to see the original picture and release it to compare. Press `F12` for full screen.
@@ -86,7 +111,7 @@ You'll need a 64-bit Windows 10 or 11 PC, a GeForce RTX GPU and an HDMI capture 
 </tr>
 </table>
 
-Upgrading from **3.1.0 through 3.2.10**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
+Upgrading from **3.1.0 through 3.2.11**? Use the in-app update prompt to keep your settings and NVIDIA runtime. If you're coming from 2.x, extract the ZIP to a new folder.
 
 <a id="how-it-works"></a>
 
@@ -152,7 +177,7 @@ In full screen, choose **Monitor dock** to see the input format and audio levels
 - **Processing order** lists the active effects at the top of Favorites. Click to show or hide inactive stages. Select a stage to open its settings.
 - Enter a name under **Presets** or **Game presets** and press `Enter` to save. Use `F1` and `F2` to switch between saved presets.
 - Under **Frame Gen**, choose NVIDIA VFG or DLSS Frame Generation. Select **1X** to turn generation off, or choose a supported multiplier from **2X**, **3X** and **4X**. VFG uses CUDA by default. Medium and High quality also support DirectML + HLSL. With DirectML at High, lower **VFG flow resolution** from the default 540p to 448p or 384p to reduce GPU load.
-- **DLSS Frame Generation** starts with **Edge Aegis** off. RTX 40 Series GPUs also support 2X Performance Mode (Beta).
+- **DLSS Frame Generation** starts with **Edge Aegis** off. RTX 40 Series GPUs also support 2X Performance Mode.
 
 [View Pro mode at full size](docs/img/en-pro-fav.webp?raw=true)
 
@@ -165,7 +190,7 @@ In full screen, choose **Monitor dock** to see the input format and audio levels
 - Under **Super resolution**, choose AI deblur, DLSS SR, RTX Video SR or NIS. You can also use RTX Video HDR, color correction and anti-aliasing.
 - **AI deblur** sharpens soft edges while keeping the original resolution. Start at a low setting because it can use a lot of GPU resources and oversharpen edges.
 - If a small center dot jitters when you turn the camera, open **Crosshair and HUD protection** and select **Auto · Screen center**. For scoreboards and other HUD elements, draw up to four rectangles or ellipses and save them in a game preset. Set areas to exclude from image effects separately under **Quality**.
-- Under **Settings → Playback**, you can have FrameDoubler turn on Windows HDR automatically when viewing HDR footage or using RTX Video HDR in full screen.
+- Under **Settings → Capture**, you can have FrameDoubler turn on Windows HDR automatically when viewing HDR footage or using RTX Video HDR in full screen.
 
 </details>
 
@@ -249,7 +274,7 @@ FrameDoubler matches game audio from your capture card against the GTA 6 subtitl
 1. Go to **Settings → Enhanced Sub → GTA 6**, select **GitHub** and choose **GTA 6 Subtitle Pack → Download and Install**.
 2. While capturing in Pro mode, click **CC** in the preview or press `Shift+F7`. A green CC icon means captions are on. A slash means they're off.
 3. Enable the channels you want and choose **Korean** or **Original** for each one. The channels are **Police radio**, **On demand (podcasts)**, **Song lyrics** and **Ambient dialogue**. If the app says original text is missing, choose **Go to update** and install the latest **Base subtitle update**. Some songs have no original lyrics.
-4. Under **By channel → Caption position**, select a channel and click one of the **eight zones** in the preview. The bottom corners sit above the minimap on the left and the action prompts on the right. The center stays clear. Police radio goes in the top left or top right, and the zone below it stays clear so the status card can expand. **Group Together** keeps each channel's language and size.
+4. To move captions, choose **Subtitle position and color → Open editor** and drag them on the sample picture. You can also set each channel's text color, opacity, size and maximum width, or pick a preset zone under **Quick position**.
 
 The examples below show the Korean translation.
 
@@ -263,7 +288,7 @@ The examples below show the Korean translation.
 <td><a href="docs/img/gta6/lyrics.webp?raw=true"><img src="docs/img/gta6/lyrics.webp" alt="The current line of Mr. Cool by Kenya Grace highlighted between the previous and next lines"></a></td>
 </tr>
 <tr>
-<td>The status card shows the vehicle and last known location. Places, vehicles and clothing appear in Korean, and suspect height is shown in centimeters. Detailed view expands the card to fit its content without shrinking the text, and each message box fits the length of its line. Set <b>Police radio display</b> to <b>Compact</b> to see only the speaker and the latest call on one line.</td>
+<td>The status card shows the vehicle and last known location. Places, vehicles and clothing appear in Korean, and suspect height is shown in centimeters. The card and message boxes grow and shrink to fit their content without changing the text size. Set <b>View</b> next to <b>Police radio</b> to <b>Compact</b> to see only the speaker and the latest call on one line.</td>
 <td>The song title appears in green and the artist in light blue. The current line stands out between the previous and next lines.</td>
 </tr>
 </table>
@@ -272,7 +297,7 @@ The examples below show the Korean translation.
 
 [![Nearby characters talking in a hotel lobby](docs/img/gta6/npc.webp)](docs/img/gta6/npc.webp?raw=true)
 
-**On demand (podcasts)** shows dialogue from radio shows and podcasts at the bottom center by default, with speaker names when available. When no other captions use the bottom corners and no protected area is in the way, it widens to up to 60% of the screen so long lines wrap less. Enable **Song lyrics** separately to keep song details and lyrics visible even when radio and podcast dialogue is off.
+**On demand (podcasts)** shows dialogue from radio shows and podcasts at the bottom center by default, with speaker names when available. Wherever you place it, it can widen to 80% of the screen so long lines wrap less. Enable **Song lyrics** separately to keep song details and lyrics visible even when radio and podcast dialogue is off.
 
 [![A podcast host introducing Eddie Low](docs/img/gta6/podcast.webp)](docs/img/gta6/podcast.webp?raw=true)
 
@@ -283,11 +308,11 @@ The examples below show the Korean translation.
 
 In **Settings → Enhanced Sub**, preview SUITE (default), NanumSquare Neo, Pretendard or Malgun Gothic. An update keeps your previous font choice.
 
-**Bottom-center caption position** ranges from **−8% to 15%** and defaults to **10%**. Move the slider up to raise the captions, type a value or use `↑` and `↓` to adjust it in 1% steps. The game's own subtitles stay fixed in the preview so you can check for overlap.
+If GTA 6 captions overlap the game's own subtitles, open the **Subtitle position and color** editor and drag them up or down. The sample picture marks where the game's own subtitles appear, so you can see right away whether they overlap. You can also click a caption and nudge it with the arrow keys.
 
 For **Caption size**, choose Extra Small, Small, Medium (default), Large or TV mode. These sizes are 60%, 80%, 100%, 120% and 140% of Medium. Set a channel to **Global** to follow the shared setting, or override it for just that channel. For example, you can enlarge only the podcast captions for viewing from the couch. At the same setting, lyrics appear larger than police radio text and smaller than podcast or ambient dialogue.
 
-In Detailed view, the police status card expands to fit its content at every size without shrinking the text, using the clear zone below it. If space runs out, the newest calls are shown first.
+If captions overlap each other or a protected HUD area during play, police radio stays put and the others move to the nearest free spot. If there isn't room for every police call, the newest ones are shown first.
 
 Try **Outline** against bright backgrounds. **Shadow** places an 80% opaque shadow below and to the right of each character.
 
@@ -308,39 +333,20 @@ Starting with 3.2.8, if the GTA 6 subtitles are installed, the app checks for a 
 | Component | Requirements |
 | --- | --- |
 | Operating system | Windows 10 or 11, 64-bit |
-| GPU | NVIDIA GeForce RTX only. VFG supports RTX 40 and 50 Series GPUs, with experimental support for RTX 30 Series. DLSS Frame Generation requires a compatible GPU and driver. |
+| GPU | **NVIDIA GeForce RTX only** · AMD and Intel GPUs are not supported. |
 | Capture device | An HDMI capture card recognized by Windows through UVC or DirectShow, such as an AVerMedia or Elgato card |
-| Additional download | On first launch, the app downloads the NVIDIA runtime separately. The Veyra GitHub download is about 800 MB. The FrameDoubler backup is about 600 MB. |
+| Additional download | On first launch, the app downloads the NVIDIA runtime separately (about 600 MB). |
 
-FrameDoubler doesn't support AMD or Intel GPUs. The app shows the effects and multipliers available for your GPU, driver and input resolution.
+### Recommended settings by GeForce RTX series
 
-<a id="benchmark"></a>
+| Graphics card | Recommendation | Settings for 30 → 60 fps |
+| --- | --- | --- |
+| **RTX 20 Series** | ❌ **Not recommended** | Frame generation can put too much load on the GPU to sustain 60 fps. |
+| **RTX 30 Series** | ⚠️ **Conditional** | Try **DLSS FG at 2×** if the app offers it. VFG support is experimental. |
+| **RTX 40 Series** | ✅ **Recommended** | Start with **VFG at 2×**. If the frame rate drops at 4K, try **DLSS FG at 2×** with Performance Mode. |
+| **RTX 50 Series** | ✅ **Recommended for 4K** | Start with **VFG at 2×** for 4K. Enable NR and Super Resolution one at a time and check latency after each change. |
 
-## 📊 4K60 capture performance
-
-**All three apps used NVIDIA VFG DirectML + HLSL**, with the same GPU priority, NVIDIA power management, display output and capture audio settings. FrameDoubler 3.2.11 averaged **22.4 ms** of PC latency with NR off and **25.7 ms** with NR on. Average submission rates were 59.9 and 59.9 fps, respectively. Parentheses show the range of run means.
-
-| Metric | FrameDoubler 3.2.11 | Veyra 2.2.6 | PushFPS 4.8.0 |
-| --- | ---: | ---: | ---: |
-| Average latency · NR off (ms) | 22.4 (22.3–22.4) | 23.0 (22.9–23.2) | 24.6 (23.8–25.1) |
-| Average latency · NR on (ms) | 25.7 (25.7–25.7) | 26.9 (26.3–27.9) | 27.4 (27.1–27.9) |
-| Average submission rate · NR off (fps) | 59.9 | 59.8 | 59.9 |
-| Average submission rate · NR on (fps) | 59.9 | 59.8 | 59.9 |
-
-<details>
-<summary><b>Test setup and how to read the results</b></summary>
-
-All three apps processed the GTA VI character selection screen with Lucia selected on the same PC and a 4K 144 Hz display. Each app ran three times with NR off and three times with NR on. Each run lasted 50 seconds with 4K60 NV12 input, NVIDIA VFG DirectML + HLSL High at 2× (540p flow resolution) and automatic duplicate removal.
-
-Measurements exclude the first 10 seconds. Timing starts when the app receives a captured frame and ends when `Present` returns. It excludes latency inside the capture card and the monitor.
-
-**Every condition that affects the result was matched.** All three apps ran at High GPU priority with the same NVIDIA power management profile (prefer maximum performance). Output was 4K fullscreen, and capture audio, start-up sounds and update checks were off. Only the frame generation and NR settings were changed from each app's defaults, to the same values. Median GPU clocks ranged from 2,595 to 2,835 MHz across all runs.
-
-**This replaces the earlier results.** The CUDA comparison published earlier the same day used different GPU priorities (High for FrameDoubler and PushFPS, realtime for Veyra), NVIDIA power management (prefer maximum performance for Veyra only), output sizes and capture audio (FrameDoubler only), so it was not a fair comparison. With three runs per condition, small differences may fall within measurement error.
-
-</details>
-
-The [English report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-en.pdf) and [Korean report](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-ko.pdf) cover confidence intervals, frame distributions and GPU state for all 18 runs. [Download the raw data and calculation scripts (ZIP, 5.3 MB)](docs/benchmark/FrameDoubler-3.2.11-4K60-benchmark-data.zip) to reproduce the results.
+For 30 fps games, set Duplicate Frame Removal to Auto. Available methods and multipliers depend on your GPU, driver and input resolution.
 
 <a id="shortcuts"></a>
 
@@ -435,9 +441,9 @@ Copy the ZIP and all split files into `runtime_local/gamesub` with their origina
 </details>
 
 <details>
-<summary><b>What if captions still overlap the game's subtitles after I move them down?</b></summary>
+<summary><b>What if GTA 6 captions overlap the game's own subtitles?</b></summary>
 
-FrameDoubler doesn't detect the game's subtitle position automatically. It limits downward movement to keep text on screen. If a caption wraps onto two or more lines, reduce **Caption size**. For GTA 6, you can also choose a different zone under **By channel → Caption position**.
+FrameDoubler does not detect where the game puts its subtitles. Open the **Subtitle position and color** editor and drag the overlapping caption somewhere else. If a caption takes several lines and there isn't enough room, choose a smaller **Caption size** or a wider maximum width.
 
 </details>
 
@@ -451,14 +457,18 @@ Update FrameDoubler to 3.2.7 or later. This release fixes caption interruptions 
 <details>
 <summary><b>Can I get speech captions in other games?</b></summary>
 
-Yes. Go to **Settings → Enhanced Sub → All games**, install a speech model and enable speech captions. Choose the original transcript, a translation or both. The [GTA 6 pack](#gta6) has its own installation and switch.
+Yes. Go to **Settings → Subtitles**, install a speech model and enable speech captions. Choose the original transcript, a translation or both. The [GTA 6 pack](#gta6) has its own installation and switch.
 
 </details>
 
 <details>
 <summary><b>Can I download the NVIDIA runtime separately?</b></summary>
 
-On first launch, FrameDoubler verifies the files and installs them in `runtime`. Go to **Settings → Components and licenses** to check the download source and available updates. For a manual installation on version 3.0.1 or later, extract [NVIDIA-runtime-310.9.16.zip](https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip) into the folder containing `FrameDoubler.exe`.
+On first launch, FrameDoubler verifies the files and installs them in `runtime`. Go to **Settings → Components and licenses** to check the installed version and available updates.
+
+If the GitHub download is slow or keeps dropping, select **Open Google Drive** in the runtime window. Download the whole ZIP from [Google Drive](https://drive.google.com/file/d/1PSZHoYHRMK9Gfx6jOy19o3NyPwU_CI5-/view), then choose it with **Install downloaded ZIP**. The app checks the file and installs it, so you do not need to unzip it.
+
+To install without the app, extract [NVIDIA-runtime-310.9.16.zip](https://github.com/deuxdoom/FrameDoubler/releases/download/nvidia-runtime/NVIDIA-runtime-310.9.16.zip) into the folder containing `FrameDoubler.exe`.
 
 </details>
 
@@ -492,19 +502,10 @@ For subtitle questions or corrections, use the **질문과-제보** forum on Dis
 
 | Topic | Terms |
 | --- | --- |
-| License | Open source · [GNU GPL v3.0 full text](LICENSE) |
+| License | Open source · [GNU GPL v3.0 full text](LICENSE) · [Copyright notices](licenses/CREDITS.txt) |
 | Use | You may use, copy, modify and distribute the software free of charge, including for commercial purposes. |
 | Distribution | When distributing the software, including modified versions, provide the source code under the terms of GPL-3.0 and retain the copyright notices and full license text. |
 | Warranty | The software is provided as is, without any warranty. |
-
-### Upstream projects
-
-FrameDoubler 3.0 is a modified work based on the following GPL-3.0 projects. The source code and the app's About screen retain the original copyright notices and credits.
-
-| Project | Copyright | Contributions used in FrameDoubler |
-| --- | --- | --- |
-| [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 and the Veyra contributors | Video engine, CFR recording and virtual camera output |
-| [PushFPS](https://github.com/DosukaSOL/PushFPS) | DosukaSOL and the PushFPS contributors | Capture diagnostics, HUD protection and recording tools |
 
 ### Third-party components
 

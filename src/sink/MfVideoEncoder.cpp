@@ -21,7 +21,6 @@
 #include <mftransform.h>
 
 #include <algorithm>
-#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cstring>
@@ -29,6 +28,8 @@
 #include <format>
 #include <limits>
 #include <mutex>
+#include <utility>
+#include <wrl/implements.h>
 #include <thread>
 #include <vector>
 
@@ -47,110 +48,141 @@ using namespace framedoubler::pipeline;
 constexpr int64_t kTicksPerSecond=10000000; // Media Foundation 100ns units
 constexpr unsigned kWaitEventTimeoutMs=30000;
 
-// Codec property GUIDs, copied verbatim from the Windows SDK's codecapi.h
-// STATIC_CODECAPI_* values (10.0.26100.0). Defining them locally avoids
-// <initguid.h>, which would emit every GUID of strmif/codecapi into this
-// translation unit, and avoids depending on strmiids/wmcodecdspuuid.
-constexpr GUID kPropDefaultBPictureCount{0x8d390aac,0xdc5c,0x4200,{0xb5,0x7f,0x81,0x4d,0x04,0xba,0xba,0xb2}};
-constexpr GUID kPropLowLatencyMode{0x9c27891a,0xed7a,0x40e1,{0x88,0xe8,0xb2,0x27,0x27,0xa0,0x24,0xee}};
-constexpr GUID kPropGOPSize{0x95f31b26,0x95a4,0x41aa,{0x93,0x03,0x24,0x6a,0x7f,0xc6,0xee,0xf1}};
-constexpr GUID kPropQualityVsSpeed{0x98332df8,0x03cd,0x476b,{0x89,0xfa,0x3f,0x9e,0x44,0x2d,0xec,0x9f}};
-constexpr GUID kPropMeanBitRate{0xf7222374,0x2144,0x4815,{0xb5,0x50,0xa3,0x7f,0x8e,0x12,0xee,0x52}};
-constexpr GUID kPropMaxBitRate{0x9651eae4,0x39b9,0x4ebf,{0x85,0xef,0xd7,0xf4,0x44,0xec,0x74,0x65}};
-constexpr GUID kPropBufferSize{0x0db96574,0xb6a4,0x4c8b,{0x81,0x06,0x37,0x73,0xde,0x03,0x10,0xcd}};
-constexpr GUID kPropRateControlMode{0x1c0608e9,0x370c,0x4710,{0x8a,0x58,0xcb,0x61,0x81,0xc4,0x24,0x23}};
-constexpr GUID kPropCommonQuality{0xfcbf57a3,0x7ea5,0x4b0c,{0x96,0x44,0x69,0xb4,0x0c,0x39,0xc3,0x91}};
-constexpr GUID kPropForceKeyFrame{0x398c1b98,0x8353,0x475a,{0x9e,0xf2,0x8f,0x26,0x5d,0x26,0x03,0x45}};
+constexpr GUID kPropForceKeyFrame{STATIC_CODECAPI_AVEncVideoForceKeyFrame};
+constexpr char mfLog[] = "mf-encoder";
 
-std::string hrName(HRESULT hr){return std::format("0x{:08X}",unsigned(hr));}
-
-// Wide -> UTF-8 for log lines only. The previous code truncated each wchar_t to
-// char via std::string(w.begin(),w.end()), which the current MSVC STL rejects.
-std::string narrowUtf8(const std::wstring& w){
-    if(w.empty()) return {};
-    if(w.size()>size_t(std::numeric_limits<int>::max()))return "[log text exceeds Win32 length limit]";
-    const int len=WideCharToMultiByte(CP_UTF8,0,w.data(),static_cast<int>(w.size()),nullptr,0,nullptr,nullptr);
-    if(len<=0)return "[UTF-8 conversion failed]";
-    std::string out(len,'\0');
-    if(WideCharToMultiByte(CP_UTF8,0,w.data(),static_cast<int>(w.size()),out.data(),len,nullptr,nullptr)!=len)
-        return "[UTF-8 conversion failed]";
-    return out;
+std::string hrName(HRESULT status) {
+    return std::format("0x{:08X}", static_cast<unsigned>(status));
 }
 
-std::atomic<int> gMfSessions{0};
-std::mutex gMfLifecycleMutex;
-bool acquireMediaFoundation(){
-    std::lock_guard lock(gMfLifecycleMutex);
-    if(gMfSessions.fetch_add(1)==0){
-        const HRESULT hr=MFStartup(MF_VERSION,MFSTARTUP_LITE);
-        if(FAILED(hr)){
-            gMfSessions.fetch_sub(1);
-            log::error("mf-encoder",std::format("MFStartup failed hr={}",hrName(hr)));
-            return false;
+std::string narrowUtf8(const std::wstring& value) {
+    const int size = WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return {};
+    std::string result(size, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, result.data(), size, nullptr, nullptr);
+    result.pop_back();
+    return result;
+}
+
+class MfRuntime {
+    bool acquired_ = false;
+public:
+    MfRuntime() = default;
+    MfRuntime(const MfRuntime&) = delete;
+    MfRuntime& operator=(const MfRuntime&) = delete;
+    ~MfRuntime() { reset(); }
+
+    HRESULT acquire() {
+        if (acquired_) return S_OK;
+        const auto status = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+        acquired_ = SUCCEEDED(status);
+        return status;
+    }
+    void reset() {
+        if (std::exchange(acquired_, false)) MFShutdown();
+    }
+};
+
+struct HardwareEncoders {
+    IMFActivate** entries{};
+    UINT32 count{};
+
+    HardwareEncoders() = default;
+    HardwareEncoders(const HardwareEncoders&) = delete;
+    HardwareEncoders& operator=(const HardwareEncoders&) = delete;
+    ~HardwareEncoders() {
+        for (UINT32 i = 0; i < count; ++i) entries[i]->Release();
+        CoTaskMemFree(entries);
+    }
+
+    HRESULT enumerate(bool hevc) {
+        MFT_REGISTER_TYPE_INFO from{MFMediaType_Video, MFVideoFormat_NV12};
+        MFT_REGISTER_TYPE_INFO to{MFMediaType_Video, hevc ? MFVideoFormat_HEVC : MFVideoFormat_H264};
+        return MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_SORTANDFILTER | MFT_ENUM_FLAG_HARDWARE,
+                         &from, &to, &entries, &count);
+    }
+    std::wstring name(UINT32 index) const {
+        const auto& key = MFT_FRIENDLY_NAME_Attribute;
+        UINT32 size{};
+        if (FAILED(entries[index]->GetStringLength(key, &size)) || !size || size == UINT32_MAX) return {};
+        std::wstring result(size + 1, L'\0');
+        if (FAILED(entries[index]->GetString(key, result.data(), size + 1, &size))) return {};
+        result.resize(size);
+        return result;
+    }
+};
+
+bool matchesVendor(const std::wstring& name, uint32_t vendor) {
+    const wchar_t* token{};
+    switch (vendor) {
+        case 0x10de: token = L"NVIDIA"; break;
+        case 0x8086: token = L"Intel"; break;
+        case 0x1022: case 0x1002: token = L"AMD"; break;
+        default: return false;
+    }
+    return FindStringOrdinal(FIND_FROMSTART, name.c_str(), -1, token, -1, TRUE) >= 0;
+}
+
+struct BufferLock {
+    IMFMediaBuffer* buffer;
+    BYTE* data{};
+    DWORD length{};
+    HRESULT acquire() { return buffer->Lock(&data, nullptr, &length); }
+    ~BufferLock() { if (data) buffer->Unlock(); }
+};
+
+void copyPlane(BYTE* dest, const BYTE* src, unsigned pitch, unsigned width, unsigned rows) {
+    if (pitch == width) {
+        std::memcpy(dest, src, size_t(width) * rows);
+    } else {
+        for (unsigned row = 0; row < rows; ++row)
+            std::memcpy(dest + size_t(row) * width, src + size_t(row) * pitch, width);
+    }
+}
+
+// EndGetEvent and all encoder calls stay on the recording thread.
+class EventSignal final : public Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IMFAsyncCallback> {
+    HANDLE wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    std::mutex mutex_;
+    ComPtr<IMFAsyncResult> result_;
+    bool cancelled_{};
+
+public:
+    ~EventSignal() { if (wake_) CloseHandle(wake_); }
+    STDMETHODIMP GetParameters(DWORD*, DWORD*) override { return E_NOTIMPL; }
+    STDMETHODIMP Invoke(IMFAsyncResult* result) override {
+        std::lock_guard lock(mutex_);
+        if (!cancelled_) {
+            result_ = result;
+            SetEvent(wake_);
         }
+        return S_OK;
     }
-    return true;
-}
-void releaseMediaFoundation(){std::lock_guard lock(gMfLifecycleMutex);if(gMfSessions.fetch_sub(1)==1)MFShutdown();}
 
-std::wstring attributeString(IMFAttributes* attributes,const GUID& key){
-    LPWSTR raw=nullptr;UINT32 length=0;
-    if(!attributes||FAILED(attributes->GetAllocatedString(key,&raw,&length))||!raw)return {};
-    std::wstring value(raw,length);CoTaskMemFree(raw);return value;
-}
+    HRESULT next(IMFMediaEventGenerator* events, ULONGLONG limit, IMFMediaEvent** message) {
+        if (!wake_) return E_NOTIMPL;
+        if (cancelled_) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        const auto status = events->BeginGetEvent(this, nullptr);
+        if (FAILED(status)) return status;
+        const auto now = GetTickCount64();
+        const auto ms = now < limit ? std::min<ULONGLONG>(limit - now, MAXDWORD - 1) : 0;
+        const auto wait = WaitForSingleObject(wake_, DWORD(ms));
+        ComPtr<IMFAsyncResult> completed;
+        {
+            std::lock_guard lock(mutex_);
+            completed.Swap(result_);
+            cancelled_ = wait != WAIT_OBJECT_0;
+        }
+        if (wait != WAIT_OBJECT_0) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        return events->EndGetEvent(completed.Get(), message);
+    }
+};
 
-struct MftCandidate {ComPtr<IMFActivate> activate;std::wstring name;};
-
-std::wstring vendorKeyword(uint32_t vendorId){
-    switch(vendorId){
-    case 0x10DE:return L"NVIDIA";
-    case 0x1002:case 0x1022:return L"AMD";
-    case 0x8086:return L"Intel";
-    default:return {};
-    }
-}
-bool containsFold(const std::wstring& haystack,const std::wstring& needle){
-    if(needle.empty()||haystack.size()<needle.size())return false;
-    auto lower=[](wchar_t c){return wchar_t(towlower(c));};
-    for(size_t i=0;i+needle.size()<=haystack.size();++i){
-        bool match=true;
-        for(size_t j=0;j<needle.size();++j)if(lower(haystack[i+j])!=lower(needle[j])){match=false;break;}
-        if(match)return true;
-    }
-    return false;
-}
-
-// All hardware MFTs that accept NV12 input and produce the requested codec,
-// ordered so the active adapter's own vendor comes first. (mfenc.c:
-// MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE |
-// MFT_ENUM_FLAG_SORTANDFILTER, ...); the vendor preference is FrameDoubler's, because
-// a machine can carry several vendors' MFTs and only one has the hardware.)
-bool listHardwareMfts(bool hevc,uint32_t adapterVendorId,std::vector<MftCandidate>& candidates,std::wstring& detail){
-    MFT_REGISTER_TYPE_INFO inputInfo{MFMediaType_Video,MFVideoFormat_NV12};
-    MFT_REGISTER_TYPE_INFO outputInfo{MFMediaType_Video,hevc?MFVideoFormat_HEVC:MFVideoFormat_H264};
-    IMFActivate** activates=nullptr;UINT32 count=0;
-    const HRESULT listed=MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_SORTANDFILTER,&inputInfo,&outputInfo,&activates,&count);
-    if(FAILED(listed)){detail=L"系统编码器枚举失败";log::error("mf-encoder",std::format("MFTEnumEx failed hr={}",hrName(listed)));return false;}
-    if(count==0){
-        detail=hevc?L"系统里没有可用的 HEVC 硬件编码器":L"系统里没有可用的 H.264 硬件编码器";
-        log::warn("mf-encoder","no hardware MFT for the requested codec");CoTaskMemFree(activates);return false;
-    }
-    const auto keyword=vendorKeyword(adapterVendorId);
-    for(UINT32 index=0;index<count;++index){
-        const auto name=attributeString(activates[index],MFT_FRIENDLY_NAME_Attribute);
-        log::info("mf-encoder",std::format("candidate[{}] {} nv12->{} vendorMatch={}",index,narrowUtf8(name),hevc?"HEVC":"H264",containsFold(name,keyword)));
-        MftCandidate candidate;candidate.name=name;
-        activates[index]->QueryInterface(IID_PPV_ARGS(&candidate.activate));
-        if(candidate.activate)candidates.push_back(std::move(candidate));
-    }
-    for(UINT32 index=0;index<count;++index)activates[index]->Release();
-    CoTaskMemFree(activates);
-    if(candidates.empty()){detail=L"系统硬件编码器无法激活";return false;}
-    std::stable_sort(candidates.begin(),candidates.end(),[&](const MftCandidate& a,const MftCandidate& b){
-        return containsFold(a.name,keyword)&&!containsFold(b.name,keyword);
-    });
-    return true;
-}
+struct StreamEvents {
+    bool input{}, output{}, draining{}, ended{};
+    uint64_t requests{}, packets{}, accepted{}, written{};
+};
 
 uint32_t alignUp(uint32_t value,uint32_t alignment){return (value+alignment-1)/alignment*alignment;}
 
@@ -177,13 +209,20 @@ public:
     }
 
 private:
-    bool setupTypes();
-    bool applyRateControl();
+    bool setupTypes(bool withInput = true);
     bool readExtradata();
-    bool createOutputSample(IMFSample** sample);
-    bool waitEvents();
-    bool drainOutputs(bool waitForOutput);
+    bool prepareTransform();
+    void releaseTransform();
+    void applyRateControl();
+    bool receive();
+    bool readEvent(ULONGLONG limit);
+    bool advance(ULONGLONG limit);
     bool writeSample(IMFSample* sample);
+    ULONGLONG eventTimeout() const { return liveTimestamps_ ? drainTimeoutMs_ : kWaitEventTimeoutMs; }
+    MfRuntime runtime_;
+    ComPtr<EventSignal> signal_;
+    StreamEvents flow_;
+    bool sampleSent_ = false;
     bool convertToNv12(unsigned frameSlot,bool generated);
     bool sampleFromPacked(int64_t pts,IMFSample** sample);
     bool openTransform(const EncoderConfig& config);
@@ -197,11 +236,7 @@ private:
     ComPtr<ICodecAPI> codecApi_;
     ComPtr<IMFMediaEventGenerator> events_;
     DWORD inputId_=0,outputId_=0;
-    bool async_=false,needInput_=false,haveOutput_=false,marker_=false;
-    bool draining_=false,drainingDone_=false,sampleSent_=false;
-    bool outputProvidesSamples_=false;
     MFT_OUTPUT_STREAM_INFO outputInfo_{};
-    ComPtr<IMFMediaType> inputType_,outputType_;
     std::vector<uint8_t> extradata_;
     std::wstring friendly_;
     std::wstring error_;
@@ -221,14 +256,11 @@ private:
     UINT yPitch_=0,uvPitch_=0;
     std::vector<uint8_t> packed_;
     HANDLE fenceEvent_=nullptr;
-    bool mfAcquired_=false;
     // Live recorder: sample times are microseconds (x10 in MF units) and key
     // frames are forced every 2 s of media time instead of every N frames.
     bool liveTimestamps_=false;
-    uint64_t submitted_=0,written_=0;
     uint64_t nextKeyframe_=0;
     uint64_t gopLength_=1;
-    uint64_t needInputEvents_=0,haveOutputEvents_=0;
 };
 
 bool MfVideoEncoder::open(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& ring,EnhanceGraph& graph,const EncoderConfig& config,PacketWriter writer){
@@ -287,307 +319,257 @@ bool MfVideoEncoder::open(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& rin
 }
 
 // Vendor MFT selection and negotiation, shared by the export and the live recorder.
-bool MfVideoEncoder::openTransform(const EncoderConfig& config){
-    if(!acquireMediaFoundation())return false;
-    mfAcquired_=true;
-    std::vector<MftCandidate> candidates;std::wstring detail;
-    if(!listHardwareMfts(hevc_,config.adapterVendorId,candidates,detail)){
-        error_=detail;
-        log::error("mf-encoder",std::format("no hardware MFT: {}",narrowUtf8(detail)));
+bool MfVideoEncoder::openTransform(const EncoderConfig& config) {
+    if (!check(runtime_.acquire(), L"MFStartup")) return false;
+    HardwareEncoders candidates;
+    if (!check(candidates.enumerate(hevc_), L"MFTEnumEx")) return false;
+    if (!candidates.count) {
+        error_ = hevc_ ? L"No hardware HEVC encoder" : L"No hardware H.264 encoder";
         return false;
     }
-    // Negotiate against the candidates in vendor-preference order: an MFT from
-    // another vendor's driver enumerates fine but fails with
-    // MF_E_HW_MFT_FAILED_START_STREAMING (0xC00D6D76) when it has no device.
-    for(auto& candidate:candidates){
-        events_.Reset();codecApi_.Reset();inputType_.Reset();outputType_.Reset();extradata_.clear();
-        async_=false;needInput_=false;haveOutput_=false;marker_=false;drainingDone_=false;draining_=false;sampleSent_=false;
-        ComPtr<IMFTransform> transform;
-        if(!check(candidate.activate->ActivateObject(IID_PPV_ARGS(&transform)),L"ActivateObject")||!transform){
-            log::warn("mf-encoder",std::format("activate failed for {}",std::string(candidate.name.begin(),candidate.name.end())));
-            continue;
-        }
-        transform_=transform;friendly_=candidate.name;inputId_=0;outputId_=0;
-        if(FAILED(transform_->GetStreamIDs(1,&inputId_,1,&outputId_))){inputId_=0;outputId_=0;}
-        // Async MFTs must be unlocked before the event interface is used
-        // (mfenc.c mf_unlock_async); hardware encoders are async-only.
-        ComPtr<IMFAttributes> attributes;
-        UINT32 async=0;
-        if(SUCCEEDED(transform_->GetAttributes(&attributes))&&SUCCEEDED(attributes->GetUINT32(MF_TRANSFORM_ASYNC,&async))&&async){
-            attributes->SetUINT32(MF_TRANSFORM_ASYNC_UNLOCK,TRUE);
-            if(SUCCEEDED(transform_->QueryInterface(IID_PPV_ARGS(&events_))))async_=true;
-            else log::warn("mf-encoder","async MFT without an event generator; continuing synchronously");
-        }
-        if(FAILED(transform_->QueryInterface(IID_PPV_ARGS(&codecApi_)))){
-            log::warn("mf-encoder","no ICodecAPI on this MFT; bitrate settings are unavailable");
-        }
-        error_=L"MFT type/header negotiation failed";
-        if(applyRateControl()&&setupTypes()&&readExtradata()){
-            // ~2 s GOP: the first sample and every GOP boundary are forced,
-            // which is what makes vendor MFTs emit their first output
-            // (mfenc.c forces a key frame on the first sample and on I-frames).
-            gopLength_=std::max<uint64_t>(1,uint64_t(std::max(1u,fpsNum_))*2/std::max(1u,fpsDen_));
-            nextKeyframe_=0;
-            log::info("mf-encoder",std::format("selected MFT {} codec={} extent={}x{} fps={}/{} bitrateBps={}",
-                narrowUtf8(friendly_),hevc_?"HEVC":"H264",width_,height_,fpsNum_,fpsDen_,bitrateBps_));
-            break;
-        }
-        log::warn("mf-encoder",std::format("MFT {} refused the encoder contract; trying the next candidate",narrowUtf8(friendly_)));
-        transform_.Reset();events_.Reset();codecApi_.Reset();friendly_.clear();
-    }
-    if(transform_==nullptr){
-        log::error("mf-encoder",std::format("no hardware MFT accepted the contract ({} candidates)",candidates.size()));
-        return false;
-    }
-    if(!check(transform_->GetOutputStreamInfo(outputId_,&outputInfo_),L"GetOutputStreamInfo"))return false;
-    outputProvidesSamples_=(outputInfo_.dwFlags&(MFT_OUTPUT_STREAM_PROVIDES_SAMPLES|MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES))!=0;
-    return true;
-}
 
-bool MfVideoEncoder::applyRateControl(){
-    if(codecApi_==nullptr)return true;
-    // Values must be set before SetOutputType on several MFTs (mfenc.c
-    // mf_encv_output_adjust ordering).
-    auto set=[&](const GUID& key,VARIANT& value,const char* label){
-        const HRESULT hr=codecApi_->SetValue(&key,&value);
-        if(FAILED(hr))log::info("mf-encoder",std::format("SetValue {} failed hr={}",label,hrName(hr)));
-        return true;
-    };
-    VARIANT value;VariantInit(&value);value.vt=VT_UI4;
-    value.ulVal=0;set(kPropDefaultBPictureCount,value,"BPictureCount");
-    value.ulVal=1;set(kPropLowLatencyMode,value,"LowLatencyMode");
-    value.ulVal=std::max(1u,fpsNum_*2);set(kPropGOPSize,value,"GOPSize");
-    value.ulVal=70;set(kPropQualityVsSpeed,value,"QualityVsSpeed");
-    if(rateControl_==ExportRateControl::Cbr){
-        const uint32_t bitsPerSecond=bitrateBps_;
-        value.ulVal=bitsPerSecond;set(kPropMeanBitRate,value,"MeanBitRate");
-        set(kPropMaxBitRate,value,"MaxBitRate");
-        value.ulVal=bitsPerSecond/2;set(kPropBufferSize,value,"BufferSize");
-        value.ulVal=uint32_t(eAVEncCommonRateControlMode_CBR);set(kPropRateControlMode,value,"RateControlMode");
-        log::info("mf-encoder",std::format("rate control CBR targetBps={}",bitrateBps_));
-    }else if(rateControl_==ExportRateControl::Vbr){
-        const uint32_t bitsPerSecond=bitrateBps_;
-        value.ulVal=bitsPerSecond;set(kPropMeanBitRate,value,"MeanBitRate");
-        set(kPropMaxBitRate,value,"MaxBitRate");
-        value.ulVal=bitsPerSecond/2;set(kPropBufferSize,value,"BufferSize"); // 0.5 s CPB
-        // Peak-constrained VBR: honours the requested average while still
-        // allowing short peaks, the same tradeoff as the NVENC VBR path.
-        value.ulVal=uint32_t(eAVEncCommonRateControlMode_PeakConstrainedVBR);
-        set(kPropRateControlMode,value,"RateControlMode");
-        log::info("mf-encoder",std::format("rate control PeakConstrainedVBR targetBps={}",bitrateBps_));
-    }else{
-        value.ulVal=uint32_t(eAVEncCommonRateControlMode_UnconstrainedVBR);
-        set(kPropRateControlMode,value,"RateControlMode");
-        value.ulVal=75;set(kPropCommonQuality,value,"Quality");
+    struct Choice { IMFActivate* activation; std::wstring name; bool preferred; };
+    std::vector<Choice> ordered;
+    ordered.reserve(candidates.count);
+    for (UINT32 i = 0; i < candidates.count; ++i) {
+        auto name = candidates.name(i);
+        const bool match = matchesVendor(name, config.adapterVendorId);
+        log::info(mfLog, std::format("candidate[{}] {} nv12->{} vendorMatch={}", i,
+            narrowUtf8(name), hevc_ ? "HEVC" : "H264", match));
+        ordered.push_back({candidates.entries[i], std::move(name), match});
     }
-    return true;
-}
-
-bool MfVideoEncoder::setupTypes(){
-    const auto frameRate=[&](IMFMediaType* type){
-        return type->SetUINT64(MF_MT_FRAME_SIZE,(uint64_t(width_)<<32)|height_)==S_OK
-            &&type->SetUINT64(MF_MT_FRAME_RATE,(uint64_t(fpsNum_)<<32)|fpsDen_)==S_OK
-            &&type->SetUINT32(MF_MT_INTERLACE_MODE,MFVideoInterlace_Progressive)==S_OK
-            &&type->SetUINT64(MF_MT_PIXEL_ASPECT_RATIO,(uint64_t(sarNum_)<<32)|sarDen_)==S_OK;
-    };
-    bool needInput=true,needOutput=true;
-    for(int round=0;round<3&&(needInput||needOutput);++round){
-        if(needOutput){
-            ComPtr<IMFMediaType> output;
-            if(SUCCEEDED(MFCreateMediaType(&output))&&output){
-                output->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Video);
-                output->SetGUID(MF_MT_SUBTYPE,hevc_?MFVideoFormat_HEVC:MFVideoFormat_H264);
-                output->SetUINT32(MF_MT_AVG_BITRATE,bitrateBps_>0?bitrateBps_:(hevc_?20000000u:16000000u));
-                output->SetUINT32(MF_MT_MPEG2_PROFILE,hevc_?eAVEncH265VProfile_Main_420_8:eAVEncH264VProfile_High);
-                frameRate(output.Get());
-                const HRESULT hr=transform_->SetOutputType(outputId_,output.Get(),0);
-                if(SUCCEEDED(hr)){outputType_=output;needOutput=false;}
-                else if(hr==MF_E_TRANSFORM_TYPE_NOT_SET){log::info("mf-encoder","output type needs the input type first");}
-                else{
-                    // Vendor MFTs often insist on their own type set; adopt the
-                    // first advertised type and stamp our geometry onto it.
-                    ComPtr<IMFMediaType> advertised;
-                    if(SUCCEEDED(transform_->GetOutputAvailableType(outputId_,0,&advertised))&&advertised){
-                        advertised->SetUINT32(MF_MT_AVG_BITRATE,bitrateBps_>0?bitrateBps_:(hevc_?20000000u:16000000u));
-                        frameRate(advertised.Get());
-                        const HRESULT retry=transform_->SetOutputType(outputId_,advertised.Get(),0);
-                        if(SUCCEEDED(retry)){outputType_=advertised;needOutput=false;}
-                        else log::error("mf-encoder",std::format("SetOutputType failed hr={} retry={}",hrName(hr),hrName(retry)));
-                    }else log::error("mf-encoder",std::format("SetOutputType failed hr={} and no advertised type",hrName(hr)));
-                }
-            }
-        }
-        if(needInput){
-            ComPtr<IMFMediaType> input;
-            if(SUCCEEDED(MFCreateMediaType(&input))&&input){
-                input->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Video);
-                input->SetGUID(MF_MT_SUBTYPE,MFVideoFormat_NV12);
-                frameRate(input.Get());
-                const HRESULT hr=transform_->SetInputType(inputId_,input.Get(),0);
-                if(SUCCEEDED(hr)){inputType_=input;needInput=false;}
-                else if(hr==MF_E_TRANSFORM_TYPE_NOT_SET){log::info("mf-encoder","input type needs the output type first");}
-                else{
-                    ComPtr<IMFMediaType> advertised;
-                    if(SUCCEEDED(transform_->GetInputAvailableType(inputId_,0,&advertised))&&advertised){
-                        frameRate(advertised.Get());
-                        const HRESULT retry=transform_->SetInputType(inputId_,advertised.Get(),0);
-                        if(SUCCEEDED(retry)){inputType_=advertised;needInput=false;}
-                        else log::error("mf-encoder",std::format("SetInputType failed hr={} retry={}",hrName(hr),hrName(retry)));
-                    }else log::error("mf-encoder",std::format("SetInputType failed hr={} and no advertised type",hrName(hr)));
-                }
-            }
-        }
-    }
-    if(needInput||needOutput){
-        log::error("mf-encoder",std::format("format negotiation failed input={} output={}",needInput,needOutput));
-        return false;
-    }
-    return true;
-}
-
-bool MfVideoEncoder::readExtradata(){
-    ComPtr<IMFMediaType> current;
-    if(FAILED(transform_->GetOutputCurrentType(outputId_,&current))||!current){
-        log::error("mf-encoder","GetOutputCurrentType failed");
-        return false;
-    }
-    UINT32 size=0;
-    if(FAILED(current->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER,&size))||size==0){
-        log::error("mf-encoder","the MFT did not publish MF_MT_MPEG_SEQUENCE_HEADER (SPS/PPS)");
-        return false;
-    }
-    extradata_.resize(size);
-    if(FAILED(current->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER,extradata_.data(),size,nullptr))){
-        log::error("mf-encoder","GetBlob(sequence header) failed");
-        return false;
-    }
-    log::info("mf-encoder",std::format("sequence header bytes={}",extradata_.size()));
-    return true;
-}
-
-bool MfVideoEncoder::createOutputSample(IMFSample** sample){
-    *sample=nullptr;
-    if(outputProvidesSamples_)return true;
-    const DWORD size=outputInfo_.cbSize?outputInfo_.cbSize:size_t(width_)*height_*2;
-    ComPtr<IMFMediaBuffer> buffer;
-    if(FAILED(MFCreateMemoryBuffer(size,&buffer))){
-        log::error("mf-encoder",std::format("MFCreateMemoryBuffer failed size={}",size));
-        return false;
-    }
-    ComPtr<IMFSample> created;
-    if(FAILED(MFCreateSample(&created))||FAILED(created->AddBuffer(buffer.Get()))){
-        log::error("mf-encoder","MFCreateSample/AddBuffer failed");
-        return false;
-    }
-    *sample=created.Detach();
-    return true;
-}
-
-bool MfVideoEncoder::waitEvents(){
-    const auto start=GetTickCount64();
-    for(;;){
-        if(needInput_||haveOutput_||drainingDone_||marker_)return true;
-        IMFMediaEvent* event=nullptr;
-        const HRESULT hr=events_->GetEvent(MF_EVENT_FLAG_NO_WAIT,&event);
-        if(hr==MF_E_NO_EVENTS_AVAILABLE){
-            if(GetTickCount64()-start>(liveTimestamps_?drainTimeoutMs_:kWaitEventTimeoutMs)){
-                error_=L"System encoder event wait timed out";
-                log::error("mf-encoder","timeout waiting for an encoder MFT event");
-                return false;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            continue;
-        }
-        if(FAILED(hr)){
-            log::error("mf-encoder",std::format("GetEvent failed hr={}",hrName(hr)));
-            return false;
-        }
-        MediaEventType type=0;
-        if(SUCCEEDED(event->GetType(&type))){
-            switch(type){
-            case METransformNeedInput: if(!draining_)needInput_=true; ++needInputEvents_; break;
-            case METransformHaveOutput: haveOutput_=true; ++haveOutputEvents_; break;
-            case METransformDrainComplete: drainingDone_=true; break;
-            case METransformMarker: marker_=true; break;
-            default: break;
-            }
-        }
-        event->Release();
-    }
-}
-
-bool MfVideoEncoder::writeSample(IMFSample* sample){
-    DWORD length=0;
-    if(FAILED(sample->GetTotalLength(&length))||length==0)return length==0;
-    ComPtr<IMFMediaBuffer> buffer;
-    if(FAILED(sample->ConvertToContiguousBuffer(&buffer))){
-        log::error("mf-encoder","ConvertToContiguousBuffer failed");
-        return false;
-    }
-    BYTE* data=nullptr;
-    if(FAILED(buffer->Lock(&data,nullptr,nullptr))){
-        log::error("mf-encoder","IMFMediaBuffer::Lock failed");
-        return false;
-    }
-    LONGLONG time=0;
-    if(FAILED(sample->GetSampleTime(&time)))time=0;
-    // Export: the ordinal frame index. Live recorder: microseconds.
-    const int64_t index=liveTimestamps_?int64_t(time/10):llround(double(time)*double(fpsNum_)/double(fpsDen_)/double(kTicksPerSecond));
-    UINT32 clean=0;
-    const bool key=SUCCEEDED(sample->GetUINT32(MFSampleExtension_CleanPoint,&clean))&&clean!=0;
-    const bool accepted=writer_(data,length,index,key);
-    buffer->Unlock();
-    if(!accepted)log::error("mf-encoder",std::format("mux rejected the encoded frame index={} bytes={}",index,length));
-    else ++written_;
-    return accepted;
-}
-
-bool MfVideoEncoder::drainOutputs(bool waitForOutput){
-    for(;;){
-        if(async_){
-            if(!haveOutput_){
-                if(!waitForOutput)return true;
-                if(!waitEvents())return false;
-                if(!haveOutput_)return true;
-            }
-        }
-        // Synchronous MFTs produce one output per input; ProcessOutput is tried
-        // once and "need more input" is treated as normal there.
-        // MFTs that allocate their own output samples (NVIDIA/AMD hardware MFTs
-        // do) replace out.pSample on success; taking our own empty pointer here
-        // silently dropped every encoded frame.
-        IMFSample* provided=nullptr;
-        if(!createOutputSample(&provided))return false;
-        MFT_OUTPUT_DATA_BUFFER out{};
-        out.dwStreamID=outputId_;
-        out.pSample=provided;
-        DWORD status=0;
-        const HRESULT hr=transform_->ProcessOutput(0,1,&out,&status);
-        if(out.pEvents)out.pEvents->Release();
-        haveOutput_=false;
-        if(hr==MF_E_TRANSFORM_NEED_MORE_INPUT){
-            if(provided)provided->Release();
-            if(draining_)drainingDone_=true;
+    std::stable_partition(ordered.begin(), ordered.end(), [](const Choice& c) { return c.preferred; });
+    for (const auto& entry : ordered) {
+        if (!check(entry.activation->ActivateObject(IID_PPV_ARGS(&transform_)), L"ActivateObject")) continue;
+        friendly_ = entry.name;
+        if (prepareTransform()) {
+            log::info(mfLog, std::format("opened {} {} {}x{} fps={}/{} bitrate={}", narrowUtf8(friendly_),
+                hevc_ ? "HEVC" : "H264", width_, height_, fpsNum_, fpsDen_, bitrateBps_));
             return true;
         }
-        if(hr==MF_E_TRANSFORM_STREAM_CHANGE){
-            if(provided)provided->Release();
-            log::info("mf-encoder","stream change requested; renegotiating types");
-            if(!setupTypes()||!readExtradata())return false;
-            continue;
+        releaseTransform();
+        entry.activation->ShutdownObject();
+    }
+    return false;
+}
+
+void MfVideoEncoder::releaseTransform() {
+    signal_.Reset();
+    events_.Reset();
+    codecApi_.Reset();
+    transform_.Reset();
+    extradata_.clear();
+    friendly_.clear();
+    outputInfo_ = {};
+    flow_ = {};
+    sampleSent_ = false;
+}
+
+bool MfVideoEncoder::prepareTransform() {
+    ComPtr<IMFAttributes> attrs;
+    if (SUCCEEDED(transform_->GetAttributes(&attrs)) && attrs && MFGetAttributeUINT32(attrs.Get(), MF_TRANSFORM_ASYNC, 0)) {
+        if (!check(attrs->SetUINT32(MF_TRANSFORM_ASYNC_UNLOCK, TRUE), L"Async unlock") ||
+            !check(transform_.As(&events_), L"Async event generator")) return false;
+        signal_ = Microsoft::WRL::Make<EventSignal>();
+    }
+    if (FAILED(transform_->GetStreamIDs(1, &inputId_, 1, &outputId_))) inputId_ = outputId_ = 0;
+    if (SUCCEEDED(transform_.As(&codecApi_))) applyRateControl();
+    else log::warn(mfLog, "no ICodecAPI on this MFT; bitrate settings are unavailable");
+
+    nextKeyframe_ = 0;
+    gopLength_ = std::max<uint64_t>(1, uint64_t(fpsNum_) * 2 / fpsDen_);
+    return setupTypes() && readExtradata() &&
+        check(transform_->GetOutputStreamInfo(outputId_, &outputInfo_), L"GetOutputStreamInfo");
+}
+
+void MfVideoEncoder::applyRateControl() {
+    auto set = [&](GUID key, ULONG value, const char* label) {
+        VARIANT property{};
+        property.vt = VT_UI4;
+        property.ulVal = value;
+        const HRESULT status = codecApi_->SetValue(&key, &property);
+        if (FAILED(status)) log::info(mfLog, std::format("SetValue {} failed hr={}", label, hrName(status)));
+    };
+    set({STATIC_CODECAPI_AVEncMPVDefaultBPictureCount}, 0, "BPictureCount");
+    set({STATIC_CODECAPI_AVLowLatencyMode}, 1, "LowLatencyMode");
+    set({STATIC_CODECAPI_AVEncMPVGOPSize}, std::min(fpsNum_, UINT32_MAX / 2) * 2, "GOPSize");
+    set({STATIC_CODECAPI_AVEncCommonQualityVsSpeed}, 70, "QualityVsSpeed");
+
+    const auto mode = rateControl_ == ExportRateControl::Cbr ? eAVEncCommonRateControlMode_CBR :
+                      rateControl_ == ExportRateControl::Vbr ? eAVEncCommonRateControlMode_PeakConstrainedVBR :
+                                                             eAVEncCommonRateControlMode_UnconstrainedVBR;
+    if (rateControl_ != ExportRateControl::Cq) {
+        set({STATIC_CODECAPI_AVEncCommonMeanBitRate}, bitrateBps_, "MeanBitRate");
+        set({STATIC_CODECAPI_AVEncCommonMaxBitRate}, bitrateBps_, "MaxBitRate");
+        set({STATIC_CODECAPI_AVEncCommonBufferSize}, bitrateBps_ / 2, "BufferSize");
+    }
+    set({STATIC_CODECAPI_AVEncCommonRateControlMode}, mode, "RateControlMode");
+    if (rateControl_ == ExportRateControl::Cq)
+        set({STATIC_CODECAPI_AVEncCommonQuality}, 75, "Quality");
+    log::info(mfLog, std::format("rate control {} targetBps={}", exportRateControlName(rateControl_), bitrateBps_));
+}
+
+bool MfVideoEncoder::setupTypes(bool withInput) {
+    const auto rate = bitrateBps_ ? bitrateBps_ : (hevc_ ? 20000000u : 16000000u);
+    const auto codec = hevc_ ? MFVideoFormat_HEVC : MFVideoFormat_H264;
+    auto shape = [&](IMFMediaType* type) {
+        return SUCCEEDED(MFSetAttributeSize(type, MF_MT_FRAME_SIZE, width_, height_)) &&
+               SUCCEEDED(MFSetAttributeRatio(type, MF_MT_FRAME_RATE, fpsNum_, fpsDen_)) &&
+               SUCCEEDED(MFSetAttributeRatio(type, MF_MT_PIXEL_ASPECT_RATIO, sarNum_, sarDen_)) &&
+               SUCCEEDED(type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
+    };
+    auto make = [&](ComPtr<IMFMediaType>& type, const GUID& subtype) {
+        return SUCCEEDED(MFCreateMediaType(&type)) && shape(type.Get()) &&
+               SUCCEEDED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) &&
+               SUCCEEDED(type->SetGUID(MF_MT_SUBTYPE, subtype));
+    };
+
+    ComPtr<IMFMediaType> input, output;
+    const UINT32 profile = hevc_ ? UINT32(eAVEncH265VProfile_Main_420_8) : UINT32(eAVEncH264VProfile_High);
+    if (!make(input, MFVideoFormat_NV12) || !make(output, codec) ||
+        FAILED(output->SetUINT32(MF_MT_MPEG2_PROFILE, profile)) || FAILED(output->SetUINT32(MF_MT_AVG_BITRATE, rate)))
+        return check(E_INVALIDARG, L"MFT media type");
+    auto setOutput = [&]() {
+        const auto status = transform_->SetOutputType(outputId_, output.Get(), 0);
+        if (SUCCEEDED(status) || status == MF_E_TRANSFORM_TYPE_NOT_SET) return status;
+        ComPtr<IMFMediaType> offered;
+        GUID subtype{};
+        if (FAILED(transform_->GetOutputAvailableType(outputId_, 0, &offered)) || !offered ||
+            FAILED(offered->GetGUID(MF_MT_SUBTYPE, &subtype)) || subtype != codec || !shape(offered.Get()) ||
+            FAILED(offered->SetUINT32(MF_MT_AVG_BITRATE, rate))) return status;
+        return transform_->SetOutputType(outputId_, offered.Get(), 0);
+    };
+    if (!withInput) return check(setOutput(), L"SetOutputType");
+    // The driver can require either stream to be configured first.
+    const auto first = setOutput();
+    if (!check(transform_->SetInputType(inputId_, input.Get(), 0), L"SetInputType")) return false;
+    return SUCCEEDED(first) || check(setOutput(), L"SetOutputType");
+}
+
+bool MfVideoEncoder::readExtradata() {
+    ComPtr<IMFMediaType> actual;
+    if (!check(transform_->GetOutputCurrentType(outputId_, &actual), L"GetOutputCurrentType")) return false;
+    const auto& attr = MF_MT_MPEG_SEQUENCE_HEADER;
+    UINT32 size{};
+    if (!check(actual->GetBlobSize(attr, &size), L"Sequence header size")) return false;
+    if (!size) return check(MF_E_INVALIDMEDIATYPE, L"Empty sequence header");
+    std::vector<uint8_t> bytes(size);
+    if (!check(actual->GetBlob(attr, bytes.data(), size, &size), L"Sequence header")) return false;
+    bytes.resize(size);
+    extradata_.swap(bytes);
+    return true;
+}
+
+bool MfVideoEncoder::readEvent(ULONGLONG limit) {
+    ComPtr<IMFMediaEvent> message;
+    if (signal_) {
+        const auto result = signal_->next(events_.Get(), limit, &message);
+        if (result == E_NOTIMPL) signal_.Reset();
+        else if (!check(result, L"Asynchronous event")) return false;
+    }
+    while (!message) {
+        const auto result = events_->GetEvent(MF_EVENT_FLAG_NO_WAIT, &message);
+        if (result != MF_E_NO_EVENTS_AVAILABLE) {
+            if (!check(result, L"GetEvent")) return false;
+            break;
         }
-        if(FAILED(hr)){
-            if(provided)provided->Release();
-            log::error("mf-encoder",std::format("ProcessOutput failed hr={}",hrName(hr)));
+        if (GetTickCount64() >= limit) {
+            error_ = L"System encoder event wait timed out";
             return false;
         }
-        IMFSample* result=out.pSample?out.pSample:provided;
-        if(result!=provided&&provided)provided->Release();
-        const bool accepted=result?writeSample(result):true;
-        if(result)result->Release();
-        if(!accepted)return false;
-        if(!async_)return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    MediaEventType type{};
+    HRESULT status{};
+    if (!check(message->GetStatus(&status), L"Event status") || !check(status, L"Transform event") ||
+        !check(message->GetType(&type), L"Event type")) return false;
+    switch (type) {
+        case METransformNeedInput:
+            ++flow_.requests;
+            flow_.input = !flow_.draining;
+            break;
+        case METransformHaveOutput:
+            ++flow_.packets;
+            flow_.output = true;
+            break;
+        case METransformDrainComplete: flow_.ended = true; break;
+        case MEError: return check(E_FAIL, L"Transform error");
+        default: break;
+    }
+    return true;
+}
+
+bool MfVideoEncoder::writeSample(IMFSample* sample) {
+    ComPtr<IMFMediaBuffer> buffer;
+    if (!check(sample->ConvertToContiguousBuffer(&buffer), L"Output buffer")) return false;
+    BufferLock lock{buffer.Get()};
+    if (!check(lock.acquire(), L"Lock output")) return false;
+    LONGLONG time{};
+    if (FAILED(sample->GetSampleTime(&time))) time = 0;
+    const auto stamp = liveTimestamps_ ? time / 10 : std::llround(double(time) * fpsNum_ / fpsDen_ / kTicksPerSecond);
+    const bool key = MFGetAttributeUINT32(sample, MFSampleExtension_CleanPoint, 0) != 0;
+    if (!writer_ || !writer_(lock.data, lock.length, stamp, key)) {
+        error_ = L"Encoded packet was rejected";
+        return false;
+    }
+    ++flow_.written;
+    return true;
+}
+
+bool MfVideoEncoder::receive() {
+    ComPtr<IMFSample> sample;
+    constexpr auto internal = MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES;
+    if (!(outputInfo_.dwFlags & internal)) {
+        ComPtr<IMFMediaBuffer> memory;
+        const auto bytes = outputInfo_.cbSize ? outputInfo_.cbSize : uint64_t(width_) * height_ * 2;
+        if (!bytes || bytes > MAXDWORD) return check(E_INVALIDARG, L"Output size");
+        if (!check(MFCreateMemoryBuffer(DWORD(bytes), &memory), L"Output memory") ||
+            !check(MFCreateSample(&sample), L"Output sample") ||
+            !check(sample->AddBuffer(memory.Get()), L"Output buffer")) return false;
+    }
+    MFT_OUTPUT_DATA_BUFFER output{};
+    output.dwStreamID = outputId_;
+    output.pSample = sample.Get();
+    DWORD flags{};
+    const auto result = transform_->ProcessOutput(0, 1, &output, &flags);
+    if (output.pEvents) output.pEvents->Release();
+    if (output.pSample != sample.Get()) sample.Attach(output.pSample);
+    flow_.output = false;
+    if (result == MF_E_TRANSFORM_NEED_MORE_INPUT) {
+        if (!events_) flow_.ended = flow_.draining;
+        return true;
+    }
+    if (result == MF_E_TRANSFORM_STREAM_CHANGE) {
+        if (!setupTypes(false) || !readExtradata() ||
+            !check(transform_->GetOutputStreamInfo(outputId_, &outputInfo_), L"Changed output stream")) return false;
+        // An async transform announces the next output with another event.
+        flow_.output = !events_;
+        return true;
+    }
+    if (!check(result, L"ProcessOutput")) return false;
+    if (sample && (output.dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE) != MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE &&
+        !writeSample(sample.Get())) return false;
+    flow_.output = !events_ || (output.dwStatus & MFT_OUTPUT_DATA_BUFFER_INCOMPLETE) != 0;
+    return true;
+}
+
+bool MfVideoEncoder::advance(ULONGLONG limit) {
+    // Synchronous transforms run to NEED_MORE_INPUT. Async ones grant input via events.
+    if (!events_) flow_.output = true;
+    while (!flow_.ended) {
+        if (flow_.output) {
+            if (!receive()) return false;
+        } else if (!events_ || flow_.input) {
+            return true;
+        } else if (!readEvent(limit)) {
+            return false;
+        }
+        if (GetTickCount64() > limit) {
+            error_ = L"System encoder event wait timed out";
+            return false;
+        }
+    }
+    return true;
 }
 
 bool MfVideoEncoder::convertToNv12(unsigned frameSlot,bool generated){
@@ -685,137 +667,129 @@ bool MfVideoEncoder::encode(unsigned frameSlot,bool generated,int64_t pts){
 }
 
 // Takes ownership of `sample`.
-bool MfVideoEncoder::submitSample(IMFSample* sample){
-    for(;;){
-        if(async_){
-            if(!waitEvents()){sample->Release();return false;}
-            if(!drainOutputs(false)){sample->Release();return false;}
-            if(!needInput_)continue;
+bool MfVideoEncoder::submitSample(IMFSample* sample) {
+    ComPtr<IMFSample> owned;
+    owned.Attach(sample);
+    const auto limit = GetTickCount64() + eventTimeout();
+    for (;;) {
+        if (events_ && !flow_.input && !advance(limit)) return false;
+        if (flow_.ended || flow_.draining) return check(MF_E_INVALIDREQUEST, L"Encoder drained");
+        const auto result = transform_->ProcessInput(inputId_, owned.Get(), 0);
+        flow_.input = false;
+        if (result != MF_E_NOTACCEPTING) {
+            if (!check(result, L"ProcessInput")) return false;
+            break;
         }
-        const HRESULT hr=transform_->ProcessInput(inputId_,sample,0);
-        if(hr==MF_E_NOTACCEPTING){
-            if(!drainOutputs(true)){sample->Release();return false;}
-            continue;
-        }
-        if(FAILED(hr)){
-            log::error("mf-encoder",std::format("ProcessInput failed hr={}",hrName(hr)));
-            sample->Release();
-            return false;
-        }
-        needInput_=false;sampleSent_=true;++submitted_;
-        break;
+        if (GetTickCount64() >= limit) return check(result, L"Input wait");
+        if (!advance(limit)) return false;
     }
-    sample->Release();
-    return async_?drainOutputs(false):drainOutputs(true);
+    owned.Reset();
+    ++flow_.accepted;
+    sampleSent_ = true;
+    return events_ || advance(GetTickCount64() + eventTimeout());
 }
 
-bool MfVideoEncoder::openLive(uint32_t width,uint32_t height,const EncoderConfig& config,PacketWriter writer){
-    writer_=std::move(writer);liveTimestamps_=true;
-    hevc_=config.hevc;bitrateBps_=config.bitsPerSecond();rateControl_=config.rateControl;
-    sarNum_=config.sarNum;sarDen_=config.sarDen;
-    drainTimeoutMs_=config.drainTimeoutMs?config.drainTimeoutMs:10000;
-    fpsNum_=std::max(1u,config.fpsNum);fpsDen_=std::max(1u,config.fpsDen);
-    width_=width;height_=height;
-    error_=L"Media Foundation startup failed; see worker log";
-    if(width_<16||height_<16||(width_&1)||(height_&1)){
-        log::error("mf-encoder",std::format("unsupported live extent {}x{} for NV12",width_,height_));
-        error_=std::format(L"Unsupported NV12 extent {}x{}",width_,height_);
+bool MfVideoEncoder::openLive(uint32_t width, uint32_t height, const EncoderConfig& config, PacketWriter writer) {
+    close();
+    hevc_ = config.hevc;
+    if (width < 16 || height < 16 || ((width | height) & 1) ||
+        uint64_t(width) * height > uint64_t(MAXDWORD) * 2 / 3) {
+        error_ = std::format(L"Unsupported NV12 extent {}x{}", width, height);
         return false;
     }
-    if(!openTransform(config))return false;
-    if(!check(transform_->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH,0),L"Flush"))return false;
-    if(!check(transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,0),L"BeginStreaming"))return false;
-    if(!check(transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM,0),L"StartOfStream"))return false;
+    if (!writer) return check(E_INVALIDARG, L"Packet writer");
+    width_ = width;
+    height_ = height;
+    liveTimestamps_ = true;
+    rateControl_ = config.rateControl;
+    bitrateBps_ = config.bitsPerSecond();
+    sarNum_ = config.sarNum;
+    sarDen_ = config.sarDen;
+    fpsDen_ = std::max(1u, config.fpsDen);
+    fpsNum_ = std::max(1u, config.fpsNum);
+    drainTimeoutMs_ = config.drainTimeoutMs ? config.drainTimeoutMs : 10000;
+    if (!openTransform(config)) {
+        close();
+        return false;
+    }
+    for (const auto action : {MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+                              MFT_MESSAGE_NOTIFY_START_OF_STREAM}) {
+        if (!check(transform_->ProcessMessage(action, 0), L"Begin recording")) {
+            close();
+            return false;
+        }
+    }
+    writer_ = std::move(writer);
     error_.clear();
     return true;
 }
 
-bool MfVideoEncoder::encodeNv12(const uint8_t* y,uint32_t yPitch,const uint8_t* uv,uint32_t uvPitch,int64_t ptsUs){
-    if(transform_==nullptr||!liveTimestamps_||!y||!uv)return false;
-    // A 2 s GOP of media time whatever the presented rate; the first frame is
-    // forced too, which is what makes vendor MFTs emit their first output.
-    if(ptsUs>=int64_t(nextKeyframe_)&&codecApi_!=nullptr){
-        VARIANT value;VariantInit(&value);value.vt=VT_UI4;value.ulVal=1;
-        const HRESULT forced=codecApi_->SetValue(&kPropForceKeyFrame,&value);
-        if(FAILED(forced))log::info("mf-encoder",std::format("ForceKeyFrame failed hr={} ptsUs={}",hrName(forced),ptsUs));
-        nextKeyframe_=uint64_t(std::max<int64_t>(0,ptsUs))+2000000;
+bool MfVideoEncoder::encodeNv12(const uint8_t* y, uint32_t yPitch, const uint8_t* uv, uint32_t uvPitch, int64_t ptsUs) {
+    if (!transform_ || !liveTimestamps_ || flow_.draining) return check(MF_E_INVALIDREQUEST, L"Live input");
+    if (!y || !uv || yPitch < width_ || uvPitch < width_ || ptsUs > INT64_MAX / 10 || ptsUs < INT64_MIN / 10)
+        return check(E_INVALIDARG, L"NV12 input");
+    const DWORD pixels = width_ * height_;
+    const DWORD total = pixels + pixels / 2;
+    ComPtr<IMFMediaBuffer> memory;
+    if (!check(MFCreateMemoryBuffer(total, &memory), L"Live frame allocation")) return false;
+    {
+        BufferLock lock{memory.Get()};
+        if (!check(lock.acquire(), L"Live frame lock")) return false;
+        copyPlane(lock.data, y, yPitch, width_, height_);
+        copyPlane(lock.data + pixels, uv, uvPitch, width_, height_ / 2);
     }
-    const DWORD size=DWORD(size_t(width_)*height_*3/2);
-    ComPtr<IMFMediaBuffer> buffer;
-    if(FAILED(MFCreateMemoryBuffer(size,&buffer))){error_=L"MFCreateMemoryBuffer failed";return false;}
-    BYTE* data=nullptr;
-    if(FAILED(buffer->Lock(&data,nullptr,nullptr))){error_=L"IMFMediaBuffer::Lock failed";return false;}
-    for(uint32_t row=0;row<height_;++row)std::memcpy(data+size_t(row)*width_,y+size_t(row)*yPitch,width_);
-    uint8_t* chroma=data+size_t(width_)*height_;
-    for(uint32_t row=0;row<height_/2;++row)std::memcpy(chroma+size_t(row)*width_,uv+size_t(row)*uvPitch,width_);
-    buffer->Unlock();
-    buffer->SetCurrentLength(size);
-    ComPtr<IMFSample> created;
-    if(FAILED(MFCreateSample(&created))||FAILED(created->AddBuffer(buffer.Get()))){error_=L"MFCreateSample/AddBuffer failed";return false;}
-    created->SetSampleTime(LONGLONG(ptsUs)*10);
-    created->SetSampleDuration(LONGLONG(kTicksPerSecond)*fpsDen_/fpsNum_);
-    if(!sampleSent_)created->SetUINT32(MFSampleExtension_Discontinuity,TRUE);
-    return submitSample(created.Detach());
+    ComPtr<IMFSample> frame;
+    if (!check(memory->SetCurrentLength(total), L"Frame size") ||
+        !check(MFCreateSample(&frame), L"Live frame") ||
+        !check(frame->AddBuffer(memory.Get()), L"Live buffer") ||
+        !check(frame->SetSampleTime(10 * ptsUs), L"Timestamp") ||
+        !check(frame->SetSampleDuration(kTicksPerSecond * fpsDen_ / fpsNum_), L"Duration")) return false;
+    if (!sampleSent_) frame->SetUINT32(MFSampleExtension_Discontinuity, TRUE);
+    if (codecApi_ && ptsUs >= 0 && uint64_t(ptsUs) >= nextKeyframe_) {
+        VARIANT request{};
+        request.vt = VT_UI4;
+        request.ulVal = 1;
+        const auto status = codecApi_->SetValue(&kPropForceKeyFrame, &request);
+        if (FAILED(status)) log::info(mfLog, std::format("ForceKeyFrame failed hr={} ptsUs={}", hrName(status), ptsUs));
+        nextKeyframe_ = uint64_t(ptsUs) + 2'000'000;
+    }
+    return submitSample(frame.Detach());
 }
 
-bool MfVideoEncoder::finish(){
-    if(transform_==nullptr)return true;
-    if(!draining_){
-        const HRESULT hr=transform_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN,0);
-        if(FAILED(hr))log::warn("mf-encoder",std::format("MFT_MESSAGE_COMMAND_DRAIN failed hr={}",hrName(hr)));
-        draining_=true;needInput_=false;
+bool MfVideoEncoder::finish() {
+    if (!transform_ || flow_.ended) return true;
+    if (!flow_.draining) {
+        if (!check(transform_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0), L"Start drain")) return false;
+        flow_.input = false;
+        flow_.draining = true;
     }
-    const auto start=GetTickCount64();
-    while(!drainingDone_){
-        if(async_){
-            if(!waitEvents()){
-                log::error("mf-encoder",std::format("drain event wait failed submitted={} written={}",submitted_,written_));
-                return false;
-            }
-        }
-        if(!drainOutputs(true)){
-            log::error("mf-encoder",std::format("drain output failed submitted={} written={}",submitted_,written_));
-            return false;
-        }
-        if(!async_&&!haveOutput_)drainingDone_=true;
-        if(GetTickCount64()-start>(liveTimestamps_?drainTimeoutMs_*2:kWaitEventTimeoutMs*2)){
-            log::error("mf-encoder",std::format("drain timeout submitted={}",submitted_));
-            return false;
-        }
-    }
-    log::info("mf-encoder",std::format("drained submitted={} written={} needInputEvents={} haveOutputEvents={}",submitted_,written_,needInputEvents_,haveOutputEvents_));
-    return true;
+    if (!advance(GetTickCount64() + 2 * eventTimeout())) return false;
+    log::info(mfLog, std::format("drained submitted={} written={} needInputEvents={} haveOutputEvents={}",
+        flow_.accepted, flow_.written, flow_.requests, flow_.packets));
+    return flow_.ended;
 }
 
-void MfVideoEncoder::close(){
-    if(transform_)transform_->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH,0);
-    events_.Reset();
-    codecApi_.Reset();
-    transform_.Reset();
-    inputType_.Reset();outputType_.Reset();
-    convert_=ComputePass{};
-    y_.Reset();uv_.Reset();yRead_.Reset();uvRead_.Reset();
-    if(fenceEvent_){CloseHandle(fenceEvent_);fenceEvent_=nullptr;}
-    if(mfAcquired_){releaseMediaFoundation();mfAcquired_=false;}
+void MfVideoEncoder::close() {
+    if (transform_) transform_->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+    releaseTransform();
+    runtime_.reset();
+    writer_ = {};
+    liveTimestamps_ = false;
+    convert_ = ComputePass{};
+    y_.Reset(); uv_.Reset(); yRead_.Reset(); uvRead_.Reset();
+    if (fenceEvent_) CloseHandle(std::exchange(fenceEvent_, nullptr));
 }
+
 } // namespace
 
 std::unique_ptr<VideoEncoder> createMediaFoundationEncoder(){return std::make_unique<MfVideoEncoder>();}
 std::unique_ptr<MfLiveEncoder> createMediaFoundationLiveEncoder(){return std::make_unique<MfVideoEncoder>();}
 
-EncoderCapability queryMediaFoundationEncoder(bool hevc){
-    EncoderCapability capability;
-    MFT_REGISTER_TYPE_INFO inputInfo{MFMediaType_Video,MFVideoFormat_NV12};
-    MFT_REGISTER_TYPE_INFO outputInfo{MFMediaType_Video,hevc?MFVideoFormat_HEVC:MFVideoFormat_H264};
-    IMFActivate** activates=nullptr;UINT32 count=0;
-    const bool started=SUCCEEDED(MFStartup(MF_VERSION,MFSTARTUP_LITE));
-    if(SUCCEEDED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_SORTANDFILTER,&inputInfo,&outputInfo,&activates,&count))&&count>0){
-        capability.mediaFoundation=true;
-        capability.mediaFoundationName=attributeString(activates[0],MFT_FRIENDLY_NAME_Attribute);
-        for(UINT32 index=0;index<count;++index)activates[index]->Release();
-        CoTaskMemFree(activates);
-    }
-    if(started)MFShutdown();
-    return capability;
+EncoderCapability queryMediaFoundationEncoder(bool hevc) {
+    MfRuntime runtime;
+    HardwareEncoders encoders;
+    if (FAILED(runtime.acquire()) || FAILED(encoders.enumerate(hevc)) || !encoders.count) return {};
+    return {true, encoders.name(0)};
 }
+
 } // namespace framedoubler::sink

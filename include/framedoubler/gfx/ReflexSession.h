@@ -34,7 +34,6 @@ public:
     bool active()const{return active_;}
     bool disablePending()const{return driverEnabled_&&!active_;}
     bool failed()const{return failed_;}
-    uint64_t sleepCount()const{return sleeps_;}
     uint64_t generatedPresents()const{return generatedPresents_;}
     void close(){
         if(!disable())log::warn("reflex","device close while driver disable failed; device teardown must clear state");

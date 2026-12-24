@@ -4,7 +4,9 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/base/InstanceWindow.h"
 
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/RuntimePaths.h"
+#include <charconv>
+#include <string_view>
 #include "framedoubler/base/PortableFiles.h"
 #include <tlhelp32.h>
 #include <cstdint>
@@ -32,15 +34,6 @@ uint64_t processStart(HANDLE process) {
 
 std::string identityText(DWORD pid, uint64_t created) {
     return std::to_string(pid) + " " + std::to_string(created);
-}
-
-std::string utf8Path(const Path& path) {
-    const auto text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
-
-Path pathFromUtf8(std::string_view text) {
-    return Path(std::u8string_view(reinterpret_cast<const char8_t*>(text.data()), text.size()));
 }
 
 std::optional<DWORD> threadCount(DWORD pid) {
@@ -110,35 +103,41 @@ struct Owner {
     ProcessHandle process{nullptr, CloseHandle};
 };
 
-std::optional<Owner> liveOwner(const Path& directory) {
-    // The stamp survives the UI thread and the mutex. A reused PID cannot
-    // carry ownership into a new process.
-    if (directory.empty()) return {};
-    const auto file = directory / ownerName;
-    if (!portable::plainPath(file, false)) return {};
-    const auto text = portable::readSmallFile(file, maxTargetChars * 4 + 64);
-    const auto space = text.find(' ');
-    const auto first = text.find('\n');
-    const auto second = first == std::string::npos ? first : text.find('\n', first + 1);
-    if (space == std::string::npos || first == std::string::npos || space >= first
-        || second == std::string::npos || second - first != 2
-        || (text[first + 1] != '0' && text[first + 1] != '1')) return {};
-    Owner owner;
-    const auto pid = std::from_chars(text.data(), text.data() + space, owner.pid);
-    const auto start = std::from_chars(text.data() + space + 1, text.data() + first, owner.created);
-    if (pid.ec != std::errc{} || pid.ptr != text.data() + space || !owner.pid
-        || owner.pid == GetCurrentProcessId() || start.ec != std::errc{}
-        || start.ptr != text.data() + first || !owner.created) return {};
+// The v1 record contains "pid creationTime", a ready bit, then the UTF-8 log path.
+bool decodeOwner(std::string_view text, Owner& owner) {
+    auto number = [&](auto& value, char delimiter) {
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data(), end, value);
+        if (parsed.ec != std::errc{} || !value || parsed.ptr == end || *parsed.ptr != delimiter) return false;
+        text.remove_prefix(size_t(parsed.ptr - text.data()) + 1);
+        return true;
+    };
+    if (text.empty() || !number(owner.pid, ' ') || !number(owner.created, '\n')) return false;
+    if (!text.starts_with("1\n") && !text.starts_with("0\n")) return false;
+    owner.windowReady = text.front() == '1';
+    text.remove_prefix(2);
     try {
-        owner.logs = pathFromUtf8(std::string_view(text).substr(second + 1));
+        owner.logs = Path(std::u8string_view(reinterpret_cast<const char8_t*>(text.data()), text.size()));
     } catch (const std::filesystem::filesystem_error&) {
-        return {};
+        return false;
     }
-    owner.windowReady = text[first + 1] == '1';
-    owner.process.reset(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, owner.pid));
-    if (!owner.process || processStart(owner.process.get()) != owner.created
-        || WaitForSingleObject(owner.process.get(), 0) != WAIT_TIMEOUT) return {};
-    return owner;
+    return true;
+}
+
+std::optional<Owner> liveOwner(const Path& directory) {
+    if (directory.empty()) return {};
+    const auto path = directory / ownerName;
+    Owner candidate;
+    if (!portable::plainPath(path, false) ||
+        !decodeOwner(portable::readSmallFile(path, 4 * maxTargetChars + 64), candidate) ||
+        candidate.pid == GetCurrentProcessId()) return {};
+
+    // A PID can be reused after the original instance exits.
+    candidate.process.reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, candidate.pid));
+    const auto handle = candidate.process.get();
+    if (!handle || processStart(handle) != candidate.created || WaitForSingleObject(handle, 0) != WAIT_TIMEOUT)
+        return {};
+    return candidate;
 }
 
 bool alreadyEnding(const Path& directory, DWORD pid, uint64_t created) {
@@ -149,51 +148,41 @@ bool alreadyEnding(const Path& directory, DWORD pid, uint64_t created) {
 
 } // namespace
 
-std::wstring profileKey(const std::filesystem::path& profile) {
-    std::error_code ec;
-    auto absolute = std::filesystem::absolute(profile, ec);
-    if (ec) return {};
-    auto canonical = std::filesystem::weakly_canonical(absolute, ec);
-    auto normalized = (ec ? absolute.lexically_normal() : canonical).make_preferred();
-    if (normalized.filename().empty() && normalized != normalized.root_path()) normalized = normalized.parent_path();
-    auto path = normalized.wstring();
-    CharLowerBuffW(path.data(), DWORD(path.size()));
-    const auto hash = sha256Hex(reinterpret_cast<const uint8_t*>(path.data()), path.size() * sizeof(wchar_t));
-    return hash.empty() ? std::wstring{} : L"Local\\FrameDoubler.Qml.Profile." + std::wstring(hash.begin(), hash.end());
-}
-
 std::wstring launchTarget(std::span<const std::wstring> arguments) {
-    std::wstring target;
-    for (size_t i = 0; i < arguments.size(); ++i) {
-        const auto& option = arguments[i];
-        if (option == L"--data-dir") {
-            ++i;
-            continue;
+    std::wstring_view file;
+    while (!arguments.empty()) {
+        const auto& arg = arguments.front();
+        arguments = arguments.subspan(1);
+        if (arg == L"--data-dir") {
+            if (!arguments.empty()) arguments = arguments.subspan(1);
+        } else if (arg.starts_with(L'-')) {
+            return {};
+        } else {
+            file = arg;
         }
-        // Other switches belong to a fresh launch or an isolated test run.
-        if (option.starts_with(L'-')) return {};
-        target = option;
     }
-    const auto colon = target.find(L':');
-    if (target.empty() || (colon != std::wstring::npos && colon > 1)) return {};
-    std::error_code ec;
-    const auto absolute = std::filesystem::absolute(std::filesystem::path(target), ec);
-    return ec ? std::wstring{} : absolute.lexically_normal().wstring();
+    if (file.empty() || file.size() > maxTargetChars) return {};
+    if (auto colon = file.find(L':'); colon != file.npos && colon > 1) return {};
+    std::error_code error;
+    auto path = std::filesystem::absolute(Path(file), error);
+    return error ? std::wstring{} : path.lexically_normal().wstring();
 }
 
 HWND findWindow(const std::wstring& key) {
     if (key.empty()) return nullptr;
-    struct Search {
-        const std::wstring& key;
-        HWND window = nullptr;
-    } search{key};
-    EnumWindows([](HWND window, LPARAM arg) -> BOOL {
-        auto& search = *reinterpret_cast<Search*>(arg);
-        if (!GetPropW(window, search.key.c_str())) return TRUE;
-        search.window = window;
-        return FALSE;
-    }, reinterpret_cast<LPARAM>(&search));
-    return search.window;
+    struct Probe {
+        LPCWSTR property;
+        HWND found = nullptr;
+
+        static BOOL CALLBACK visit(HWND window, LPARAM param) {
+            auto& probe = *reinterpret_cast<Probe*>(param);
+            if (!GetPropW(window, probe.property)) return TRUE;
+            probe.found = window;
+            return FALSE;
+        }
+    } probe{key.c_str()};
+    EnumWindows(Probe::visit, reinterpret_cast<LPARAM>(&probe));
+    return probe.found;
 }
 
 ProcessExit waitForExit(HANDLE process, bool endRequested) {
@@ -204,20 +193,21 @@ ProcessExit waitForExit(HANDLE process, bool endRequested) {
 }
 
 Profile::Profile(Path directory, Path logDirectory, std::wstring key)
-    : directory_(std::move(directory)), logDirectory_(std::move(logDirectory)),
-      key_(key.empty() ? profileKey(directory_) : std::move(key)) {}
+    : directory_(std::move(directory)), logDirectory_(std::move(logDirectory)), key_(std::move(key)) {}
 
 bool Profile::rememberOwner(bool windowReady) const {
-    if (directory_.empty() || key_.empty()) return false;
-    const auto created = processStart(GetCurrentProcess());
-    if (!created) return false;
-    std::error_code ec;
-    std::filesystem::create_directories(directory_, ec);
-    if (ec) return false;
-    const auto logs = std::filesystem::absolute(logDirectory_, ec).lexically_normal();
-    return portable::writeSmallFile(directory_ / ownerName,
-        identityText(GetCurrentProcessId(), created) + (windowReady ? "\n1\n" : "\n0\n")
-        + (ec ? std::string{} : utf8Path(logs)));
+    if (key_.empty() || directory_.empty()) return false;
+    const auto start = processStart(GetCurrentProcess());
+    if (!start) return false;
+
+    std::error_code error;
+    std::filesystem::create_directories(directory_, error);
+    if (error) return false;
+    auto record = identityText(GetCurrentProcessId(), start);
+    record += windowReady ? "\n1\n" : "\n0\n";
+    auto path = std::filesystem::absolute(logDirectory_, error);
+    if (!error) record += runtime::pathText(path.lexically_normal());
+    return portable::writeSmallFile(directory_ / ownerName, record);
 }
 
 bool Profile::ownerAlive() const {

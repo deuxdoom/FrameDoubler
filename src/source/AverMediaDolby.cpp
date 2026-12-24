@@ -197,6 +197,7 @@ size_t floatToPcm16(std::span<const float> in, std::span<int16_t> out) {
     const size_t count = std::min(in.size(), out.size());
     for (size_t i = 0; i < count; ++i) {
         const double scaled = double(in[i]) * 32768.0;
+        if (!std::isfinite(scaled)) { out[i] = 0; ++offGrid; continue; }
         const double rounded = std::clamp(std::nearbyint(scaled), -32768.0, 32767.0);
         offGrid += rounded != scaled;
         out[i] = int16_t(rounded);

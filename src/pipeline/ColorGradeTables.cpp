@@ -6,8 +6,6 @@
 #include <algorithm>
 namespace framedoubler::pipeline {
 namespace {
-constexpr float kMidGrey=0.18f;
-constexpr float kLogStops=10.0f;   // -5..+5 EV around 18% grey
 constexpr double kD65x=0.3127,kD65y=0.3290;
 using Mat3=std::array<double,9>;
 
@@ -124,14 +122,6 @@ float parametricShift(const engine::ColorSettings& s,float t){
     const float wHighlights=smoothstepf(sm,shi,t);
     return (s.paramShadows*wShadows+s.paramDarks*wDarks+s.paramLights*wLights+s.paramHighlights*wHighlights)/100.0f*0.25f;
 }
-}
-
-float ColorGradeTables::encodeLog(float linear){
-    const float safe=std::max(linear,1e-5f);
-    return std::clamp(std::log2(safe/kMidGrey)/kLogStops+0.5f,0.0f,1.0f);
-}
-float ColorGradeTables::decodeLog(float encoded){
-    return kMidGrey*std::exp2((std::clamp(encoded,0.0f,1.0f)-0.5f)*kLogStops);
 }
 
 float ColorGradeTables::curveValue(const engine::ColorCurve& curve,float x){return pointCurve(curve,std::clamp(x,0.0f,1.0f));}

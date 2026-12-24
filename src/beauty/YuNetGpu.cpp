@@ -3,11 +3,13 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/beauty/YuNetGpu.h"
-#include "../gfx/FenceEventWait.h"
+#include "FaceDevice.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
+#include <cstddef>
 #include <format>
 #include <map>
 #include <set>
@@ -30,7 +32,6 @@ constexpr uint32_t kMaxTaps = 8;
 enum class Kind : uint8_t { Prep, Stem, Pointwise, Depthwise, Pool, UpAdd, Decode, Count };
 constexpr const char* kShaderFile[] = {"BeautyYuNetPrep.dxil", "BeautyYuNetStem.dxil", "BeautyYuNetPointwise.dxil",
     "BeautyYuNetDepthwise.dxil", "BeautyYuNetPool.dxil", "BeautyYuNetUpAdd.dxil", "BeautyYuNetDecode.dxil"};
-constexpr const char* kKindName[] = {"prep", "stem", "pointwise", "depthwise", "pool", "upadd", "decode"};
 
 struct TensorDesc {
     std::string name;
@@ -52,44 +53,6 @@ struct LayerDesc {
 
 uint32_t bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 
-D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE)
-{
-    D3D12_RESOURCE_DESC d{};
-    d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    d.Width = bytes; d.Height = 1; d.DepthOrArraySize = 1; d.MipLevels = 1;
-    d.SampleDesc.Count = 1; d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR; d.Flags = flags;
-    return d;
-}
-
-ComPtr<ID3D12Resource> createBuffer(ID3D12Device* device, uint64_t bytes, D3D12_HEAP_TYPE heap,
-                                    D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state)
-{
-    D3D12_HEAP_PROPERTIES hp{};
-    hp.Type = heap;
-    const auto desc = bufferDesc(bytes, flags);
-    ComPtr<ID3D12Resource> r;
-    if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&r))))
-        return nullptr;
-    return r;
-}
-
-bool loadDxil(const char* name, std::vector<uint8_t>& bytes)
-{
-    const auto path = runtime::shaderDirectory() / name;
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) {
-        log::error("beauty-detect", std::format("shader missing: {}", path.string()));
-        return false;
-    }
-    fseek(f, 0, SEEK_END);
-    const long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    bytes.resize(size_t(size > 0 ? size : 0));
-    const size_t read = bytes.empty() ? 0 : fread(bytes.data(), 1, bytes.size(), f);
-    fclose(f);
-    return !bytes.empty() && read == bytes.size();
-}
-
 } // namespace
 
 struct YuNetGpu::Impl {
@@ -104,8 +67,8 @@ struct YuNetGpu::Impl {
     ComPtr<ID3D12Resource> weightBuffer;
     ComPtr<ID3D12RootSignature> rootSignature;
     ComPtr<ID3D12PipelineState> pipelines[size_t(Kind::Count)];
-    ComPtr<ID3D12DescriptorHeap> heap, stagingHeap;
-    UINT increment = 0;
+    gpu::Views views;
+    UINT descriptorCount = 0;
     std::vector<ComPtr<ID3D12Resource>> candidates, readbacks;
     ComPtr<ID3D12Resource> zeroUpload;
     uint64_t candidateBytes = 0;
@@ -181,7 +144,14 @@ struct YuNetGpu::Impl {
     bool buildPlan(const OnnxModel& model, std::string& error)
     {
         static const std::set<std::string> allowed = {"Conv", "Relu", "MaxPool", "Resize", "Add", "Transpose", "Reshape", "Sigmoid"};
-        for (const auto& n : model.nodes) if (!allowed.count(n.op)) { error = "unsupported operator " + n.op; return false; }
+        for (const auto& node : model.nodes) {
+            if (!allowed.contains(node.op)) { error = "unsupported operator " + node.op; return false; }
+            const size_t required = node.op == "Add" ? 2 : 1;
+            if (node.inputs.size() < required || node.outputs.empty() || node.outputs.front().empty()) {
+                error = "incomplete YuNet operator " + node.op;
+                return false;
+            }
+        }
         if (model.opset < 9 || model.opset > 21) { error = std::format("unexpected opset {}", model.opset); return false; }
         if (model.inputs.size() != 1 || model.inputs[0].dims.size() != 4 || model.inputs[0].dims[1] != 3) {
             error = "model input is not a single NCHW RGB tensor"; return false;
@@ -198,7 +168,7 @@ struct YuNetGpu::Impl {
         const auto convTensors = [&](const OnnxNode& n, const OnnxTensor*& w, const OnnxTensor*& b) {
             w = n.inputs.size() > 1 ? init(n.inputs[1]) : nullptr;
             b = n.inputs.size() > 2 ? init(n.inputs[2]) : nullptr;
-            return w && b && w->dataType == 1 && b->dataType == 1 && w->floats.size() == w->elementCount() && b->floats.size() == b->elementCount();
+            return w && b && !w->floats.empty() && !b->floats.empty() && w->dataType == 1 && b->dataType == 1 && w->floats.size() == w->elementCount() && b->floats.size() == b->elementCount();
         };
 
         // 1. The twelve head outputs: trace each back to its (1x1, depthwise 3x3) pair.
@@ -234,7 +204,8 @@ struct YuNetGpu::Impl {
             const OnnxTensor *pww, *pwb, *dww, *dwb;
             if (!convTensors(pw, pww, pwb) || !convTensors(dw, dww, dwb)) { error = "head convolution weights"; return false; }
             const size_t c = kTypeChannels[t];
-            if (pww->dims.size() != 4 || size_t(pww->dims[0]) != c || pww->dims[1] != 64 || pww->dims[2] != 1 || pww->dims[3] != 1 ||
+            if (pwb->floats.size() != c || dwb->floats.size() != c ||
+                pww->dims.size() != 4 || size_t(pww->dims[0]) != c || pww->dims[1] != 64 || pww->dims[2] != 1 || pww->dims[3] != 1 ||
                 dww->dims.size() != 4 || size_t(dww->dims[0]) != c || dww->dims[1] != 1 || dww->dims[2] != 3 || dww->dims[3] != 3 ||
                 pw.intOr("group", 1) != 1 || dw.intOr("group", 1) != int64_t(c)) {
                 error = "head convolution shapes"; return false;
@@ -380,6 +351,12 @@ struct YuNetGpu::Impl {
     {
         // Greedy buffer sharing: a tensor may reuse a buffer once every earlier
         // tensor that lives in it has been read for the last time.
+        for (const auto& tensor : tensors) {
+            if (tensor.shift >= 32 || tensorBytes(tensor) / 16 > 64ull * D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION) {
+                error = "face detector tensor exceeds dispatch limits";
+                return false;
+            }
+        }
         std::vector<int> owner;                       // per buffer: tensor currently held, -1 when free
         for (size_t i = 0; i < layers.size(); ++i) {
             for (size_t b = 0; b < owner.size(); ++b)
@@ -392,7 +369,7 @@ struct YuNetGpu::Impl {
             if (!t.pinned) for (size_t b = 0; b < owner.size(); ++b)
                 if (owner[b] < 0 && bufferBytes[b] >= need && (pick < 0 || bufferBytes[b] < bufferBytes[size_t(pick)])) pick = int(b);
             if (pick < 0) {
-                auto buffer = createBuffer(device, need, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                auto buffer = gpu::buffer(device, need, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                 if (!buffer) { error = std::format("tensor buffer allocation failed ({} bytes)", need); return false; }
                 buffers.push_back(buffer); bufferBytes.push_back(need); owner.push_back(-1);
                 workingSet += need;
@@ -401,91 +378,35 @@ struct YuNetGpu::Impl {
             t.buffer = pick;
             owner[size_t(pick)] = out;
         }
-        // Weights: upload once, then readable as a structured SRV.
-        const uint64_t bytes = uint64_t(weights.size()) * 4;
-        weightBuffer = createBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
-        auto upload = createBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
-        if (!weightBuffer || !upload) { error = "weight buffer allocation failed"; return false; }
-        void* mapped = nullptr;
-        if (FAILED(upload->Map(0, nullptr, &mapped))) { error = "weight upload map failed"; return false; }
-        std::memcpy(mapped, weights.data(), size_t(bytes));
-        upload->Unmap(0, nullptr);
-        // One-shot copy on a private queue so initialize() stays self-contained.
-        ComPtr<ID3D12CommandQueue> queue;
-        D3D12_COMMAND_QUEUE_DESC qd{};
-        qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        ComPtr<ID3D12CommandAllocator> allocator;
-        ComPtr<ID3D12GraphicsCommandList> list;
-        if (FAILED(device->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue))) ||
-            FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) ||
-            FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)))) { error = "weight upload queue creation failed"; return false; }
-        list->CopyBufferRegion(weightBuffer.Get(), 0, upload.Get(), 0, bytes);
-        D3D12_RESOURCE_BARRIER barrier{};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = weightBuffer.Get();
-        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        list->ResourceBarrier(1, &barrier);
-        if (FAILED(list->Close())) { error = "weight upload command list failed"; return false; }
-        ID3D12CommandList* lists[] = {list.Get()};
-        queue->ExecuteCommandLists(1, lists);
-        if (!gfx::detail::drainForRelease(device, queue.Get(), 10000)) { error = "weight upload failed"; return false; }
+        const auto perSlot = std::count_if(layers.begin(), layers.end(),
+            [](const LayerDesc& l) { return l.kind == Kind::Decode; });
+        uavBase = kSrvPerSlot * cfg.ringSlots;
+        const auto descriptors = uavBase + kUavPerLayer * (layers.size() + size_t(perSlot) * (cfg.ringSlots - 1));
+        if (descriptors > D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_1) {
+            error = "face detector exceeds descriptor capacity";
+            return false;
+        }
+        descriptorCount = UINT(descriptors);
+        weightBuffer = gpu::uploadWeights(device, weights, 10000, error);
+        if (!weightBuffer) return false;
+        zeroUpload = pipeline::makeUploadBuffer(device, 16);
+        if (!zeroUpload) { error = "zero buffer allocation failed"; return false; }
+        D3D12_RANGE noRead{};
+        void* header = nullptr;
+        if (FAILED(zeroUpload->Map(0, &noRead, &header))) { error = "zero buffer map failed"; return false; }
+        std::memset(header, 0, 16);
+        zeroUpload->Unmap(0, nullptr);
 
         candidateBytes = 16 + uint64_t(cfg.candidateCapacity) * 64;
-        zeroUpload = createBuffer(device, 16, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
-        if (!zeroUpload) { error = "zero buffer allocation failed"; return false; }
-        void* zero = nullptr;
-        if (FAILED(zeroUpload->Map(0, nullptr, &zero))) { error = "zero buffer map failed"; return false; }
-        std::memset(zero, 0, 16);
-        zeroUpload->Unmap(0, nullptr);
-        for (uint32_t s = 0; s < cfg.ringSlots; ++s) {
-            candidates.push_back(createBuffer(device, candidateBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
-            readbacks.push_back(createBuffer(device, candidateBytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST));
-            if (!candidates.back() || !readbacks.back()) { error = "candidate buffer allocation failed"; return false; }
-        }
-        return true;
-    }
-
-    bool createPipelines(std::string& error)
-    {
-        D3D12_DESCRIPTOR_RANGE1 srv{};
-        srv.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        srv.NumDescriptors = kSrvPerSlot;
-        srv.Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
-        D3D12_DESCRIPTOR_RANGE1 uav{};
-        uav.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
-        uav.NumDescriptors = kUavPerLayer;
-        uav.Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
-        D3D12_ROOT_PARAMETER1 rp[3]{};
-        rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        rp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-        rp[0].Constants.Num32BitValues = kConstantDwords;
-        rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rp[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-        rp[1].DescriptorTable.NumDescriptorRanges = 1;
-        rp[1].DescriptorTable.pDescriptorRanges = &srv;
-        rp[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rp[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-        rp[2].DescriptorTable.NumDescriptorRanges = 1;
-        rp[2].DescriptorTable.pDescriptorRanges = &uav;
-        D3D12_VERSIONED_ROOT_SIGNATURE_DESC rd{};
-        rd.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
-        rd.Desc_1_1.NumParameters = 3;
-        rd.Desc_1_1.pParameters = rp;
-        ComPtr<ID3DBlob> blob, message;
-        if (FAILED(D3D12SerializeVersionedRootSignature(&rd, &blob, &message)) ||
-            FAILED(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&rootSignature)))) {
-            error = "root signature creation failed"; return false;
-        }
-        for (size_t k = 0; k < size_t(Kind::Count); ++k) {
-            std::vector<uint8_t> code;
-            if (!loadDxil(kShaderFile[k], code)) { error = std::string("shader missing: ") + kShaderFile[k]; return false; }
-            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-            pd.pRootSignature = rootSignature.Get();
-            pd.CS = {code.data(), code.size()};
-            const HRESULT hr = device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pipelines[k]));
-            if (FAILED(hr)) { error = std::format("pipeline {} failed hr=0x{:08X}", kKindName[k], unsigned(hr)); return false; }
+        candidates.resize(cfg.ringSlots);
+        if (cfg.readback) readbacks.resize(cfg.ringSlots);
+        for (size_t slot = 0; slot < candidates.size(); ++slot) {
+            candidates[slot] = gpu::buffer(device, candidateBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            if (cfg.readback) readbacks[slot] = gpu::readback(device, candidateBytes);
+            if (!candidates[slot] || (cfg.readback && !readbacks[slot])) {
+                error = "candidate buffer allocation failed";
+                return false;
+            }
         }
         return true;
     }
@@ -502,22 +423,7 @@ struct YuNetGpu::Impl {
 
     bool createDescriptors(std::string& error)
     {
-        uint32_t decodeLayers = 0;
-        for (const auto& l : layers) decodeLayers += l.kind == Kind::Decode;
-        uavBase = kSrvPerSlot * cfg.ringSlots;
-        const uint32_t total = uavBase + kUavPerLayer * (uint32_t(layers.size()) - decodeLayers + decodeLayers * cfg.ringSlots);
-        D3D12_DESCRIPTOR_HEAP_DESC hd{};
-        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors = total;
-        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        D3D12_DESCRIPTOR_HEAP_DESC sd = hd;
-        sd.NumDescriptors = cfg.ringSlots;
-        sd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-        if (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap))) || FAILED(device->CreateDescriptorHeap(&sd, IID_PPV_ARGS(&stagingHeap)))) {
-            error = "descriptor heap creation failed"; return false;
-        }
-        increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        const auto cpuAt = [&](uint32_t index) { auto h = heap->GetCPUDescriptorHandleForHeapStart(); h.ptr += SIZE_T(index) * increment; return h; };
+        if (!views.create(device, descriptorCount, cfg.ringSlots, error)) return false;
         // t0 weights in every slot pair; t1 (source frame) is written per detection.
         D3D12_SHADER_RESOURCE_VIEW_DESC wd{};
         wd.Format = DXGI_FORMAT_UNKNOWN;
@@ -526,14 +432,14 @@ struct YuNetGpu::Impl {
         wd.Buffer.NumElements = UINT(weights.size() / 4);
         wd.Buffer.StructureByteStride = 16;
         for (uint32_t s = 0; s < cfg.ringSlots; ++s) {
-            device->CreateShaderResourceView(weightBuffer.Get(), &wd, cpuAt(s * kSrvPerSlot));
+            device->CreateShaderResourceView(weightBuffer.Get(), &wd, views.cpu(s * kSrvPerSlot));
             // Slot t1 starts as a null texture view so the pair is always valid.
             D3D12_SHADER_RESOURCE_VIEW_DESC nd{};
             nd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
             nd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
             nd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             nd.Texture2D.MipLevels = 1;
-            device->CreateShaderResourceView(nullptr, &nd, cpuAt(s * kSrvPerSlot + 1));
+            device->CreateShaderResourceView(nullptr, &nd, views.cpu(s * kSrvPerSlot + 1));
         }
         layerUav.assign(layers.size(), 0);
         uint32_t next = uavBase;
@@ -544,82 +450,45 @@ struct YuNetGpu::Impl {
             const auto bytesOf = [&](int t) { return bufferBytes[size_t(tensors[size_t(t)].buffer)]; };
             if (l.kind == Kind::Decode) {
                 for (uint32_t s = 0; s < cfg.ringSlots; ++s) {
-                    structuredUav(bufferOf(l.in0), bytesOf(l.in0), cpuAt(next));
-                    structuredUav(bufferOf(l.in0), bytesOf(l.in0), cpuAt(next + 1));
+                    structuredUav(bufferOf(l.in0), bytesOf(l.in0), views.cpu(next));
+                    structuredUav(bufferOf(l.in0), bytesOf(l.in0), views.cpu(next + 1));
                     D3D12_UNORDERED_ACCESS_VIEW_DESC raw{};
                     raw.Format = DXGI_FORMAT_R32_TYPELESS;
                     raw.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
                     raw.Buffer.NumElements = UINT(candidateBytes / 4);
                     raw.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
-                    device->CreateUnorderedAccessView(candidates[s].Get(), nullptr, &raw, cpuAt(next + 2));
+                    device->CreateUnorderedAccessView(candidates[s].Get(), nullptr, &raw, views.cpu(next + 2));
                     next += kUavPerLayer;
                 }
                 continue;
             }
             const int in0 = l.in0 >= 0 ? l.in0 : l.out;
             const int in1 = l.in1 >= 0 ? l.in1 : in0;
-            structuredUav(bufferOf(in0), bytesOf(in0), cpuAt(next));
-            structuredUav(bufferOf(in1), bytesOf(in1), cpuAt(next + 1));
-            structuredUav(bufferOf(l.out), bytesOf(l.out), cpuAt(next + 2));
+            structuredUav(bufferOf(in0), bytesOf(in0), views.cpu(next));
+            structuredUav(bufferOf(in1), bytesOf(in1), views.cpu(next + 1));
+            structuredUav(bufferOf(l.out), bytesOf(l.out), views.cpu(next + 2));
             next += kUavPerLayer;
         }
         return true;
     }
 
     // ----------------------------------------------------------------- record
-    D3D12_GPU_DESCRIPTOR_HANDLE gpuAt(uint32_t index) const
-    {
-        auto h = heap->GetGPUDescriptorHandleForHeapStart();
-        h.ptr += UINT64(index) * increment;
-        return h;
-    }
-
-    void uavBarrier(ID3D12GraphicsCommandList* list) const
-    {
-        D3D12_RESOURCE_BARRIER b{};
-        b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-        list->ResourceBarrier(1, &b);
-    }
-
-    void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) const
-    {
-        D3D12_RESOURCE_BARRIER b{};
-        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b.Transition.pResource = r;
-        b.Transition.StateBefore = from;
-        b.Transition.StateAfter = to;
-        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        list->ResourceBarrier(1, &b);
-    }
-
     bool recordLayers(ID3D12GraphicsCommandList* list, uint32_t slot, const Source* source, uint32_t detWidth, uint32_t detHeight)
     {
+        if (!list || detWidth > cfg.maxWidth || detHeight > cfg.maxHeight) return false;
         const uint32_t padW = (detWidth + 31) / 32 * 32, padH = (detHeight + 31) / 32 * 32;
         if (!ready || slot >= cfg.ringSlots || detWidth < 32 || detHeight < 32 || padW > cfg.maxWidth || padH > cfg.maxHeight) return false;
         if (source && (!source->texture || !source->width || !source->height)) return false;
 
-        ID3D12DescriptorHeap* heaps[] = {heap.Get()};
-        list->SetDescriptorHeaps(1, heaps);
-        list->SetComputeRootSignature(rootSignature.Get());
-        if (source) {
-            D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
-            sd.Format = source->texture->GetDesc().Format;   // RGBA16F or RGBA32F, both read as float4
-            sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            sd.Texture2D.MipLevels = 1;
-            auto staging = stagingHeap->GetCPUDescriptorHandleForHeapStart();
-            staging.ptr += SIZE_T(slot) * increment;
-            device->CreateShaderResourceView(source->texture, &sd, staging);
-            auto visible = heap->GetCPUDescriptorHandleForHeapStart();
-            visible.ptr += SIZE_T(slot * kSrvPerSlot + 1) * increment;
-            device->CopyDescriptorsSimple(1, visible, staging, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        }
+        if (source) views.setImage(device, source->texture, slot, slot * kSrvPerSlot + 1);
+        views.bind(list, rootSignature.Get());
         // Empty the candidate list of this slot.
-        transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
+        gpu::transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
         list->CopyBufferRegion(candidates[slot].Get(), 0, zeroUpload.Get(), 0, 16);
-        transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        uavBarrier(list);
+        gpu::transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        gpu::syncUav(list);
 
+        list->SetComputeRootDescriptorTable(1, views.gpu(slot * kSrvPerSlot));
         if (profileHeap) list->EndQuery(profileHeap, D3D12_QUERY_TYPE_TIMESTAMP, profileBase);
         for (size_t i = source ? 0 : 1; i < layers.size(); ++i) {
             const LayerDesc& l = layers[i];
@@ -657,18 +526,17 @@ struct YuNetGpu::Impl {
             }
             list->SetPipelineState(pipelines[size_t(l.kind)].Get());
             list->SetComputeRoot32BitConstants(0, kConstantDwords, c, 0);
-            list->SetComputeRootDescriptorTable(1, gpuAt(slot * kSrvPerSlot));
-            list->SetComputeRootDescriptorTable(2, gpuAt(layerUav[i] + (l.kind == Kind::Decode ? slot * kUavPerLayer : 0)));
+            list->SetComputeRootDescriptorTable(2, views.gpu(layerUav[i] + (l.kind == Kind::Decode ? slot * kUavPerLayer : 0)));
             list->Dispatch((groupsOf + 63) / 64, 1, 1);
-            uavBarrier(list);
+            gpu::syncUav(list);
             if (profileHeap) list->EndQuery(profileHeap, D3D12_QUERY_TYPE_TIMESTAMP, profileBase + 1 + uint32_t(i));
         }
         if (cfg.readback) {
-            transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            gpu::transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
             list->CopyBufferRegion(readbacks[slot].Get(), 0, candidates[slot].Get(), 0, candidateBytes);
-            transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            gpu::transition(list, candidates[slot].Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         } else {
-            uavBarrier(list);
+            gpu::syncUav(list);
         }
         return true;
     }
@@ -696,11 +564,7 @@ YuNetGpu::~YuNetGpu() = default;
 bool YuNetGpu::ready() const { return impl_ && impl_->ready; }
 const std::string& YuNetGpu::modelDescription() const { return impl_->description; }
 uint32_t YuNetGpu::layerCount() const { return uint32_t(impl_->layers.size()); }
-const char* YuNetGpu::layerName(uint32_t index) const { return index < impl_->layers.size() ? impl_->layers[index].name.c_str() : ""; }
-void YuNetGpu::setProfiler(ID3D12QueryHeap* heap, uint32_t baseIndex) { impl_->profileHeap = heap; impl_->profileBase = baseIndex; }
-uint64_t YuNetGpu::weightBytes() const { return uint64_t(impl_->weights.size()) * 4; }
-uint64_t YuNetGpu::workingSetBytes() const { return impl_->workingSet; }
-uint64_t YuNetGpu::multiplyAccumulates(uint32_t w, uint32_t h) const { return impl_->macs(w, h); }
+uint64_t YuNetGpu::weightBytes() const { return impl_->weightBuffer ? impl_->weightBuffer->GetDesc().Width : 0; }
 ID3D12Resource* YuNetGpu::candidateBuffer(uint32_t slot) const
 {
     return impl_->ready && slot < impl_->candidates.size() ? impl_->candidates[slot].Get() : nullptr;
@@ -712,10 +576,6 @@ ID3D12Resource* YuNetGpu::inputBuffer() const
 {
     return impl_->ready ? impl_->buffers[size_t(impl_->tensors[size_t(impl_->inputTensor)].buffer)].Get() : nullptr;
 }
-ID3D12Resource* YuNetGpu::headBuffer(uint32_t scale) const
-{
-    return impl_->ready && scale < 3 ? impl_->buffers[size_t(impl_->tensors[size_t(impl_->headTensor[scale])].buffer)].Get() : nullptr;
-}
 
 bool YuNetGpu::initialize(ID3D12Device* device, const std::filesystem::path& modelPath, const YuNetConfig& config, std::string& error)
 {
@@ -723,19 +583,26 @@ bool YuNetGpu::initialize(ID3D12Device* device, const std::filesystem::path& mod
     Impl& m = *impl_;
     m.device = device;
     m.cfg = config;
-    if (!device || config.maxWidth < 32 || config.maxHeight < 32 || config.maxWidth % 32 || config.maxHeight % 32 || config.ringSlots == 0 || config.candidateCapacity == 0) {
+    constexpr auto maxEdge = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+    if (!device || !config.maxWidth || !config.maxHeight || config.maxWidth % 32 || config.maxHeight % 32 ||
+        config.maxWidth > maxEdge || config.maxHeight > maxEdge || !config.ringSlots ||
+        config.ringSlots > D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_1 / kSrvPerSlot ||
+        !config.candidateCapacity || config.candidateCapacity > (UINT32_MAX - 16) / 64) {
         error = "invalid detector configuration"; return false;
     }
     std::vector<uint8_t> bytes;
     OnnxModel model;
     if (!readFileBytes(modelPath, bytes, error) || !parseOnnx(bytes, model, error)) return false;
-    if (!m.buildPlan(model, error) || !m.createBuffers(error) || !m.createPipelines(error) || !m.createDescriptors(error)) {
+    if (!m.buildPlan(model, error) || !m.createBuffers(error) ||
+        !gpu::kernels(device, kConstantDwords, kSrvPerSlot, kUavPerLayer, kShaderFile,
+                      m.rootSignature, m.pipelines, error) || !m.createDescriptors(error)) {
         const std::string reason = error;
         shutdown();
         error = reason;
         log::error("beauty-detect", "face detector initialisation failed: " + reason);
         return false;
     }
+    std::vector<float>().swap(m.weights);
     m.ready = true;
     log::info("beauty-detect", std::format("{}; weights {} KiB; working set {:.1f} MiB at {}x{}", m.description, weightBytes() / 1024,
         double(m.workingSet) / (1024.0 * 1024.0), config.maxWidth, config.maxHeight));
@@ -755,62 +622,74 @@ bool YuNetGpu::record(ID3D12GraphicsCommandList* list, uint32_t slot, const Sour
     return impl_->recordLayers(list, slot, &source, detWidth, detHeight);
 }
 
-bool YuNetGpu::recordNetwork(ID3D12GraphicsCommandList* list, uint32_t slot, uint32_t detWidth, uint32_t detHeight)
-{
-    return impl_->recordLayers(list, slot, nullptr, detWidth, detHeight);
-}
+// Pixel bounds use the integer truncation of FaceDetectorYN.
+void YuNetGpu::nonMaxSuppression(std::vector<FaceBox>& boxes, float iouThreshold) {
+    struct Bounds {
+        int x, y, right, bottom;
+        int64_t area;
 
-// Same rule as OpenCV's FaceDetectorYN (dnn::NMSBoxes on Rect2i): boxes truncated
-// to whole pixels, scores sorted descending with ties in anchor order, a box is
-// dropped when its overlap with a kept box exceeds the threshold.
-void YuNetGpu::nonMaxSuppression(std::vector<FaceBox>& boxes, float iouThreshold)
-{
-    std::sort(boxes.begin(), boxes.end(), [](const FaceBox& a, const FaceBox& b) { return a.score != b.score ? a.score > b.score : a.id < b.id; });
-    struct Rect { int x, y, w, h; };
-    const auto rect = [](const FaceBox& b) { return Rect{int(b.x), int(b.y), int(b.w), int(b.h)}; };
-    std::vector<FaceBox> kept;
-    for (const FaceBox& b : boxes) {
-        const Rect r = rect(b);
-        bool suppressed = false;
-        for (const FaceBox& k : kept) {
-            const Rect q = rect(k);
-            const int x1 = std::max(r.x, q.x), y1 = std::max(r.y, q.y);
-            const int x2 = std::min(r.x + r.w, q.x + q.w), y2 = std::min(r.y + r.h, q.y + q.h);
-            const int inter = x2 > x1 && y2 > y1 ? (x2 - x1) * (y2 - y1) : 0;
-            const int uni = r.w * r.h + q.w * q.h - inter;
-            if (uni > 0 && float(inter) / float(uni) > iouThreshold) { suppressed = true; break; }
+        bool overlaps(const Bounds& other, float limit) const {
+            const int w = std::min(right, other.right) - std::max(x, other.x);
+            const int h = std::min(bottom, other.bottom) - std::max(y, other.y);
+            if ((w <= 0 || h <= 0) && limit >= 0) return false;
+            const int64_t shared = w > 0 && h > 0 ? int64_t(w) * h : 0;
+            const auto total = area + other.area - shared;
+            return total > 0 && float(shared) / float(total) > limit;
         }
-        if (!suppressed) kept.push_back(b);
+    };
+    if (boxes.size() < 2) return;
+    std::sort(boxes.begin(), boxes.end(), [](const auto& a, const auto& b) {
+        return a.score == b.score ? a.id < b.id : a.score > b.score;
+    });
+    std::vector<Bounds> accepted;
+    accepted.reserve(boxes.size());
+    for (const auto& box : boxes) {
+        const auto pixel = [](float v) { return int(std::clamp(v, -0x1p29f, 0x1p29f)); };
+        const int x = pixel(box.x), y = pixel(box.y), w = pixel(box.w), h = pixel(box.h);
+        const Bounds candidate{x, y, x + w, y + h, int64_t(w) * h};
+        if (std::none_of(accepted.begin(), accepted.end(),
+                         [&](const Bounds& prev) { return candidate.overlaps(prev, iouThreshold); })) {
+            boxes[accepted.size()] = box;
+            accepted.push_back(candidate);
+        }
     }
-    boxes = std::move(kept);
+    boxes.resize(accepted.size());
 }
 
-bool YuNetGpu::collect(uint32_t slot, std::vector<FaceBox>& faces, uint32_t* rawCandidates)
-{
-    Impl& m = *impl_;
+bool YuNetGpu::collect(uint32_t slot, std::vector<FaceBox>& faces, uint32_t* rawCandidates) {
+    static_assert(std::is_trivially_copyable_v<FaceBox> && sizeof(FaceBox) == 64 &&
+                  offsetof(FaceBox, landmarks) == 16 && offsetof(FaceBox, id) == 60);
     faces.clear();
-    if (!m.ready || slot >= m.cfg.ringSlots) return false;
-    void* mapped = nullptr;
-    D3D12_RANGE range{0, size_t(m.candidateBytes)};
-    if (FAILED(m.readbacks[slot]->Map(0, &range, &mapped)) || !mapped) return false;
-    const auto* base = static_cast<const uint8_t*>(mapped);
-    uint32_t count = 0;
-    std::memcpy(&count, base, 4);
-    if (rawCandidates) *rawCandidates = count;
-    count = std::min(count, m.cfg.candidateCapacity);
-    for (uint32_t i = 0; i < count; ++i) {
-        float f[16];
-        std::memcpy(f, base + 16 + size_t(i) * 64, 64);
-        FaceBox b;
-        b.x = f[0]; b.y = f[1]; b.w = f[2]; b.h = f[3];
-        for (int k = 0; k < 10; ++k) b.landmarks[size_t(k)] = f[4 + k];
-        b.score = f[14];
-        std::memcpy(&b.id, &f[15], 4);
-        if (std::isfinite(b.x + b.y + b.w + b.h + b.score) && b.w > 0 && b.h > 0) faces.push_back(b);
+    auto& d = *impl_;
+    if (!d.ready || slot >= d.readbacks.size()) return false;
+
+    const auto& host = d.readbacks[slot];
+    const D3D12_RANGE range{0, size_t(d.candidateBytes)};
+    void* bytes = nullptr;
+    if (FAILED(host->Map(0, &range, &bytes)) || !bytes) return false;
+    struct Mapping {
+        ID3D12Resource* resource;
+        ~Mapping() {
+            const D3D12_RANGE noWrite{};
+            resource->Unmap(0, &noWrite);
+        }
+    };
+    {
+        const Mapping mapped{host.Get()};
+        uint32_t count;
+        std::memcpy(&count, bytes, sizeof(count));
+        if (rawCandidates) *rawCandidates = count;
+        const auto length = std::min(count, d.cfg.candidateCapacity);
+        faces.reserve(length);
+        auto next = static_cast<const uint8_t*>(bytes) + 16;
+        for (uint32_t i = 0; i < length; ++i, next += sizeof(FaceBox)) {
+            FaceBox box;
+            std::memcpy(&box, next, sizeof(box));
+            if (box.w > 0 && box.h > 0 && std::isfinite(box.x + box.y + box.w + box.h + box.score))
+                faces.emplace_back(box);
+        }
     }
-    D3D12_RANGE none{0, 0};
-    m.readbacks[slot]->Unmap(0, &none);
-    nonMaxSuppression(faces, m.cfg.nmsThreshold);
+    nonMaxSuppression(faces, d.cfg.nmsThreshold);
     return true;
 }
 

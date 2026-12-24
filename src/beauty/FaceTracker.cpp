@@ -4,6 +4,8 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/beauty/FaceTracker.h"
 
+#include "FaceDevice.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -14,39 +16,16 @@
 
 namespace framedoubler::beauty {
 namespace {
-constexpr const wchar_t* kModelNames[] = {L"face_detection_yunet_2023mar.onnx", L"face_detection_yunet_2026may.onnx"};
 constexpr UINT kTrackConstants = 16;
 constexpr UINT kDescriptorsPerSlot = 3;     // t0 (unused), u0 faces, u1 candidates
 constexpr UINT64 kFaceBytes = 64;
+constexpr UINT64 kStatusBytes = 16;
 
-pipeline::ComPtr<ID3D12Resource> makeBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_FLAGS flags,
-                                             D3D12_RESOURCE_STATES state)
-{
-    D3D12_HEAP_PROPERTIES hp{};
-    hp.Type = heap;
-    D3D12_RESOURCE_DESC d{};
-    d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    d.Width = bytes; d.Height = 1; d.DepthOrArraySize = 1; d.MipLevels = 1;
-    d.SampleDesc.Count = 1; d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR; d.Flags = flags;
-    pipeline::ComPtr<ID3D12Resource> r;
-    if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&r)))) return nullptr;
-    return r;
-}
 uint32_t bitsOf(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 } // namespace
 
-std::filesystem::path locateFaceModel()
-{
-    wchar_t exe[32768]{};
-    const DWORD length = GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)));
-    const auto exeDirectory = length && length < std::size(exe) ? std::filesystem::path(exe).parent_path() : std::filesystem::current_path();
-    const auto root = runtime::applicationRoot();
-    const std::filesystem::path folders[] = {root / "runtime" / "models", root / "runtime_local" / "models", exeDirectory / "models"};
-    std::error_code ec;
-    for (const auto& folder : folders)
-        for (const auto* name : kModelNames)
-            if (std::filesystem::is_regular_file(folder / name, ec)) return folder / name;
-    return {};
+std::filesystem::path locateFaceModel() {
+    return gpu::findModel({L"face_detection_yunet_2023mar.onnx", L"face_detection_yunet_2026may.onnx"});
 }
 
 bool FaceTracker::initialize(ID3D12Device* device, const std::filesystem::path& model, uint32_t ringSlots, std::string& error)
@@ -63,10 +42,8 @@ bool FaceTracker::initialize(ID3D12Device* device, const std::filesystem::path& 
         !track_.create(device, cs, ringSlots * kDescriptorsPerSlot, 1, 2, kTrackConstants)) {
         error = "face tracking pass creation failed"; shutdown(); return false;
     }
-    faces_ = makeBuffer(device, kFaceEntries * kFaceBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                        D3D12_RESOURCE_STATE_COMMON);
-    shapes_ = makeBuffer(device, FaceMeshGpu::kShapeBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                         D3D12_RESOURCE_STATE_COMMON);
+    faces_ = gpu::buffer(device, kFaceEntries * kFaceBytes, D3D12_RESOURCE_STATE_COMMON);
+    shapes_ = gpu::buffer(device, FaceMeshGpu::kShapeBytes, D3D12_RESOURCE_STATE_COMMON);
     if (!faces_ || !shapes_) { error = "face buffer allocation failed"; shutdown(); return false; }
     D3D12_DESCRIPTOR_HEAP_DESC sd{};
     sd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; sd.NumDescriptors = 1; sd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
@@ -95,7 +72,7 @@ bool FaceTracker::initialize(ID3D12Device* device, const std::filesystem::path& 
         raw.Buffer.NumElements = UINT(detector_.candidateBufferBytes() / 4);
         raw.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
         device->CreateUnorderedAccessView(detector_.candidateBuffer(s), nullptr, &raw, at(s * kDescriptorsPerSlot + 2));
-        readbacks_.push_back(makeBuffer(device, kFaceBytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST));
+        readbacks_.push_back(gpu::readback(device, kStatusBytes));
         if (!readbacks_.back()) { error = "face status readback allocation failed"; shutdown(); return false; }
     }
     pending_.assign(ringSlots, false);
@@ -104,11 +81,17 @@ bool FaceTracker::initialize(ID3D12Device* device, const std::filesystem::path& 
     // The face mesh is optional: without it every face keeps the oval from its box.
     std::string meshError;
     meshReady_ = mesh_.initialize(device, locateFaceMeshModel(), faces_.Get(), shapes_.Get(), ringSlots, meshError);
-    shapesClear_ = makeBuffer(device, FaceMeshGpu::kShapeBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON);
-    meshReady_ = meshReady_ && shapesClear_;
+    if (meshReady_) {
+        shapesClear_ = gpu::buffer(device, FaceMeshGpu::kShapeBytes, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_NONE);
+        if (!shapesClear_) {
+            mesh_.shutdown();
+            meshReady_ = false;
+            meshError = "clear buffer allocation failed";
+        }
+    }
     if (!meshReady_) log::warn("beauty-mesh", "face mesh unavailable (" + meshError + "); faces keep the oval from their box");
     log::info("beauty-detect", std::format("face tracker ready: {}; model {}; slots {}", detector_.modelDescription(),
-                                           model.filename().string(), ringSlots));
+                                           runtime::pathText(model.filename()), ringSlots));
     return true;
 }
 
@@ -163,7 +146,7 @@ bool FaceTracker::record(ID3D12GraphicsCommandList* list, pipeline::StateTracker
     }
     uint32_t c[kTrackConstants]{};
     c[0] = width; c[1] = height; c[2] = detector_.candidateCapacity();
-    c[3] = (detect ? 1u : 0u) | (f.reset ? 2u : 0u) | (f.still ? 4u : 0u);
+    c[3] = (detect ? 1u : 0u) | (f.reset ? 2u : 0u);
     c[4] = bitsOf(float(dt));
     // One Euro smoothing (shaders/BeautyTrack.hlsl): the stability sets the cutoff of a
     // face at rest (3 -> 0.3 Hz) and how fast it rises with speed (20 -> 6 Hz per face
@@ -185,15 +168,15 @@ bool FaceTracker::record(ID3D12GraphicsCommandList* list, pipeline::StateTracker
     list->Dispatch(1, 1, 1);
     tracker.uavBarrier(list, faces_.Get());
     tracker.transition(list, faces_.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
-    list->CopyBufferRegion(readbacks_[f.slot].Get(), 0, faces_.Get(), 0, kFaceBytes);
+    list->CopyBufferRegion(readbacks_[f.slot].Get(), 0, faces_.Get(), kFaceBytes - kStatusBytes, kStatusBytes);
     tracker.transition(list, faces_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     pending_[f.slot] = true;
     // The outlines of this frame's tracks, smoothed like the tracks themselves. While the
     // status of the last frames reports no face, the mesh's ~45 dispatches would find
     // only empty slots: its outlines are cleared once instead, and a face that appears
     // meanwhile keeps the oval from its box until the mesh runs again (a few frames,
-    // during its fade-in). Resets and pictures always run it.
-    const bool meshWanted = f.reset || f.still || faceCount_ > 0 || detections_ <= slots_;
+    // during its fade-in). Resets always run it.
+    const bool meshWanted = f.reset || faceCount_ > 0 || detections_ <= slots_;
     if (meshReady_ && detect && !meshWanted && !meshCleared_) {
         tracker.transition(list, shapes_.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
         tracker.transition(list, shapesClear_.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -205,7 +188,7 @@ bool FaceTracker::record(ID3D12GraphicsCommandList* list, pipeline::StateTracker
         meshCleared_ = false;
         FaceMeshGpu::Frame m;
         m.source = f.source; m.width = f.width; m.height = f.height; m.hdr = f.hdr; m.slot = f.slot;
-        m.maxFaces = detection_.maxFaces; m.dtMs = float(dt); m.reset = f.reset; m.still = f.still;
+        m.maxFaces = detection_.maxFaces; m.dtMs = float(dt); m.reset = f.reset;
         m.restCutoff = 3.0f + (0.3f - 3.0f) * stability;
         m.speedFactor = 20.0f + (6.0f - 20.0f) * stability;
         m.speedCutoff = 4.0f;
@@ -216,19 +199,19 @@ bool FaceTracker::record(ID3D12GraphicsCommandList* list, pipeline::StateTracker
     return true;
 }
 
-void FaceTracker::collect(uint32_t slot)
-{
-    if (!ready_ || slot >= slots_ || !pending_[slot]) return;
-    void* mapped = nullptr;
-    D3D12_RANGE range{0, SIZE_T(kFaceBytes)};
-    if (SUCCEEDED(readbacks_[slot]->Map(0, &range, &mapped)) && mapped) {
-        uint32_t meta[4];
-        std::memcpy(meta, static_cast<const uint8_t*>(mapped) + 48, sizeof(meta));
-        faceCount_ = std::min(meta[0], 8u);
-        candidates_ = meta[3];
-        D3D12_RANGE none{0, 0};
-        readbacks_[slot]->Unmap(0, &none);
-    }
+void FaceTracker::collect(uint32_t slot) {
+    if (slot >= pending_.size() || !pending_[slot]) return;
     pending_[slot] = false;
+    auto* status = readbacks_[slot].Get();
+    D3D12_RANGE read{0, kStatusBytes};
+    void* source = nullptr;
+    if (FAILED(status->Map(0, &read, &source)) || !source) return;
+    uint32_t counters[4];
+    std::memcpy(counters, source, sizeof(counters));
+    const D3D12_RANGE noWrite{};
+    status->Unmap(0, &noWrite);
+    faceCount_ = std::min(counters[0], kFaceEntries - 1);
+    candidates_ = counters[3];
 }
+
 } // namespace framedoubler::beauty

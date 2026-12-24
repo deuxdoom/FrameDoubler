@@ -24,6 +24,7 @@
 
 #include <d3d12.h>
 #include <nvsdk_ngx.h>
+#include <nvsdk_ngx_params_dlssg.h>
 
 #include <cstdint>
 #include <memory>
@@ -34,7 +35,6 @@
 namespace framedoubler::ngx {
 
 class NgxCoreHost;
-class AnrProvider;
 class FgCompatibilitySession;
 
 class DlssFgBackend {
@@ -47,7 +47,6 @@ public:
     DlssFgBackend& operator=(const DlssFgBackend&) = delete;
 
     struct CreateDesc;
-    bool openAnr(ID3D12Device*,const std::wstring& runtimeRoot,unsigned& maximum);
     bool create(ID3D12GraphicsCommandList*,NVSDK_NGX_Parameter*,const CreateDesc&,Status&);
 
     struct Capability {
@@ -116,7 +115,6 @@ public:
     uint32_t height() const { return height_; }
 
 private:
-    std::unique_ptr<AnrProvider> anr_;
     FgCompatibilitySession* compatibility_=nullptr;
     NVSDK_NGX_Handle* handle_ = nullptr;
     uint64_t createResult_ = 0;
@@ -126,6 +124,7 @@ private:
     uint32_t height_ = 0;
     // A provider-side access violation or failed Evaluate poisons the
     // feature wrapper.  Never call the same handle again after that point.
+    NVSDK_NGX_DLSSG_Opt_Eval_Params options_{};
     bool fatal_ = false;
 };
 

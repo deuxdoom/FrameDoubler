@@ -37,7 +37,7 @@ public:
         uint32_t slot = 0;                  // command ring slot of the list
         uint32_t maxFaces = 8;              // tracks to process (the max faces setting)
         float dtMs = 0.0f;                  // time since the previous recorded frame
-        bool reset = false, still = false;  // the points start without history
+        bool reset = false;  // the points start without history
         float restCutoff = 1.65f, speedFactor = 13.0f, speedCutoff = 4.0f;   // One Euro, as the tracks
     };
 
@@ -56,10 +56,6 @@ public:
     // Crop, network and outlines for this frame's tracks; the faces buffer must be in the
     // non-pixel SRV state. Leaves the outlines in the non-pixel SRV state.
     bool record(ID3D12GraphicsCommandList* list, pipeline::StateTracker& tracker, const Frame& frame);
-    // Test hook, synchronous on `queue`: the network alone on `count` crops (192 x 192 x 3
-    // RGB 0..1, NHWC, one after the other); `output` gets count x (1404 landmark values,
-    // then the face flag logit).
-    bool runNetwork(ID3D12CommandQueue* queue, const std::vector<float>& input, uint32_t count, std::vector<float>& output, std::string& error);
 
     static constexpr uint32_t kInputSize = 192, kLandmarks = 468, kShapeEntries = 128, kMaxFaces = 8;
     static constexpr uint64_t kShapeBytes = uint64_t(kMaxFaces) * kShapeEntries * 8;

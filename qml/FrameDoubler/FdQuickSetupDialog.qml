@@ -23,6 +23,7 @@ DialogLayer {
         active: quickDialog.shown
     }
     FdQuickSetup {
+        optimized: quickDialog.dialogHost?.optimizationApplied === true
         Layout.fillWidth: true
         showHeader: false
         showSetupTip: true

@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "FdReleaseNotes.js" as ReleaseNotes
 
 DialogLayer {
     id: updateDialog
@@ -24,19 +25,7 @@ DialogLayer {
     // 560 x 420 overall (4:3): the body keeps a fixed height whatever the state; the notes scroll inside it.
     dialogWidth: 560
 
-    // Show the version section when the release includes multiple versions.
-    function parseNotes(body) {
-        const out = []
-        for (const line of String(body || "").replace(/\r/g, "").split("\n")) {
-            if (/^\s*(---+|\*\*\*+|___+)\s*$/.test(line)) break
-            if (/^#{1,6}\s.*(설치|install|파일 검증|checksum|sha-?256|verify)/i.test(line)) break
-            out.push(line)
-        }
-        while (out.length > 0 && out[0].trim().length === 0) out.shift()
-        if (out.length > 0 && /^#{1,3}\s/.test(out[0]) && /(new|새|变|更新)/i.test(out[0])) out.shift()
-        return out.map(l => l.replace(/^#{1,6}\s+(.*)$/, "**$1**")).join("\n").trim()
-    }
-    readonly property string notes: parseNotes(updates.releaseNotes)
+    readonly property string notes: ReleaseNotes.popupText(updates.releaseNotes, framedoubler.uiLanguage)
 
     Item {
         Layout.fillWidth: true

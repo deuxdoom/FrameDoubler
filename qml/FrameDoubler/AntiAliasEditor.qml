@@ -85,7 +85,7 @@ ColumnLayout {
     }
     VRow {
         label: qsTr("时域累积")
-        hint: qsTr("实验：采集画面无法抖动，这是 SMAA T2x / 4x 的不抖动近似；静止画面更稳，运动处可能拖影")
+        hint: qsTr("采集画面无法抖动，这是 SMAA T2x / 4x 的不抖动近似；静止画面更稳，运动处可能拖影")
         visible: editor.method === 1
         VSeg {
             objectName: editor.namePrefix + "-temporal"

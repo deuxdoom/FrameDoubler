@@ -11,8 +11,9 @@
 #include "framedoubler/ngx/AmpereMfgUnlock.h"
 #include "framedoubler/ngx/DlssgTransfusion.h"
 #include "framedoubler/ngx/NvapiArchSpoof.h"
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "framedoubler/Log.h"
+#include "framedoubler/RuntimePaths.h"
 #include "compat/NgxDiscovery.h"
 #include "compat/protected_pointer.h"
 #include "compat/RestoreMemory.h"
@@ -120,12 +121,11 @@ bool FgCompatibilitySession::open(ID3D12Device* device,uint32_t vendor,uint32_t 
     s.ampere=AmpereMfgUnlock::adapterIsAmpere(vendor,deviceId)||env(L"FRAMEDOUBLER_TEST_FORCE_AMPERE_UNLOCK");
     s.device=device;s.serial=++generation;
     const auto path=std::filesystem::absolute(std::filesystem::path(directory)/L"nvngx_dlssg.dll");
-    FileIdentity identity;IdentityError error;
-    computeFileIdentity(path.wstring(),identity,error);
+    const auto provider=hashFile(path).value_or(FileHash{});
     log::info("fg-compat",std::format("provider path={} sha256={} bytes={} generation={} LUID={:08X}:{:08X} adapter=0x{:04X}",
-        path.string(),identity.sha256Upper,identity.sizeBytes,s.serial,uint32_t(device->GetAdapterLuid().HighPart),device->GetAdapterLuid().LowPart,deviceId));
-    s.transfusion=DlssgTransfusion::moduleIsKnown(identity.sizeBytes,identity.sha256Upper);
-    if(identity.sha256Upper!=AdaMfgUnlock::kKnownModuleSha256&&!s.transfusion)return false;
+        runtime::pathText(path),provider.sha256,provider.bytes,s.serial,uint32_t(device->GetAdapterLuid().HighPart),device->GetAdapterLuid().LowPart,deviceId));
+    s.transfusion=DlssgTransfusion::moduleIsKnown(provider.bytes,provider.sha256);
+    if(provider.sha256!=AdaMfgUnlock::kKnownModuleSha256&&!s.transfusion)return false;
     s.provider=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
     if(!s.provider)return false;
     wchar_t actual[32768]{};
@@ -211,7 +211,7 @@ bool FgCompatibilitySession::prepareDriver(const std::wstring& directory,const c
         const auto m=compat::FindPattern(image,ampere_patterns::kAmpereNgxMetadataPattern.data(),ampere_patterns::kAmpereNgxMetadataPatternMask.data(),ampere_patterns::kAmpereNgxMetadataPattern.size(),ampere_patterns::kAmpereNgxMetadataBranchOffset);
         const auto v=compat::FindCreateValidation(image,uintptr_t(create));
         wchar_t path[32768]{};GetModuleFileNameW(module,path,32768);
-        log::info("fg-compat",std::format("driver discovery path={} base=0x{:X} metadataRva=0x{:X} validationRva=0x{:X}",std::filesystem::path(path).string(),image.base,m?m-image.base:0,v?v-image.base:0));
+        log::info("fg-compat",std::format("driver discovery path={} base=0x{:X} metadataRva=0x{:X} validationRva=0x{:X}",runtime::pathText(path),image.base,m?m-image.base:0,v?v-image.base:0));
         if(!m||!v)continue;
         if(s.driver)return false;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(module),&s.driver)||s.driver!=module)return false;

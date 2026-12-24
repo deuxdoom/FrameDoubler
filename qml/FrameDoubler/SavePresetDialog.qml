@@ -66,9 +66,9 @@ DialogLayer {
             if (bit >= 0 && chosen[part.id] === true) mask |= (1 << bit)
         }
         if (mask === 0) { saveNote.text = qsTr("至少选择一项内容"); return }
-        if (framedoubler.savePresetAs(name, mask, false)) {
+        if (framedoubler.savePresetAs(name, mask)) {
             if (saveAsDefault.checked) {
-                const saved = framedoubler.presets.find(p => p.name === name && !p.nodeMode)
+                const saved = framedoubler.presets.find(p => p.name === name)
                 if (saved) framedoubler.setDefaultPreset(saved.index)
             }
             dialogHost.close()

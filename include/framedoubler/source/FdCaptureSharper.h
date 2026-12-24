@@ -12,9 +12,9 @@
 // The capture dialog lists the pixel formats a card offers at the chosen resolution AND frame rate. Many
 // USB HDMI cards offer an uncompressed format (YUY2, NV12) at 1080p only up to 30 frames a second and
 // MJPEG at 60. A resolution starts at its first common rate, usually 60, so the pixel format menu then
-// holds MJPEG alone, and people concluded that PushFPS cannot use YUY2 (a user's message of 20 November
-// 2026: "in PushFPS I can only seem to use MJPEG", with the same card on YUY2 at 1080p30 in OBS).
-// MJPEG is compressed in the card: the picture is softer and carries block artifacts before PushFPS has
+// holds MJPEG alone, and people concluded that the app cannot use YUY2 (a user's message of 20 November
+// 2026: "I can only seem to use MJPEG", with the same card on YUY2 at 1080p30 in OBS).
+// MJPEG is compressed in the card: the picture is softer and carries block artifacts before the app has
 // done anything, and it costs a decode.
 //
 // So when everything offered at the chosen rate is compressed, and the same resolution has an

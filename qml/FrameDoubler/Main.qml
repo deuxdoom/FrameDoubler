@@ -243,6 +243,8 @@ Window {
         objectName: "videoHost"
         visible: false          // geometry proxy; the native window draws pixels
         function syncRect() {
+            // Qt restores the window size before the fullscreen state changes.
+            if (root.fullscreen && !root.fullTarget) return
             const r = root.videoRect()
             x = r.x; y = r.y; width = r.width; height = r.height
         }
@@ -261,19 +263,21 @@ Window {
 
     Loader {
         id: gameSubLayer
+        Connections {
+            target: framedoubler
+            function onGameSubHudRefreshRequested() {
+                if (gameSubLayer.item) gameSubLayer.item.invalidate()
+            }
+        }
         active: framedoubler.isCapture && framedoubler.gameSub.enabled && videoHost.width > 0 && videoHost.height > 0
         x: videoHost.x; y: videoHost.y
         width: root.subtitleCanvas.width; height: root.subtitleCanvas.height
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.gameSub
-            captionPosition: framedoubler.preferences.gameSubGroupedPosition ?? framedoubler.preferences.gameSubPosition ?? "middle"
-            captionLayout: framedoubler.preferences.gameSubLayout || "channels"
             captionStyle: framedoubler.preferences.gameSubStyle ?? "outline"
             backgroundOpacity: framedoubler.preferences.captionBackgroundOpacity ?? 50
             captionSize: framedoubler.preferences.gameSubSize ?? Sizes.defaultSize
             speechRegion: speechCaptionLayer.item?.dialogueRegion ?? null
-            supplementalLines: grouped && !hasCentralSpeech && speechCaptionLayer.item
-                && speechCaptionLayer.item.controller.enabled ? speechCaptionLayer.item.dialoguePanelLines : []
         }
     }
     Loader {
@@ -284,8 +288,7 @@ Window {
         sourceComponent: FdCaptionLayer {
             controller: framedoubler.liveGameCaptions
             gameSub: false
-            visible: !(gameSubLayer.item && gameSubLayer.item.visible &&
-                (gameSubLayer.item.hasCentralSpeech || (gameSubLayer.item.grouped && gameSubLayer.item.hasContent)))
+            visible: !(gameSubLayer.item && gameSubLayer.item.visible && gameSubLayer.item.hasCentralSpeech)
             displayMode: framedoubler.preferences.gameSpeechDisplay || "translated"
             captionPosition: framedoubler.preferences.gameSpeechPosition || "bottom"
             captionStyle: framedoubler.preferences.gameSubStyle ?? "outline"
@@ -951,7 +954,7 @@ Window {
     Shortcut { sequences: ["F12", "Alt+Return", "Alt+Enter"]; autoRepeat: false; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
-        enabled: root.fullscreen && !maskInput.moving && !dialogs.captureGuideOpen && dialogs.dialog !== "help"
+        enabled: root.fullscreen && !maskInput.moving && dialogs.dialog !== "help"
         onActivated: {
             if (root.quickPanelShown && framedoubler.protectionDrawShape.length > 0)
                 framedoubler.beginProtectionDraw("")
@@ -1008,7 +1011,7 @@ Window {
     // F1 / F2: the saved presets in menu order. A preset the engine refuses is
     // skipped (its notice shows if every other one is refused too).
     function cyclePreset(step) {
-        const list = framedoubler.presets.filter(p => !p.nodeMode)
+        const list = framedoubler.presets
         if (list.length === 0) { toast.show(qsTr("저장한 프리셋이 없습니다"), false); return }
         const names = list.map(p => p.name)
         const order = Hotkeys.presetOrder(list.length, names.indexOf(framedoubler.currentPresetName),
@@ -1086,8 +1089,8 @@ Window {
     // 5 s steps (field request 2026-10-02).
     Shortcut { sequence: "Left"; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.seek(framedoubler.filePreview.position - 5) }
     Shortcut { sequence: "Right"; enabled: root.filePreviewShortcuts; onActivated: framedoubler.filePreview.seek(framedoubler.filePreview.position + 5) }
-    Shortcut { sequence: "Up"; enabled: !dialogs.captureGuideOpen && dialogs.dialog !== "help"; onActivated: framedoubler.volume = Math.min(framedoubler.maximumVolume, framedoubler.volume + 0.05) }
-    Shortcut { sequence: "Down"; enabled: !dialogs.captureGuideOpen && dialogs.dialog !== "help"; onActivated: framedoubler.volume = Math.max(0, framedoubler.volume - 0.05) }
+    Shortcut { sequence: "Up"; enabled: dialogs.dialog !== "help"; onActivated: framedoubler.volume = Math.min(framedoubler.maximumVolume, framedoubler.volume + 0.05) }
+    Shortcut { sequence: "Down"; enabled: dialogs.dialog !== "help"; onActivated: framedoubler.volume = Math.max(0, framedoubler.volume - 0.05) }
     Shortcut { sequence: "Ctrl+E"; onActivated: root.page = "exp" }
     Shortcut {
         sequence: framedoubler.shortcuts.lock
@@ -1262,7 +1265,7 @@ Window {
             if (p === "micsettings") { dialogs.close(); root.ensurePage("set").reveal("audio", "set-mic-heading"); root.goPage("set"); return }
             // A dialog key opens the dialog; anything else is a page.
             if (["capture", "audio", "save", "manage", "games", "hud", "capturetools", "optimize", "diagnose",
-                 "qualitytest", "latencyguide", "record", "archive", "quick", "update"].indexOf(p) >= 0) {
+                 "qualitytest", "latencyguide", "record", "archive", "quick", "update", "subtitles"].indexOf(p) >= 0) {
                 dialogs.open(p)
                 return
             }
@@ -1417,8 +1420,6 @@ Window {
         else runtimeDialog.begin()
         applyOnTop()
         if (!runtimeDialog.blocksUpdates) framedoubler.updates.startAutomaticCheck()
-        // FrameDoubler has no node view: a node configuration saved by an older build falls back to the list chain.
-        if (framedoubler.nodeMode !== 0) framedoubler.nodeMode = 0
         applyWindowSize(true)
         page = startPage
     }

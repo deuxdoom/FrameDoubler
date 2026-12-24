@@ -30,7 +30,6 @@ public:
     bool dispatch(ID3D12GraphicsCommandList* list, StateTracker& tracker, bool hdrWorking, bool originalValid);
     const engine::BeautySettings& settings() const { return settings_; }
     std::string describe() const;
-    uint32_t statisticsScale() const { return scale_; }
     // Node pixels of the smoothing sigma for a radius setting (1080p equivalent).
     float sigmaPixels() const;
 private:

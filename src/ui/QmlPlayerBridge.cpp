@@ -97,8 +97,11 @@ QSize QmlPlayerBridge::subtitleOutputSize() const {
 }
 
 bool QmlPlayerBridge::renderGameSubChannelHud(const QUrl& source, QSize canvas, const QVariantMap& state) {
-    if (!gameSubHudRenderer_)
-        gameSubHudRenderer_ = new GameSubHudRenderer(impl_->engine.subtitleOverlays().gameSubHud, this);
+    if (!gameSubHudRenderer_) {
+        auto* renderer = new GameSubHudRenderer(impl_->engine.subtitleOverlays().gameSubHud, this);
+        connect(renderer, &GameSubHudRenderer::refreshRequested, this, &QmlPlayerBridge::gameSubHudRefreshRequested);
+        gameSubHudRenderer_ = renderer;
+    }
     return static_cast<GameSubHudRenderer*>(gameSubHudRenderer_)->update(source, canvas, state);
 }
 
@@ -111,6 +114,7 @@ static void drawDispatchFallback(QPainter& painter, const QVariantMap& panel, QF
     const double pad = row * .3;
     const double badge = std::min(width * .35, font.pixelSize() * 3.5);
     const double textWidth = width - badge - 3 * pad;
+    const bool rightAligned = panel.value("rightAligned").toBool();
     if (textWidth < 1 || row < 1) return;
     painter.save();
     painter.translate(panel.value("x").toDouble(), panel.value("y").toDouble());
@@ -122,9 +126,27 @@ static void drawDispatchFallback(QPainter& painter, const QVariantMap& panel, QF
         const QString label = line.value("speaker").toString();
         const auto text = line.value("body", line.value("text")).toString().simplified();
         const double h = report ? 2 * row : row;
+        const double x = report ? pad : badge + 2 * pad;
+        QTextLayout layout(text, font);
+        QTextOption option(Qt::AlignLeft);
+        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        double widest = 0;
+        while (true) {
+            auto segment = layout.createLine();
+            if (!segment.isValid()) break;
+            segment.setLineWidth(width - x - pad);
+            widest = std::max(widest, segment.naturalTextWidth());
+        }
+        layout.endLayout();
+        // 배경은 글자 폭까지만 채우고 패널의 기준 가장자리에 붙인다.
+        const double box = std::min(width, x + std::ceil(widest) + pad);
+        const double left = rightAligned ? width - box : 0;
+        painter.translate(left, 0);
         painter.setPen(QColor(255, 255, 255, 102));
         painter.setBrush(QColor(14, 14, 14, 153));
-        painter.drawRoundedRect(QRectF(.5, .5, width - 1, h - 1), report ? 8 : 2, report ? 8 : 2);
+        painter.drawRoundedRect(QRectF(.5, .5, box - 1, h - 1), report ? 8 : 2, report ? 8 : 2);
         if (!report) {
             painter.setPen(QColor(170, 204, 238));
             painter.setFont(labelFont);
@@ -132,29 +154,19 @@ static void drawDispatchFallback(QPainter& painter, const QVariantMap& panel, QF
             painter.drawRect(tag);
             painter.drawText(tag, Qt::AlignCenter, label);
         }
-        const double x = report ? pad : badge + 2 * pad;
-        QTextLayout layout(text, font);
-        QTextOption option(Qt::AlignHCenter);
-        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-        layout.setTextOption(option);
-        layout.beginLayout();
-        while (true) {
-            auto segment = layout.createLine();
-            if (!segment.isValid()) break;
-            segment.setLineWidth(width - x - pad);
-        }
-        layout.endLayout();
-        painter.setPen(Qt::white);
+        const QColor ink(line.value("color").toString());
+        painter.setPen(!report && ink.isValid() ? ink : QColor(Qt::white));
         const int rows = report ? 2 : 1;
         if (layout.lineCount()) {
             const int first = page % ((layout.lineCount() + rows - 1) / rows) * rows;
             const int count = std::min(rows, layout.lineCount() - first);
             for (int i = 0; i < count; ++i) {
                 const auto segment = layout.lineAt(first + i);
-                segment.draw(&painter, QPointF(x, (h - count * row) / 2 + row * i + (row - segment.height()) / 2));
+                const double indent = report ? (box - x - pad - segment.naturalTextWidth()) / 2 : 0;
+                segment.draw(&painter, QPointF(x + indent, (h - count * row) / 2 + row * i + (row - segment.height()) / 2));
             }
         }
-        painter.translate(0, h + gap);
+        painter.translate(-left, h + gap);
     }
     painter.restore();
 }
@@ -184,9 +196,19 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             font.setHintingPreference(QFont::PreferNoHinting);
             return font;
         };
+        // 겹쳐 그린 배경·외곽선·글자를 한 번에 옅게 만든다.
+        const auto fade = [&](double scale) {
+            const int alpha = qRound(255 * std::clamp(panel.value("opacity", 1.0).toDouble(), 0.0, 1.0));
+            if (alpha == 255) return;
+            painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+            painter.fillRect(QRectF(panel.value("x").toDouble(), panel.value("y").toDouble(), width * scale, height * scale).toAlignedRect(),
+                             QColor(0, 0, 0, alpha));
+            painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        };
         const int dispatchPage = panel.value("dispatchPage", -1).toInt();
         if (gameSub && dispatchPage >= 0) {
             drawDispatchFallback(painter, panel, makeFont(bodySize, QFont::Medium), dispatchPage);
+            fade(1);
             continue;
         }
         const auto lineFont=[&](const QVariantMap& line,bool title=false){
@@ -266,11 +288,13 @@ void QmlPlayerBridge::renderSubtitleOverlay(QSize canvas, const QVariantList& pa
             const auto line=value.toMap();
             const auto title=line.value("title").toString();
             if(!title.isEmpty())drawText(title,lineFont(line,true),0);
-            const QColor color=line.value("muted").toBool()?QColor(214,218,228):QColor(Qt::white);
+            const QColor ink(line.value("color").toString());
+            const QColor color=ink.isValid()?ink:line.value("muted").toBool()?QColor(214,218,228):QColor(Qt::white);
             drawText(line.value("text").toString(),lineFont(line),line.value("lyric").toBool()?0:3,color);
             y+=4;
         }
         painter.restore();
+        fade(panelScale);
     }
     painter.end();
     auto& stack = impl_->engine.subtitleOverlays();
@@ -342,57 +366,22 @@ QString QmlPlayerBridge::formatMarkdown(const QString& markdown, const QFont& fo
     return html;
 }
 
-namespace {bool prepareStartupPreset(const engine::PresetEntry& entry, engine::ChainSession& session,
+namespace {
+bool prepareStartupPreset(const engine::PresetEntry& entry, engine::ChainConfiguration& configuration,
                           engine::EnhancementSettings& settings, QString& error) {
-    if (!session.select(entry.kind)) {
-        error = QObject::tr("默认预设的编辑模式无效");
-        return false;
-    }
-    auto& configuration = session.configurations[size_t(entry.kind)];
     configuration.apply(settings);
-    if (entry.kind == engine::ChainMode::List) {
-        auto chain = configuration.chain;
-        const auto result = engine::PresetLibrary::applyToChain(entry, chain, settings);
-        if (!result.accepted) { error = uiText(result.message); return false; }
-        configuration = engine::ChainConfiguration::capture(chain, settings);
-    } else {
-        engine::NodeEditorDocument document;
-        if (configuration.editor) document = *configuration.editor;
-        else {
-            document.nodes = configuration.chain;
-            const auto result = document.layout.initialize(document.nodes);
-            if (!result.accepted) { error = uiText(result.message); return false; }
-        }
-        if (!document.globals)
-            document.globals = static_cast<const engine::ChainGlobalSettings&>(configuration);
-        auto draftSettings = settings;
-        const auto result = engine::PresetLibrary::applyToEditor(entry, document, draftSettings);
-        if (!result.accepted) { error = uiText(result.message); return false; }
-        auto runtime = configuration.chain;
-        const auto projected = document.layout.project(document.nodes, runtime);
-        if (!projected.accepted) {
-            uint32_t end = document.layout.inputNext;
-            while (end > engine::NodeGraphLayout::Output)
-                end = document.layout.next[size_t(document.layout.indexOf(document.nodes, end))];
-            if (end != engine::NodeGraphLayout::Input) { error = uiText(projected.message); return false; }
-            runtime = configuration.chain;
-        } else {
-            document.globals->apply(settings);
-            engine::fromChain(runtime, settings);
-        }
-        settings.audioSync = draftSettings.audioSync;
-        settings.audioOffsetMs = draftSettings.audioOffsetMs;
-        settings.content = draftSettings.content;
-        configuration = engine::ChainConfiguration::capture(runtime, settings);
-        configuration.editor = std::make_shared<engine::NodeEditorDocument>(std::move(document));
-    }
-    if (!session.valid() || !settings.validate().empty()) {
+    auto chain = configuration.chain;
+    const auto result = engine::PresetLibrary::applyToChain(entry, chain, settings);
+    if (!result.accepted) { error = uiText(result.message); return false; }
+    configuration = engine::ChainConfiguration::capture(chain, settings);
+    if (!configuration.valid() || !settings.validate().empty()) {
         error = QObject::tr("默认预设参数无效，已保留恢复会话");
         return false;
     }
     return true;
 }
 } // namespace
+
 QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesystem::path dataDirectory,
                                 QObject* parent, std::filesystem::path downloadRoot, std::filesystem::path libraries)
     : QObject(parent), impl_(std::make_unique<Impl>(engine, std::move(dataDirectory))),
@@ -510,7 +499,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     capabilityTimer->start(2000);
     applyPreference(QStringLiteral("gpuPriority"));
     updateLiveCompanionCompat();
-    applyPreference(QStringLiteral("prewarmEnhancement"));
     impl_->engine.setFullscreenMemoryProtection(impl_->prefBool("fullscreenMemoryProtection",false));
     applyPreference(QStringLiteral("fullscreenFrameStats"));
     connect(&impl_->exportQueue,&QmlExportQueueModel::changed,this,&QmlPlayerBridge::exportChanged);
@@ -552,7 +540,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
     // and the defaults stand.
     if (!impl_->facade.loadPreferences())
         framedoubler::log::error("ui", "preferences not loaded: " + utf8Of(impl_->facade.error()).toStdString());
-    auto restored = impl_->session;
+    auto restored = impl_->savedSession;
     QString restoreError;
     bool haveSavedSession = false;
     if (!impl_->facade.loadChainSession(restored, haveSavedSession)) {
@@ -561,57 +549,29 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         const auto migrationNotice = uiText(impl_->facade.error());
         if (!migrationNotice.isEmpty())
             QTimer::singleShot(0, this, [this, migrationNotice] { emit notice(migrationNotice, false); });
-        const auto savedConfiguration = restored;
-        if (!haveSavedSession) {
-            if (effectAvailability(QStringLiteral("srNative")).value("available").toBool())
-                restored.configurations[size_t(restored.active)].videoSrQuality = engine::kDefaultVideoSrDeblurQuality;
-            else
-                impl_->srDefaultPending = true;
-        }
-        QStringList disabled;
-        for (auto& configuration : restored.configurations) {
-            const auto reason = disableUnavailableEffects(configuration);
-            if (!reason.isEmpty()) disabled << reason;
-        }
+        const auto saved = restored;
+        auto& configuration = restored.configuration;
+        const auto disabled = disableUnavailableEffects(configuration);
         if (!disabled.isEmpty()) {
-            const auto message = tr("已关闭当前硬件或包不支持的效果，参数仍保留：") + disabled.join("; ");
+            const auto message = tr("已关闭当前硬件或包不支持的效果，参数仍保留：") + disabled;
             framedoubler::log::warn("effect-availability", message.toStdString());
             QTimer::singleShot(0, this, [this, message] { emit notice(message, false); });
         }
         auto settings = impl_->facade.pendingSettings();
-        const auto& configuration = restored.configurations[size_t(restored.active)];
         configuration.apply(settings);
         if (restored.originalHalfRate) settings.content = engine::ContentRate::Capture60To30Original;
         const auto previous = impl_->facade.pendingSettings();
-        if (settings.validate().empty() && impl_->facade.applySettings(settings,engine::runtimeOrder(configuration.chain))) {
-            impl_->session = restored;
-            // Persist a repaired backend as well as the active mode. Otherwise
-            // every restart reloads the unavailable DLSS value again.
-            impl_->savedSession = savedConfiguration;
+        if (settings.validate().empty() && impl_->facade.applySettings(settings)) {
+            // Persist a repaired backend. Otherwise every restart reloads the
+            // unavailable DLSS value again.
+            impl_->savedSession = saved;
             impl_->restoreConfiguration(configuration);
-            impl_->options = engine::PlayerOptions::from(settings,engine::runtimeOrder(impl_->activeRuntime()),&impl_->options);
+            impl_->options = engine::PlayerOptions::from(settings);
             impl_->revalidate();
         } else {
             impl_->facade.setPending(previous);
             restoreError = tr("模式会话未被引擎接受，保留初始状态");
         }
-    }
-    // Custom: the Dolby Vision follow is a viewing preference rather than part of
-    // the grade, so it is stored in the shell preferences and re-applied here -
-    // after the restored session has reached the engine, so it wins over a value
-    // the session round trip never carried.
-    if (impl_->prefBool("doviFollow", false) && !settings().doviFollow) {
-        auto followed = settings();
-        followed.doviFollow = true;
-        commitHdrTuning(std::move(followed));
-    }
-    // The P7 composite is its own preference. It used to be restored inside the
-    // doviFollow branch above, so a profile without that flag could never turn it
-    // on no matter what the preferences said.
-    if (impl_->prefBool("doviP7Compose", false) && !settings().doviP7Compose) {
-        auto composed = settings();
-        composed.doviP7Compose = true;
-        commitHdrTuning(std::move(composed));
     }
     bool defaultFlowApplied = false;
     std::optional<engine::PresetVideoOutput> defaultVideoOutput;
@@ -626,24 +586,20 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             auto settings = impl_->facade.pendingSettings();
             QString error;
             const auto& entry = impl_->facade.presets().entries()[*defaultIndex];
-            if (!prepareStartupPreset(entry, candidate, settings, error)) {
+            if (!prepareStartupPreset(entry, candidate.configuration, settings, error)) {
                 framedoubler::log::error("ui-preset", error.toStdString());
             } else {
-                auto& configuration = candidate.configurations[size_t(candidate.active)];
+                auto& configuration = candidate.configuration;
                 const auto disabled = disableUnavailableEffects(configuration);
                 configuration.apply(settings);
                 if (!disabled.isEmpty()) framedoubler::log::warn("effect-availability", "default preset disabled: " + disabled.toStdString());
-            if (!impl_->facade.applySettings(settings,
-                                                    engine::runtimeOrder(candidate.configurations[size_t(candidate.active)].chain))) {
+            if (!impl_->facade.applySettings(settings)) {
                 error = tr("引擎未接受默认预设，已保留恢复会话");
             } else {
-                if (entry.contents & engine::presetContentMask(engine::PresetContent::Chain))
-                    impl_->srDefaultPending = false;
                 candidate.originalHalfRate = settings.content == engine::ContentRate::Capture60To30Original;
-                impl_->session = candidate;
-                impl_->restoreConfiguration(candidate.configurations[size_t(candidate.active)]);
+                impl_->restoreConfiguration(configuration);
                 impl_->revalidate();
-                impl_->options = engine::PlayerOptions::from(settings, engine::runtimeOrder(impl_->activeRuntime()),&impl_->options);
+                impl_->options = engine::PlayerOptions::from(settings);
                 defaultFlowApplied = entry.flow.has_value() &&
                     (entry.contents & engine::presetContentMask(engine::PresetContent::Flow));
                 restoreProOptions(entry, settings);
@@ -659,11 +615,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 QTimer::singleShot(0, this, [this, error] { emit notice(error, true); });
         }
     }
-    connect(this, &QmlPlayerBridge::runtimeInstallChanged, this, [this] {
-        if (impl_->srDefaultPending &&
-            currentEffectCapabilities(true).value("srNative").toMap().value("available").toBool())
-            setVideoSrQuality(engine::kDefaultVideoSrDeblurQuality);
-    });
     // These controls are global, outside either effect chain. Restore them
     // from shell preferences after the session; old profiles keep defaults.
     {
@@ -720,8 +671,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
             const bool on = p.value(QStringLiteral("hudLock")).toBool();
             if (s.hudLock != on) { s.hudLock = on; changed = true; }
         }
-        const bool average = impl_->prefBool("doviFollowAverage", false);
-        if (s.doviFollowAverage != average) { s.doviFollowAverage = average; changed = true; }
         if(restoreHudProtectPreferences(s))changed=true;
         if (!defaultFlowApplied && p.contains(QStringLiteral("contentRate"))) {
             const int rate = p.value(QStringLiteral("contentRate")).toInt();
@@ -822,7 +771,6 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         const bool had = impl_->haveSnapshot;
         const uint64_t before = impl_->publishedRevision;
         const bool wasRunning = impl_->snapshot.running;
-        const bool wasImage = impl_->snapshot.image;
         const bool wasCapture = impl_->snapshot.capture;
         const bool wasFailed = impl_->snapshot.failed;
         const bool wasEngineHung = impl_->snapshot.status == engine::kEngineHangStatus;
@@ -831,9 +779,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         const auto wasTransport = impl_->snapshot.transport;
         const uint64_t wasSession = impl_->snapshot.sessionId;
         const auto oldSourceAspect=sourceAspect();
-        const int previousTrack = selectedAudioTrack();
         if(impl_->poll()){emit settingsChanged();emitChainChanged();}
-        if (previousTrack != selectedAudioTrack()) emit currentPresetNameChanged();
         if(!impl_->fgNotice.isEmpty())emit warningNotice(std::exchange(impl_->fgNotice,QString()));
         if (wasCapture != isCapture() || wasSession != impl_->snapshot.sessionId)
             impl_->engine.setReplayGameTag(captureGameTag().toStdWString());
@@ -919,11 +865,11 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                                  .arg(impl_->snapshot.vramRunawayMiB / 1024.0, 0, 'f', 1), true);
         }
         const auto& displayed = impl_->snapshot;
-        if (displayed.running && !displayed.image && displayed.tearingHint != engine::TearingHint::None
+        if (displayed.running && displayed.tearingHint != engine::TearingHint::None
             && displayed.sessionId != impl_->tearingNoticeSession) {
             impl_->tearingNoticeSession = displayed.sessionId;
             emit warningNotice(displayed.tearingHint == engine::TearingHint::Nvidia
-                ? tr("检测到可能导致画面撕裂的送显时序。如果看到了撕裂，请在 NVIDIA 控制面板的程序设置中，将 framedoubler_qml_ui.exe 的垂直同步设为“使用 3D 应用程序设置”。")
+                ? tr("检测到可能导致画面撕裂的送显时序。如果看到了撕裂，请在 NVIDIA 控制面板的程序设置中，将 FrameDoubler.exe 的垂直同步设为“使用 3D 应用程序设置”。")
                 : tr("检测到可能导致画面撕裂的送显时序。如果看到了撕裂，请检查显卡驱动中的垂直同步设置。"));
         }
         updateMaskOverlay();
@@ -962,24 +908,21 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         if (!had || impl_->publishedRevision != before) {
             const auto& s = impl_->snapshot;
             if (!had || wasSession != s.sessionId || wasTransport != s.transport ||
-                wasRunning != s.running || wasImage != s.image || wasFailed != s.failed)
+                wasRunning != s.running || wasFailed != s.failed)
                 framedoubler::log::info("qml-window", std::format(
-                    "source-state session={} transport={} running={} image={} failed={} opening={} revision={}",
-                    s.sessionId, int(s.transport), s.running, s.image, s.failed,
+                    "source-state session={} transport={} running={} failed={} opening={} revision={}",
+                    s.sessionId, int(s.transport), s.running, s.failed,
                     impl_->openingSource, impl_->publishedRevision));
-            impl_->power.update(s.running && !s.failed && !s.image && s.transport == engine::TransportState::Playing);
+            impl_->power.update(s.running && !s.failed && s.transport == engine::TransportState::Playing);
             // Custom (format badge): announce the source format once per session,
             // when the picture actually starts. `frames > 0` matters: the transport
             // flips to Playing when the source opens, which is before the first
             // frame carried its dynamic metadata, so announcing there would say
             // "SDR" for an HDR Vivid or HDR10+ stream.
-            if (s.transport == engine::TransportState::Playing && !s.image && !s.failed &&
+            if (s.transport == engine::TransportState::Playing && !s.failed &&
                 s.frames > 0 && !s.sourceHdrLabel.empty() &&
                 (impl_->formatBadgeSession != s.sessionId || impl_->formatBadgeLabel != s.sourceHdrLabel))
                 showFormatBadge(s);
-            if (had && !wasFailed && s.failed && !s.capture &&
-                impl_->prefString("decode") == QLatin1String("hardware"))
-                emit notice(tr("已设为“强制硬解”，这个文件无法用硬件解码打开；可在 设置 → 播放 改回“自动”"), true);
             // A live source that fails says why, and the user is taken back to the
             // start page: the reason used to land only in the (closed) PS5 panel,
             // leaving a black cinema strip that looked like a minimised window.
@@ -1124,7 +1067,7 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
                 impl_->prefs[QStringLiteral("obsRivaTunerHintShown")] = true;
                 (void)impl_->savePrefs();
                 emit notice(tr("检测到 OBS 游戏采集和小飞机（RTSS）同时注入 FrameDoubler。两者默认的挂钩方式冲突，OBS 游戏采集可能抓不到画面（任何 D3D12 程序都一样）。"
-                               "在 RTSS 里添加 framedoubler_qml_ui.exe，并在它的设置中勾选“Use Microsoft Detours API hooking”；或在 OBS 改用窗口采集（Windows 10 1903+）"), false);
+                               "在 RTSS 里添加 FrameDoubler.exe，并在它的设置中勾选“Use Microsoft Detours API hooking”；或在 OBS 改用窗口采集（Windows 10 1903+）"), false);
             }
         }
         // Overlays inject when they decide the window is a game, e.g. on entering fullscreen
@@ -1182,7 +1125,5 @@ QmlPlayerBridge::~QmlPlayerBridge() {
     if (!impl_->persistSession())
         framedoubler::log::error("ui-session", utf8Of(impl_->facade.error()).toStdString());
 }
-
-
 
 } // namespace framedoubler::ui

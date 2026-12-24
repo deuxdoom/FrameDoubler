@@ -12,7 +12,6 @@
 #include <string>
 #include <atomic>
 
-#include "framedoubler/media/NetworkSettings.h"
 #include "framedoubler/pipeline/FramePacket.h"
 #include "framedoubler/source/DolbyVision.h"
 
@@ -39,21 +38,7 @@ struct SourceOpenDesc {
     // Custom (P5): decode the Dolby Vision profile 7 enhancement layer. Off by
     // default; the setting behind it is still opt-in while the path is new.
     bool decodeDolbyEnhancementLayer = false;
-    // Network and server playback (#48). Offline consumers (export, tools, tests) keep
-    // the defaults: strict about damaged data, reads that wait, direct file reads.
-    media::NetworkSettings network;   // the user's buffering / reconnect / damaged-picture choices
-    bool nonBlocking = false;         // player: read() may return Waiting while the network buffers
-    bool tolerateCorruption = false;  // player: keep going through damaged packets (network sources, MPEG-TS)
-    // Extra HTTP request headers for a network source, one "Name: value" per line.
-    // Some CDNs (Bilibili's among them) reject a media request without the site's
-    // Referer, so a resolved stream URL is not usable on its own.
-    std::wstring networkHeaders;
-    // Separate audio address for a source whose container carries no audio.
-    //
-    // DASH serves video and audio as two independent streams, so a Bilibili video
-    // arrives as a video URL plus an audio URL. Empty means the container has its
-    // own audio track and nothing changes.
-    std::wstring audioPath;
+    bool tolerateCorruption = false;
 };
 
 // HDR Vivid (CUVA 005.1:2021) dynamic metadata, as the HEVC parser hands it over

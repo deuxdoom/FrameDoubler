@@ -6,8 +6,10 @@
 #include "framedoubler/source/AverMediaVendorProtocol.h"
 #include "framedoubler/sink/BitstreamAudio.h"
 #include "framedoubler/source/CaptureAudioClock.h"
+#include "framedoubler/source/CaptureAudioDeliveryPolicy.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -39,25 +41,33 @@ public:
     // Called with confirmed original IEC carrier words before decoding.
     // A zero Pc/Pd and empty payload marks a stream discontinuity.
     using BurstCallback = std::function<void(uint16_t, uint16_t, unsigned, std::span<const uint8_t>)>;
-    explicit AverMediaAudioCarrier(Callback callback, BurstCallback burst = {});
-    bool feed(std::span<const uint8_t>,avermedia::SampleInfo,double now);
+    enum class LinearPcm { Decode, ForwardedByCaller };
+    explicit AverMediaAudioCarrier(Callback callback, BurstCallback burst = {}, LinearPcm = LinearPcm::Decode);
+    bool feed(std::span<const uint8_t>,avermedia::SampleInfo,double now,bool nonPcm=false);
     void reset();
     const VendorCarrierState& state()const{return state_;}
     // An IEC 61937 sync was seen and the carrier has not returned to PCM.
     bool compressed()const{return compressed_;}
+    size_t bytesWithoutSync()const{return bytesWithoutSync_;}
 private:
-    bool emitPcm(std::span<const uint8_t>,avermedia::SampleInfo);
+    bool emitPcm(std::span<const uint8_t>);
+    bool fail(std::string);
+    void endStream();
+    bool consume(size_t count, bool ok);
     bool emitBurst(std::span<const uint8_t>,size_t payloadBytes,sink::BitstreamKind,uint16_t pc,uint16_t pd);
     BurstCallback burst_;
     Callback callback_;
+    LinearPcm linear_;
     VendorCarrierState state_;
     std::vector<uint8_t> buffer_,packet_;
     std::vector<float> pcm_;
     std::unique_ptr<sink::BitstreamDecoder> decoder_;
-    sink::BitstreamKind kind_=sink::BitstreamKind::None,candidate_=sink::BitstreamKind::None;
-    unsigned confirmations_=0,undecodedBursts_=0;
+    sink::BitstreamKind kind_=sink::BitstreamKind::None;
+    std::optional<sink::BitstreamKind> candidate_;
+    unsigned undecodedBursts_=0;
     bool compressed_=false,discontinuity_=true;
     double lastIec_=0;
+    size_t bytesWithoutSync_=0;
     uint64_t revision_=0;
     avermedia::SampleInfo input_{};
 };
@@ -79,8 +89,8 @@ public:
     // Pcm: push these original bytes. Withheld: push nothing; decoded blocks
     // went to the callback. restorePcm: put the session back on the PCM format
     // before pushing. Thread-affine like the carrier.
-    Result feed(std::span<const uint8_t>,double now);
-    bool decoding()const{return decoding_;}
+    Result feed(std::span<const uint8_t>,double now,bool nonPcm=false);
+    bool decoding()const{return decoding_&&carrier_.state().bitstream;}
     uint64_t falseStarts()const{return falseStarts_;}
     // Bursts that were found but could not be decoded (an altered carrier).
     uint64_t carrierFailures()const{return carrierFailures_;}
@@ -88,7 +98,6 @@ public:
 private:
     AverMediaAudioCarrier carrier_;
     avermedia::SampleInfo info_{};
-    double compressedSince_=-1;
     double rejectedCarrierUntil_=-1;
     uint64_t burstsAtEntry_=0,falseStarts_=0,carrierFailures_=0;
     bool decoding_=false;
@@ -100,13 +109,15 @@ public:
     DecodedCarrierFeed(sink::CaptureAudioSession* session,const char* tag,std::wstring excludedEndpoint={})
         :session_(session),tag_(tag),excluded_(std::move(excludedEndpoint)){}
     bool push(const VendorPcmBlock& block,double arrivalMs);
-    void reset(){channels_=0;rate_=0;mask_=0;}
+    bool pushVendor(const VendorPcmBlock&, double arrivalMs);
+    void reset() { channels_ = rate_ = mask_ = 0; delivery_ = {}; }
 private:
     sink::CaptureAudioSession* session_;
     const char* tag_;
     std::wstring excluded_;
     unsigned channels_=0;uint32_t rate_=0,mask_=0;
-    uint64_t rejected_=0;
+    bool deliver(const VendorPcmBlock&, double arrivalMs, bool vendor);
+    CaptureAudioDeliveryPolicy delivery_;
     CaptureAudioClock clock_;
 };
 } // namespace framedoubler::source

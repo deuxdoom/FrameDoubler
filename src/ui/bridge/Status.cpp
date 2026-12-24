@@ -61,12 +61,11 @@ double QmlPlayerBridge::queuedFrames() const {
 bool QmlPlayerBridge::queuedFramesKnown() const {
     const auto& s = impl_->snapshot;
     const auto& flow = s.metrics.flow;
-    return s.running && !s.image && s.sessionId != 0 &&
+    return s.running && s.sessionId != 0 &&
         flow.latest.sessionId == s.sessionId && flow.lastReady100ns > 0 &&
         flow.latest.frame.settingsRevision == s.applied.revision;
 }
 
-int QmlPlayerBridge::skippedFrames() const { return int(impl_->snapshot.previewSkipped); }
 
 QString QmlPlayerBridge::flowBackend() const {
     // The snapshot carries a performance figure and a content rate, not a backend
@@ -211,33 +210,13 @@ QVariantList QmlPlayerBridge::cpuTimings() const {
 }
 
 QVariantMap QmlPlayerBridge::nodeTimings() const {
-    // Per-node GPU timestamp P95, keyed by the card id chain() publishes. An
-    // editor node borrows a number only when the wired path it sits on is the
-    // chain actually running; drafts, detached and disabled nodes never do.
+    // Per-node GPU timestamp P95, keyed by chain index + 2.
     using Stage = diagnostics::GpuStage;
     const auto& c = impl_->chain;
     const auto& flow = impl_->snapshot.metrics.flow;
-    const bool node = c.mode == engine::ChainMode::Node;
-    std::vector<int> path;
-    bool draft = false;
-    if (!node) {
-        for (uint32_t i = 0; i < c.nodeCount; ++i) path.push_back(int(i));
-    } else {
-        uint32_t id = impl_->layout.inputNext;
-        while (id > engine::NodeGraphLayout::Output && path.size() <= c.nodeCount) {
-            const int index = impl_->layout.indexOf(c, id);
-            if (index < 0) break;
-            path.push_back(index);
-            id = impl_->layout.next[size_t(index)];
-        }
-        engine::EffectChain projected;
-        draft = id != engine::NodeGraphLayout::Output || !impl_->layout.project(c, projected).accepted ||
-            engine::runtimeOrder(projected) != engine::runtimeOrder(impl_->acceptedChain);
-        if (draft) path.clear();
-    }
     const bool live = queuedFramesKnown();
     const auto& snapshot = impl_->snapshot;
-    // A failed optical-flow/NR backend can leave the requested editor layer
+    // A failed optical-flow/NR backend can leave the requested layer
     // enabled while the engine has deliberately resumed playback without NR.
     // Show that confirmed recovery, not an endless timing warmup or stale ms.
     const bool nrRejected = live && !snapshot.applying && snapshot.rejectedRevision != 0 &&
@@ -255,16 +234,10 @@ QVariantMap QmlPlayerBridge::nodeTimings() const {
                 item["samples"] = QVariant::fromValue<qulonglong>(sample.samples);
             }
         }
-        const QVariant key = node ? QVariant(impl_->layout.ids[i]) : QVariant(i + 2);
-        out[key.toString()] = item;
+        out[QString::number(i + 2)] = item;
     };
-    std::vector<bool> onPath(c.nodeCount, false);
-    for (const int i : path) onPath[size_t(i)] = true;
-    for (uint32_t i = 0; i < c.nodeCount; ++i)
-        if (!onPath[i]) publish(i, draft ? QStringLiteral("draft") : QStringLiteral("idle"), std::nullopt);
     unsigned enabledNr = 0, colour = 0, antiAlias = 0, beauty = 0;
-    for (const int index : path) {
-        const auto i = uint32_t(index);
+    for (uint32_t i = 0; i < c.nodeCount; ++i) {
         const auto& n = c.nodes[i];
         std::optional<Stage> stage;
         QString waiting = live ? QStringLiteral("pending") : QStringLiteral("stopped");
@@ -338,7 +311,6 @@ bool QmlPlayerBridge::chainTotalMsKnown() const {
         std::isfinite(*sample.mean) && *sample.mean >= 0.0;
 }
 
-
 // --- performance orbs and status light (#13) --------------------------------
 double QmlPlayerBridge::gpuUtilization() const { return std::max(0.0, impl_->gpuUtil.load()); }
 bool QmlPlayerBridge::gpuUtilizationKnown() const { return impl_->gpuUtil.load() >= 0.0; }
@@ -404,10 +376,19 @@ void QmlPlayerBridge::updateRunStatus() {
     const HWND owner=i.videoWindow?GetAncestor(i.videoWindow,GA_ROOT):nullptr;
     for(auto* window:QGuiApplication::topLevelWindows())
         if(window->isVisible()&&window->screen()&&reinterpret_cast<HWND>(window->winId())==owner){refresh=window->screen()->refreshRate();break;}
+    if (i.capturePriority) {
+        const bool foreground = owner && IsWindowVisible(i.videoWindow) && !IsIconic(owner) &&
+            QGuiApplication::applicationState() == Qt::ApplicationActive &&
+            (i.currentPage == u"pro" || i.currentPage == u"min") && !i.compareMode &&
+            !i.obsRunning && !i.liveCompanionCap && !i.virtualCameraState.value("active").toBool() && !exportRunning();
+        const bool boost = i.capturePriority->update(s, foreground, i.gpuUtil.load(), std::chrono::steady_clock::now());
+        const auto target = boost ? gfx::GpuPriority::Realtime : gfx::GpuPriority::High;
+        if (gfx::gpuPriorityStatus().requested != target) gfx::requestGpuPriority(target);
+    }
     i.history.sample(s,{refresh,i.compareMode!=0});
     const auto& rate=i.history.output;
     const auto& f = s.metrics.flow;
-    const bool active = s.running && !s.image && s.transport == engine::TransportState::Playing && !s.captureStaticPreview;
+    const bool active = s.running && s.transport == engine::TransportState::Playing && !s.captureStaticPreview;
     QString status = tr("待机"), level = QStringLiteral("idle");
     QString action, hint;
     bool secondaryFgWarning = false;
@@ -428,7 +409,6 @@ void QmlPlayerBridge::updateRunStatus() {
     }
     else if (s.applying && s.running) { status = tr("调整中"); level = QStringLiteral("warn"); }
     else if (active) status = tr("采样中");
-    else if (s.transport == engine::TransportState::Paused) status = tr("已暂停");
     QStringList options;
     const auto chosen=settings();
     const auto content=engine::currentContentRate(chosen.content);
@@ -495,18 +475,18 @@ void QmlPlayerBridge::updateRunStatus() {
     else if(i.presentation.enabled)options<<(s.running&&!s.presentationEffective.enabled?tr("低延迟队列 · 当前未生效"):tr("低延迟队列"));
     if(i.compareMode!=0)options<<tr("画面对比 · 补帧暂停");
     // Ported from PushFPS: frame pacing repair and Live HUD Lock state.
-    if(s.running&&!s.image&&s.applied.multiplier>1&&s.applied.pacingRepair){
+    if(s.running&&s.applied.multiplier>1&&s.applied.pacingRepair){
         if(s.pacingFrames>0)options<<tr("帧节奏修复 · 已重排 %1%").arg(qRound(100.0*double(s.pacingRepaired)/double(s.pacingFrames)));
         else options<<tr("帧节奏修复 · 等待去重测出帧率");
     }
-    if(s.running&&!s.image&&s.applied.multiplier>1&&s.applied.hudLock){
+    if(s.running&&s.applied.multiplier>1&&s.applied.hudLock){
         if(s.hudLockState==1)options<<tr("HUD 自动锁定");
         else if(s.hudLockState==2)options<<tr("HUD 自动锁定 · 无法启用");
         else if(s.hudLockState==3)options<<tr("HUD 自动锁定 · 当前补帧方式不支持");
     }
     QStringList detail;
     if (secondaryFgWarning) detail << tr("补帧降档");
-    if(s.transport==engine::TransportState::Playing&&!s.image&&i.presentation.fullscreen){
+    if(s.transport==engine::TransportState::Playing&&i.presentation.fullscreen){
         const double fps=s.submissionFps.value_or(0);
         if(i.presentation.variableRefresh&&vrrLevel>=3&&fps>0&&s.displayVrrMinimumHz>0&&
                 std::abs(fps-s.displayVrrMinimumHz)<=0.25)
@@ -520,7 +500,7 @@ void QmlPlayerBridge::updateRunStatus() {
     }
     // Live output hint: also shown under the 倍率 control (fgDisplayHint).
     QString fgHint;
-    if (s.running && !s.image && s.applied.multiplier > 1 && i.compareMode == 0 && s.displayFgSuggestion > 0 &&
+    if (s.running && s.applied.multiplier > 1 && i.compareMode == 0 && s.displayFgSuggestion > 0 &&
         s.displayFgContentFps > 0 && s.displayFgRefreshHz > 0) {
         const double output = s.displayFgContentFps * s.applied.multiplier;
         fgHint = s.displayFgSuggestion == 1
@@ -529,12 +509,11 @@ void QmlPlayerBridge::updateRunStatus() {
             : tr("当前帧率 %1 fps 超出屏幕刷新率 %2 Hz，建议降至 %3X 来获得更好的延迟体验")
                   .arg(output, 0, 'f', 0).arg(s.displayFgRefreshHz, 0, 'f', 0).arg(s.displayFgSuggestion);
     }
-    if (s.running && !s.image) {
+    if (s.running) {
         if (s.applied.multiplier > 1) {
             QString backend;
             switch (s.applied.frameGenerationBackend) {
             case engine::FrameGenerationBackend::Dlss: backend = tr("DLSS"); break;
-            case engine::FrameGenerationBackend::Anr: backend = QStringLiteral("ANR FG"); break;
             case engine::FrameGenerationBackend::Vfg: backend = QStringLiteral("NVIDIA VFG"); break;
             }
             detail << tr("补帧 %1X · %2").arg(s.applied.multiplier)
@@ -579,7 +558,6 @@ void QmlPlayerBridge::updateRunStatus() {
         }
         if (s.nominalSourceFps > 0.01) detail << tr("源 %1 fps").arg(s.nominalSourceFps, 0, 'f', 2);
         if(active&&f.rateWindowReady&&rate.targetFps>0)detail<<tr("有效目标 %1 fps").arg(rate.targetFps,0,'f',1);
-        const auto autoState=nrAutoStatus();if(!autoState.isEmpty())detail<<autoState;
     }
     double ratio = -1.0;
     if (active && f.rateWindowReady && rate.targetFps>0)ratio=rate.actualFps/rate.targetFps;
@@ -644,7 +622,6 @@ void QmlPlayerBridge::syncAutoWindowsHdr(bool immediate) {
     }
 }
 
-
 void QmlPlayerBridge::showFormatBadge(const engine::PlayerSnapshot& s) {
     if (!impl_->videoWindow) return;
     impl_->formatBadgeSession = s.sessionId;
@@ -656,7 +633,20 @@ void QmlPlayerBridge::showFormatBadge(const engine::PlayerSnapshot& s) {
             return;
         }
     }
-    const QString title = uiText(s.sourceHdrLabel);
+    drawFormatBadge();
+    const auto serial = ++impl_->formatBadgeSerial;
+    QTimer::singleShot(3200, this, [this, serial]() {
+        if (impl_->formatBadge && serial == impl_->formatBadgeSerial) impl_->formatBadge->hide();
+    });
+}
+
+void QmlPlayerBridge::resizeFormatBadge() {
+    if (impl_->formatBadge && IsWindowVisible(impl_->formatBadge->handle()))
+        drawFormatBadge();
+}
+
+void QmlPlayerBridge::drawFormatBadge() {
+    const QString title = uiText(impl_->formatBadgeLabel);
     QStringList detailParts;
     const QString rate = sourceRateText();
     if (!rate.isEmpty()) detailParts << rate;
@@ -665,11 +655,7 @@ void QmlPlayerBridge::showFormatBadge(const engine::PlayerSnapshot& s) {
     const QString detail = detailParts.join(QString::fromUtf8(" · "));
     impl_->formatBadge->show(impl_->videoWindow, title, detail);
     framedoubler::log::info("format-badge", std::format("shown title={} detail={} session={}",
-        title.toStdString(), detail.toStdString(), s.sessionId));
-    const auto serial = ++impl_->formatBadgeSerial;
-    QTimer::singleShot(3200, this, [this, serial]() {
-        if (impl_->formatBadge && serial == impl_->formatBadgeSerial) impl_->formatBadge->hide();
-    });
+        title.toStdString(), detail.toStdString(), impl_->formatBadgeSession));
 }
 
 } // namespace framedoubler::ui

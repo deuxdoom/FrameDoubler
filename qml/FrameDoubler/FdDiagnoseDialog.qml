@@ -156,7 +156,7 @@ DialogLayer {
         case "upscale-off": return qsTr("全屏时画面只是被拉大到屏幕大小，所以看起来发软。开启放大后由显卡把画面放大到屏幕分辨率，更清晰，也更吃显卡；帧率掉了就关掉")
         case "vfg-quality": return qsTr("「高」在物体边缘、头部和细小物体上更稳，每帧也更吃显卡。帧率掉了就换回来")
         case "fg-off": return qsTr("现在看到的是主机原本的帧率。在快速设置里选一个目标帧率就会开启")
-        case "target-above-screen": return qsTr("屏幕显示不了更多，PushFPS 会按 %1 FPS 输出。可以在 Windows 显示设置里把刷新率调高，或换一个目标").arg(f.hz)
+        case "target-above-screen": return qsTr("屏幕显示不了更多，FrameDoubler 会按 %1 FPS 输出。可以在 Windows 显示设置里把刷新率调高，或换一个目标").arg(f.hz)
         case "target-uneven": return qsTr("每帧在屏幕上停留的时间不一样长，看起来有顿挫。选一个能整除刷新率的目标，或开启可变刷新率（G-SYNC / FreeSync）")
         case "latency-composed": return qsTr("在窗口里，Windows 先把画面合成到桌面上，通常要多等一次屏幕刷新。全屏时画面可以直接送到屏幕，延迟更低")
         case "latency-queue": return qsTr("开启后等着显示的画面更少，从采集到屏幕更快。几乎没有代价")

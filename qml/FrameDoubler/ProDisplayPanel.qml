@@ -698,133 +698,6 @@ ColumnLayout {
                     }
                     }
                 }
-
-                // 杜比视界：独立一张卡，不混进 HDR 曲线的基础设置里。
-                VAccordion {
-                    objectName: "list-hdr-dovi"
-                    favoriteKey: "display.dovi"
-                    Layout.fillWidth: true
-                    Layout.topMargin: 12
-                    glyph: "sun"
-                    hue: "#A88BF0"
-                    title: qsTr("杜比视界 / HDR10+ 设置")
-                    // FrameDoubler: the header switch was bound to nothing, so it always showed on and a click
-                    // did nothing. It is the card's follow switch now, off by default (a capture card delivers
-                    // no dynamic metadata; user request 2026-11-27).
-                    on: framedoubler.doviFollow
-                    onToggled: on => framedoubler.doviFollow = on
-                    summary: {
-                        const d = framedoubler.hdrSourceInfo;
-                        // The follow switch below serves HDR10+ as well, so a
-                        // Dolby-only summary said "no Dolby Vision source" on a
-                        // stream that does have dynamic metadata.
-                        if(d && d.hdr10Plus) return qsTr("HDR10+ 片源（逐帧跟随可用）");
-                        if(!d || !d.doviProfile) return qsTr("未检测到动态元数据片源");
-                        const kind = d.doviProfile === 5 ? qsTr("单层")
-                            : d.doviProfile === 7 ? qsTr("双层")
-                            : d.doviProfile === 8 ? qsTr("兼容层") : qsTr("其他");
-                        const peak = d.doviMaxNits > 0
-                            ? qsTr(" · 最亮 %1 nit").arg(d.doviMaxNits) : "";
-                        return qsTr("Profile %1（%2）%3").arg(d.doviProfile).arg(kind).arg(peak);
-                    }
-                    VRow {
-                        hintBelow: true
-                        label: qsTr("当前片源的推荐")
-                        hint: {
-                            if (!(framedoubler.hdrSourceInfo && framedoubler.hdrSourceInfo.doviProfile > 0))
-                                return qsTr("当前片源不是杜比视界，推荐请用上面「一键选档」里的按钮");
-                            if (!framedoubler.hdrRecommendation.available) {
-                                // Profile 5 keeps its brightness inside the RPU, so the
-                                // HDR10 static-metadata recommendation cannot run even
-                                // though the follow switch still works. Say which case
-                                // this is instead of implying the source has no data.
-                                const prof = framedoubler.hdrSourceInfo
-                                    ? framedoubler.hdrSourceInfo.doviProfile : 0;
-                                if (framedoubler.sourceIsSdr)
-                                    return qsTr("SDR 片源没有 HDR 亮度元数据，可手动选档");
-                                if (prof === 5)
-                                    return qsTr("Profile 5 的亮度信息在 RPU 里（不是 HDR10 元数据），推荐无法自动选档；下面的「跟随动态元数据」仍然可用");
-                                return qsTr("片源未携带亮度信息，无法自动选档");
-                            }
-                            var r = framedoubler.hdrRecommendation.reason;
-                            var why = r === "dark-content" ? qsTr("整片偏暗")
-                                : r === "bright-content" ? qsTr("高光又亮又多")
-                                : r === "narrow-range" ? qsTr("母版峰值偏低（老片）")
-                                : r === "beyond-display" ? qsTr("内容亮度超出屏幕能力")
-                                : r === "dark-and-bright" ? qsTr("偏暗且超出屏幕能力")
-                                : qsTr("亮度分布均衡");
-                            var pick = r === "dark-content" ? qsTr("暗场提亮")
-                                : r === "bright-content" ? qsTr("高光保护")
-                                : r === "beyond-display" ? qsTr("高光保护")
-                                : r === "dark-and-bright" ? qsTr("暗亮双修")
-                                : r === "narrow-range" ? qsTr("强化冲击") : qsTr("标准");
-                            return why + qsTr(" → 建议 ") + pick
-                                + qsTr("（片源最亮 %1 nit）").arg(framedoubler.hdrRecommendation.cllNits);
-                        }
-                        VButton {
-                            objectName: "list-hdr-dovi-recommend"
-                            text: qsTr("应用推荐")
-                            ghost: true
-                            enabled: framedoubler.hdrRecommendation.available
-                                && framedoubler.hdrSourceInfo
-                                && framedoubler.hdrSourceInfo.doviProfile > 0
-                            onClicked: framedoubler.applyRecommendedHdrTuning()
-                        }
-                    }
-                    VRow {
-                        hintBelow: true
-                        // The follow only moves where the curve's roll-off starts,
-                        // so with the curve off there is nothing for it to move.
-                        enabled: framedoubler.hdrCurve
-                        opacity: enabled ? 1 : 0.5
-                        label: qsTr("跟随动态元数据")
-                        hint: framedoubler.hdrCurve
-                            ? qsTr("杜比视界（L1）和 HDR10+ 的逐场景元数据都走这里：只按每帧亮度压低高光，暗部和中间调保持你设定的样子")
-                            : qsTr("需要先打开上面的 HDR 曲线，否则没有可移动的滚降")
-                        value: framedoubler.doviFollow ? qsTr("已开启") : qsTr("已关闭")
-                        VSwitch {
-                            objectName: "list-hdr-dovi-follow"
-                            checked: framedoubler.doviFollow
-                            onToggled: checked => framedoubler.doviFollow = checked
-                        }
-                    }
-                    VRow {
-                        hintBelow: true
-                        visible: framedoubler.doviFollow
-                        enabled: framedoubler.hdrCurve
-                        opacity: enabled ? 1 : 0.5
-                        label: qsTr("参考平均亮度")
-                        hint: qsTr("勾选后，高光起点同时参考每帧的平均亮度：暗场多的片子压得更积极，亮场多的保留更多高光；取消则只看峰值")
-                        VSwitch {
-                            objectName: "list-hdr-dovi-follow-average"
-                            checked: framedoubler.doviFollowAverage
-                            onToggled: checked => framedoubler.doviFollowAverage = checked
-                        }
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: framedoubler.doviFollow && !framedoubler.hdrCurve
-                        text: qsTr("曲线当前是关闭的，跟随暂时不会改变画面。")
-                        wrapMode: Text.WordWrap
-                        color: Theme.t3
-                        font.family: Theme.fontUi; font.pixelSize: 11
-                    }
-                    VRow {
-                        hintBelow: true
-                        label: qsTr("合并增强层（实验性）")
-                        hint: qsTr("实验性：只对 Profile 7 双层片源生效，且多数帧因增强层解码失败会退回基础层；关闭则强制只用基础层（重新打开文件后应用）")
-                        value: {
-                            const d = framedoubler.hdrSourceInfo;
-                            if(!d || !d.doviEnhancement) return qsTr("无增强层");
-                            return framedoubler.doviP7Compose ? qsTr("已开启") : qsTr("已关闭");
-                        }
-                        VSwitch {
-                            objectName: "list-hdr-dovi-p7"
-                            checked: framedoubler.doviP7Compose
-                            onToggled: checked => framedoubler.doviP7Compose = checked
-                        }
-                    }
-                }
                 }
     VGroup {
         VRow {
@@ -837,8 +710,8 @@ ColumnLayout {
             value: framedoubler.submitLowFpsKnown ? framedoubler.submitLowFps.toFixed(2) : "—"
         }
         VRow {
-            label: qsTr("晚点 P95")
-            value: framedoubler.lateP95Ms.toFixed(2) + " ms"
+            label: qsTr("지연 P95")
+            value: framedoubler.latencyP95Ms.toFixed(2) + " ms"
         }
         VRow {
             label: qsTr("调度等待 P95")

@@ -25,6 +25,8 @@ Item {
     property bool reducedMotion: false
     property string captionStyle: "outline"
     property int backgroundOpacity: 50
+    property color textColor: "#FAFAFA"
+    readonly property color dimColor: Qt.darker(textColor, 1.09)
     // Existing display hosts pass this when loading the lyric overlay.
     property real pixelRatio: 1
     readonly property real hudScale: Math.max(0,Math.min(videoRect.width/1920,videoRect.height/1080))
@@ -99,17 +101,23 @@ Item {
             if (row && row.sideVisibleOpacity > 0 && row.primaryText.trim())
                 first = Math.min(first, Math.max(0, row.sideCenter - row.sideRadius))
         }
-        return top + (first < lyricsRect.height ? Math.min(first, 96) : 0)
+        return top + (first >= lyricsRect.height ? 0 : hasZone ? first : Math.min(first, 96))
     }
     readonly property bool metadataVisible: hasMetadata && sideLyrics
         && (hasZone ? metadataY >= designZone.y - .01 : metadataY+metadataHeight <= Math.min(1080*.748,designBottom))
     readonly property bool hasContent: hudScale > 0 && (hasLyrics || metadataVisible)
-    readonly property rect lyricsBounds: Qt.rect(canvasLeft+lyricsRect.x*hudScale,canvasTop+lyricsRect.y*hudScale,
-                                               lyricsRect.width*hudScale,lyricsRect.height*hudScale)
-    readonly property rect metadataBounds: metadataVisible ? Qt.rect(
-        canvasLeft + (metaColumn.x + metaColumn.width * (1 - metaColumn.scale) * alignmentFactor) * hudScale,
-        canvasTop + metadataY * hudScale, metaColumn.width * metaColumn.scale * hudScale, metadataHeight * hudScale)
-        : Qt.rect(0,0,0,0)
+    // 배경은 실제로 보이는 글자 폭만 덮는다.
+    readonly property real inkWidth: {
+        let width = metadataVisible ? Math.max(songTitle.width + songHeader.iconSpace * (position === "center" ? 2 : 1),
+            songArtist.contentWidth) * metaColumn.scale : 0
+        for (let index = 0; index < verticalRows.count; ++index) {
+            const row = verticalRows.itemAt(index)
+            if (row && row.sideVisibleOpacity > 0)
+                width = Math.max(width, row.inkWidth * (row.current ? 1 : row.beforeCenter ? pastLyricScale : nextLyricScale))
+        }
+        return Math.min(sidePanelWidth, Math.ceil(width) + 2 * textInset)
+    }
+    readonly property rect inkBounds: inkGeometry()
     readonly property rect contrastBounds: contrastGeometry()
     property string loadedAudioId: ""
     property real loadedScrollIndex: -1
@@ -144,7 +152,7 @@ Item {
         readonly property string source: root.currentCue ? String(root.currentCue.original || "") : ""
         font.family: root.lyricFont(source)
         font.pixelSize: root.secondarySize(source)
-        font.italic: !root.usesUiFont(source)
+        font.italic: root.displayMode === 2 && source.length > 0 && !root.usesUiFont(source)
         font.weight: Font.Medium
     }
     // The lower subtitle band must stay clear of the original dialogue.
@@ -245,7 +253,7 @@ Item {
         if (r.height < (position === "top" ? 170 : 64)) r.height=0
         return r
     }
-    function contrastGeometry() {
+    function inkGeometry() {
         if (!hasContent) return Qt.rect(0,0,0,0)
         let x=hasLyrics ? lyricsRect.x : metaColumn.x
         let top=hasLyrics ? lyricsRect.y : metadataY
@@ -263,15 +271,23 @@ Item {
             bottom=Math.max(bottom,metadataY+metadataHeight)
         }
         if (hasZone) {
-            const left = Math.max(designZone.x, x - 18)
-            const upper = Math.max(designZone.y, top - 18)
-            return Qt.rect(left, upper, Math.max(0, Math.min(designZone.x + designZone.width, right + 18) - left),
-                Math.max(0, Math.min(designZone.y + designZone.height, bottom + 18) - upper))
+            x = sidePanelX + (sidePanelWidth - inkWidth) * alignmentFactor
+            right = x + inkWidth
         }
-        const leftEdge=position === "left" ? 0 : Math.max(0,x-18)
-        const rightEdge=position === "right" ? 1920 : Math.min(1920,right+18)
-        return Qt.rect(leftEdge,Math.max(0,top-18),rightEdge-leftEdge,
-            Math.min(1080,bottom+18)-Math.max(0,top-18))
+        return Qt.rect(x, top, right - x, bottom - top)
+    }
+    function contrastGeometry() {
+        const ink = inkBounds, right = ink.x + ink.width + 18, bottom = ink.y + ink.height + 18
+        if (!hasContent) return ink
+        if (hasZone) {
+            const left = Math.max(designZone.x, ink.x - 18), upper = Math.max(designZone.y, ink.y - 18)
+            return Qt.rect(left, upper, Math.max(0, Math.min(designZone.x + designZone.width, right) - left),
+                Math.max(0, Math.min(designZone.y + designZone.height, bottom) - upper))
+        }
+        const leftEdge=position === "left" ? 0 : Math.max(0,ink.x-18)
+        const rightEdge=position === "right" ? 1920 : Math.min(1920,right)
+        return Qt.rect(leftEdge,Math.max(0,ink.y-18),rightEdge-leftEdge,
+            Math.min(1080,bottom)-Math.max(0,ink.y-18))
     }
     function findCue(number) {
         for (let i=0;i<cueModel.count;++i) if (cueModel.get(i).cueNumber === number) return i
@@ -436,6 +452,8 @@ Item {
             xScale:line.rowHorizontal ? line.wheelCompression : 1
             yScale:line.rowHorizontal ? 1 : line.wheelCompression
         }
+        readonly property real inkWidth: readingContinuation ? width
+            : Math.max(primaryLine.contentWidth, showOriginal ? originalLine.contentWidth : 0)
         readonly property real textHeight: readingContinuation ? reading.height
             : primaryLine.implicitHeight+(showOriginal ? originalLine.implicitHeight+4 : 0)
         FdCaptionText {
@@ -453,7 +471,7 @@ Item {
             font.family:root.lyricFont(text)
             font.pixelSize:Math.max(1,Math.floor(root.mainFontPx*line.fontFit))
             font.weight:Font.Medium
-            color:line.current ? "#FAFAFA" : "#E5E5E5"
+            color:line.current ? root.textColor : root.dimColor
             renderTypeQuality: Text.VeryHighRenderTypeQuality
             style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
             horizontalAlignment:root.textAlignment
@@ -467,11 +485,11 @@ Item {
             objectName:"lyricOriginal"+line.cueNumber
             x:primaryLine.x; y:primaryLine.y+primaryLine.implicitHeight+4; width:primaryLine.width
             visible:line.showOriginal && !line.readingContinuation
-            text:line.sourceText; textFormat:Text.PlainText
+            text:line.showOriginal ? line.sourceText : ""; textFormat:Text.PlainText
             font.family:root.lyricFont(text); font.pixelSize:Math.max(1,Math.floor(root.secondarySize(text)*line.fontFit))
-            font.italic:!root.usesUiFont(text)
+            font.italic:line.showOriginal && !root.usesUiFont(text)
             renderTypeQuality: Text.VeryHighRenderTypeQuality
-            font.weight:Font.Medium; color:"#E5E5E5"
+            font.weight:Font.Medium; color:root.dimColor
             style: root.captionStyle === "shadow" ? Text.Raised : Text.Outline
             horizontalAlignment:primaryLine.horizontalAlignment
             wrapMode:Text.Wrap

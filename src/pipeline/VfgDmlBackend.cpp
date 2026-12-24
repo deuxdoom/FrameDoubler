@@ -14,6 +14,7 @@
 #include "framedoubler/RuntimePaths.h"
 #include "../gfx/FenceEventWait.h"
 #include "VfgEma32OnnxBuilder.h"
+#include "VfgHalf.h"
 #include "VfgMediumOnnxBuilder.h"
 
 #include <windows.h>
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -69,30 +71,6 @@ fs::path dmlRuntimeDirectory() {
 
 constexpr uint64_t alignUp(uint64_t v, uint64_t a) {
     return (v + a - 1u) & ~(a - 1u);
-}
-
-uint16_t floatToHalf(float value) {
-    uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    const uint32_t sign = (bits >> 16) & 0x8000u;
-    const int32_t exp = int32_t((bits >> 23) & 0xFFu) - 127 + 15;
-    uint32_t mant = bits & 0x007FFFFFu;
-    if (exp <= 0) {
-        if (exp < -10) return uint16_t(sign);
-        mant = (mant | 0x00800000u) >> (1 - exp);
-        if (mant & 0x00001000u) mant += 0x00002000u;
-        return uint16_t(sign | (mant >> 13));
-    }
-    if (exp >= 31) return uint16_t(sign | 0x7C00u);
-    if (mant & 0x00001000u) {
-        mant += 0x00002000u;
-        if (mant & 0x00800000u) {
-            mant = 0;
-            if (exp + 1 >= 31) return uint16_t(sign | 0x7C00u);
-            return uint16_t(sign | uint32_t(exp + 1) << 10);
-        }
-    }
-    return uint16_t(sign | (uint32_t(exp) << 10) | (mant >> 13));
 }
 
 bool checkHr(HRESULT hr, const char* op) {
@@ -243,9 +221,37 @@ SharedDmlRuntime acquireSharedRuntime() {
     return rt;
 }
 
-struct StaticGpuBuf {
-    ComPtr<ID3D12Resource> res;
-    uint64_t alignedBytes = 0;
+struct TableSlice {
+    uint64_t offset = 0;
+    uint64_t bytes = 0;
+};
+
+// Model tables share one immutable raw buffer. Each view has its own aligned range.
+struct TableUpload {
+    struct Copy {
+        const void* source;
+        uint64_t length;
+        uint64_t offset;
+    };
+    std::vector<Copy> copies;
+    uint64_t size = 0;
+
+    template<class T, size_t N>
+    void add(const std::array<std::vector<T>, N>& blocks, std::array<TableSlice, N>& views) {
+        for (size_t i = 0; i < N; ++i) {
+            const auto length = blocks[i].size() * sizeof(T);
+            const uint64_t padded = alignUp(std::max<uint64_t>(length, 4), 256);
+            views[i] = {size, padded};
+            if (length) copies.push_back({blocks[i].data(), length, size});
+            size += padded;
+        }
+    }
+
+    void write(void* memory) const {
+        auto* base = static_cast<uint8_t*>(memory);
+        for (const auto& copy : copies)
+            std::memcpy(base + copy.offset, copy.source, copy.length);
+    }
 };
 
 struct DmlTensorBuf {
@@ -321,7 +327,7 @@ struct VfgDmlBackend::Impl {
     std::array<DmlTensorBuf, 2> tMedA1X, tMedA2X;
     DmlTensorBuf tMedA1Qkv, tMedA1Attn, tMedA1Mlp;
     DmlTensorBuf tMedA2Qkv, tMedA2Attn, tMedA2Mlp;
-    std::array<StaticGpuBuf, 4> medA1Rpb, medA2Rpb;
+    std::array<TableSlice, 4> medA1Rpb, medA2Rpb;
 
     uint32_t b4NW = 0, b5NW = 0;
     std::array<DmlTensorBuf, 2> tB4Xn1, tB5Xn1;
@@ -330,8 +336,8 @@ struct VfgDmlBackend::Impl {
     std::array<DmlTensorBuf, 3> tB4MotAcc, tB5MotAcc;
 
     // Static Flash-LDS WindowCrossAttn lookup tables
-    std::array<StaticGpuBuf, 2> b4MaskBuf, b5MaskBuf;
-    std::array<StaticGpuBuf, 4> b4CorBuf, b5CorBuf;
+    std::array<TableSlice, 2> b4MaskBuf, b5MaskBuf;
+    std::array<TableSlice, 4> b4CorBuf, b5CorBuf;
 
     // Precompiled DXIL HLSL compute pipelines
     ComPtr<ID3D12RootSignature> preRootSig, attnRootSig, medGeluRootSig, midWarpRootSig, mergeRootSig, cutRootSig;
@@ -367,14 +373,17 @@ struct VfgDmlBackend::Impl {
     };
     std::unordered_map<MergeSlotKey, MergeSlot, MergeSlotKeyHash> mergeSlots;
 
-    // 128-slot internal command ring for WindowAttn, ExactGelu, MidWarp, and timestep uploads:
-    // supports >4 full 8X frame pairs in flight simultaneously with ZERO CPU waits.
-    static constexpr uint32_t kCmdRingSlots = 128u;
-    std::array<ComPtr<ID3D12CommandAllocator>, kCmdRingSlots> miniAllocs;
-    std::array<uint64_t, kCmdRingSlots> miniFences{};
+    static constexpr uint32_t kCmdRingSlots = 128;
+    static constexpr uint32_t kCommandsPerPage = 4;
+    static_assert(kCmdRingSlots % kCommandsPerPage == 0);
+    struct CommandPage {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        uint64_t completion = 0;
+    };
+    std::array<CommandPage, kCmdRingSlots / kCommandsPerPage> pages;
     ComPtr<ID3D12GraphicsCommandList> miniList;
     ComPtr<ID3D12Resource> tUploadBuf;
-    ComPtr<ID3D12Resource> staticUpload;
+    ComPtr<ID3D12Resource> staticUpload, modelTables;
     uint8_t* tUploadMapped = nullptr;
     uint32_t miniCursor = 0;
 
@@ -495,8 +504,6 @@ struct VfgDmlBackend::Impl {
         for (auto& t : tMedA2X) freeTensor(t);
         freeTensor(tMedA1Qkv); freeTensor(tMedA1Attn); freeTensor(tMedA1Mlp);
         freeTensor(tMedA2Qkv); freeTensor(tMedA2Attn); freeTensor(tMedA2Mlp);
-        for (auto& s : medA1Rpb) s.res.Reset();
-        for (auto& s : medA2Rpb) s.res.Reset();
         for (auto& t : tB4Xn1) freeTensor(t);
         freeTensor(tB4Qkv); freeTensor(tB4AppWin); freeTensor(tB4MotDiff);
         for (auto& t : tB4MotAcc) freeTensor(t);
@@ -504,10 +511,6 @@ struct VfgDmlBackend::Impl {
         freeTensor(tB5Qkv); freeTensor(tB5AppWin); freeTensor(tB5MotDiff);
         for (auto& t : tB5MotAcc) freeTensor(t);
 
-        for (auto& s : b4MaskBuf) s.res.Reset();
-        for (auto& s : b5MaskBuf) s.res.Reset();
-        for (auto& s : b4CorBuf) s.res.Reset();
-        for (auto& s : b5CorBuf) s.res.Reset();
 
         if (rt.ort) {
             for (auto& s : bbSegSess) { if (s) { rt.ort->ReleaseSession(s); s = nullptr; } }
@@ -523,8 +526,9 @@ struct VfgDmlBackend::Impl {
         if (tUploadBuf && tUploadMapped) { tUploadBuf->Unmap(0, nullptr); tUploadMapped = nullptr; }
         tUploadBuf.Reset();
         staticUpload.Reset();
+        modelTables.Reset();
         miniList.Reset();
-        for (auto& a : miniAllocs) a.Reset();
+        for (auto& page : pages) page.allocator.Reset();
         mergeSlots.clear();
         descHeap.Reset();
         prePso.Reset(); preRootSig.Reset();
@@ -560,12 +564,12 @@ struct VfgDmlBackend::Impl {
         stager.stageSrv(tex, &srv, descHeap.Get(), slot * kDescsPerSlot + offset);
     }
 
-    void stageRawBufSrv(ID3D12Resource* res, uint64_t alignedBytes, uint32_t slot, uint32_t offset) {
+    void stageRawBufSrv(ID3D12Resource* res, uint64_t alignedBytes, uint32_t slot, uint32_t offset, uint64_t start = 0) {
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.Format = DXGI_FORMAT_R32_TYPELESS;
         srv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Buffer.FirstElement = 0;
+        srv.Buffer.FirstElement = start / 4;
         srv.Buffer.NumElements = UINT(alignedBytes / 4u);
         srv.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
         stager.stageSrv(res, &srv, descHeap.Get(), slot * kDescsPerSlot + offset);
@@ -724,59 +728,63 @@ struct VfgDmlBackend::Impl {
         return checkHr(device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&outPso)), dxilName);
     }
 
-    bool uploadStaticBuffer(const void* data, uint64_t byteSize, StaticGpuBuf& out) {
-        out.alignedBytes = alignUp(std::max<uint64_t>(byteSize, 4u), 256u);
-        D3D12_HEAP_PROPERTIES defHp{D3D12_HEAP_TYPE_DEFAULT};
-        D3D12_RESOURCE_DESC rd{};
-        rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        rd.Width = out.alignedBytes; rd.Height = 1; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
-        rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (!checkHr(device->CreateCommittedResource(&defHp, D3D12_HEAP_FLAG_NONE, &rd,
-                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&out.res)), "CreateCommittedResource(static)"))
+    bool uploadTables(const TableUpload& tables) {
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        const D3D12_RESOURCE_DESC shape{D3D12_RESOURCE_DIMENSION_BUFFER, 0, tables.size, 1, 1, 1,
+            DXGI_FORMAT_UNKNOWN, {1, 0}, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE};
+        if (!checkHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &shape,
+                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&modelTables)), "Allocate VFG tables"))
             return false;
 
-        staticUpload = makeUploadBuffer(device.Get(), out.alignedBytes);
+        staticUpload = makeUploadBuffer(device.Get(), tables.size);
         if (!staticUpload) return false;
         void* mapped = nullptr;
-        if (!checkHr(staticUpload->Map(0, nullptr, &mapped), "Map(static staging)")) return false;
-        std::memcpy(mapped, data, size_t(byteSize));
+        const D3D12_RANGE noRead{};
+        if (!checkHr(staticUpload->Map(0, &noRead, &mapped), "Map VFG tables")) return false;
+        tables.write(mapped);
         staticUpload->Unmap(0, nullptr);
 
-        if (!waitForGpuFence(miniFences[0], "Static upload allocator")) return false;
-        if (!checkHr(miniAllocs[0]->Reset(), "Reset alloc(static)") ||
-            !checkHr(miniList->Reset(miniAllocs[0].Get(), nullptr), "Reset cmdList(static)"))
-            return false;
-        miniList->CopyBufferRegion(out.res.Get(), 0, staticUpload.Get(), 0, byteSize);
-        D3D12_RESOURCE_BARRIER b{};
-        transitionBarrier(b, out.res.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        miniList->ResourceBarrier(1, &b);
-        if (!submitMiniSlot(0) || !waitForGpuFence(miniFences[0], "Static upload")) return false;
+        uint32_t slot;
+        if (!acquireMiniSlot(slot)) return false;
+        miniList->CopyBufferRegion(modelTables.Get(), 0, staticUpload.Get(), 0, tables.size);
+        D3D12_RESOURCE_BARRIER tableBarrier{};
+        transitionBarrier(tableBarrier, modelTables.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                          D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        miniList->ResourceBarrier(1, &tableBarrier);
+        if (!submitMiniSlot(slot, true) ||
+            !waitForGpuFence(pages[slot / kCommandsPerPage].completion, "Upload VFG tables")) return false;
         staticUpload.Reset();
         return true;
     }
 
-    bool acquireMiniSlot(uint32_t& outSlot) {
-        const uint32_t slot = miniCursor;
-        miniCursor = (miniCursor + 1u) % kCmdRingSlots;
-        // 96 slots handles >4 full 8X pairs in flight; in steady state GetCompletedValue() >= miniFences[slot] already.
-        if (!waitForGpuFence(miniFences[slot], "DirectML VFG command allocator")) return false;
-        if (!checkHr(miniAllocs[slot]->Reset(), "Reset miniAlloc") ||
-            !checkHr(miniList->Reset(miniAllocs[slot].Get(), nullptr), "Reset miniList"))
-            return false;
-        outSlot = slot;
-        return true;
+    void stageTable(const TableSlice& table, uint32_t slot, uint32_t index) {
+        stageRawBufSrv(modelTables.Get(), table.bytes, slot, index, table.offset);
     }
 
-    bool submitMiniSlot(uint32_t slot) {
-        if (!checkHr(miniList->Close(), "Close miniList")) return false;
-        ID3D12CommandList* lists[] = {miniList.Get()};
+    // Only recycle an allocator and its timestep slices once the entire page completed.
+    bool acquireMiniSlot(uint32_t& slot) {
+        slot = miniCursor;
+        auto& page = pages[slot / kCommandsPerPage];
+        if (slot % kCommandsPerPage == 0) {
+            if (!waitForGpuFence(page.completion, "VFG command page") ||
+                !checkHr(page.allocator->Reset(), "Reset VFG allocator")) return false;
+        }
+        return checkHr(miniList->Reset(page.allocator.Get(), nullptr), "Reset VFG command list");
+    }
+
+    bool submitMiniSlot(uint32_t slot, bool flush = false) {
+        if (!checkHr(miniList->Close(), "Close VFG command list")) return false;
+        ID3D12CommandList* command = miniList.Get();
         hasGpuWork = true;
-        queue->ExecuteCommandLists(1, lists);
-        return signalFence(miniFences[slot], "Signal DirectML VFG command fence");
+        queue->ExecuteCommandLists(1, &command);
+        miniCursor = (slot + 1) % kCmdRingSlots;
+        if (!flush && miniCursor % kCommandsPerPage) return true;
+        return signalFence(pages[slot / kCommandsPerPage].completion, "Signal VFG command page");
     }
 
     bool uploadTimestepToGpu(float timestep) {
-        const uint16_t h = floatToHalf(timestep);
+        const uint16_t h = vfg_dml_detail::f32ToF16(timestep);
         if (timestepUploaded && h == lastTimestepHalf) return true;
         uint32_t slot = 0;
         if (!acquireMiniSlot(slot)) return false;
@@ -797,157 +805,161 @@ struct VfgDmlBackend::Impl {
         return true;
     }
 
-    bool dispatchWindowCrossAttn(bool isStage5, uint32_t blockIdx) {
-        uint32_t slot = 0;
+    struct Pass {
+        ID3D12PipelineState* pipeline = nullptr;
+        ID3D12RootSignature* signature = nullptr;
+        D3D12_GPU_DESCRIPTOR_HANDLE descriptors{};
+        std::array<uint32_t, 6> constants{};
+        D3D12_DISPATCH_ARGUMENTS groups{};
+        UINT count = 0, reads = 0, writes = 0;
+        D3D12_RESOURCE_BARRIER before[2]{}, after[3]{};
+    };
+    std::array<Pass, 8> attention;
+    std::array<Pass, 2> gelu;
+    Pass warp;
+
+    template<size_t N>
+    void prepare(Pass& pass, ID3D12PipelineState* pipeline, ID3D12RootSignature* signature,
+                 uint32_t table, const uint32_t (&args)[N], D3D12_DISPATCH_ARGUMENTS groups,
+                 std::initializer_list<const DmlTensorBuf*> inputs,
+                 std::initializer_list<const DmlTensorBuf*> outputs) const {
+        static_assert(N <= 6);
+        assert((inputs.size() ? inputs.size() : outputs.size()) <= std::size(pass.before));
+        assert(inputs.size() + outputs.size() <= std::size(pass.after));
+        pass.pipeline = pipeline;
+        pass.signature = signature;
+        pass.descriptors = slotGpu(table);
+        pass.groups = groups;
+        pass.count = UINT(N);
+        std::copy_n(args, N, pass.constants.begin());
+        constexpr auto uav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        constexpr auto srv = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        for (const auto* tensor : inputs) {
+            transitionBarrier(pass.before[pass.reads++], tensor->res.Get(), uav, srv);
+            transitionBarrier(pass.after[pass.writes++], tensor->res.Get(), srv, uav);
+        }
+        for (const auto* tensor : outputs) {
+            auto& sync = pass.after[pass.writes++];
+            sync.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            sync.UAV.pResource = tensor->res.Get();
+            if (!inputs.size()) pass.before[pass.reads++] = sync; // in-place GELU
+        }
+    }
+
+    void preparePasses() {
+        const bool medium = quality == 1;
+        const uint32_t paddedWidth = geo.padW, paddedHeight = geo.padH;
+        prepare(warp, midWarpPso.Get(), midWarpRootSig.Get(), kMidWarpSlot,
+                {paddedWidth, paddedHeight}, {(paddedWidth / 4 + 15) / 16, (paddedHeight / 2 + 15) / 16, 1},
+                {medium ? &tMedImg1x : &tImgsPad, medium ? &tMedStage1 : &tB0Out},
+                {medium ? &tMedMidWarp : &tB1Extra});
+        for (uint32_t stage = 0; stage < 2; ++stage) {
+            const uint32_t w = paddedWidth >> (3 + stage), h = paddedHeight >> (3 + stage);
+            const uint32_t channels = (medium ? 128u : 256u) << stage;
+            const uint32_t heads = channels / 32;
+            if (medium && medHlslGelu) {
+                const uint32_t vectors = h * w * channels / 2;
+                prepare(gelu[stage], medGeluPso.Get(), medGeluRootSig.Get(),
+                        stage ? kMedGeluA2Slot : kMedGeluA1Slot, {vectors},
+                        {(vectors + 255) / 256, 1, 1}, {}, {stage ? &tMedA2Mlp : &tMedA1Mlp});
+            }
+            for (uint32_t block = 0; block < 4; ++block) {
+                auto& pass = attention[4 * stage + block];
+                const auto table = (stage ? kAttn5SlotBase : kAttn4SlotBase) + block;
+                if (medium) {
+                    const uint32_t shift = (block & 1) * 4;
+                    const uint32_t nx = (w + shift + 7) / 8, ny = (h + shift + 7) / 8;
+                    prepare(pass, attnPso.Get(), attnRootSig.Get(), table, {h, w, channels, heads, shift, nx},
+                            {heads, nx, ny}, {stage ? &tMedA2Qkv : &tMedA1Qkv},
+                            {stage ? &tMedA2Attn : &tMedA1Attn});
+                } else {
+                    const uint32_t windows = stage ? b5NW : b4NW;
+                    prepare(pass, attnPso.Get(), attnRootSig.Get(), table, {windows, channels, heads, channels / 4},
+                            {heads, windows, 2}, {stage ? &tB5Qkv : &tB4Qkv},
+                            {stage ? &tB5AppWin : &tB4AppWin, stage ? &tB5MotDiff : &tB4MotDiff});
+                }
+            }
+        }
+    }
+
+    bool execute(const Pass& pass) {
+        uint32_t slot;
         if (!acquireMiniSlot(slot)) return false;
-
-        const DmlTensorBuf& qkvBuf = isStage5 ? tB5Qkv : tB4Qkv;
-        const DmlTensorBuf& appBuf = isStage5 ? tB5AppWin : tB4AppWin;
-        const DmlTensorBuf& motBuf = isStage5 ? tB5MotDiff : tB4MotDiff;
-        const uint32_t nW       = isStage5 ? b5NW : b4NW;
-        const uint32_t C        = isStage5 ? 512u : 256u;
-        const uint32_t numHeads = isStage5 ? 16u  : 8u;
-        const uint32_t md       = isStage5 ? 128u : 64u;
-        const uint32_t descSlot = (isStage5 ? kAttn5SlotBase : kAttn4SlotBase) + blockIdx;
-
-        D3D12_RESOURCE_BARRIER preB{};
-        transitionBarrier(preB, qkvBuf.res.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        miniList->ResourceBarrier(1, &preB);
-
-        ID3D12DescriptorHeap* heaps[] = {descHeap.Get()};
-        miniList->SetDescriptorHeaps(1, heaps);
-        miniList->SetComputeRootSignature(attnRootSig.Get());
-        miniList->SetPipelineState(attnPso.Get());
-        const uint32_t consts[4] = {nW, C, numHeads, md};
-        miniList->SetComputeRoot32BitConstants(0, 4, consts, 0);
-        miniList->SetComputeRootDescriptorTable(1, slotGpu(descSlot));
-        miniList->Dispatch(numHeads, nW, 2u);
-
-        D3D12_RESOURCE_BARRIER postB[3]{};
-        transitionBarrier(postB[0], qkvBuf.res.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        postB[1].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; postB[1].UAV.pResource = appBuf.res.Get();
-        postB[2].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; postB[2].UAV.pResource = motBuf.res.Get();
-        miniList->ResourceBarrier(3, postB);
+        auto* list = miniList.Get();
+        list->ResourceBarrier(pass.reads, pass.before);
+        ID3D12DescriptorHeap* heap = descHeap.Get();
+        list->SetDescriptorHeaps(1, &heap);
+        list->SetComputeRootSignature(pass.signature);
+        list->SetPipelineState(pass.pipeline);
+        list->SetComputeRoot32BitConstants(0, pass.count, pass.constants.data(), 0);
+        list->SetComputeRootDescriptorTable(1, pass.descriptors);
+        list->Dispatch(pass.groups.ThreadGroupCountX, pass.groups.ThreadGroupCountY, pass.groups.ThreadGroupCountZ);
+        list->ResourceBarrier(pass.writes, pass.after);
         return submitMiniSlot(slot);
     }
 
-    bool dispatchFlowMidWarp() {
-        uint32_t slot = 0;
-        if (!acquireMiniSlot(slot)) return false;
-
-        D3D12_RESOURCE_BARRIER preB[2]{};
-        transitionBarrier(preB[0], tImgsPad.res.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        transitionBarrier(preB[1], tB0Out.res.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        miniList->ResourceBarrier(2, preB);
-
-        ID3D12DescriptorHeap* heaps[] = {descHeap.Get()};
-        miniList->SetDescriptorHeaps(1, heaps);
-        miniList->SetComputeRootSignature(midWarpRootSig.Get());
-        miniList->SetPipelineState(midWarpPso.Get());
-        const uint32_t consts[2] = {geo.padW, geo.padH};
-        miniList->SetComputeRoot32BitConstants(0, 2, consts, 0);
-        miniList->SetComputeRootDescriptorTable(1, slotGpu(kMidWarpSlot));
-        const uint32_t w2 = geo.padW / 2u;
-        const uint32_t h2 = geo.padH / 2u;
-        miniList->Dispatch(((w2 / 2u) + 15u) / 16u, (h2 + 15u) / 16u, 1u);
-
-        D3D12_RESOURCE_BARRIER postB[3]{};
-        transitionBarrier(postB[0], tImgsPad.res.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        transitionBarrier(postB[1], tB0Out.res.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        postB[2].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; postB[2].UAV.pResource = tB1Extra.res.Get();
-        miniList->ResourceBarrier(3, postB);
-        return submitMiniSlot(slot);
+    bool runSegment(OrtSession* session, OrtIoBinding* binding, const char* name) const {
+        return checkOrt(rt.ort->RunWithBinding(session, runOpts, binding), name);
     }
 
-    bool dispatchMedWindowAttn(bool isA2, uint32_t blockIdx) {
-        uint32_t slot = 0;
-        if (!acquireMiniSlot(slot)) return false;
-
-        const DmlTensorBuf& qkvBuf  = isA2 ? tMedA2Qkv  : tMedA1Qkv;
-        const DmlTensorBuf& attnBuf = isA2 ? tMedA2Attn : tMedA1Attn;
-        const uint32_t H = isA2 ? (geo.padH / 16u) : (geo.padH / 8u);
-        const uint32_t W = isA2 ? (geo.padW / 16u) : (geo.padW / 8u);
-        const uint32_t C = isA2 ? 256u : 128u;
-        const uint32_t numHeads = isA2 ? 8u : 4u;
-        const uint32_t shift = (blockIdx & 1u) ? 4u : 0u;
-        const uint32_t nWx = (W + shift + 7u) / 8u;
-        const uint32_t nWy = (H + shift + 7u) / 8u;
-        const uint32_t descSlot = (isA2 ? kAttn5SlotBase : kAttn4SlotBase) + blockIdx;
-
-        D3D12_RESOURCE_BARRIER preB{};
-        transitionBarrier(preB, qkvBuf.res.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        miniList->ResourceBarrier(1, &preB);
-
-        ID3D12DescriptorHeap* heaps[] = {descHeap.Get()};
-        miniList->SetDescriptorHeaps(1, heaps);
-        miniList->SetComputeRootSignature(attnRootSig.Get());
-        miniList->SetPipelineState(attnPso.Get());
-        const uint32_t consts[6] = {H, W, C, numHeads, shift, nWx};
-        miniList->SetComputeRoot32BitConstants(0, 6, consts, 0);
-        miniList->SetComputeRootDescriptorTable(1, slotGpu(descSlot));
-        miniList->Dispatch(numHeads, nWx, nWy);
-
-        D3D12_RESOURCE_BARRIER postB[2]{};
-        transitionBarrier(postB[0], qkvBuf.res.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        postB[1].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; postB[1].UAV.pResource = attnBuf.res.Get();
-        miniList->ResourceBarrier(2, postB);
-        return submitMiniSlot(slot);
+    bool encodePair(const std::function<void()>& checkpoint) {
+        const bool medium = quality == 1;
+        const auto segment = [&](size_t i) {
+            return medium ? runSegment(medSegSess[i], medSegBind[i], "RunWithBinding(med_seg)")
+                          : runSegment(bbSegSess[i], bbSegBind[i], "RunWithBinding(bb_seg)");
+        };
+        // HLSL GELU splits each Medium attention block across two ONNX segments.
+        if (medHlslGelu && !segment(0)) return false;
+        const size_t interval = medium && !medHlslGelu ? 4 : 2;
+        for (size_t i = 0; i < attention.size(); ++i) {
+            if (!medHlslGelu && !segment(i)) return false;
+            if (!execute(attention[i])) return false;
+            if (medHlslGelu && (!segment(i * 2 + 1) || !execute(gelu[i / 4]) || !segment(i * 2 + 2)))
+                return false;
+            if (checkpoint && (i + 1) % interval == 0) checkpoint();
+        }
+        return medHlslGelu || segment(attention.size());
     }
 
-    bool dispatchMedExactGelu(bool isA2) {
-        uint32_t slot = 0;
-        if (!acquireMiniSlot(slot)) return false;
+    bool interpolate(unsigned subframe, unsigned multiplier, const std::function<void()>& checkpoint) {
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point start;
+        const auto begin = [&] {
+            if (profileMedium) start = Clock::now();
+        };
+        const auto finish = [&](double& ms) {
+            if (!profileMedium) return true;
+            uint64_t fenceValue = 0;
+            if (!signalFence(fenceValue, "med-prof") || !waitForGpuFence(fenceValue, "med-prof")) return false;
+            ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+            return true;
+        };
 
-        const DmlTensorBuf& mlpBuf = isA2 ? tMedA2Mlp : tMedA1Mlp;
-        const uint32_t H = isA2 ? (geo.padH / 16u) : (geo.padH / 8u);
-        const uint32_t W = isA2 ? (geo.padW / 16u) : (geo.padW / 8u);
-        const uint32_t C = isA2 ? 256u : 128u;
-        const uint32_t totalF16x8 = (H * W * 4u * C) / 8u;
-
-        D3D12_RESOURCE_BARRIER preB{};
-        preB.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; preB.UAV.pResource = mlpBuf.res.Get();
-        miniList->ResourceBarrier(1, &preB);
-
-        ID3D12DescriptorHeap* heaps[] = {descHeap.Get()};
-        miniList->SetDescriptorHeaps(1, heaps);
-        miniList->SetComputeRootSignature(medGeluRootSig.Get());
-        miniList->SetPipelineState(medGeluPso.Get());
-        miniList->SetComputeRoot32BitConstants(0, 1, &totalF16x8, 0);
-        miniList->SetComputeRootDescriptorTable(1, slotGpu(isA2 ? kMedGeluA2Slot : kMedGeluA1Slot));
-        miniList->Dispatch((totalF16x8 + 255u) / 256u, 1u, 1u);
-
-        D3D12_RESOURCE_BARRIER postB{};
-        postB.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; postB.UAV.pResource = mlpBuf.res.Get();
-        miniList->ResourceBarrier(1, &postB);
-        return submitMiniSlot(slot);
-    }
-
-    bool dispatchMedMidWarp() {
-        uint32_t slot = 0;
-        if (!acquireMiniSlot(slot)) return false;
-
-        D3D12_RESOURCE_BARRIER preB[2]{};
-        transitionBarrier(preB[0], tMedImg1x.res.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        transitionBarrier(preB[1], tMedStage1.res.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        miniList->ResourceBarrier(2, preB);
-
-        ID3D12DescriptorHeap* heaps[] = {descHeap.Get()};
-        miniList->SetDescriptorHeaps(1, heaps);
-        miniList->SetComputeRootSignature(midWarpRootSig.Get());
-        miniList->SetPipelineState(midWarpPso.Get());
-        const uint32_t consts[2] = {geo.padW, geo.padH};
-        miniList->SetComputeRoot32BitConstants(0, 2, consts, 0);
-        miniList->SetComputeRootDescriptorTable(1, slotGpu(kMidWarpSlot));
-        const uint32_t w2 = geo.padW / 2u;
-        const uint32_t h2 = geo.padH / 2u;
-        miniList->Dispatch(((w2 / 2u) + 15u) / 16u, (h2 + 15u) / 16u, 1u);
-
-        D3D12_RESOURCE_BARRIER postB[3]{};
-        transitionBarrier(postB[0], tMedImg1x.res.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        transitionBarrier(postB[1], tMedStage1.res.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        postB[2].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; postB[2].UAV.pResource = tMedMidWarp.res.Get();
-        miniList->ResourceBarrier(3, postB);
-        return submitMiniSlot(slot);
+        double encodeMs = 0, firstMs = 0, warpMs = 0, finalMs = 0;
+        if (!backboneValid) {
+            begin();
+            if (!encodePair(checkpoint) || !finish(encodeMs)) return false;
+            backboneValid = true;
+        }
+        if (checkpoint) checkpoint();
+        if (!uploadTimestepToGpu(float(subframe) / float(multiplier))) return false;
+        const bool medium = quality == 1;
+        begin();
+        const bool first = medium ? runSegment(medS1Session, medS1Binding, "RunWithBinding(med_s1)")
+                                  : runSegment(fb0Session, fb0Binding, "RunWithBinding(flow_b0)");
+        if (!first || !finish(firstMs)) return false;
+        if (checkpoint) checkpoint();
+        begin();
+        if (!execute(warp) || !finish(warpMs)) return false;
+        if (medium && checkpoint) checkpoint();
+        begin();
+        const bool last = medium ? runSegment(medS2Session, medS2Binding, "RunWithBinding(med_s2)")
+                                 : runSegment(fb1Session, fb1Binding, "RunWithBinding(flow_b1)");
+        if (!last || !finish(finalMs)) return false;
+        if (profileMedium)
+            log::info("vfg-dml", std::format("MED_PROFILE sub={}/{} bb={:.2f}ms s1={:.2f}ms mid={:.2f}ms s2={:.2f}ms",
+                subframe, multiplier, encodeMs, firstMs, warpMs, finalMs));
+        return true;
     }
 
     void recordShotChange(ID3D12GraphicsCommandList* list, unsigned parity, bool compare) {
@@ -957,12 +969,7 @@ struct VfgDmlBackend::Impl {
             list->ResourceBarrier(1, &b);
             cutState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         }
-        const core::SceneCadenceAnalyzer::Config scene{};
-        const std::array<float, 6> thresholds = {
-            float(scene.sceneCutSadThreshold), float(scene.sceneCutHistogramThreshold),
-            float(scene.replacementSadThreshold), float(scene.replacementHistogramThreshold),
-            float(scene.flashSadThreshold), float(scene.flashHistogramThreshold)
-        };
+        constexpr auto thresholds = core::SceneCadenceAnalyzer::Config{}.shaderThresholds();
         std::array<uint32_t, kShotChangeConstants> consts = {width, height, parity, compare ? 1u : 0u};
         std::memcpy(consts.data() + 4, thresholds.data(), sizeof(thresholds));
 
@@ -1011,12 +1018,12 @@ struct VfgDmlBackend::Impl {
             for (uint32_t b = 0; b < 4; ++b) {
                 const uint32_t s1 = kAttn4SlotBase + b;
                 stageRawBufSrv(tMedA1Qkv.res.Get(), tMedA1Qkv.alignedBytes, s1, 0);
-                stageRawBufSrv(medA1Rpb[b].res.Get(), medA1Rpb[b].alignedBytes, s1, 1);
+                stageTable(medA1Rpb[b], s1, 1);
                 createRawBufUav(tMedA1Attn.res.Get(), tMedA1Attn.alignedBytes, s1, 2);
 
                 const uint32_t s2 = kAttn5SlotBase + b;
                 stageRawBufSrv(tMedA2Qkv.res.Get(), tMedA2Qkv.alignedBytes, s2, 0);
-                stageRawBufSrv(medA2Rpb[b].res.Get(), medA2Rpb[b].alignedBytes, s2, 1);
+                stageTable(medA2Rpb[b], s2, 1);
                 createRawBufUav(tMedA2Attn.res.Get(), tMedA2Attn.alignedBytes, s2, 2);
             }
             // Medium MidWarp [14]: img1x + stage1 -> midWarp
@@ -1033,15 +1040,15 @@ struct VfgDmlBackend::Impl {
         for (uint32_t b = 0; b < 4; ++b) {
             const uint32_t s4 = kAttn4SlotBase + b;
             stageRawBufSrv(tB4Qkv.res.Get(), tB4Qkv.alignedBytes, s4, 0);
-            stageRawBufSrv(b4CorBuf[b].res.Get(), b4CorBuf[b].alignedBytes, s4, 1);
-            stageRawBufSrv(b4MaskBuf[b & 1u].res.Get(), b4MaskBuf[b & 1u].alignedBytes, s4, 2);
+            stageTable(b4CorBuf[b], s4, 1);
+            stageTable(b4MaskBuf[b & 1u], s4, 2);
             createRawBufUav(tB4AppWin.res.Get(), tB4AppWin.alignedBytes, s4, 3);
             createRawBufUav(tB4MotDiff.res.Get(), tB4MotDiff.alignedBytes, s4, 4);
 
             const uint32_t s5 = kAttn5SlotBase + b;
             stageRawBufSrv(tB5Qkv.res.Get(), tB5Qkv.alignedBytes, s5, 0);
-            stageRawBufSrv(b5CorBuf[b].res.Get(), b5CorBuf[b].alignedBytes, s5, 1);
-            stageRawBufSrv(b5MaskBuf[b & 1u].res.Get(), b5MaskBuf[b & 1u].alignedBytes, s5, 2);
+            stageTable(b5CorBuf[b], s5, 1);
+            stageTable(b5MaskBuf[b & 1u], s5, 2);
             createRawBufUav(tB5AppWin.res.Get(), tB5AppWin.alignedBytes, s5, 3);
             createRawBufUav(tB5MotDiff.res.Get(), tB5MotDiff.alignedBytes, s5, 4);
         }
@@ -1294,13 +1301,11 @@ bool VfgDmlBackend::initializeResources(gfx::D3D12DeviceContext& context, const 
     }
 
     // Create mini command allocator ring & timestep upload ring
-    for (uint32_t i = 0; i < Impl::kCmdRingSlots; ++i) {
-        if (!checkHr(p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&p.miniAllocs[i])), "CreateCommandAllocator")) {
-            return false;
-        }
-        p.miniFences[i] = 0;
+    for (auto& page : p.pages) {
+        if (!checkHr(p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&page.allocator)),
+                     "Create VFG command allocator")) return false;
     }
-    if (!checkHr(p.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, p.miniAllocs[0].Get(), nullptr, IID_PPV_ARGS(&p.miniList)), "CreateCommandList")) {
+    if (!checkHr(p.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, p.pages.front().allocator.Get(), nullptr, IID_PPV_ARGS(&p.miniList)), "CreateCommandList")) {
         return false;
     }
     if (!checkHr(p.miniList->Close(), "Close initial DirectML VFG command list")) return false;
@@ -1369,12 +1374,10 @@ bool VfgDmlBackend::initializeResources(gfx::D3D12DeviceContext& context, const 
                                !p.allocFp16Tensor(p.tMedA2Mlp, {n2, 1024})))) {
             return false;
         }
-        for (int bi = 0; bi < 4; ++bi) {
-            if (!p.uploadStaticBuffer(medHybridPlan.a1RpbScaled[bi].data(), medHybridPlan.a1RpbScaled[bi].size() * 2u, p.medA1Rpb[bi]) ||
-                !p.uploadStaticBuffer(medHybridPlan.a2RpbScaled[bi].data(), medHybridPlan.a2RpbScaled[bi].size() * 2u, p.medA2Rpb[bi])) {
-                return false;
-            }
-        }
+        TableUpload tables;
+        tables.add(medHybridPlan.a1RpbScaled, p.medA1Rpb);
+        tables.add(medHybridPlan.a2RpbScaled, p.medA2Rpb);
+        if (!p.uploadTables(tables)) return false;
         p.medSegBind.assign(p.medSegSess.size(), nullptr);
         for (size_t i = 0; i < p.medSegSess.size(); ++i) {
             if (!p.checkOrt(p.rt.ort->CreateIoBinding(p.medSegSess[i], &p.medSegBind[i]), "CreateIoBinding(med_seg)")) {
@@ -1491,18 +1494,12 @@ bool VfgDmlBackend::initializeResources(gfx::D3D12DeviceContext& context, const 
             return false;
         }
 
-        for (int s = 0; s < 2; ++s) {
-            if (!p.uploadStaticBuffer(hybridPlan.b4MaskBits[s].data(), hybridPlan.b4MaskBits[s].size() * 4u, p.b4MaskBuf[s]) ||
-                !p.uploadStaticBuffer(hybridPlan.b5MaskBits[s].data(), hybridPlan.b5MaskBits[s].size() * 4u, p.b5MaskBuf[s])) {
-                return false;
-            }
-        }
-        for (int bi = 0; bi < 4; ++bi) {
-            if (!p.uploadStaticBuffer(hybridPlan.b4CorFp16[bi].data(), hybridPlan.b4CorFp16[bi].size() * 2u, p.b4CorBuf[bi]) ||
-                !p.uploadStaticBuffer(hybridPlan.b5CorFp16[bi].data(), hybridPlan.b5CorFp16[bi].size() * 2u, p.b5CorBuf[bi])) {
-                return false;
-            }
-        }
+        TableUpload tables;
+        tables.add(hybridPlan.b4MaskBits, p.b4MaskBuf);
+        tables.add(hybridPlan.b5MaskBits, p.b5MaskBuf);
+        tables.add(hybridPlan.b4CorFp16, p.b4CorBuf);
+        tables.add(hybridPlan.b5CorFp16, p.b5CorBuf);
+        if (!p.uploadTables(tables)) return false;
 
         // Bind 9 hybrid backbone segments + split flow head
         for (int i = 0; i < 9; ++i) {
@@ -1567,6 +1564,7 @@ bool VfgDmlBackend::initializeResources(gfx::D3D12DeviceContext& context, const 
     }
 
     p.populateStaticDescriptors();
+    p.preparePasses();
     if (p.graphReplay && !p.primeGraphs()) {
         p.replayRejected = true;
         return false;
@@ -1689,112 +1687,9 @@ bool VfgDmlBackend::generate(unsigned parity, unsigned subframe, unsigned multip
         return false;
     }
 
-    const float timestep = float(subframe) / float(multiplier);
-
-    if (p.quality == 1u) {
-        auto syncMs = [&](const auto& t0) -> double {
-            uint64_t f = 0;
-            (void)p.signalFence(f, "med-prof");
-            (void)p.waitForGpuFence(f, "med-prof");
-            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        };
-        double bbMs = 0.0, s1Ms = 0.0, midMs = 0.0, s2Ms = 0.0;
-        if (!p.backboneValid) {
-            const auto t0 = std::chrono::steady_clock::now();
-            auto runMedSeg = [&](size_t idx) -> bool {
-                return p.checkOrt(p.rt.ort->RunWithBinding(p.medSegSess[idx], p.runOpts, p.medSegBind[idx]), "RunWithBinding(med_seg)");
-            };
-            if (!p.medHlslGelu) {
-                for (int b = 0; b < 4; ++b) {
-                    if (!runMedSeg(size_t(b)) || !p.dispatchMedWindowAttn(false, uint32_t(b))) { p.failed = true; return false; }
-                }
-                if (checkpoint) checkpoint();
-                for (int b = 0; b < 4; ++b) {
-                    if (!runMedSeg(size_t(4 + b)) || !p.dispatchMedWindowAttn(true, uint32_t(b))) { p.failed = true; return false; }
-                }
-                if (checkpoint) checkpoint();
-                if (!runMedSeg(8)) { p.failed = true; return false; }
-            } else {
-                if (!runMedSeg(0)) { p.failed = true; return false; }
-                for (int b = 0; b < 8; ++b) {
-                    const bool isA2 = (b >= 4);
-                    const uint32_t bi = uint32_t(b & 3);
-                    const size_t segA = size_t(1 + b * 2);
-                    const size_t segB = segA + 1u;
-                    if (!p.dispatchMedWindowAttn(isA2, bi) ||
-                        !runMedSeg(segA) ||
-                        !p.dispatchMedExactGelu(isA2) ||
-                        !runMedSeg(segB)) {
-                        p.failed = true;
-                        return false;
-                    }
-                    if (checkpoint && (b == 1 || b == 3 || b == 5 || b == 7)) checkpoint();
-                }
-            }
-            if (p.profileMedium) bbMs = syncMs(t0);
-            p.backboneValid = true;
-        }
-        if (checkpoint) checkpoint();
-        if (!p.uploadTimestepToGpu(timestep)) { p.failed = true; return false; }
-
-        const auto t1 = std::chrono::steady_clock::now();
-        if (!p.checkOrt(p.rt.ort->RunWithBinding(p.medS1Session, p.runOpts, p.medS1Binding), "RunWithBinding(med_s1)")) {
-            p.failed = true;
-            return false;
-        }
-        if (p.profileMedium) s1Ms = syncMs(t1);
-        if (checkpoint) checkpoint();
-
-        const auto t2 = std::chrono::steady_clock::now();
-        if (!p.dispatchMedMidWarp()) { p.failed = true; return false; }
-        if (p.profileMedium) midMs = syncMs(t2);
-        if (checkpoint) checkpoint();
-
-        const auto t3 = std::chrono::steady_clock::now();
-        if (!p.checkOrt(p.rt.ort->RunWithBinding(p.medS2Session, p.runOpts, p.medS2Binding), "RunWithBinding(med_s2)")) {
-            p.failed = true;
-            return false;
-        }
-        if (p.profileMedium) {
-            s2Ms = syncMs(t3);
-            log::info("vfg-dml", std::format("MED_PROFILE sub={}/{} bb={:.2f}ms s1={:.2f}ms mid={:.2f}ms s2={:.2f}ms",
-                subframe, multiplier, bbMs, s1Ms, midMs, s2Ms));
-        }
-        return true;
-    }
-
-    // Run 9-segment hybrid backbone ONCE per pair (subframe 1); reuse cached GPU features for subframes 2..M-1!
-    if (!p.backboneValid) {
-        auto runSeg = [&](int idx) -> bool {
-            return p.checkOrt(p.rt.ort->RunWithBinding(p.bbSegSess[idx], p.runOpts, p.bbSegBind[idx]), "RunWithBinding(bb_seg)");
-        };
-        for (int b = 0; b < 4; ++b) {
-            if (!runSeg(b) || !p.dispatchWindowCrossAttn(false, uint32_t(b))) { p.failed = true; return false; }
-            if (checkpoint && b == 1) checkpoint();
-        }
-        if (checkpoint) checkpoint();
-        for (int b = 0; b < 4; ++b) {
-            if (!runSeg(4 + b) || !p.dispatchWindowCrossAttn(true, uint32_t(b))) { p.failed = true; return false; }
-            if (checkpoint && b == 1) checkpoint();
-        }
-        if (checkpoint) checkpoint();
-        if (!runSeg(8)) { p.failed = true; return false; }
-        p.backboneValid = true;
-    }
-
-    if (checkpoint) checkpoint();
-    if (!p.uploadTimestepToGpu(timestep) ||
-        !p.checkOrt(p.rt.ort->RunWithBinding(p.fb0Session, p.runOpts, p.fb0Binding), "RunWithBinding(flow_b0)")) {
-        p.failed = true;
-        return false;
-    }
-    if (checkpoint) checkpoint();
-    if (!p.dispatchFlowMidWarp() ||
-        !p.checkOrt(p.rt.ort->RunWithBinding(p.fb1Session, p.runOpts, p.fb1Binding), "RunWithBinding(flow_b1)")) {
-        p.failed = true;
-        return false;
-    }
-    return true;
+    if (p.interpolate(subframe, multiplier, checkpoint)) return true;
+    p.failed = true;
+    return false;
 }
 
 bool VfgDmlBackend::copyOutput(ID3D12GraphicsCommandList* list,

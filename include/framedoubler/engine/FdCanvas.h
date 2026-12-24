@@ -44,10 +44,6 @@ struct FdCanvas {
         c.background &= 0xFFFFFF;
         return c;
     }
-    // The whole picture, unchanged, on the whole output.
-    bool fullFrame() const {
-        return x == 0 && y == 0 && w == 1 && h == 1 && cropLeft == 0 && cropTop == 0 && cropRight == 0 && cropBottom == 0;
-    }
 };
 
 // Source rectangle (pixels of the presented picture) and destination rectangle (pixels of the output).

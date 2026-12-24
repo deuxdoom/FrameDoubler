@@ -4,16 +4,16 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 // Adapted from Veyra 2.2.5 PoliceChannelOverlay.qml.
-// Native Qt Quick 6 police dispatch subtitle & tactical status overlay for Veyra.
+// Native Qt Quick 6 police dispatch subtitle & tactical status overlay.
 //
 // Design contract:
 //   * Pure presentation component: accepts only videoRect, caption, status,
 //     currentTimeSec, and display options. No ASR, no demo controls, no private
-//     Veyra C++ bridge dependencies.
+//     C++ bridge dependencies.
 //   * Strictly anchored to `videoRect` (actual displayed video frame inside the
 //     player viewport), surviving window resize, fullscreen, and letterbox bars.
 //   * Never grabs keyboard focus or intercepts pointer input. Marks visible
-//     plates with `videoCover: true` and `passiveVideoCover: true` so Veyra's
+//     plates with `videoCover: true` and `passiveVideoCover: true` so the
 //     native D3D12 video-cutout host renders them above the picture without
 //     blocking video clicks or playback controls.
 //   * Only `status` (confirmed dispatch facts) updates the status indicator;
@@ -25,6 +25,7 @@ import QtQuick
 import QtQuick.Layouts
 import "FdCaptionSizes.js" as Sizes
 import "FdGameSubPoliceText.js" as PoliceText
+import "FdGameSubZones.js" as Zones
 
 Item {
     id: root
@@ -43,9 +44,15 @@ Item {
     // Callers pass the displayed video rect in this item's coordinate space
     // (excluding letterbox/pillarbox bars). Defaults to filling parent.
     property rect videoRect: Qt.rect(0, 0, width, height)
-    property rect zoneRect: Qt.rect(0, 0, 0, 0)
-    property real zoneOffset: 0
-    property rect reportArea: zoneRect
+    property string zoneId: ""
+    property var zoneAreas: Zones.zones
+    // 다른 자막과 보호 영역. 화면 크기를 1로 둔 사각형이다.
+    property var obstacles: []
+    // 사용자가 옮긴 다른 자막. 무전 줄 수를 줄여 피할 수 있으면 피하고, 아니면 그 자막이 비켜난다.
+    property var yielding: []
+    readonly property var avoidable: yielding.filter(other => zone
+        && other.y >= zone.y + (speechTop + rowHeight + reportGap) * unitY)
+    readonly property rect zoneRect: Zones.rect(zoneId, videoRect, zoneAreas)
     property bool compact: false
     readonly property bool expandReports: !compact && hasZone
     property int sizePreset: Sizes.defaultSize
@@ -54,8 +61,8 @@ Item {
     property real bottomInset: 0    // Optional extra inset (e.g., transport bar)
     property bool reducedMotion: false
 
-    // --- 2. Coexistence with Veyra GameSub & native GTA subtitles ----------
-    // Matches Veyra's GameSubPosition: "belowOfficial" | "aboveOfficial" | "top" | "none"
+    // --- 2. Coexistence with GameSub & native GTA subtitles ----------
+    // GameSub position: "belowOfficial" | "aboveOfficial" | "top" | "none"
     property string gameSubPosition: "belowOfficial"
     property bool gameSubActive: false
 
@@ -67,7 +74,6 @@ Item {
     property bool showSourceText: false     // Optional English original, OFF by default
     property real factExpireSec: 45         // Brightness threshold; backend facts remain intact
     property real statusIdleTimeoutSec: 30 // Entire detail card exits after no fact updates
-    property real majorEventDurationSec: 6.5
     property real deploymentDurationSec: 20 // Minimum display lifetime; matching subtitles may extend it.
     property real deploymentCaptionTailSec: 5
     property var deploymentHoldUntil: ({})
@@ -90,11 +96,10 @@ Item {
     }
     onStatusChanged: {
         updateDeploymentHolds()
-        syncCaptionClock()
         refreshStatusPresentation()
         Qt.callLater(synchronizeSupport)
     }
-    onCaptionChanged: { updateDeploymentHolds(); syncCaptionClock() }
+    onCaptionChanged: updateDeploymentHolds()
     onCaptionsChanged: updateDeploymentHolds()
     onCurrentTimeSecChanged: { updateDeploymentHolds(); refreshStatusPresentation() }
 
@@ -148,8 +153,7 @@ Item {
     //                   modelUpdatedAt, vehicleClassUpdatedAt, colorKeyUpdatedAt,
     //                   updatedAt },
     //     suspects:   { state, label, identified, updatedAt }, // identified/multiple/split
-    //     deployments: [ { unit, stage, label, assetId, updatedAt } ],
-    //     majorEvent: { kind, label, updatedAt }
+    //     deployments: [ { unit, stage, label, assetId, updatedAt } ]
     //   }
     property var status: null
     // The input snapshot stays public and unchanged. Only the presentation
@@ -254,7 +258,7 @@ Item {
         return seed+(fullWidth-seed)*ease
     }
 
-    // Non-interactive guarantee: never steal focus or block Veyra mouse events
+    // Non-interactive guarantee: never steal focus or block mouse events
     focus: false
     activeFocusOnTab: false
     enabled: false
@@ -268,31 +272,44 @@ Item {
     readonly property real designHeight: hudScale > 0 ? vH/hudScale : 1080
     readonly property bool hasVideoArea: hudScale > 0
     readonly property bool hasZone: zoneRect.width > 0 && zoneRect.height > 0 && hudScale > 0
-    property string zoneAlignment: "center"
+    readonly property string zoneAlignment: Zones.alignment(zoneId)
     readonly property real zoneAnchor: zoneAlignment === "left" ? 0 : zoneAlignment === "right" ? 1 : .5
     readonly property real stackAnchor: hasZone ? zoneAnchor : bottomRight ? 1 : 0
     readonly property rect designZone: hasZone
         ? Qt.rect((zoneRect.x - videoRect.x) / hudScale, (zoneRect.y - videoRect.y) / hudScale,
                   zoneRect.width / hudScale, zoneRect.height / hudScale) : Qt.rect(0, 0, 0, 0)
-    readonly property string layoutMode: "proportional"
     readonly property int pxHeadline: 17
     readonly property int pxBody: 14
     readonly property int pxMeta: 12
     readonly property int pxCaption: 16
     readonly property int pxSource: 14
-    readonly property int rowHeight: 26
+    readonly property int captionPadding: 8
+    readonly property int rowHeight: Math.ceil(captionMetrics.height) + 2 * captionPadding
     readonly property int maxRows: compact ? 1 : expandReports ? fittingRows : 3
-    readonly property int rowSpacing: 3
-    readonly property int reportGap: 4
+    readonly property int rowSpacing: 8
+    readonly property int reportGap: 8
     // 상황 카드는 줄이지 않는다. 남은 공간에 맞춰 무전을 한 줄 흐름으로 바꾸고, 그래도 부족하면 최신 무전만 남긴다.
-    readonly property real fullReportHeight: Math.max(84, statusCard.contentHeight)
-    readonly property real reportHeight: expandReports ? fullReportHeight : 84
-    readonly property real speechRoom: {
-        if (hudScale <= 0) return 0
-        const major = majorPresence.shown || supportTransitionActive ? majorEventCard.nominalHeight + 8 : 0
-        const card = statusPresence.shown ? fullReportHeight : 0
-        return reportArea.height / hudScale / sizeScale - card - major - (card + major > 0 ? reportGap : 0)
+    readonly property real reportHeight: statusCard.contentHeight
+    readonly property real cardTop: compact || !statusPresence.shown ? 0 : reportHeight
+    readonly property real noticeHeight: compact || !majorPresence.shown && !supportTransitionActive ? 0 : majorEventCard.nominalHeight + 8
+    readonly property real speechTop: cardTop + noticeHeight + (cardTop + noticeHeight > 0 ? reportGap : 0)
+    // 설계 좌표 1px이 화면에서 차지하는 비율
+    readonly property real unitX: vW > 0 ? hudScale * panelScale / vW : 0
+    readonly property real unitY: vH > 0 ? hudScale * panelScale / vH : 0
+    readonly property var zone: hasZone ? Zones.zoneAt(zoneId, zoneAreas) : null
+    readonly property var speechColumn: {
+        if (!zone || unitX <= 0) return null
+        const area = Zones.bounds(zoneId, zoneAreas)
+        const band = {y: zone.y + speechTop * unitY, h: captionBoxTop.tallest * unitY}
+        return Zones.limitColumns(zoneId, area, zone, band, obstacles.concat(avoidable))
     }
+    function room(others) {
+        return zone ? Zones.policeRoom(zoneId, others, zoneAreas,
+            Math.max(captionWidthLimit, cardTop > 0 ? desiredStatusWidth : 0) * unitX, zone.y + speechTop * unitY) : null
+    }
+    readonly property var standingRoom: room(obstacles)
+    readonly property var reportRoom: room(obstacles.concat(avoidable))
+    readonly property real speechRoom: reportRoom && unitY > 0 ? (reportRoom.h + reportRoom.lift) / unitY - speechTop : 0
     readonly property int fittingRows: {
         const row = rowHeight + (dualLanguage || showSourceText ? sourceHeight : 0)
         return Math.max(1, Math.min(3, Math.floor((speechRoom + rowSpacing + 0.5) / (row + rowSpacing))))
@@ -301,16 +318,22 @@ Item {
         || captionBoxTop.wrappedHeight <= speechRoom + 0.5)
     property bool dualLanguage: false
     // Shared grid: label, optional glyph, value and a right-aligned age column.
-    readonly property int labelColumnWidth: 60
+    readonly property real labelColumnWidth: Math.ceil(Math.max(60, Math.min(120, Math.max(
+        mobilityObj ? metaMetrics.advanceWidth(mobilityObj.mode === "foot" ? qsTr("이동") : qsTr("차량")) : 0,
+        locationObj ? metaMetrics.advanceWidth(locationObj.kind === "deployment" ? qsTr("경찰 배치 지점") : qsTr("확인된 위치")) : 0))))
     readonly property int glyphColumnWidth: 14
     readonly property int factGap: 7
     readonly property real chipHeight: Math.ceil(metaMetrics.height) + 6
     readonly property real smallBadgeHeight: Math.ceil(smallMetaMetrics.height) + 4
+    readonly property real headerEdge: Math.max(18, chipAgeColumnWidth,
+        primaryStatusUpdatedAt >= 0 ? Math.ceil(ageMetrics.advanceWidth(formatAge(primaryStatusUpdatedAt, false))) : 0)
     // Reserve the full seconds/minutes range before the first clock tick.
     readonly property real ageColumnWidth: Math.ceil(ageMetrics.advanceWidth(qsTr("%1분 전").arg(999)))
     readonly property real chipAgeColumnWidth: Math.ceil(Math.max(ageMetrics.advanceWidth(qsTr("%1초 전").arg(59)), ageMetrics.advanceWidth(qsTr("%1분 전").arg(1))))
     FontMetrics { id: metaMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
     FontMetrics { id: smallMetaMetrics; font.family: root.uiFont; font.pixelSize: Math.max(11,root.pxMeta-1); font.weight: Font.Medium }
+    FontMetrics { id: headlineMetrics; font.family: root.uiFont; font.pixelSize: root.pxHeadline; font.weight: Font.Medium }
+    FontMetrics { id: captionMetrics; font.family: root.uiFont; font.pixelSize: root.pxCaption; font.weight: Font.Medium }
     FontMetrics { id: ageMetrics; font.family: root.uiFont; font.pixelSize: root.pxMeta; font.weight: Font.Medium }
 
     property string uiFont: Qt.application.font.family
@@ -328,14 +351,13 @@ Item {
     readonly property int statusOutlineWidth: 2
     readonly property int radiusBadge: 1
     readonly property int animEnterMs: 150
-    readonly property int animExitMs: 200
-    readonly property int layoutDurationMs: 240
     // Existing 1080p gameplay frames place the minimap between x=32 and x=332.
     readonly property real nativeMinimapWidth: 300
     readonly property int statusHorizontalPadding: 14
-    readonly property int statusVerticalPadding: hasZone ? 5 : 9
+    readonly property int statusVerticalPadding: 9
     property real statusMaxWidth: expandReports ? 360 : nativeMinimapWidth
-    property real captionMaxWidth: 500
+    // 간편 표시는 한 줄이므로 화면 절반까지 펼친다.
+    property real captionMaxWidth: compact && hasZone ? Infinity : 500
     property real statusMaxHeight: 520
     // Align with the native minimap's left edge in the 1080p game canvas.
     readonly property real hudLeftMargin: 32
@@ -347,9 +369,37 @@ Item {
     FontMetrics { id: sourceMetrics; font.family: root.englishFont; font.pixelSize: root.pxSource; font.weight: Font.Medium }
     // 카드 배율은 그대로 두고 남은 높이에 맞춰 무전 줄 수를 정한다.
     readonly property real panelScale: hasZone ? sizeScale : 1
-    readonly property real availableWidth: hasZone ? designZone.width / sizeScale : Math.max(0, designWidth-2*hudLeftMargin)
-    readonly property real statusWidthLimit: Math.min(statusMaxWidth, availableWidth)
-    readonly property real captionWidthLimit: Math.min(captionMaxWidth, availableWidth)
+    readonly property real availableWidth: Math.max(0, designWidth-2*hudLeftMargin)
+    readonly property real statusWidthLimit: Math.min(statusMaxWidth, zone && unitX > 0
+        ? Zones.bounds(zoneId, zoneAreas).w / unitX : availableWidth)
+    readonly property real captionWidthLimit: Math.min(captionMaxWidth, speechColumn ? speechColumn.w / unitX : availableWidth)
+    // 카드 폭은 가장 긴 항목에 맞춘다. 상한을 넘는 항목만 줄을 바꾼다.
+    readonly property real desiredStatusWidth: {
+        const values = [0], factColumns = labelColumnWidth + glyphColumnWidth + 3 * factGap
+        const wide = (metrics, text) => metrics.advanceWidth(String(text || ""))
+        if (visualObj || searchObj || wantedStyleObj) values.push(wide(headlineMetrics, headerLabel) + 22 + 18 + headerEdge)
+        if (!isStandDown && mobilityObj) values.push(factColumns + wide(clothingMetrics, mobilityLabel))
+        if (!isStandDown && locationObj) values.push(factColumns + wide(clothingMetrics, locationObj.place))
+        if (appearanceColumns.length || threatObj) {
+            const badges = [threatObj ? wide(metaMetrics, PoliceText.threatText(threatObj)) + 12 : 0,
+                identityInAppearanceHeader ? wide(smallMetaMetrics, identityLabel) + 10 : 0].filter(width => width > 0)
+            values.push(wide(metaMetrics, qsTr("파악된 인상착의")) + 32 + Math.max(18,
+                badges.reduce((sum, width) => sum + width, 0) + Math.max(0, badges.length - 1) * 7))
+        }
+        if (appearanceColumns.length) {
+            const widths = appearanceColumns.map(person => Math.max(wide(metaMetrics, appearanceSubjectLabel(person)),
+                ...(person.rows.length ? person.rows.map(row => wide(clothingMetrics, row.description))
+                    : [wide(clothingMetrics, appearanceText(person))])))
+            values.push(Math.max(...widths) * widths.length + (widths.length - 1) * 24)
+        }
+        if (showSuspectsChip) values.push(wide(metaMetrics, statusCard.suspectsText) + 14)
+        if (deploymentItems.length) {
+            const columns = Math.min(2, deploymentItems.length)
+            values.push(columns * (Math.max(...deploymentItems.map(item => wide(metaMetrics, PoliceText.stageLabel(item)))) + 33)
+                + (columns - 1) * 6)
+        }
+        return Math.ceil(Math.min(statusWidthLimit, Math.max(...values) + 2 * statusHorizontalPadding + 4))
+    }
     readonly property real statusHeightLimit: Math.max(0, Math.min(statusMaxHeight,
         designHeight*0.74-hudTopMargin-(hudScale > 0 ? topInset/hudScale : 0)))
     // One frame clock for all geometry. Keep fractional positions through
@@ -361,7 +411,7 @@ Item {
     readonly property bool layoutAnimating: motionClock.running
     function structureKeys(value) {
         if (!value) return []
-        const keys = ["visual", "search", "mobility", "location", "threat", "majorEvent"]
+        const keys = ["visual", "search", "mobility", "location", "threat"]
             .filter(key => !!value[key])
         for (const p of (value.clothing || [])) {
             keys.push("person:" + p.subjectId)
@@ -455,22 +505,13 @@ Item {
     readonly property color cCaptionStroke: Qt.rgba(1,1,1,0.22)
     readonly property color cDivider:       Qt.rgba(1,1,1,0.13)
     readonly property color cInkPrimary:    wantedWhite
+    property color captionInk: cInkPrimary
     readonly property color cInkSecondary:  "#C4C4C4"
     readonly property color cSourceText:    "#C4C4C4"
     readonly property color cInkMuted:      "#B5B9C0"
-    readonly property color cInkStale:      "#B0B0B0"
     readonly property color cInkProvisional:"#AAAAAA"
-    readonly property color cVisualLocked:  wantedWhite
-    readonly property color cVisualLost:    wantedGrey
-    readonly property color cSearch:        wantedGrey
     readonly property color cTracker:       wantedWhite
-    readonly property color cTrackerBg:     Qt.rgba(1,1,1,0.06)
-    readonly property color cTrackerBorder: Qt.rgba(1,1,1,0.24)
-    readonly property color cRadioAccent:   wantedWhite
     readonly property color cRadioDraft:    wantedGrey
-    readonly property color cNeutral:       wantedGrey
-    readonly property color cDangerBg:      Qt.rgba(0.16,0.045,0.045,0.82)
-    readonly property color cWarnBg:        cPlateBg
 
     // --- Helper functions for independent fact timing & formatting ---------
     function ageSec(updatedAt) {
@@ -527,16 +568,6 @@ Item {
         }
     }
 
-    function sourceShortLabel(src) {
-        switch (src) {
-        case "officer": return qsTr("현장 경찰")
-        case "witness": return qsTr("신고")
-        case "cctv":    return "CCTV"
-        case "tracker": return qsTr("추적")
-        default:        return ""
-        }
-    }
-
     // Reported facts are retained. Only freshness changes as time passes.
     // Expiration of a UI highlight must never imply that police forgot a fact.
     function reportedFact(value) { return PoliceText.reportedFact(value, displayTimeSec) }
@@ -575,7 +606,6 @@ Item {
     // the reports were made at different times. Never imply search from sight loss.
     readonly property bool mergeSearch: visualObj !== null && searchObj !== null
         && searchObj.state === "active" && visualState === "lost"
-    readonly property bool searchSharesClock: mergeSearch && visualObj.updatedAt === searchObj.updatedAt
     readonly property real primaryStatusUpdatedAt: wantedStyleObj && (wantedHeat || !visualObj)
         ? wantedStyleObj.updatedAt : visualObj ? visualObj.updatedAt : -1
     readonly property string headerLabel: wantedHeat
@@ -583,16 +613,6 @@ Item {
         : visualHeadline + (mergeSearch ? " · " + searchLabel : "") || (wantedStyleObj
             ? wantedDisplayState === "reported" ? qsTr("신고 접수") : wantedDisplayState === "inactive" ? qsTr("수배 해제") : qsTr("출동 중") : "")
 
-    readonly property var trackerObj: displayedStatus && displayedStatus.tracker && displayedStatus.tracker.state
-                                       ? reportedFact(displayedStatus.tracker) : null
-    readonly property bool trackerLost: trackerObj !== null && trackerObj.state === "lost"
-    readonly property bool trackerStale: trackerObj !== null && !isFreshEnough(trackerObj.updatedAt)
-    readonly property bool trackerMuted: trackerLost || trackerStale
-    readonly property bool trackerHasNewLoc: trackerObj !== null && trackerObj.hasNewLocation === true
-    readonly property string trackerLabel: trackerStale
-        ? (trackerLost ? qsTr("신호 끊김 (이전 보고)") : trackerObj.state === "restored" ? qsTr("신호 복구 (이전 보고)") : qsTr("추적 신호 (이전 보고)"))
-        : trackerObj ? PoliceText.label(trackerObj.label) ||
-        (trackerLost ? qsTr("추적 신호 끊김") : trackerObj.state === "restored" ? qsTr("추적 신호 복구") : qsTr("추적 신호 정상")) : ""
     function locationForDisplay(value) { return PoliceText.locationForDisplay(value, displayTimeSec) }
     readonly property var locationObj: locationForDisplay(displayedStatus)
     readonly property var mobilityObj: displayedStatus && displayedStatus.mobility && (displayedStatus.mobility.description || displayedStatus.mobility.mode)
@@ -607,8 +627,6 @@ Item {
         return candidates.filter(item => item && (appearanceText(item)
             || item.identityConfirmed === true) && reportedFact(item) !== null)
     }
-    // Kept for existing single-report callers; all rendering uses the list.
-    readonly property var appearanceObj: appearanceItems.length > 0 ? appearanceItems[0] : null
     readonly property var clothingRows: {
         const rows = [], labels = {top: qsTr("상의"), bottom: qsTr("하의"), fullBody: qsTr("복장"), headgear: qsTr("머리")}
         for (const person of (displayedStatus && displayedStatus.clothing || [])) {
@@ -651,8 +669,6 @@ Item {
             .sort((a,b) => (rank[a.subjectId] ?? 5) - (rank[b.subjectId] ?? 5)).slice(0,2)
     }
     readonly property int clothingRowCount: Math.min(3,Math.max(0,...appearanceColumns.map(p => p.rows.length)))
-    readonly property real personColumnWidth: (statusContent.width - (appearanceColumns.length > 1 ? 24 : 0))
-        / Math.min(2, Math.max(1, appearanceColumns.length))
     FontMetrics { id: clothingMetrics; font.family: root.uiFont; font.pixelSize: root.pxBody; font.weight: Font.Medium }
     function clothingBandHeight(key) {
         return Math.ceil(clothingMetrics.height + 2)
@@ -712,7 +728,6 @@ Item {
         const color = Qt.darker(hue,1), level = factValueInk(fact.updatedAt,false).r
         return Qt.rgba(color.r*level,color.g*level,color.b*level,1)
     }
-    readonly property color mobilityInk: mobilityColor(mobilityObj)
     readonly property var availableDeploymentItems: PoliceText.deploymentItems(
         status, currentTimeSec, deploymentDurationSec, deploymentHoldUntil)
     readonly property var availableSupportItems: availableDeploymentItems.concat(
@@ -903,53 +918,25 @@ Item {
     }
     Component.onCompleted: { presentationReady = true; refreshStatusPresentation(); synchronizeSupport(); syncDeploymentModel(); syncPeopleModel() }
     readonly property bool showDeploymentChip: deploymentItems.length > 0
-    readonly property bool supportArrived: deploymentItems.some(item => item.stage === "on_scene")
     // A general identity report may refer to someone else. Keep its own age in
     // a quiet header badge; never drop it merely because one named row exists.
     readonly property bool identityInAppearanceHeader: appearanceItems.length > 0
         && (suspectsObj !== null && suspectsObj.state === "identified"
             || appearanceItems.some(person => person.identityConfirmed === true))
+    readonly property string identityLabel: suspectsObj && PoliceText.label(suspectsObj.label) || qsTr("신원 확인")
     readonly property bool showSuspectsChip: suspectsObj !== null && !identityInAppearanceHeader
     readonly property bool threatConfirmed: threatObj !== null && threatObj.certainty === "confirmed"
-    function inputMajorEvent() {
-        return null // This presentation slot now belongs exclusively to support.
-    }
-    readonly property var majorEventObj: inputMajorEvent()
-    onMajorEventObjChanged: { if (!majorEventObj) holdGeometry(); refreshStatusPresentation() }
     readonly property bool hasAnyStatus: inputStatusVisible(status)
 
     // --- Derived caption fields (never mutate status!) ---------------------
-    property string timedCaptionKey: ""
-    property real timedCaptionAt: -1
-    function syncCaptionClock() {
-        const key = caption ? String(caption.identity || caption.audioId || caption.text || "") : ""
-        if (key !== timedCaptionKey) { timedCaptionKey = key; timedCaptionAt = -1 }
-        if (!caption) return
-        if (caption.updatedAt !== undefined && isFinite(Number(caption.updatedAt)))
-            timedCaptionAt = Number(caption.updatedAt)
-        else {
-            const report = status && status.lastReport
-            if (report && caption.audioId && report.asset_id === caption.audioId && isFinite(Number(report.updatedAt)))
-                timedCaptionAt = Number(report.updatedAt)
-        }
-    }
     // Only complete, unambiguous visual-only messages may be collapsed into
     // the status headline. Tactical speech is always retained verbatim.
     function visualOnlyMessage(text) {
         const key = String(text).toLowerCase().replace(/[\s，。！？、；：,.!?;:’']/g, "")
-        if (["용의자 놓침","용의자 놓침 · 수색 계속","lostvisual","lostvisualcontinuingthesearch"].indexOf(key) >= 0) return "lost"
-        if (["용의자 목격","용의자 재확인","용의자 재확인","visualconfirmed","visualregained"].indexOf(key) >= 0) return "visual"
+        if (["lostvisual","lostvisualcontinuingthesearch"].indexOf(key) >= 0) return "lost"
+        if (["visualconfirmed","visualregained"].indexOf(key) >= 0) return "visual"
         return ""
     }
-    readonly property string captionVisualOnly: visualOnlyMessage(captionDisplayPlain)
-    readonly property bool captionRedundant: hasAnyStatus && !captionProvisional && visualObj !== null
-        && !visualStale && captionVisualOnly !== ""
-        && (captionVisualOnly === "lost" ? visualState === "lost"
-            && (!/搜索|수색|search/i.test(captionDisplayPlain) || mergeSearch) : isVisualConfirmed)
-    readonly property bool captionSuperseded: hasAnyStatus && !captionProvisional && visualObj !== null
-        && captionVisualOnly !== "" && timedCaptionAt >= 0
-        && timedCaptionAt < Number(visualObj.updatedAt)
-        && (captionVisualOnly === "lost" ? isVisualConfirmed : visualState === "lost")
     function captionPlain(value) {
         if (!value) return ""
         const stable = String(value.stableText || ""), draft = String(value.provisionalText || "")
@@ -977,7 +964,7 @@ Item {
         const plain = captionPlain(value), visual = visualOnlyMessage(plain)
         if (hasAnyStatus && value.provisional !== true && visualObj !== null && visual !== "") {
             if (!visualStale && (visual === "lost" ? visualState === "lost"
-                && (!/搜索|수색|search/i.test(plain) || mergeSearch) : isVisualConfirmed)) return false
+                && (!/search/i.test(plain) || mergeSearch) : isVisualConfirmed)) return false
             const at = captionTime(value)
             if (at >= 0 && at < Number(visualObj.updatedAt)
                 && (visual === "lost" ? isVisualConfirmed : visualState === "lost")) return false
@@ -985,36 +972,8 @@ Item {
         return true
     }
     readonly property bool captionVisible: visibleCaptionInputs.length > 0
-    readonly property bool captionProvisional: caption ? caption.provisional === true : false
-    readonly property string captionStable: caption && caption.stableText ? String(caption.stableText) : ""
-    readonly property string captionDraft:  caption && caption.provisionalText ? String(caption.provisionalText) : ""
-    readonly property string captionFallback: caption && caption.text ? String(caption.text) : ""
-    readonly property string captionDisplayPlain: (captionStable.length > 0 || captionDraft.length > 0)
-                                                  ? (captionStable + captionDraft) : captionFallback
-    readonly property string captionSourceText: (caption && caption.sourceText) ? String(caption.sourceText) : ""
-    readonly property string captionSpeakerRole: captionRole(caption)
-    readonly property string captionSpeakerLabel: captionSpeakerRole === "dispatcher" ? qsTr("상황실")
-        : captionSpeakerRole === "officer" ? qsTr("현장 경찰") : captionSpeakerRole === "air_dispatch" ? qsTr("항공 지원") : qsTr("경찰 무전")
-    readonly property bool captionShowEnglish: (showSourceText || caption && caption.showEnglish === true) && captionSourceText.length > 0
-    readonly property string captionIdentity: caption ? String(caption.identity || "") + "|" + captionDisplayPlain : ""
-
-    // Formatted rich text: pinned confirmed prefix in crisp ink, trailing draft in calmer ink
-    readonly property string captionRichHtml: {
-        if (captionProvisional && (captionStable.length > 0 || captionDraft.length > 0)) {
-            const p = escapeHtml(captionStable)
-            const d = escapeHtml(captionDraft)
-            return "<font color=\"" + cInkPrimary + "\">" + p + "</font>"
-                 + "<font color=\"" + cInkProvisional + "\">" + d + "</font>"
-        }
-        if (captionProvisional) {
-            return "<font color=\"" + cInkProvisional + "\">" + escapeHtml(captionDisplayPlain) + "</font>"
-        }
-        return "<font color=\"" + cInkPrimary + "\">" + escapeHtml(captionDisplayPlain) + "</font>"
-    }
-
     // Calm resting opacity when radio is silent (keeps status legible without hogging view)
     readonly property real statusRestingOpacity: captionVisible || supportNotice !== null
-
                                                  ? 1.0 : 0.88
 
     // When GameSub is configured at "top" AND actively displaying, relocate the
@@ -1027,6 +986,18 @@ Item {
                   videoRect.y + (policeStack.y + (statusWrapper.y + statusCard.y) * policeStack.scale) * hudScale,
                   statusCard.width * hudScale * policeStack.scale, statusCard.height * hudScale * policeStack.scale)
         : Qt.rect(0, 0, 0, 0)
+    // 다른 채널이 피해야 하는 자리. 움직이는 중간값이 아니라 도착할 크기를 쓴다.
+    readonly property var occupied: {
+        if (!zone || unitX <= 0) return []
+        const place = (width, top, height) => ({
+            x: zone.x + (zone.w - width * unitX) * zoneAnchor, y: policeStack.targetTop + top * unitY,
+            w: width * unitX, h: height * unitY})
+        const list = []
+        if (cardTop > 0) list.push(place(desiredStatusWidth, 0, cardTop))
+        if (noticeHeight > 0) list.push(place(majorEventWrapper.targetWidth, cardTop, noticeHeight))
+        if (captionBoxTop.shown) list.push(place(captionBoxTop.layoutWidth, speechTop, captionBoxTop.height))
+        return list
+    }
 
     // =======================================================================
     // Video Content Stage (strictly bounded to actual displayed video frame)
@@ -1057,22 +1028,21 @@ Item {
                 id: policeStack
                 x: root.hasZone ? root.designZone.x + (root.designZone.width - width * scale) * root.zoneAnchor
                     : root.bottomRight ? videoStage.width-videoStage.marginX-width : videoStage.marginX
-                readonly property real freeHeight: Math.max(0, root.designZone.height - height * scale)
-                readonly property real zoneTop: root.designZone.y + (root.zoneAlignment === "center"
-                    ? Math.min(freeHeight, freeHeight / 2 + root.zoneOffset / root.hudScale) : 0)
-                y: root.expandReports ? Math.max(0, Math.min(zoneTop,
-                        (root.reportArea.y + root.reportArea.height - root.videoRect.y) / root.hudScale - height * scale))
-                    : root.hasZone ? zoneTop : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
+                readonly property real targetTop: !root.standingRoom ? 0 : Math.max(0, Math.min(root.standingRoom.y,
+                    root.standingRoom.y + root.standingRoom.h
+                    - (root.speechTop + (captionBoxTop.shown ? captionBoxTop.height : 0)) * root.unitY))
+                y: root.hasZone ? targetTop * root.vH / root.hudScale
+                    : root.bottomRight ? videoStage.bottomEdge-height : videoStage.marginY
                 readonly property real speechHeight: !root.captionOutsideStack && captionBoxTop.shown
                     ? captionBoxTop.height + captionGap : 0
                 readonly property real captionGap: !root.compact && (statusPresence.shown || majorPresence.shown) ? root.reportGap : 0
-                readonly property real reportRoom: root.expandReports
+                readonly property real reportSpace: root.expandReports
                     ? root.reportHeight + majorEventCard.nominalHeight + 8
                     : root.compact ? 0 : root.statusMaxHeight
                 readonly property real reportHeight: statusSlot.height + majorEventWrapper.height
                 scale: root.panelScale
                 transformOrigin: Item.TopLeft
-                width: Math.max(statusWrapper.width,majorEventWrapper.width,topCaptionHost.width)
+                width: Math.max(root.compact ? 0 : statusWrapper.width, root.compact ? 0 : majorEventWrapper.width, topCaptionHost.width)
                 height: reportHeight + topCaptionHost.height
 
                 // ===============================================================
@@ -1111,8 +1081,11 @@ Item {
                     objectName: "policeMajorEvent"
                     x: (policeStack.width - width) * root.stackAnchor
                     y: root.bottomRight ? topCaptionHost.height : statusSlot.height
-                    width: statusWrapper.width
-                    readonly property real bannerSpace: policeStack.reportRoom - (statusPresence.shown ? statusWrapper.room : statusSlot.height)
+                    // 지원 알림이 카드보다 길면 알림만 넓힌다.
+                    readonly property real targetWidth: Math.min(root.statusWidthLimit, Math.max(root.desiredStatusWidth,
+                        noticeText.implicitWidth + noticeGlyph.implicitWidth + noticeKind.implicitWidth + 2 * majorRow.spacing + 24))
+                    width: Math.max(statusWrapper.width, targetWidth)
+                    readonly property real bannerSpace: policeStack.reportSpace - (statusPresence.shown ? statusWrapper.room : statusSlot.height)
                     readonly property bool inCard: root.hasZone && statusPresence.shown && bannerSpace < majorEventCard.nominalHeight
                     height: root.compact ? 0 : !root.hasZone ? majorH.value : inCard ? 0 : Math.min(majorH.value, bannerSpace)
                     visible: height > 0
@@ -1136,10 +1109,8 @@ Item {
                         // One progress drives the notice exit and the incoming chip.
                         readonly property real revealProgress: root.supportTransitionActive
                             ? 1-root.supportTransitionProgress : majorPresence.progress
-                        readonly property bool isRadioReport: majorPresence.content !== null && majorPresence.content.kind === "radio_report"
-                        readonly property bool isCritical: false
                         readonly property real remainFrac: majorPresence.content !== null
-                            ? Math.max(0, Math.min(1, 1 - root.ageSec(majorPresence.content.updatedAt) / Math.max(1, 2)))
+                            ? Math.max(0, Math.min(1, 1 - root.ageSec(majorPresence.content.updatedAt) / 2))
                             : 0
 
                         readonly property real nominalHeight: Math.ceil(majorRow.implicitHeight + 12)
@@ -1150,9 +1121,9 @@ Item {
                         width: root.revealWidth(majorEventWrapper.width,majorEventCard.revealProgress)
                         height: root.revealHeight(availableHeight,majorEventCard.revealProgress)
                         radius: root.radiusPanel
-                        color: isCritical ? root.cDangerBg : isRadioReport ? root.cPlateBg : root.cWarnBg
+                        color: root.cPlateBg
                         border.width: 1
-                        border.color: isCritical ? root.wantedRed : isRadioReport ? root.cPlateStroke : root.cPlateStroke
+                        border.color: root.cPlateStroke
                         clip: true
 
                         RowLayout {
@@ -1164,13 +1135,15 @@ Item {
                             spacing: 7
 
                             FdGameSubPoliceParts.HudText {
+                                id: noticeGlyph
                                 panel: root
                                 text: majorPresence.content ? PoliceText.stageGlyph(majorPresence.content.stage,majorPresence.content.unit,majorPresence.content.direction) : ""
-                                color: majorEventCard.isCritical ? root.wantedRed : root.cInkSecondary
+                                color: root.cInkSecondary
                                 font.pixelSize: root.pxBody
                             }
 
                             FdGameSubPoliceParts.HudText {
+                                id: noticeText
                                 panel: root
                                 Layout.fillWidth: true
                                 text: majorPresence.content ? PoliceText.stageLabel(majorPresence.content) : ""
@@ -1181,10 +1154,11 @@ Item {
                             }
 
                             FdGameSubPoliceParts.HudText {
+                                id: noticeKind
                                 panel: root
                                 visible: true
                                 text: majorPresence.content && majorPresence.content.unit === "路障" ? qsTr("차단선") : qsTr("지원")
-                                color: majorEventCard.isCritical ? root.cInkSecondary : root.cInkSecondary
+                                color: root.cInkSecondary
                                 font.pixelSize: Math.max(11, root.pxMeta - 1)
                             }
                         }
@@ -1195,7 +1169,7 @@ Item {
                             anchors.bottom: parent.bottom
                             height: 2
                             width: parent.width * majorEventCard.remainFrac
-                            color: majorEventCard.isCritical ? root.wantedRed : root.cInkSecondary
+                            color: root.cInkSecondary
                             opacity: 0.85
                         }
                     }

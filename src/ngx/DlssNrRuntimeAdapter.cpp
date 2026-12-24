@@ -11,6 +11,8 @@
 #include <cstring>
 
 #include "framedoubler/Log.h"
+#include "framedoubler/ngx/DlssNrParameters.h"
+#include "NgxCall.h"
 #include "framedoubler/NgxResult.h"
 #include "framedoubler/ngx/NrArchitecturePolicy.h"
 #include "framedoubler/ngx/NvapiLifetime.h"
@@ -209,186 +211,75 @@ void ClearAmpereContext()
 
 } // namespace
 
-DWORD WINAPI DlssNrRuntimeAdapter::testShimGetModuleFileNameW(HMODULE module, LPWSTR filename, DWORD size)
-{
-    return SnippetGetModuleFileNameW(module, filename, size);
-}
-
-HMODULE DlssNrRuntimeAdapter::testCallerModule()
-{
-    if (g_callerModule == nullptr) {
-        (void)SnippetGetModuleFileNameW(nullptr, nullptr, 0); // force lazy resolution
-    }
-    return g_callerModule;
-}
-
-// ---------------------------------------------------------------------------
-// SEH-guarded snippet calls. Each outer method is noexcept-friendly: no C++
-// objects with destructors inside the __try frame.
-// ---------------------------------------------------------------------------
 namespace {
-
-__declspec(noinline) NVSDK_NGX_Result CallSnippetInitExt(
-    DlssNrRuntimeAdapter::InitExtFn fn, unsigned long long appId, const wchar_t* runtimeDir,
-    ID3D12Device* device, NVSDK_NGX_Version version, const NVSDK_NGX_Parameter* parameters,
-    uint32_t& sehCode)
-{
-    sehCode = 0;
-    NVSDK_NGX_Result result = NVSDK_NGX_Result_Fail;
-    __try {
-        result = fn(appId, runtimeDir, device, version, parameters);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        sehCode = static_cast<uint32_t>(GetExceptionCode());
-        result = NVSDK_NGX_Result_FAIL_PlatformError;
-    }
-    return result;
-}
-
-__declspec(noinline) NVSDK_NGX_Result CallSnippetCreateFeature(
-    DlssNrRuntimeAdapter::CreateFeatureFn fn, ID3D12GraphicsCommandList* cmdList,
-    NVSDK_NGX_Feature feature, NVSDK_NGX_Parameter* parameters, NVSDK_NGX_Handle** handle,
-    uint32_t& sehCode)
-{
-    sehCode = 0;
-    NVSDK_NGX_Result result = NVSDK_NGX_Result_Fail;
-    __try {
-        result = fn(cmdList, feature, parameters, handle);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        sehCode = static_cast<uint32_t>(GetExceptionCode());
-        result = NVSDK_NGX_Result_FAIL_PlatformError;
-    }
-    return result;
-}
-
-__declspec(noinline) NVSDK_NGX_Result CallSnippetEvaluateFeature(
-    DlssNrRuntimeAdapter::EvaluateFeatureFn fn, ID3D12GraphicsCommandList* cmdList,
-    const NVSDK_NGX_Handle* handle, const NVSDK_NGX_Parameter* parameters,
-    PFN_NVSDK_NGX_ProgressCallback callback, uint32_t& sehCode)
-{
-    sehCode = 0;
-    NVSDK_NGX_Result result = NVSDK_NGX_Result_Fail;
-    __try {
-        result = fn(cmdList, handle, parameters, callback);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        sehCode = static_cast<uint32_t>(GetExceptionCode());
-        result = NVSDK_NGX_Result_FAIL_PlatformError;
-    }
-    return result;
-}
-
-__declspec(noinline) NVSDK_NGX_Result CallSnippetReleaseFeature(
-    DlssNrRuntimeAdapter::ReleaseFeatureFn fn, NVSDK_NGX_Handle* handle, uint32_t& sehCode)
-{
-    sehCode = 0;
-    NVSDK_NGX_Result result = NVSDK_NGX_Result_Fail;
-    __try {
-        result = fn(handle);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        sehCode = static_cast<uint32_t>(GetExceptionCode());
-        result = NVSDK_NGX_Result_FAIL_PlatformError;
-    }
-    return result;
-}
-
-__declspec(noinline) NVSDK_NGX_Result CallSnippetShutdown1(
-    DlssNrRuntimeAdapter::ShutdownFn fn, ID3D12Device* device, uint32_t& sehCode)
-{
-    sehCode = 0;
-    NVSDK_NGX_Result result = NVSDK_NGX_Result_Fail;
-    __try {
-        result = fn(device);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        sehCode = static_cast<uint32_t>(GetExceptionCode());
-        result = NVSDK_NGX_Result_FAIL_PlatformError;
-    }
-    return result;
-}
-
-} // namespace
-
-bool DlssNrRuntimeAdapter::snippetInitExt(ID3D12Device* device, const std::wstring& runtimeDir,
-    uint64_t& result, uint32_t& sehCode)
-{
-    result = 0;
-    sehCode = 0;
-    if (module_ == nullptr || exports_.initExt == nullptr) {
+template<class Call>
+bool runSnippet(bool available, uint64_t& result, uint32_t& exception, Call&& operation) {
+    if (!available) {
+        result = exception = 0;
         return false;
     }
-    result = static_cast<uint64_t>(CallSnippetInitExt(exports_.initExt, kSignedSnippetAppId,
-        runtimeDir.c_str(), device, NVSDK_NGX_Version_API, nullptr, sehCode));
-    framedoubler::log::info("ngx", std::format("snippet Init_Ext appId=0x{:X} result={} seh={}",
-        kSignedSnippetAppId, framedoubler::ngxResultString(result), sehCode));
-    return sehCode == 0;
+    auto call = detail::guarded(operation);
+    result = uint64_t(call.code);
+    exception = call.exception;
+    return !exception;
+}
 }
 
-bool DlssNrRuntimeAdapter::snippetCreateFeature(ID3D12GraphicsCommandList* cmdList,
-    NVSDK_NGX_Parameter* parameters, NVSDK_NGX_Handle** handle, uint64_t& result, uint32_t& sehCode)
-{
-    result = 0;
-    sehCode = 0;
-    *handle = nullptr;
-    if (module_ == nullptr || exports_.createFeature == nullptr) {
-        return false;
-    }
-    result = static_cast<uint64_t>(CallSnippetCreateFeature(exports_.createFeature, cmdList,
-        kFeatureId, parameters, handle, sehCode));
-    framedoubler::log::info("ngx", std::format("snippet CreateFeature id={} result={} handle={} seh={}",
-        static_cast<uint32_t>(kFeatureId), framedoubler::ngxResultString(result),
-        *handle != nullptr ? "non-null" : "null", sehCode));
-    return sehCode == 0;
+bool DlssNrRuntimeAdapter::snippetInitExt(ID3D12Device* device, const std::wstring& directory,
+                                          uint64_t& result, uint32_t& exception) {
+    auto init = exports_.initExt;
+    const bool invoked = runSnippet(module_ && init, result, exception, [&] {
+        return init(kSignedSnippetAppId, directory.c_str(), device, NVSDK_NGX_Version_API, nullptr);
+    });
+    if (module_ && init)
+        log::info("ngx", std::format("snippet Init_Ext appId=0x{:X} result={} seh={}",
+            kSignedSnippetAppId, ngxResultString(result), exception));
+    return invoked;
 }
 
-bool DlssNrRuntimeAdapter::snippetEvaluateFeature(ID3D12GraphicsCommandList* cmdList,
-    const NVSDK_NGX_Handle* handle, const NVSDK_NGX_Parameter* parameters,
-    uint64_t& result, uint32_t& sehCode)
-{
-    result = 0;
-    sehCode = 0;
-    if (module_ == nullptr || exports_.evaluateFeature == nullptr) {
-        return false;
-    }
-    result = static_cast<uint64_t>(CallSnippetEvaluateFeature(exports_.evaluateFeature, cmdList,
-        handle, parameters, nullptr, sehCode));
-    return sehCode == 0;
+bool DlssNrRuntimeAdapter::snippetCreateFeature(ID3D12GraphicsCommandList* list,
+    NVSDK_NGX_Parameter* parameters, NVSDK_NGX_Handle** output, uint64_t& result, uint32_t& exception) {
+    auto create = exports_.createFeature;
+    NVSDK_NGX_Handle* candidate = nullptr;
+    const bool invoked = runSnippet(output && module_ && create, result, exception, [&] {
+        return create(list, kFeatureId, parameters, &candidate);
+    });
+    if (output) *output = invoked && result == uint64_t(NVSDK_NGX_Result_Success) ? candidate : nullptr;
+    if (output && module_ && create)
+        log::info("ngx", std::format("snippet CreateFeature id={} result={} handle={} seh={}",
+            unsigned(kFeatureId), ngxResultString(result), *output ? "non-null" : "null", exception));
+    return invoked;
 }
 
-bool DlssNrRuntimeAdapter::snippetReleaseFeature(NVSDK_NGX_Handle* handle, uint64_t& result, uint32_t& sehCode)
-{
-    result = 0;
-    sehCode = 0;
-    if (module_ == nullptr || exports_.releaseFeature == nullptr) {
-        return false;
-    }
-    result = static_cast<uint64_t>(CallSnippetReleaseFeature(exports_.releaseFeature, handle, sehCode));
-    framedoubler::log::info("ngx", std::format("snippet ReleaseFeature result={} seh={}",
-        framedoubler::ngxResultString(result), sehCode));
-    return sehCode == 0;
+bool DlssNrRuntimeAdapter::snippetEvaluateFeature(ID3D12GraphicsCommandList* list,
+    const NVSDK_NGX_Handle* handle, const NVSDK_NGX_Parameter* parameters, uint64_t& result, uint32_t& exception) {
+    auto evaluate = exports_.evaluateFeature;
+    return runSnippet(module_ && evaluate, result, exception, [&] {
+        return evaluate(list, handle, parameters, nullptr);
+    });
 }
 
-bool DlssNrRuntimeAdapter::snippetShutdown1(ID3D12Device* device, uint64_t& result, uint32_t& sehCode)
-{
-    result = 0;
-    sehCode = 0;
-    if (module_ == nullptr || exports_.shutdown1 == nullptr) {
-        return false;
-    }
-    result = static_cast<uint64_t>(CallSnippetShutdown1(exports_.shutdown1, device, sehCode));
-    framedoubler::log::info("ngx", std::format("snippet Shutdown1 result={} seh={}",
-        framedoubler::ngxResultString(result), sehCode));
-    return sehCode == 0;
+bool DlssNrRuntimeAdapter::snippetReleaseFeature(NVSDK_NGX_Handle* handle, uint64_t& result, uint32_t& exception) {
+    auto release = exports_.releaseFeature;
+    const bool invoked = runSnippet(module_ && release, result, exception, [&] { return release(handle); });
+    if (module_ && release)
+        log::info("ngx", std::format("snippet ReleaseFeature result={} seh={}", ngxResultString(result), exception));
+    return invoked;
 }
 
-NVSDK_NGX_Result NVSDK_CONV DlssNrRuntimeAdapter::scalingRatioCallback(NVSDK_NGX_Parameter* parameters)
-{
-    if (parameters != nullptr) {
-        parameters->Set("DLSSNR.ScalingRatio", 1.0f);
-    }
-    return NVSDK_NGX_Result_Success;
+bool DlssNrRuntimeAdapter::snippetShutdown1(ID3D12Device* device, uint64_t& result, uint32_t& exception) {
+    auto stop = exports_.shutdown1;
+    const bool invoked = runSnippet(module_ && stop, result, exception, [&] { return stop(device); });
+    if (module_ && stop)
+        log::info("ngx", std::format("snippet Shutdown1 result={} seh={}", ngxResultString(result), exception));
+    return invoked;
+}
+
+NVSDK_NGX_Result NVSDK_CONV DlssNrRuntimeAdapter::scalingRatioCallback(NVSDK_NGX_Parameter* parameters) {
+    return detail::guarded([&] {
+        if (parameters) parameters->Set(dlssnr::kScalingRatio, 1.f);
+        return NVSDK_NGX_Result_Success;
+    }).code;
 }
 
 DlssNrRuntimeAdapter::~DlssNrRuntimeAdapter()
@@ -621,22 +512,6 @@ bool DlssNrRuntimeAdapter::installAmpereCompatibility(ID3D12Device* device, Stat
     archLookupSlot_=slot;
     framedoubler::log::info("nr-ampere","scoped NR NVAPI lookup installed; system entry point unchanged");
     return true;
-}
-
-bool DlssNrRuntimeAdapter::verifyAmpereCompatibilityForTest()
-{
-    if(!archLookupSlot_)return false;
-    auto lookup=reinterpret_cast<decltype(&GetProcAddress)>(*archLookupSlot_);
-    auto query=reinterpret_cast<QueryNvApi>(lookup(g_ampere.nvapi,"nvapi_QueryInterface"));
-    auto arch=reinterpret_cast<GetNvArch>(query(kArchQuery));
-    if(arch==g_ampere.getArch||query(0x0150E828u)!=g_ampere.query(0x0150E828u))return false;
-    for(unsigned i=0;i<g_ampere.count;++i){
-        NvArchInfo original{sizeof(NvArchInfo)|(1u<<16),0,0,0},scoped=original;
-        if(g_ampere.getArch(g_ampere.selected[i],&original)!=0||arch(g_ampere.selected[i],&scoped)!=0)return false;
-        auto expected=original;if((expected.architecture&0xFFFFFFF0u)==0x170u)expected.architecture=0x1B0u;
-        if(std::memcmp(&expected,&scoped,sizeof(expected))!=0)return false;
-    }
-    return reinterpret_cast<GetNvArch>(g_ampere.query(kArchQuery))==g_ampere.getArch;
 }
 
 void DlssNrRuntimeAdapter::unload()

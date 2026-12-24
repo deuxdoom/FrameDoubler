@@ -8,6 +8,28 @@
 #include "framedoubler/pipeline/GpuPassUtils.h"
 
 namespace framedoubler::pipeline {
+// One upload per in-flight command slot. All grades share this layout.
+class GradeResources {
+public:
+    bool initialize(ID3D12Device* device, uint32_t slots);
+    bool ready() const { return !uploads_.empty(); }
+    bool hasSlot(uint32_t slot) const { return slot < uploads_.size(); }
+    bool hasLut() const { return side_ > 0; }
+    bool replaceLut(ID3D12Device* device, const float* rgb, unsigned size);
+    void stage(DescriptorStager& stager, ID3D12DescriptorHeap* heap) const;
+    void stageLut(DescriptorStager& stager, ID3D12DescriptorHeap* heap) const;
+    bool upload(ID3D12GraphicsCommandList* list, StateTracker& tracker, uint32_t slot,
+                const ColorGradeTables& tables);
+private:
+    using Resource = ComPtr<ID3D12Resource>;
+    std::array<Resource, 3> tables_;
+    std::vector<Resource> uploads_;
+    Resource cube_, cubeData_;
+    unsigned side_ = 0;
+    bool pending_ = false;
+};
+
+
 // One non-ingress grade. All video pixels stay on the GPU. Upload buffers are
 // indexed by the acquired command slot, so live table edits cannot overwrite
 // data still referenced by an older submission. The owner drains before close.
@@ -27,12 +49,9 @@ private:
     ColorDetailPass detail_;   // 纹理 / 清晰度 / 去朦胧 on output_, after the grade
     ColorGradeTables tables_;
     engine::ColorSettings settings_;
-    std::array<ComPtr<ID3D12Resource>,3> textures_;
-    std::vector<std::array<ComPtr<ID3D12Resource>,3>> uploads_;
-    ComPtr<ID3D12Resource> lut_,lutUpload_;
+    GradeResources resources_;
     ID3D12Resource* input_=nullptr;
     ID3D12Resource* output_=nullptr;
-    unsigned lutSize_=0,lutPitch_=0;
-    bool dirty_=true,lutPending_=false,exposureOnly_=false;
+    bool dirty_ = true, exposureOnly_ = false;
 };
 }

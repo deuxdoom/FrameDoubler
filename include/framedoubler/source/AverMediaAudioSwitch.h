@@ -76,19 +76,12 @@ public:
     // Folder of the installed component (the one containing
     // obs-plugins\64bit\avt_device_opener.dll). Empty when not installed.
     static std::wstring locateComponentRoot();
-    // Cheap test used to skip unrelated audio devices: the DirectShow device
-    // path of an AVerMedia capture device carries vid_07ca.
-    static bool isAverMediaDevicePath(std::wstring_view devicePath);
     // Every present USB function whose device instance id contains
     // `vendorToken` (production uses L"vid_07ca"). Enumerated from the device
     // tree, so it works when DirectShow gives us nothing usable. `vendorToken`
     // is a parameter so tests can prove the enumeration itself works on a
     // machine that has no AVerMedia hardware.
     static std::vector<AverMediaUsbFunction> findUsbFunctions(std::wstring_view vendorToken);
-    // Picks the audio function out of a device-tree result: the UAC interface
-    // is the one Windows exposes as an audio endpoint. Falls back to the only
-    // entry when there is exactly one.
-    static const AverMediaUsbFunction* pickAudioFunction(const std::vector<AverMediaUsbFunction>& functions);
 
     // Loads the component (once) and arms non-PCM passthrough for the card
     // behind `devicePath`. Never throws; failures are reported in status().
@@ -107,7 +100,6 @@ public:
     // the low byte (measured -236 = 0xFFFFFF14 for a bitstream).
     bool refreshChipState();
     // True when that low byte is 20, the non-PCM/Dolby source format.
-    bool sourceIsBitstream();
     bool passthroughEnabled() const;
     // VendorSdk::setNonPcmOnOff. Callers arm only when the flag is off:
     // forcing the call while the chip already reports armed left the pin

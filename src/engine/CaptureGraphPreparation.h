@@ -38,7 +38,6 @@ public:
         bool vfgMediumBlocked=false;
         int maxGeneratedFrames=0;
         FailedBackend failure=FailedBackend::Infrastructure;
-        uint64_t bytes=0;
         Microsoft::WRL::ComPtr<ID3D12Fence> fence;
         HANDLE event=nullptr;
         gfx::CommandSlotRing ring;

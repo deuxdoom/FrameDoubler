@@ -324,8 +324,6 @@ bool PresentSink::initialize(ID3D12Device* device, ID3D12CommandQueue* queue,
         return false;
     }
     backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
-    scBufferWidth_ = width_;
-    scBufferHeight_ = height_;
     bufferExtentW_ = width_;
     bufferExtentH_ = height_;
 
@@ -371,29 +369,6 @@ IDXGISwapChain4* PresentSink::swapChain4(){
     if(!swapChain_){swapChain4_.Reset();return nullptr;}
     if(!swapChain4_&&FAILED(swapChain_.As(&swapChain4_)))swapChain4_.Reset();
     return swapChain4_.Get();
-}
-
-void PresentSink::recreateSwapChain(UINT flags)
-{
-    (void)flags;
-    // Not used anymore: ResizeBuffers failure is a hard error surfaced to
-    // the engine (P0.6). Kept as a no-op stub for link compatibility.
-}
-
-bool PresentSink::processMessages(bool& windowClosed)
-{
-    windowClosed = false;
-    MSG msg{};
-    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-        if (msg.message == WM_QUIT) {
-            windowClosed = true;
-            closed_ = true;
-            return false;
-        }
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
-    return true;
 }
 
 ID3D12Resource* PresentSink::currentBackBuffer(uint32_t* acquiredIndex)
@@ -829,11 +804,8 @@ void PresentSink::resize(uint32_t width, uint32_t height)
     trace.mark("refetchBuffers");
     width_ = width;
     height_ = height;
-    scBufferWidth_ = width_;
-    scBufferHeight_ = height_;
     bufferExtentW_ = width_;
     bufferExtentH_ = height_;
-    pendingResize_ = true;
     resetDisplayStatistics();
     log::info("present", std::format("present-sink: resized to {}x{}", width_, height_));
 }

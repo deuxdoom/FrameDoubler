@@ -46,8 +46,8 @@ public:
     // Encode input `index` once `fence` reaches `value`. Fails when every
     // output buffer is still pending: take a packet first.
     bool submit(unsigned index,ID3D12Fence* fence,uint64_t value,int64_t ptsUs,bool forceKey=false);
-    // The oldest submitted frame. Without `wait`, false when it is still
-    // encoding (ready stays false); with it, waits up to timeoutMs.
+    // A successful poll with no available packet leaves ready false.
+    // With wait enabled, a timeout returns false and leaves the packet queued.
     bool takeOldest(Packet& packet,bool wait,uint32_t timeoutMs,bool& ready);
     size_t inFlight() const;
     size_t capacity() const;

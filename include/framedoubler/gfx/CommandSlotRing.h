@@ -45,7 +45,6 @@ public:
     void shutdown();
     // Graph rebuild only: create replacements first, drain the old queue, then
     // swap lists without restarting this fence's strictly monotonic timeline.
-    bool rebindQueue(ID3D12CommandQueue* queue,Status& status);
 
     uint32_t slotCount() const { return slotCount_; }
     bool initialized() const { return initialized_; }
@@ -89,13 +88,10 @@ public:
     // Two timestamp query indices per slot (begin at 2*slot, end at 2*slot+1).
     uint32_t timestampQueryIndex(uint32_t slot, bool end) const;
 
-    // Query heap for D3D12_QUERY_TYPE_TIMESTAMP entries (two per slot).
-    ID3D12QueryHeap* timestampHeap() const { return timestampHeap_.Get(); }
     uint64_t cpuWaitCount() const { return cpuWaitCount_; }
     double cpuWaitMilliseconds() const { return cpuWaitMilliseconds_; }
     uint64_t submitCount() const { return submitCount_; }
     uint32_t inFlightCount() const;
-    const std::vector<double>& gpuCommandTimesMs() const { return gpuCommandTimesMs_; }
 
 private:
     struct Slot {

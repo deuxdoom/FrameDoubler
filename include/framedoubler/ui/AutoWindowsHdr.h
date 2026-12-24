@@ -8,7 +8,7 @@
 
 namespace framedoubler::ui {
 
-// Settings -> Playback "Turn on Windows HDR in fullscreen": while fullscreen shows an
+// Settings -> Capture "Turn on Windows HDR in fullscreen": while fullscreen shows an
 // HDR picture (HDR capture or RTX Video HDR) on a monitor with Windows HDR off, turn
 // it on, and off again when that ends. A monitor that was already in HDR, or that
 // refused, is left alone until the picture stops wanting HDR. A switch waits for the

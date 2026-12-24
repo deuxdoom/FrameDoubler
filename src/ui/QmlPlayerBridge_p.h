@@ -5,15 +5,14 @@
 #pragma once
 // Private bridge state shared by cohesive implementation modules.
 // Public QML API, ownership, polling and settings contracts remain in QmlPlayerBridge.h.
-#include "framedoubler/media/FFmpegDeinterlacer.h"
 #include "framedoubler/ui/QmlPlayerBridge.h"
 #include "CaptureUiRefresh.h"
+#include "CaptureGpuPriority.h"
 #include "framedoubler/engine/FdClipMarkers.h"
 #include "framedoubler/engine/MicrophoneCapture.h"
 #include "framedoubler/source/FdCaptureAudioSuggest.h"
 #include "framedoubler/gfx/PresentSink.h"
 #include "framedoubler/gfx/NvidiaVrr.h"
-#include "framedoubler/media/NetworkInput.h"
 #include "framedoubler/media/FormatBadgeWindow.h"
 #include "framedoubler/ngx/DlssgLite.h"
 #include "framedoubler/RuntimePaths.h"
@@ -235,36 +234,37 @@ struct QmlPlayerBridge::Impl {
 
     // The chain the UI edits, kept in step with the facade's pending settings.
     engine::EffectChain chain;
-    engine::EffectChain acceptedChain;
-    engine::NodeGraphLayout layout;
-    engine::ChainGlobalSettings draftGlobals;
-    const engine::EffectChain& activeRuntime() const {
-        return chain.mode == engine::ChainMode::Node ? acceptedChain : chain;
+    using Options = engine::EnhancementSettings;
+
+    template<class Query>
+    auto readOption(Query query) const { return std::invoke(query, facade.pendingView()); }
+
+    void setSrLevel(QmlPlayerBridge& ui, uint32_t Options::*field, int requested) {
+        const auto level = uint32_t(std::clamp(requested, 0, 100));
+        if (readOption(field) == level) return;
+        auto next = facade.pendingSettings();
+        next.*field = level;
+        if (commit(std::move(next))) emit ui.settingsChanged();
     }
-    void initializeDefaultNodePositions() {
-        if (chain.mode != engine::ChainMode::Node) return;
-        for (uint32_t i = 0; i < chain.nodeCount; ++i)
-            if (chain.nodes[i].viewX == 0 && chain.nodes[i].viewY == 0) {
-                chain.nodes[i].viewX = float(i % 4) * 260;
-                chain.nodes[i].viewY = float(i / 4) * 300;
-            }
+
+    bool setFrameSwitch(QmlPlayerBridge& ui, bool Options::*field, bool value,
+                        const QString& key, const char* saveWarning) {
+        if (readOption(field) == value) return true;
+        auto next = facade.pendingSettings();
+        next.*field = value;
+        if (!commit(std::move(next))) return false;
+        prefs[key] = value;
+        if (!savePrefs()) log::warn("ui-prefs", saveWarning);
+        emit ui.settingsChanged();
+        return true;
     }
+
     void restoreConfiguration(const engine::ChainConfiguration& c) {
-        draftGlobals = c.editor && c.editor->globals ? *c.editor->globals :
-            static_cast<const engine::ChainGlobalSettings&>(c);
-        acceptedChain = c.chain;
-        chain = c.editor ? c.editor->nodes : c.chain;
-        if (c.editor) layout = c.editor->layout;
-        else if (chain.mode == engine::ChainMode::Node) layout.initialize(chain);
+        chain = c.chain;
         selectedNr = c.selectedNr; selectedColour = c.selectedColour;
-        // Resolve the old QML-only layout fallback once so duplication, wires
-        // and saved coordinates use the same physical rectangles.
-        if (!c.editor) initializeDefaultNodePositions();
     }
     engine::ChainValidation validation;
-    engine::ChainSession session;
     engine::ChainSession savedSession;
-    bool srDefaultPending = false;
     QTimer* sessionSaveTimer = nullptr;
     // 音量 is a shell preference (2026-11-08); a drag is written once it settles.
     QTimer* volumeSaveTimer = nullptr;
@@ -287,7 +287,7 @@ struct QmlPlayerBridge::Impl {
 
     // The window the engine presents into, and the last file the UI opened.
     HWND videoWindow = nullptr;
-    // Settings -> Playback "Turn on Windows HDR in fullscreen" and the monitor it turned on.
+    // Settings -> Capture "Turn on Windows HDR in fullscreen" and the monitor it turned on.
     AutoWindowsHdr autoHdr;
     HMONITOR autoHdrMonitor = nullptr;
     std::wstring sourceLabel;
@@ -300,18 +300,16 @@ struct QmlPlayerBridge::Impl {
     QString pendingLiveText;
     // 调色 history: each commit pushes the layer's previous state; a slider
     // drag (edits under 600 ms apart on one layer) is one step.
+    std::array<std::pair<engine::ColorCurve, QVariantList>, engine::kColorCurveCount> colourSamples;
     struct ColourStep { int index = -1; engine::ColorSettings colour{}; };
     std::vector<ColourStep> colourUndo, colourRedo;
     std::optional<engine::ColorSettings> colourClip;
     qint64 colourLastPushMs = 0;
     int colourLastIndex = -1;
     bool colourReplaying = false;
-    // Poster data URL cache, per session.
-    uint64_t posterSession = 0;
-    QString posterUrl;
 
     // Keeps the display and system awake while a video plays (AppShell rule: running,
-    // not failed, not a still image, transport Playing). Acquired and released on
+    // not failed, transport Playing). Acquired and released on
     // this GUI thread, as SetThreadExecutionState requires.
     PlaybackPowerGuard power;
     std::function<void()> preOpen;
@@ -447,10 +445,12 @@ struct QmlPlayerBridge::Impl {
     // rebuilt the page's 49 rows (audit 2026-10-15 B5).
     QVariantList componentList; bool componentListRead = false;
     ModelAssets* runtimeInstaller = nullptr; // FrameDoubler: NVIDIA runtime download (RuntimeInstall.cpp).
-    bool runtimeFromVeyra = true, runtimeBackupTried = false;
+    QString runtimeArchive, runtimeArchiveError; // A ZIP the user downloaded.
     bool runtimeInstalled = false, runtimeChecked = false;
     // Current: the release this build downloads; legacy: the 3.0.0 runtime (DLSS SR 310.7).
     bool runtimeCurrent = false, runtimeLegacy = false, runtimeUpdating = false, runtimeUpdateAtStart = false;
+    std::optional<CaptureGpuPriority> capturePriority;
+    bool obsRunning = false;
     bool liveCompanionCap = false;   // updateLiveCompanionCompat
     int captureHiddenRates = 0;   // set with captureRateCache
     template <class Build> const QVariantList& captureList(CaptureListCache& cache, const std::wstring& a, const std::wstring& b, Build&& build) {
@@ -625,8 +625,6 @@ struct QmlPlayerBridge::Impl {
         prefs = doc.object().toVariantMap();
         if (auto size = prefs.find(QStringLiteral("gameSubSize")); size != prefs.end())
             size.value() = qBound(0, size.value().toInt(), maxGameSubSize);
-        if (auto pos = prefs.find(QStringLiteral("captionBottomSpace")); pos != prefs.end())
-            pos.value() = qBound(-8, pos.value().toInt(), 15);
         const auto legacyLanguage = prefs.take(QStringLiteral("gameSubDisplay"));
         for (const auto& key : {QStringLiteral("gameSubPoliceDisplay"), QStringLiteral("gameSubRadioDisplay"),
                                 QStringLiteral("gameSubMusicDisplay"), QStringLiteral("gameSubNpcDisplay")}) {
@@ -634,6 +632,7 @@ struct QmlPlayerBridge::Impl {
             prefs.insert(key, mode == u"original" ? QStringLiteral("original") : QStringLiteral("translated"));
         }
         prefs.remove(QStringLiteral("fdSignalAdviceUndo"));
+        prefs.remove(QStringLiteral("runtimeSource"));
         if (!prefs.contains(QStringLiteral("gameSpeechPosition")) && prefs.contains(QStringLiteral("gameSubPosition")))
             prefs.insert(QStringLiteral("gameSpeechPosition"), prefs.value(QStringLiteral("gameSubPosition")));
         // Keys saved by 3.0.0 carry PushFPS's "push" prefix.
@@ -790,10 +789,7 @@ struct QmlPlayerBridge::Impl {
             }
         }
         chain = engine::toChain(facade.pendingSettings());
-        acceptedChain = chain;
-        draftGlobals = engine::ChainGlobalSettings::capture(facade.pendingSettings());
-        session = engine::ChainSession::initial(facade.pendingSettings());
-        savedSession = session;
+        savedSession = engine::ChainSession::initial(facade.pendingSettings());
         validation = engine::validateChain(chain);
         options = engine::PlayerOptions::from(facade.pendingSettings());
     }
@@ -806,10 +802,6 @@ struct QmlPlayerBridge::Impl {
             settings.vfgDirectMl = prefBool("vfgDirectMl", false);
             return settings;
         }
-        if (chain.mode == engine::ChainMode::Node) {
-            error = QObject::tr("节点链尚未接入导出执行器，请切换列表模式后导出");
-            return std::nullopt;
-        }
         auto settings = facade.pendingSettings();
         engine::fromChain(chain, settings);
         if (!exportPresetName.empty()) {
@@ -819,10 +811,6 @@ struct QmlPlayerBridge::Impl {
             });
             if (preset == entries.end()) {
                 error = QObject::tr("导出预设已不存在，请重新选择");
-                return std::nullopt;
-            }
-            if (preset->kind != engine::ChainMode::List) {
-                error = QObject::tr("节点预设尚未接入导出执行器");
                 return std::nullopt;
             }
             engine::PresetLibrary::apply(*preset, settings);
@@ -863,23 +851,10 @@ struct QmlPlayerBridge::Impl {
     }
 
     engine::ChainSession currentSession() const {
-        auto current = session;
-        current.originalHalfRate = facade.pendingSettings().content == engine::ContentRate::Capture60To30Original;
-        current.active = chain.mode;
-        current.initialized[size_t(chain.mode)] = true;
-        current.configurations[size_t(chain.mode)] = engine::ChainConfiguration::capture(
-            activeRuntime(), facade.pendingSettings(), nrIndex(), colourIndex());
-        // Custom: the static HDR output tuning does not travel through the runtime
-        // configuration yet, so take it straight from the draft globals at the point
-        // the session is built. Without this the values took effect and then came
-        // back as defaults on the next start.
-        current.configurations[size_t(chain.mode)].hdrCurve = draftGlobals.hdrCurve;
-        current.configurations[size_t(chain.mode)].hdrMetadata = draftGlobals.hdrMetadata;
-        if (chain.mode == engine::ChainMode::Node) {
-            auto document = std::make_shared<engine::NodeEditorDocument>();
-            document->nodes = chain; document->layout = layout; document->globals = draftGlobals;
-            current.configurations[size_t(chain.mode)].editor = std::move(document);
-        }
+        const auto& pending = facade.pendingView();
+        engine::ChainSession current;
+        current.originalHalfRate = pending.content == engine::ContentRate::Capture60To30Original;
+        current.configuration = engine::ChainConfiguration::capture(chain, pending, nrIndex(), colourIndex());
         return current;
     }
 
@@ -887,7 +862,7 @@ struct QmlPlayerBridge::Impl {
         const auto current = currentSession();
         if (current == savedSession) return true;
         if (!facade.saveChainSession(current)) return false;
-        session = savedSession = current;
+        savedSession = current;
         return true;
     }
 
@@ -899,23 +874,18 @@ struct QmlPlayerBridge::Impl {
             before.vfgQuality!=restored.vfgQuality||before.vfgAutoRegulate!=restored.vfgAutoRegulate;
         const bool nrRollback=before.nrRuntime!=restored.nrRuntime;
         if(nrRollback) {
-            for(auto* c:{&chain,&acceptedChain})for(uint32_t i=0;i<c->nodeCount;++i)
-                if(c->nodes[i].type==engine::EffectType::NrEnhance)c->nodes[i].nr.runtime=restored.nrRuntime;
+            for(uint32_t i=0;i<chain.nodeCount;++i)
+                if(chain.nodes[i].type==engine::EffectType::NrEnhance)chain.nodes[i].nr.runtime=restored.nrRuntime;
         }
         if(fgRollback){
-            const auto restoreFg=[&](engine::EffectChain& value){
-                if(restored.multiplier>1)value.fgMultiplier=restored.multiplier;
-                for(uint32_t i=0;i<value.nodeCount;++i)
-                    if(value.nodes[i].type==engine::EffectType::FrameGeneration)value.nodes[i].enabled=restored.multiplier>1;
-            };
-            restoreFg(chain);restoreFg(acceptedChain);
-            if(draftGlobals.fgBackend==before.frameGenerationBackend)draftGlobals.fgBackend=restored.frameGenerationBackend;
-            if(draftGlobals.vfgQuality==before.vfgQuality)draftGlobals.vfgQuality=restored.vfgQuality;
+            if(restored.multiplier>1)chain.fgMultiplier=restored.multiplier;
+            for(uint32_t i=0;i<chain.nodeCount;++i)
+                if(chain.nodes[i].type==engine::EffectType::FrameGeneration)chain.nodes[i].enabled=restored.multiplier>1;
             // A switch the engine turned off stays off at the next start.
             if(before.vfgAutoRegulate&&!restored.vfgAutoRegulate&&prefs.value(QStringLiteral("vfgAutoRegulate")).toBool()){
                 prefs[QStringLiteral("vfgAutoRegulate")]=false;savePrefs();
             }
-            options=engine::PlayerOptions::from(restored,engine::runtimeOrder(acceptedChain));
+            options=engine::PlayerOptions::from(restored);
             if(before.frameGenerationBackend==engine::FrameGenerationBackend::Vfg&&!frame.snapshot.backendWarning.empty())
                 fgNotice=uiText(frame.snapshot.backendWarning);
         }
@@ -925,7 +895,7 @@ struct QmlPlayerBridge::Impl {
         stateChanged = frame.stateChanged;
         haveSnapshot = true;
         if (openingSource && openingSessionId != 0 && snapshot.sessionId == openingSessionId &&
-            (snapshot.running || snapshot.image || snapshot.failed ||
+            (snapshot.running || snapshot.failed ||
              snapshot.transport == engine::TransportState::Empty ||
              snapshot.transport == engine::TransportState::Stopping))
             openingSource = false;
@@ -936,90 +906,28 @@ struct QmlPlayerBridge::Impl {
     // writes it back over the struct so the two can never disagree.
     bool commit(engine::EnhancementSettings settings) {
         settings.content=engine::currentContentRate(settings.content);
-        // Custom: the static HDR output tuning belongs to neither transaction, so
-        // keep the draft globals in sync in BOTH modes. Only the node branch below
-        // refreshed them, which is why a change made in list mode took effect and
-        // then came back as a default after a restart (the session capture reads the
-        // tuning from the draft globals).
-        draftGlobals.hdrCurve = settings.hdrCurve;
-        draftGlobals.hdrMetadata = settings.hdrMetadata;
-        if (chain.mode == engine::ChainMode::Node) {
-            const auto previous = facade.pendingSettings();
-            const auto oldGlobals = draftGlobals;
-            draftGlobals = engine::ChainGlobalSettings::capture(settings);
-            // Non-node controls (e.g. audio) may still change while a wire is
-            // incomplete. Keep runtime globals separate from that transaction.
-            // Custom: HDR brightness is one of those controls - it is not part of a
-            // node edit, so the restore below must not put the previous value back
-            // (field report: a new target peak took effect and then reverted on the
-            // next start, because this line overwrote it before the session was
-            // captured).
-            facade.setPending(settings);
-            if (revalidate(true, &previous)) return true;
-            draftGlobals = oldGlobals; facade.setPending(previous);
-            revalidate();
-            return false;
-        }
-        const auto& runtime = activeRuntime();
-        engine::fromChain(runtime, settings);
+        engine::fromChain(chain, settings);
         if (const auto reason = unavailableEffects(settings); !reason.isEmpty()) {
             framedoubler::log::warn("effect-availability", reason.toStdString());
             return false;
         }
-        if(!facade.applySettings(settings,engine::runtimeOrder(runtime)))return false;
-        options = engine::PlayerOptions::from(settings,engine::runtimeOrder(runtime));
+        if(!facade.applySettings(settings))return false;
+        options = engine::PlayerOptions::from(settings);
         return true;
     }
 
     bool revalidate(bool apply=false, const engine::EnhancementSettings* prior=nullptr) {
-        auto projected = std::make_unique<engine::EffectChain>(chain);
-        bool incomplete = false;
-        if (chain.mode == engine::ChainMode::Node) {
-            validation = layout.validate(chain);
-            if (!validation.accepted) return false;
-            // Even detached controls must obey the persistent parameter contract.
-            auto check = std::make_unique<engine::ChainConfiguration>(
-                engine::ChainConfiguration::capture(acceptedChain, facade.pendingSettings()));
-            auto document = std::make_shared<engine::NodeEditorDocument>();
-            document->nodes = chain; document->layout = layout; document->globals = draftGlobals; check->editor = document;
-            if (!check->valid()) { validation = {false, "节点参数无效，未提交"}; return false; }
-            validation = layout.project(chain, *projected);
-            if (!validation.accepted) {
-                uint32_t end = layout.inputNext;
-                while (end > engine::NodeGraphLayout::Output)
-                    end = layout.next[size_t(layout.indexOf(chain, end))];
-                // Incomplete wires are editable/savable. A complete but illegal
-                // path is rejected atomically by the caller, never auto-sorted.
-                if (end != engine::NodeGraphLayout::Input) return false;
-                *projected = acceptedChain; incomplete = true;
-            }
-        } else validation = engine::validateChain(chain);
-        if(!validation.accepted && !incomplete)return false;
+        validation = engine::validateChain(chain);
+        if(!validation.accepted)return false;
         const auto previous = prior ? *prior : facade.pendingSettings();
         auto s = facade.pendingSettings();
-        if (chain.mode == engine::ChainMode::Node && !incomplete) {
-            draftGlobals.apply(s);
-            // A detached singleton owns editable values, not live resources.
-            if (!projected->firstOf(engine::EffectType::SuperResolution)) {
-                s.srTarget = previous.srTarget; s.videoSrQuality = previous.videoSrQuality;
-                s.dlssSrModel = previous.dlssSrModel;
-                s.vsrStrength = previous.vsrStrength; s.nisSharpness = previous.nisSharpness;
-                s.srPrescale = previous.srPrescale; s.srOutput = previous.srOutput;
-                s.dualSrEnabled=previous.dualSrEnabled;s.dualSrTarget=previous.dualSrTarget;s.dualSrQuality=previous.dualSrQuality;
-            }
-            if (!projected->firstOf(engine::EffectType::FrameGeneration)){
-                s.frameGenerationBackend = previous.frameGenerationBackend;
-                s.vfgQuality = previous.vfgQuality;
-            }
-        }
-        engine::fromChain(*projected, s);
+        engine::fromChain(chain, s);
         s.content=engine::currentContentRate(s.content);
         if(const auto error=s.validate();!error.empty()){
             framedoubler::log::error("qml-settings",error);
             validation={false,"效果参数无效，未提交；详见诊断日志"};return false;
         }
-        const auto order = engine::runtimeOrder(*projected);
-        const bool changed = s != previous || order != engine::runtimeOrder(acceptedChain);
+        const bool changed = s != previous;
         if (apply && changed) {
             if (const auto reason = unavailableEffects(s); !reason.isEmpty()) {
                 validation = {false, "当前硬件或包不支持所选效果，请查看组件页"};
@@ -1027,14 +935,13 @@ struct QmlPlayerBridge::Impl {
                 return false;
             }
         }
-        if(apply && changed && !facade.applySettings(s,order)){
+        if(apply && changed && !facade.applySettings(s)){
             facade.setPending(previous);
             validation={false,"引擎未接受设置，已保留原状态"};
             return false;
         }
         if(!apply || !changed)facade.setPending(s);
-        acceptedChain = *projected;
-        options = engine::PlayerOptions::from(s,order);
+        options = engine::PlayerOptions::from(s);
         return true;
     }
 
@@ -1045,7 +952,6 @@ struct QmlPlayerBridge::Impl {
     uint64_t fgAutoSession = 0;
     engine::ContentRate fgAutoContent = engine::ContentRate::Transport;
 };
-
 
 uint32_t primaryGpuVendor();
 const DXGI_ADAPTER_DESC1* engineAdapterDesc();

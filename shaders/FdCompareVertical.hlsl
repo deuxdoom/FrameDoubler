@@ -7,7 +7,7 @@
 // FrameDoubler: ported on 2026-11-27 from PushFPS 4.5.5 (shaders/FdCompareVertical.hlsl) for todo P3-4.
 // PushFPS comparison clip, vertical layout for TikTok, YouTube Shorts and Reels
 // (engine/RecordingCompare.h): a 9:16 picture of its own size, the held real frame (the console)
-// in the top half and the current frame (PushFPS) in the bottom half. Each half shows the middle
+// in the top half and the current frame (FrameDoubler) in the bottom half. Each half shows the middle
 // of the frame (crop, 9:8) scaled to fill it. Every output texel averages an N x N grid of
 // bilinear taps spread over the source area it covers (N = the scale, 1..4), so a 4K frame
 // shrinks without shimmering; luma and chroma alike, on the recorder's NV12/P010 planes.

@@ -105,7 +105,7 @@ public:
         size_t frames = 0;
         unsigned channels = 0;
         uint32_t rate = 0, mask = 0;
-        bool bitstream = false, discontinuity = false;
+        bool carrierWords = false, nonPcm = false, discontinuity = false;
     };
     using Deliver = std::function<void(const Block&)>;
 

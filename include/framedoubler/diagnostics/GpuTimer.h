@@ -3,57 +3,176 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
-#include "framedoubler/diagnostics/FrameMetrics.h"
+
 #include "framedoubler/Log.h"
-#include <format>
+#include "framedoubler/diagnostics/FrameMetrics.h"
+#include <bit>
 #include <deque>
+#include <format>
 #include <vector>
+#include <d3d12.h>
+#include <wrl/client.h>
+
 namespace framedoubler::diagnostics {
-// Timestamp query ring, resolved only after the producing fence is complete.
-// No image readback, no CPU waits. Samples carry the identity they measured.
+
 class GpuTimer {
-    static constexpr unsigned stages=unsigned(GpuStage::Count),slots=4,stride=stages*2;
-    struct Pending{pipeline::FrameIdentity id;uint64_t mask=0;uint64_t fence=0;};
+    static constexpr unsigned stages = unsigned(GpuStage::Count);
+    static constexpr unsigned queries = 2 * stages;
+    static constexpr unsigned capacity = 4;
+    static constexpr unsigned maxHistory = 64;
+    struct Submission {
+        pipeline::FrameIdentity id;
+        uint64_t started = 0, finished = 0, completion = 0;
+    };
+    std::array<Submission, capacity> ring_{};
+    unsigned head_ = 0, pending_ = 0;
+    bool recording_ = false, retain_ = false;
+    uint64_t frequency_ = 0, skipped_ = 0, overflow_ = 0;
     Microsoft::WRL::ComPtr<ID3D12QueryHeap> heap_;
-    Microsoft::WRL::ComPtr<ID3D12Resource> readback_;
-    std::array<Pending,slots> pending_{};uint64_t frequency_=0;int active_=-1;
-    FrameMetrics last_;uint64_t lastCollectedFence_=0;
-    std::deque<GpuFrameTiming> completed_;
-    uint64_t skipped_=0,overflow_=0;
-    bool recordCompleted_=false;
-public:
-    bool initialize(ID3D12Device* device,ID3D12CommandQueue* queue){
-        close();HRESULT hr=queue->GetTimestampFrequency(&frequency_);if(FAILED(hr)||!frequency_)return false;
-        D3D12_QUERY_HEAP_DESC q{};q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;q.Count=slots*stride;hr=device->CreateQueryHeap(&q,IID_PPV_ARGS(&heap_));if(FAILED(hr)){log::error("gpu-timestamp",std::format("query heap hr=0x{:X}",unsigned(hr)));return false;}
-        D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_READBACK;D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=slots*stride*8;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        hr=device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&readback_));if(FAILED(hr)){log::error("gpu-timestamp",std::format("readback hr=0x{:X}",unsigned(hr)));return false;}return true;
-    }
-    void collect(ID3D12Fence* fence){if(!readback_||!fence)return;const auto completed=fence->GetCompletedValue();
-        for(unsigned slot=0;slot<slots;++slot){auto& p=pending_[slot];if(!p.fence||p.fence>completed)continue;void* data=nullptr;D3D12_RANGE range{slot*stride*8,(slot+1)*stride*8};auto hr=readback_->Map(0,&range,&data);if(FAILED(hr)){log::error("gpu-timestamp",std::format("Map hr=0x{:X}",unsigned(hr)));p.fence=0;continue;}
-            FrameMetrics m;m.identity=p.id;auto values=static_cast<const uint64_t*>(data)+slot*stride;
-            for(unsigned stage=0;stage<stages;++stage)if(p.mask&(1ull<<stage)){auto& v=m.gpu[stage];v.begin=values[stage*2];v.end=values[stage*2+1];v.frequency=frequency_;if(v.end>=v.begin){v.state=SampleState::Measured;v.milliseconds=double(v.end-v.begin)*1000/frequency_;}else v.state=SampleState::Unavailable;
-                if(log::verboseFrameLogs())log::info("gpu-timestamp",std::format("frame={} epoch={} revision={} stage={} begin={} end={} frequency={} ms={} (GPU queue timestamps)",p.id.sourceFrameId,p.id.epoch,p.id.settingsRevision,stage,v.begin,v.end,frequency_,v.milliseconds.value_or(-1)));
+    Microsoft::WRL::ComPtr<ID3D12Resource> buffer_;
+    const uint64_t* timestamps_ = nullptr;
+    FrameMetrics last_{};
+    std::deque<GpuFrameTiming> history_;
+
+    unsigned tail() const noexcept { return (head_ + pending_) % capacity; }
+
+    void publish(const Submission& item, const uint64_t* ticks) {
+        const bool trace = log::verboseFrameLogs();
+        last_.identity = item.id;
+        last_.gpu = {};
+        for (auto active = item.finished; active; active &= active - 1) {
+            const auto stage = std::countr_zero(active);
+            const auto begin = ticks[stage * 2], end = ticks[stage * 2 + 1];
+            auto& sample = last_.gpu[stage];
+            if (end < begin) {
+                sample.state = SampleState::Unavailable;
+                continue;
             }
-            D3D12_RANGE written{0,0};readback_->Unmap(0,&written);if(p.fence>=lastCollectedFence_){last_=m;lastCollectedFence_=p.fence;}
-            if(recordCompleted_){
-                if(completed_.size()==64){completed_.pop_front();++overflow_;if((overflow_&(overflow_-1))==0)log::warn("gpu-timestamp",std::format("timing telemetry overflow={} (old timing samples dropped, not video frames)",overflow_));}
-                completed_.push_back({m.identity,m.gpu});
-            }p.fence=0;
+            const double ms = 1000.0 * (end - begin) / frequency_;
+            sample = {SampleState::Measured, ms, begin, end, frequency_};
+            if (trace) {
+                log::info("gpu-timestamp", std::format(
+                    "frame={} epoch={} revision={} stage={} begin={} end={} frequency={} ms={}",
+                    item.id.sourceFrameId, item.id.epoch, item.id.settingsRevision, stage, begin, end, frequency_, ms));
+            }
+        }
+        if (!retain_) return;
+        if (history_.size() == maxHistory) {
+            history_.pop_front();
+            if (std::has_single_bit(++overflow_))
+                log::warn("gpu-timestamp", std::format("timing telemetry overflow={} (old timing samples dropped, not video frames)", overflow_));
+        }
+        history_.push_back({item.id, last_.gpu});
+    }
+
+public:
+    bool initialize(ID3D12Device* device, ID3D12CommandQueue* queue) {
+        close();
+        if (!device || !queue || FAILED(queue->GetTimestampFrequency(&frequency_)) || !frequency_)
+            return false;
+        D3D12_QUERY_HEAP_DESC queryDesc{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, capacity * queries, 0};
+        if (FAILED(device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(&heap_)))) return false;
+
+        D3D12_HEAP_PROPERTIES memory{};
+        memory.Type = D3D12_HEAP_TYPE_READBACK;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = capacity * queries * sizeof(uint64_t);
+        desc.Height = desc.DepthOrArraySize = desc.MipLevels = 1;
+        desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(device->CreateCommittedResource(&memory, D3D12_HEAP_FLAG_NONE, &desc,
+                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&buffer_)))) return false;
+        void* data = nullptr;
+        if (FAILED(buffer_->Map(0, nullptr, &data))) return false;
+        timestamps_ = static_cast<const uint64_t*>(data);
+        return true;
+    }
+
+    void collect(ID3D12Fence* fence) {
+        if (!pending_ || !fence) return;
+        const uint64_t done = fence->GetCompletedValue();
+        if (done == UINT64_MAX) return;
+        while (pending_ && ring_[head_].completion <= done) {
+            publish(ring_[head_], timestamps_ + head_ * queries);
+            head_ = (head_ + 1) % capacity;
+            --pending_;
         }
     }
-    void frame(pipeline::FrameIdentity id,ID3D12Fence* fence){collect(fence);active_=-1;if(!heap_||!readback_)return;
-        for(unsigned offset=0;offset<slots;++offset){const auto i=unsigned((id.sourceFrameId+offset)%slots);if(pending_[i].fence)continue;active_=int(i);pending_[i]={id,0,0};return;}
-        ++skipped_;if((skipped_&(skipped_-1))==0)log::warn("gpu-timestamp",std::format("no free query slot; skipped={} frame={}",skipped_,id.sourceFrameId));
+
+    void frame(pipeline::FrameIdentity id, ID3D12Fence* fence) {
+        if (!timestamps_) return;
+        collect(fence);
+        recording_ = pending_ < capacity;
+        if (recording_) ring_[tail()] = {id};
+        else if (std::has_single_bit(++skipped_))
+            log::warn("gpu-timestamp", std::format("no free query slot; skipped={} frame={}", skipped_, id.sourceFrameId));
     }
-    void identity(pipeline::FrameIdentity id){if(active_>=0)pending_[active_].id=id;}
-    void mark(ID3D12GraphicsCommandList* list,GpuStage stage,bool end=false){if(active_<0)return;unsigned i=unsigned(stage);list->EndQuery(heap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,active_*stride+i*2+unsigned(end));if(end)pending_[active_].mask|=1ull<<i;}
-    void resolve(ID3D12GraphicsCommandList* list){if(active_<0)return;auto mask=pending_[active_].mask;for(unsigned i=0;i<stages;++i)if(mask&(1ull<<i)){unsigned index=active_*stride+i*2;list->ResolveQueryData(heap_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,index,2,readback_.Get(),index*8);}}
-    void submitted(uint64_t fence){if(active_>=0)pending_[active_].fence=fence;active_=-1;}
-    const FrameMetrics& last()const{return last_;}
-    void recordCompleted(){recordCompleted_=true;}
-    std::vector<GpuFrameTiming> takeCompleted(){std::vector<GpuFrameTiming> result;result.reserve(completed_.size());while(!completed_.empty()){result.push_back(std::move(completed_.front()));completed_.pop_front();}return result;}
-    uint64_t skipped()const{return skipped_;}
-    uint64_t overflow()const{return overflow_;}
-    void close(){heap_.Reset();readback_.Reset();pending_={};last_={};lastCollectedFence_=0;completed_.clear();skipped_=overflow_=0;active_=-1;frequency_=0;}
+    void identity(pipeline::FrameIdentity id) {
+        if (recording_) ring_[tail()].id = id;
+    }
+
+    void mark(ID3D12GraphicsCommandList* list, GpuStage stage, bool end = false) {
+        if (!recording_ || unsigned(stage) >= stages) return;
+        auto& item = ring_[tail()];
+        const uint64_t bit = uint64_t{1} << unsigned(stage);
+        const unsigned base = tail() * queries + unsigned(stage) * 2;
+        if (!end || !(item.started & bit)) {
+            list->EndQuery(heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base);
+            item.started |= bit;
+            item.finished &= ~bit;
+        }
+        if (end) {
+            list->EndQuery(heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base + 1);
+            item.finished |= bit;
+        }
+    }
+
+    void resolve(ID3D12GraphicsCommandList* list) {
+        if (!recording_) return;
+        // Resolve contiguous pairs only. Unused queries have no timestamps.
+        auto mask = ring_[tail()].finished;
+        while (mask) {
+            const unsigned first = std::countr_zero(mask);
+            const unsigned count = std::countr_one(mask >> first);
+            const unsigned offset = tail() * queries + 2 * first;
+            list->ResolveQueryData(heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, offset, 2 * count,
+                                   buffer_.Get(), offset * sizeof(uint64_t));
+            mask &= ~((UINT64_MAX >> (64 - count)) << first);
+        }
+    }
+
+    void submitted(uint64_t value) {
+        if (!recording_) return;
+        ring_[tail()].completion = value;
+        ++pending_;
+        recording_ = false;
+    }
+    const FrameMetrics& last() const noexcept { return last_; }
+    uint64_t skipped() const noexcept { return skipped_; }
+    uint64_t overflow() const noexcept { return overflow_; }
+    void recordCompleted() noexcept { retain_ = true; }
+
+    std::vector<GpuFrameTiming> takeCompleted() {
+        std::vector<GpuFrameTiming> result(history_.begin(), history_.end());
+        history_.clear();
+        return result;
+    }
+
+    void close() {
+        if (timestamps_) {
+            const D3D12_RANGE written{0, 0};
+            buffer_->Unmap(0, &written);
+            timestamps_ = nullptr;
+        }
+        buffer_.Reset();
+        heap_.Reset();
+        last_ = {};
+        history_.clear();
+        head_ = pending_ = 0;
+        skipped_ = overflow_ = 0;
+        recording_ = retain_ = false;
+    }
 };
-}
+
+} // namespace framedoubler::diagnostics

@@ -10,7 +10,6 @@ import "FdCaptionSizes.js" as Sizes
 
 Item {
     id: root
-    readonly property int hudApiVersion: 1
     property var hudState: ({})
     property real clockSeconds: 0
     readonly property bool hasContent: layer.hasContent
@@ -22,7 +21,6 @@ Item {
     FdGameSubVideoHud {
         id: layer
         uiFont: root.state.fontFamily || Qt.application.font.family
-        bottomSpace: root.state.bottomSpace ?? 0
         captionStyle: root.state.style || "outline"
         backgroundOpacity: root.state.backgroundOpacity ?? 50
         anchors.fill: parent
@@ -38,13 +36,14 @@ Item {
         policeEnabled: root.state.policeEnabled !== false
         musicPosition: root.state.musicPosition || "right"
         channelZones: root.state.channelZones ?? null
+        channelSpots: root.state.channelSpots ?? null
+        channelStyles: root.state.channelStyles || ({})
         protectedRegions: root.state.protectedRegions ?? []
         dialogueLanguages: root.state.dialogueLanguages || ({})
         gameSubDisplayMode: Number(root.state.displayMode || 0)
         musicDisplayMode: root.state.musicDisplayMode === 1 ? 1 : 0
         gameSubSize: Number(root.state.size ?? Sizes.defaultSize)
         channelSizes: root.state.channelSizes || ({})
-        gameSubPosition: root.state.position || "belowOfficial"
         bottomInset: Number(root.state.bottomInset || 0)
         reducedMotion: root.state.reducedMotion === true
         policeStatus: root.state.active === false ? null : root.state.policeStatus || null

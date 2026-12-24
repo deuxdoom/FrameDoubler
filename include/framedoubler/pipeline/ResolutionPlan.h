@@ -16,16 +16,18 @@ struct Extent {
 // Keep saved fixed/Auto IDs 0..6 unchanged. A manual percentage is one size
 // policy, encoded as 100+percent (125..200). This travels through existing
 // per-layer presets/sessions/export POD without adding a second mutable value.
-enum class NrSizePolicy { Realtime, Native, P480, P720, P900, P1440, Auto, Manual=200 };
+enum class NrSizePolicy { Realtime, Native, P480, P720, P900, P1440, Manual=200 };
+// 6 is a size choice that no longer exists; it always ran at 1080p.
+constexpr NrSizePolicy savedNrSizePolicy(int saved){return saved==6?NrSizePolicy::Realtime:NrSizePolicy(saved);}
 inline constexpr unsigned kNrMinimumPercent=25,kNrMaximumPercent=100;
 constexpr bool manualNrSizePolicy(NrSizePolicy policy){return int(policy)>=100+int(kNrMinimumPercent)&&int(policy)<=int(NrSizePolicy::Manual);}
 constexpr NrSizePolicy nrSizePolicyForPercent(unsigned percent){
     return percent>=kNrMinimumPercent&&percent<=kNrMaximumPercent?NrSizePolicy(100+percent):NrSizePolicy(-1);
 }
 constexpr unsigned nrSizePercent(NrSizePolicy policy){return manualNrSizePolicy(policy)?unsigned(int(policy)-100):100;}
-constexpr bool validNrSizePolicy(NrSizePolicy policy){return (policy>=NrSizePolicy::Realtime&&policy<=NrSizePolicy::Auto)||manualNrSizePolicy(policy);}
+constexpr bool validNrSizePolicy(NrSizePolicy policy){return (policy>=NrSizePolicy::Realtime&&policy<=NrSizePolicy::P1440)||manualNrSizePolicy(policy);}
 constexpr unsigned nrHeightLimit(NrSizePolicy policy){
-    switch(policy){case NrSizePolicy::Realtime:case NrSizePolicy::Auto:return 1080;case NrSizePolicy::P480:return 480;case NrSizePolicy::P720:return 720;case NrSizePolicy::P900:return 900;case NrSizePolicy::P1440:return 1440;default:return 0;}
+    switch(policy){case NrSizePolicy::Realtime:return 1080;case NrSizePolicy::P480:return 480;case NrSizePolicy::P720:return 720;case NrSizePolicy::P900:return 900;case NrSizePolicy::P1440:return 1440;default:return 0;}
 }
 // Preserve the existing 0/1/2 preset IDs. New choices are appended.
 enum class SrTarget : uint32_t { Qhd, Uhd4K, Uhd8K, Uhd5K, Uhd6K, Uhd7K };
@@ -49,9 +51,6 @@ enum class SrPrescale : uint32_t { Off, P720, P900, P1080, P1440 };
 inline constexpr unsigned kSrPrescaleMinimumPercent=50,kSrPrescaleMaximumPercent=90;
 constexpr bool manualSrPrescale(SrPrescale prescale){
     return uint32_t(prescale)>=100+kSrPrescaleMinimumPercent&&uint32_t(prescale)<=100+kSrPrescaleMaximumPercent;
-}
-constexpr SrPrescale srPrescaleForPercent(unsigned percent){
-    return percent>=kSrPrescaleMinimumPercent&&percent<=kSrPrescaleMaximumPercent?SrPrescale(100+percent):SrPrescale(~0u);
 }
 constexpr unsigned srPrescalePercent(SrPrescale prescale){return manualSrPrescale(prescale)?uint32_t(prescale)-100:100;}
 constexpr bool validSrPrescale(SrPrescale prescale){return prescale<=SrPrescale::P1440||manualSrPrescale(prescale);}

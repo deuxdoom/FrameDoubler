@@ -19,6 +19,25 @@ Item {
     readonly property bool blocksUpdates: shown || r.active === true || countdown > 0
     visible: shown
 
+    // Google Drive as another way to get the same ZIP: opened by the user, or when GitHub is slow, drops or fails.
+    property bool manual: false
+    property real sampledMB: 0
+    readonly property bool retrying: r.retrying === true
+    onRetryingChanged: if (retrying) manual = true
+    Timer {
+        // Slow: at the last ten seconds' speed, more than three minutes to go.
+        interval: 10000
+        repeat: true
+        running: dlg.started && dlg.r.active === true && dlg.r.local !== true && !dlg.manual
+        onRunningChanged: dlg.sampledMB = dlg.r.receivedMB || 0
+        onTriggered: {
+            const got = dlg.r.receivedMB || 0
+            const left = (dlg.r.totalMB || 0) - got
+            if (left > 1 && left > (got - dlg.sampledMB) * 18) dlg.manual = true
+            dlg.sampledMB = got
+        }
+    }
+
     function begin() {
         if (r.installed === true || r.disabled === true) return
         started = true
@@ -42,9 +61,12 @@ Item {
     property int countdown: 0
     onDoneChanged: {
         if (!done) { tick.stop(); countdown = 0; return }
+        hiddenByUser = false
         countdown = framedoubler.hasSource ? 0 : 5
         if (countdown > 0) tick.start()
     }
+    readonly property bool failed: r.failed === true
+    onFailedChanged: if (failed) hiddenByUser = false
     Timer {
         id: tick
         interval: 1000
@@ -146,15 +168,71 @@ Item {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: !dlg.done
-                text: qsTr("출처: ") + (dlg.r.source || "")
+                text: qsTr("출처: ") + (dlg.r.local === true ? "Google Drive" : dlg.r.source || "")
                 color: Theme.t3
                 font.family: Theme.fontUi
                 font.pixelSize: 11
             }
 
+            Rectangle {
+                objectName: "runtime-manual"
+                visible: !dlg.done && (dlg.manual || dlg.r.failed === true) && (dlg.r.local !== true || dlg.r.failed === true)
+                width: parent.width
+                height: manualColumn.implicitHeight + 24
+                radius: 10
+                color: Theme.card2
+                Column {
+                    id: manualColumn
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                    spacing: 10
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: qsTr("GitHub에서 받기 어려우면 Google Drive에서 ZIP을 받으세요. 모두 받은 뒤 ‘받은 ZIP 설치’를 눌러 파일을 고르면 됩니다.")
+                        color: Theme.t2
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                        lineHeight: 1.3
+                    }
+                    Text {
+                        objectName: "runtime-archive-error"
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        visible: text.length > 0
+                        text: dlg.r.archiveError || ""
+                        color: Theme.err
+                        font.family: Theme.fontUi
+                        font.pixelSize: 12
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 8
+                        VButton {
+                            objectName: "runtime-drive-open"
+                            iconName: "external"
+                            text: qsTr("Google Drive 열기")
+                            onClicked: Qt.openUrlExternally(dlg.r.driveUrl)
+                        }
+                        VButton {
+                            objectName: "runtime-archive-install"
+                            iconName: "folder"
+                            text: qsTr("받은 ZIP 설치")
+                            onClicked: framedoubler.chooseRuntimeArchive()
+                        }
+                    }
+                }
+            }
+
             Row {
                 anchors.right: parent.right
                 spacing: 8
+                VButton {
+                    objectName: "runtime-manual-open"
+                    visible: !dlg.done && !dlg.manual && dlg.r.failed !== true && dlg.r.local !== true
+                    ghost: true
+                    text: qsTr("Google Drive에서 직접 받기")
+                    onClicked: dlg.manual = true
+                }
                 VButton {
                     objectName: "runtime-background"
                     visible: !dlg.done && dlg.r.failed !== true
@@ -175,6 +253,13 @@ Item {
                     primary: true
                     text: qsTr("다시 시도")
                     onClicked: framedoubler.installRuntime()
+                }
+                VButton {
+                    objectName: "runtime-restart-later"
+                    visible: dlg.done
+                    text: qsTr("나중에")
+                    ghost: true
+                    onClicked: { tick.stop(); dlg.countdown = 0; dlg.hiddenByUser = true }
                 }
                 VButton {
                     objectName: "runtime-restart"

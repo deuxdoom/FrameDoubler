@@ -4,7 +4,7 @@
 # For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 cmake_minimum_required(VERSION 3.24)
 
-project(framedoubler VERSION 3.2.11 LANGUAGES C CXX)
+project(framedoubler VERSION 3.3.0 LANGUAGES C CXX)
 
 # The Windows runtime needs the resource compiler; Linux does not have one.
 if(WIN32)
@@ -80,12 +80,10 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # ---------------------------------------------------------------------------
 add_library(framedoubler_base STATIC
   src/base/Log.cpp
-  src/base/PrivateFrameTrace.cpp
   src/base/NgxResult.cpp
-  src/base/FileIdentity.cpp
+  src/base/FileHash.cpp
   src/base/InstanceWindow.cpp
   src/base/RuntimePaths.cpp
-  src/base/ThunkHook.cpp
   # .cube parsing, the runtime LUT store and named colour looks: low level, no
   # D3D12, shared by the ingest pipeline and the settings/import paths.
   src/engine/ColorLut.cpp
@@ -131,7 +129,6 @@ add_library(framedoubler_ngx STATIC
   src/ngx/DlssSrBackend.cpp
     src/ngx/VideoSrBackend.cpp
     src/ngx/TrueHdrBackend.cpp
-  src/ngx/AnrProvider.cpp
   src/ngx/DlssFgBackend.cpp
   src/ngx/FgCompatibilitySession.cpp
   src/ngx/compat/hde/hde64.c
@@ -152,7 +149,7 @@ add_library(framedoubler_ngx STATIC
   target_link_libraries(framedoubler_ngx PRIVATE
     "$<IF:$<CONFIG:Debug>,${FRAMEDOUBLER_DLSS_SDK_ROOT}/lib/Windows_x86_64/x64/nvsdk_ngx_s_dbg.lib,${FRAMEDOUBLER_DLSS_SDK_ROOT}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib>")
   target_compile_definitions(framedoubler_ngx PUBLIC
-    FRAMEDOUBLER_EXPERIMENTAL_LOCAL_DLSSNR=1 FRAMEDOUBLER_HAS_NGX_CORE_CACHE=1 FRAMEDOUBLER_HAS_PAUSED_NR_RESIDUAL_REUSE=1)
+    FRAMEDOUBLER_EXPERIMENTAL_LOCAL_DLSSNR=1 FRAMEDOUBLER_HAS_NGX_CORE_CACHE=1)
 
   # Diagnostic: exercises the Ada multi-frame unlock against the local DLSS-G
   # runtime image without involving NGX (works on any NVIDIA adapter).
@@ -244,35 +241,9 @@ framedoubler_add_compute_shader(framedoubler_shader_rgb_nv12 RgbToNv12)
 framedoubler_add_compute_shader(framedoubler_shader_camera_nv12 VirtualCameraNv12)
 framedoubler_add_compute_shader_variant(framedoubler_shader_rgb_nv12_oriented RgbToNv12 RgbToNv12Oriented FRAMEDOUBLER_OUTPUT_ORIENTATION)
 
-# ---------------------------------------------------------------------------
-# framedoubler_parity: RenoDX-equivalent codec reference (CPU golden + shaders later).
-# The CPU reference has no D3D12 dependency, so it builds unconditionally.
-# ---------------------------------------------------------------------------
-add_library(framedoubler_parity STATIC
-  src/parity/RenoDxParityCodec.cpp
-)
-framedoubler_apply_warnings(framedoubler_parity)
-target_compile_features(framedoubler_parity PUBLIC cxx_std_20)
-target_link_libraries(framedoubler_parity PUBLIC framedoubler_base)
-
-# Guidance product library (Playbook R3/R4): providers produce the unified
-# GuidanceFrame. First real member: ZeroGuidanceProvider (honest fallback).
-# NvofGuidanceProvider moves in from player_probe during R3.2.
-add_library(framedoubler_guidance STATIC
-  src/guidance/ZeroGuidanceProvider.cpp
-)
-framedoubler_apply_warnings(framedoubler_guidance)
-target_compile_options(framedoubler_guidance PRIVATE /WX-)
-target_compile_features(framedoubler_guidance PRIVATE cxx_std_20)
-target_compile_definitions(framedoubler_guidance PRIVATE
-  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_include_directories(framedoubler_guidance PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(framedoubler_guidance PUBLIC framedoubler_pipeline framedoubler_gfx framedoubler_base d3d12 dxgi dxguid)
-
 # Pipeline product library (Playbook R2/R3): data contracts + reset coordinator.
 # Grows in R3 as the real GPU graph migrates out of the probes.
 add_library(framedoubler_pipeline STATIC
-  src/pipeline/ResetCoordinator.cpp
   src/pipeline/ColorGradeTables.cpp
   src/pipeline/ColorGradeInstance.cpp
   src/pipeline/ColorDetailPass.cpp
@@ -383,7 +354,6 @@ endif()
 if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/libavformat/avformat.h")
   add_library(framedoubler_media STATIC
     src/media/FFmpegDemuxer.cpp
-    src/media/DemuxSession.cpp
     src/media/FFmpegVideoDecoder.cpp
     src/media/FFmpegDeinterlacer.cpp
     src/media/FfmpegLog.cpp
@@ -395,7 +365,7 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
   target_compile_features(framedoubler_media PUBLIC cxx_std_20)
   # d3d11: the HEVC hardware path decodes on a private D3D11VA device and shares
   # the surfaces with the D3D12 graph as NT handles.
-  target_link_libraries(framedoubler_media PUBLIC framedoubler_base framedoubler_gfx d3d11 bcrypt winhttp)
+  target_link_libraries(framedoubler_media PUBLIC framedoubler_base framedoubler_gfx d3d11)
   if(FRAMEDOUBLER_ENABLE_DEINTERLACE)
     if(NOT EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/libavfilter/avfilter.h")
       message(FATAL_ERROR "Deinterlacing requires the filter prefix; run scripts/ffmpeg/build-deinterlace-module.py and set FRAMEDOUBLER_FFMPEG_ROOT to its prefix (or explicitly disable FRAMEDOUBLER_ENABLE_DEINTERLACE).")
@@ -478,10 +448,8 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
   target_include_directories(framedoubler_sinks PRIVATE "${FRAMEDOUBLER_NVENC_HEADERS_ROOT}/include")
   target_compile_definitions(framedoubler_sinks PRIVATE FRAMEDOUBLER_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
   add_dependencies(framedoubler_sinks framedoubler_shader_rgb_nv12 framedoubler_shader_rgb_nv12_oriented)
-  # framedoubler_media: AudioPipeline reads packets from the shared network demux session (#48).
-  target_link_libraries(framedoubler_sinks PUBLIC framedoubler_base framedoubler_gfx framedoubler_media ole32 windowscodecs mmdevapi avrt mfplat mfuuid mf)
-  add_subdirectory(third_party/soundtouch EXCLUDE_FROM_ALL)
-  target_link_libraries(framedoubler_sinks PRIVATE ${FFMPEG_LIBRARIES} framedoubler_soundtouch webp)
+  target_link_libraries(framedoubler_sinks PUBLIC framedoubler_base framedoubler_gfx ole32 windowscodecs mmdevapi avrt mfplat mfuuid mf)
+  target_link_libraries(framedoubler_sinks PRIVATE ${FFMPEG_LIBRARIES} webp)
   if(FFMPEG_INCLUDE_DIRS)
     target_include_directories(framedoubler_sinks PRIVATE ${FFMPEG_INCLUDE_DIRS})
   endif()
@@ -496,7 +464,6 @@ if(FRAMEDOUBLER_FFMPEG_ROOT AND EXISTS "${FRAMEDOUBLER_FFMPEG_ROOT}/include/liba
     src/source/DeckLinkCapture.cpp
     src/source/DeckLinkDriver.cpp
     src/source/ElgatoHdrControl.cpp
-    src/source/VirtualDesktop.cpp
     src/source/AverMediaAudioSwitch.cpp
     src/source/AverMediaVendorAudio.cpp
     src/source/AverMediaAudioCarrier.cpp
@@ -700,7 +667,7 @@ if(FRAMEDOUBLER_BUILD_QML_UI AND Qt6_FOUND)
   # Qt6::CorePrivate only for QUnifiedTimer's slow mode behind --slow-animations.
   target_link_libraries(framedoubler_qml_ui PRIVATE framedoubler_qml_bridge framedoubler_engine Qt6::CorePrivate dbghelp ole32 rstrtmgr winmm shlwapi oleaut32 mfplat mfuuid)
 endif()
-  add_library(framedoubler_engine STATIC src/engine/EngineController.cpp src/engine/EngineWatchdog.cpp src/engine/CaptureDriverWorker.cpp src/engine/PreviewGpuSession.cpp src/engine/CaptureGraphPreparation.cpp src/engine/EngineControllerImage.cpp src/engine/PosterFrame.cpp src/engine/EffectChain.cpp src/engine/PresetLibrary.cpp src/ui/PlayerUiFacade.cpp src/engine/TiledImageProcessor.cpp src/engine/PresetStore.cpp src/engine/VideoPresenter.cpp src/engine/DisplayStateService.cpp src/engine/VideoExportJob.cpp src/engine/ExportStreams.cpp src/engine/ExportQueue.cpp src/engine/ExportJobManager.cpp src/engine/FgCompatibilityProbe.cpp src/engine/LiveRecorder.cpp src/engine/LiveScreenshot.cpp src/engine/ClipTrim.cpp src/engine/ReplayBuffer.cpp src/engine/MicrophoneCapture.cpp
+  add_library(framedoubler_engine STATIC src/engine/EngineController.cpp src/engine/EngineWatchdog.cpp src/engine/CaptureDriverWorker.cpp src/engine/PreviewGpuSession.cpp src/engine/CaptureGraphPreparation.cpp src/engine/PosterFrame.cpp src/engine/EffectChain.cpp src/engine/PresetLibrary.cpp src/ui/PlayerUiFacade.cpp src/engine/PresetStore.cpp src/engine/VideoPresenter.cpp src/engine/DisplayStateService.cpp src/engine/VideoExportJob.cpp src/engine/ExportStreams.cpp src/engine/ExportQueue.cpp src/engine/ExportJobManager.cpp src/engine/FgCompatibilityProbe.cpp src/engine/LiveRecorder.cpp src/engine/LiveScreenshot.cpp src/engine/ClipTrim.cpp src/engine/ReplayBuffer.cpp src/engine/MicrophoneCapture.cpp
     src/engine/FdHud.cpp src/engine/FdHudSampler.cpp src/engine/FdQuality.cpp src/engine/FdQualityProbe.cpp
     src/engine/RecordingCompare.cpp src/engine/RecordingComparePlan.cpp src/pipeline/FdAmbientPass.cpp src/engine/FdAudioMix.cpp)
   add_dependencies(framedoubler_engine framedoubler_shader_fd_canvas_convert framedoubler_shader_fd_compare_raw

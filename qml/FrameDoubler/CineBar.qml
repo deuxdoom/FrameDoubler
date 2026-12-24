@@ -34,7 +34,7 @@ Rectangle {
     readonly property bool compact: width < 820
     readonly property string savedPreset: {
         const name = framedoubler.currentPresetName
-        return framedoubler.presets.some(p => !p.builtin && p.name === name) ? name : ""
+        return framedoubler.presets.some(p => p.name === name) ? name : ""
     }
     readonly property string coverPreset: framedoubler.hasSource && framedoubler.isCapture ? savedPreset : ""
     onCoverPresetChanged: framedoubler.gameCover.select(coverPreset)
@@ -162,7 +162,7 @@ Rectangle {
                 CBtn { objectName: "cine-load"; glyph: "folder"; tip: qsTr("载入片源"); onTapped: loadMenu.openAt(this, "up") }
                 CBtn {
                     objectName: "cine-audio-tracks"
-                    glyph: audioMenu.captureSource ? "vol" : "music"
+                    glyph: "vol"
                     tip: audioMenu.buttonLabel
                     highlighted: audioMenu.monitorOff
                     onTapped: audioMenu.openAt(this, "up")
@@ -260,7 +260,7 @@ Rectangle {
         title: qsTr("预设")
         readonly property var mk: p => ({ label: p.name, note: p.note, checked: p.name === framedoubler.currentPresetName,
                                           preset: p.index })
-        items: framedoubler.presets.filter(p => !p.nodeMode).map(mk)
+        items: framedoubler.presets.map(mk)
             .concat([{ sep: true }, { label: qsTr("去专业模式管理预设…"), icon: "sliders", act: "pro" }])
         onPicked: (i, o) => {
             if (o.act === "pro") bar.requestPage("pro")

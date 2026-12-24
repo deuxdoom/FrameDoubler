@@ -18,6 +18,11 @@ Item {
     property var gameSubCaption: null
     property var gameSubMusic: null
     property var channelZones: null
+    property var channelSpots: null
+    property var channelStyles: ({})
+    // 편집 창에서는 채널이 서로 비켜나지 않고 고른 자리에 그대로 보인다.
+    property bool arranging: false
+    property string arrangedChannel: ""
     property var protectedRegions: []
     readonly property bool hasZoneLayout: channelZones !== null
     property bool radioEnabled: true
@@ -49,8 +54,13 @@ Item {
     property bool reducedMotion: false
     property string captionStyle: "outline"
     property string uiFont: Qt.application.font.family
-    property real bottomSpace: 0
-    readonly property var areas: Zones.layout(bottomSpace)
+    readonly property var areas: Zones.layout(channelSpots)
+    function ink(channel, initial) { return channelStyles[channel]?.color || initial }
+    function strength(channel) {
+        return (channelStyles[channel]?.opacity ?? 1) * (!arranging || arrangedChannel === channel ? 1 : .45)
+    }
+    // 외곽선과 글자를 한 장으로 합쳐 옅게 한다. 소프트웨어 렌더러는 합친 그림의 위치가 어긋난다.
+    readonly property bool layered: GraphicsInfo.api !== GraphicsInfo.Software
     property int backgroundOpacity: 50
     default property alias hudItems: hudHost.data
     readonly property alias radio: radio
@@ -110,7 +120,7 @@ Item {
         : policeCaption !== null ? [policeCaption] : policeChannels.map(c => policeInput(c))
     readonly property bool policeRecentlyActive: policeEnabled && showPoliceStatus && !!policeStatus?.lastReport?.confirmed
         && currentTimeSec < Number(policeStatus.lastReport.updatedAt) + 30
-    readonly property var positions: hasZoneLayout ? Zones.allocate(channelZones, {
+    readonly property var positions: hasZoneLayout && arranging ? channelZones : hasZoneLayout ? Zones.allocate(channelZones, {
         police: police.captionVisible || (policeRecentlyActive && (police.hasAnyStatus || !!police.supportNotice)),
         radio: radioCaption !== null,
         npc: npcCaption !== null, music: hasSong
@@ -122,12 +132,31 @@ Item {
     }
     readonly property bool policeSlotFree: !hasZoneLayout || !!positions.police
         || (policeZone !== "" && !Zones.channels.some(channel => positions[channel] === policeZone)
-            && Zones.unblocked(Zones.find(policeZone, areas), protectedRegions))
-    function channelRect(channel) {
-        return Zones.rect(positions[channel], videoRect, areas)
+            && !!Zones.find(policeZone, areas) && Zones.unblocked(Zones.find(policeZone, areas), protectedRegions))
+    // 경찰 무전 → 온디맨드 → 주변 인물 → 가사 순서로 자리를 정한다.
+    // 앞 채널은 뒤 채널에 꼭 필요한 자리를, 뒤 채널은 앞 채널이 실제로 차지한 자리를 피한다.
+    readonly property var protectedBoxes: protectedRegions.map(Zones.box)
+    readonly property var policeAreas: Zones.find(policeZone, areas)?.spot && !arranging
+        ? Zones.settle(policeZone, {w: Zones.zoneWidth, h: Zones.zoneHeight}, protectedBoxes, areas) : areas
+    readonly property var policeBoxes: policeSlotFree && !arranging ? police.occupied : []
+    function claimsFor(moved) {
+        const list = {radio: radio.claims, npc: npc.claims, music: musicClaim}
+        return Object.keys(list).filter(channel => (Zones.find(positions[channel], areas)?.spot === true) === moved)
+            .reduce((all, channel) => all.concat(list[channel]), [])
     }
-    function channelOffset(channel) {
-        return Zones.bottomOffset(positions[channel], areas) * videoRect.height
+    readonly property var musicZone: positions.music ? Zones.zoneAt(positions.music, areas) : null
+    readonly property var musicClaim: musicZone && !arranging ? [musicZone] : []
+    readonly property var musicBlockers: arranging ? [] : policeBoxes.concat(radio.occupied, npc.occupied, protectedBoxes)
+    readonly property var musicAreas: musicZone ? Zones.settle(positions.music, musicZone, musicBlockers, areas) : areas
+    readonly property var musicArea: musicZone ? Zones.grow(positions.music, musicBlockers, musicAreas, .40) : null
+    // 채널마다 화면에서 실제로 차지하는 자리. 화면 크기를 1로 둔다.
+    readonly property var frames: {
+        const lyrics = music.inkBounds, scale = music.hudScale
+        return {police: Zones.union(police.occupied), radio: Zones.union(radio.occupied), npc: Zones.union(npc.occupied),
+            music: !musicZone || !music.hasContent ? null : {
+                x: (music.canvasLeft + lyrics.x * scale - videoRect.x) / videoRect.width,
+                y: (music.canvasTop + lyrics.y * scale - videoRect.y) / videoRect.height,
+                w: lyrics.width * scale / videoRect.width, h: lyrics.height * scale / videoRect.height}}
     }
     readonly property string dialoguePosition: entertainmentCaption && entertainmentCaption.source === "npc"
         ? gameSubPosition : "belowOfficial"
@@ -152,9 +181,14 @@ Item {
         displayMode: root.languageMode(caption?.source || "radio")
         sizePreset: root.channelSizes.radio ?? root.gameSubSize
         position: root.hasZoneLayout ? "middle" : root.dialoguePosition
-        zoneRect: Zones.captionRect(root.positions.radio, root.videoRect, root.protectedRegions, root.areas, root.positions)
-        zoneAlignment: Zones.alignment(root.positions.radio)
-        zoneOffset: root.channelOffset("radio")
+        zoneId: root.positions.radio || ""
+        zoneAreas: root.areas
+        blockers: root.arranging ? [] : root.policeBoxes.concat(root.protectedBoxes)
+        obstacles: root.arranging ? [] : npc.claims.concat(root.musicClaim)
+        reach: root.hasZoneLayout ? root.channelStyles.radio?.limit || Zones.speechWidth : 0
+        textColor: root.ink("radio", "#FAFAFA")
+        opacity: root.strength("radio")
+        layer.enabled: root.layered && opacity < 1
         channelVisible: !root.hasZoneLayout || !!root.positions.radio
         bottomInset: root.bottomInset
         layoutData: root.layoutData
@@ -172,9 +206,14 @@ Item {
         displayMode: root.languageMode("npc")
         sizePreset: root.channelSizes.npc ?? root.gameSubSize
         position: "middle"
-        zoneRect: Zones.captionRect(root.positions.npc, root.videoRect, root.protectedRegions, root.areas, root.positions)
-        zoneAlignment: Zones.alignment(root.positions.npc)
-        zoneOffset: root.channelOffset("npc")
+        zoneId: root.positions.npc || ""
+        zoneAreas: root.areas
+        blockers: root.arranging ? [] : root.policeBoxes.concat(radio.occupied, root.protectedBoxes)
+        obstacles: root.musicClaim
+        widthLimit: root.channelStyles.npc?.limit ?? 0
+        textColor: root.ink("npc", "#FAFAFA")
+        opacity: root.strength("npc")
+        layer.enabled: root.layered && opacity < 1
         channelVisible: !!root.positions.npc
     }
     FdGameSubLyricsHud {
@@ -186,14 +225,21 @@ Item {
         videoRect: root.videoRect
         visible: !root.radioSharesLyricsPosition
         music: root.musicEnabled && (!root.hasZoneLayout || root.positions.music) ? root.gameSubMusic : null
-        zoneRect: root.channelRect("music")
-        zoneOffset: root.channelOffset("music")
+        zoneRect: root.musicArea ? Qt.rect(root.videoRect.x + root.musicArea.x * root.videoRect.width,
+            root.videoRect.y + root.musicArea.y * root.videoRect.height,
+            root.musicArea.w * root.videoRect.width, root.musicArea.h * root.videoRect.height) : Qt.rect(0, 0, 0, 0)
+        // 구역을 넓혀도 현재 가사는 원래 높이에 둔다.
+        zoneOffset: root.musicArea ? (Zones.middle(root.positions.music, root.musicAreas)
+            - root.musicArea.y - root.musicArea.h / 2) * root.videoRect.height : 0
         position: root.hasZoneLayout ? Zones.alignment(root.positions.music) : root.musicPosition
         displayMode: root.musicDisplayMode
         sizePreset: root.channelSizes.music ?? root.gameSubSize
         bottomInset: root.bottomInset
         topObstacle: police.statusBounds
         reducedMotion: root.reducedMotion
+        textColor: root.ink("music", "#FAFAFA")
+        opacity: root.strength("music")
+        layer.enabled: root.layered && opacity < 1
     }
     FdGameSubPoliceHud {
         id: police
@@ -212,14 +258,13 @@ Item {
         showStatus: root.policeEnabled && root.showPoliceStatus
             && (!root.hasZoneLayout || root.policeRecentlyActive || root.policeInputs.length > 0)
         showCaption: root.policeEnabled && root.showPoliceCaption
-        zoneRect: Zones.rect(root.policeZone, root.videoRect, root.areas)
-        readonly property var room: expandReports
-            ? Zones.policeRoom(root.policeZone, root.protectedRegions, root.areas) : null
-        reportArea: room ? Qt.rect(root.videoRect.x + room.x * root.videoRect.width,
-                                   root.videoRect.y + room.y * root.videoRect.height,
-                                   room.w * root.videoRect.width, room.h * root.videoRect.height) : zoneRect
-        zoneAlignment: Zones.alignment(root.policeZone)
-        zoneOffset: Zones.bottomOffset(root.policeZone, root.areas) * root.videoRect.height
+        zoneId: root.policeZone
+        zoneAreas: root.policeAreas
+        obstacles: root.arranging ? [] : root.claimsFor(false).concat(root.protectedBoxes)
+        yielding: root.arranging ? [] : root.claimsFor(true)
+        captionInk: root.ink("police", cInkPrimary)
+        opacity: root.strength("police")
+        layer.enabled: root.layered && opacity < 1
         sizePreset: root.channelSizes.police ?? root.gameSubSize
         position: root.policePosition
         showSourceText: root.showSourceText

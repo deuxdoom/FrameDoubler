@@ -7,7 +7,7 @@
 #include "framedoubler/gfx/D3D12DeviceContext.h"
 #include "framedoubler/gfx/CommandSlotRing.h"
 #include "framedoubler/ngx/FgCompatibilitySession.h"
-#include "framedoubler/FileIdentity.h"
+#include "framedoubler/base/FileHash.h"
 #include "framedoubler/RuntimePaths.h"
 #include "framedoubler/Log.h"
 #include <algorithm>
@@ -61,10 +61,10 @@ bool checkFgCompatibility(const pipeline::EnhanceGraphDesc& desc,const gfx::D3D1
     if(executable.empty()){
         log::warn("fg-probe","diagnostic host has no child entry; external test timeout required");return true;
     }
-    FileIdentity identity;IdentityError error;
-    if(!computeFileIdentity((std::filesystem::path(desc.runtimeAbsPath)/L"nvngx_dlssg.dll").wstring(),identity,error))return false;
+    const auto provider=hashFile(std::filesystem::path(desc.runtimeAbsPath)/L"nvngx_dlssg.dll");
+    if(!provider)return false;
     const auto key=std::format(L"{}:{}:{}:{}:{}:{}:{}:{}",ctx.adapter().luid,ctx.adapter().deviceId,ctx.adapter().driverVersion,
-        std::wstring(identity.sha256Upper.begin(),identity.sha256Upper.end()),desc.workWidth,desc.workHeight,desc.fgMultiplier,desc.hdrOutput);
+        std::wstring(provider->sha256.begin(),provider->sha256.end()),desc.workWidth,desc.workHeight,desc.fgMultiplier,desc.hdrOutput);
     {std::lock_guard lock(cacheMutex);if(passed.contains(key))return !cancel;}
     if(cancel||desc.runtimeAbsPath.size()>=32768)return false;
     SECURITY_ATTRIBUTES security{sizeof(security),nullptr,TRUE};
@@ -74,7 +74,7 @@ bool checkFgCompatibility(const pipeline::EnhanceGraphDesc& desc,const gfx::D3D1
     if(!view.value)return false;
     auto& s=*new(view.value) Shared{};
     s.luid=ctx.adapter().luid;s.width=desc.workWidth;s.height=desc.workHeight;s.multiplier=desc.fgMultiplier;s.hdr=desc.hdrOutput;
-    wcscpy_s(s.runtime,desc.runtimeAbsPath.c_str());strcpy_s(s.hash,identity.sha256Upper.c_str());
+    wcscpy_s(s.runtime,desc.runtimeAbsPath.c_str());strcpy_s(s.hash,provider->sha256.c_str());
     Handle job{CreateJobObjectW(nullptr,nullptr)};
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if(!job.value||!SetInformationJobObject(job.value,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))return false;
@@ -117,8 +117,8 @@ int runFgCompatibilityProbe(HANDLE inherited){
     SetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_NGX_VERBOSE", L"1");
     if(GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_FG_PROBE_HANG",nullptr,0))Sleep(INFINITE);
     if(GetEnvironmentVariableW(L"FRAMEDOUBLER_TEST_FG_PROBE_FAIL",nullptr,0))return 1;
-    FileIdentity identity;IdentityError error;
-    if(!computeFileIdentity((std::filesystem::path(s.runtime)/L"nvngx_dlssg.dll").wstring(),identity,error)||identity.sha256Upper!=s.hash)return 1;
+    const auto provider=hashFile(std::filesystem::path(s.runtime)/L"nvngx_dlssg.dll");
+    if(!provider||provider->sha256!=s.hash)return 1;
     CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     bool ok=false;
     {

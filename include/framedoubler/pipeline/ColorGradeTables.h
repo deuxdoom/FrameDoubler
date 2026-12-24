@@ -38,9 +38,6 @@ struct ColorGradeTables {
     // The exact piecewise-linear response the bake uses, exposed so the UI can
     // draw the same curve the shader will apply (no second implementation).
     static float curveValue(const engine::ColorCurve& curve,float x);
-    // Exposed for the tests and for callers that need the same log mapping.
-    static float encodeLog(float linear);
-    static float decodeLog(float encoded);
 };
 // Root-constant block consumed by ColorGrade.hlsli: five float4s (rows 0-2,
 // controls, flags). The ingest passes apppend it after their own constants, so

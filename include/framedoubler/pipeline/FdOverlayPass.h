@@ -36,21 +36,14 @@ public:
     ID3D12Resource* input(unsigned parity) const { return parity < 2 ? input_[parity].Get() : nullptr; }
     // generated[slot] was made of input(1 - parity) and input(parity), `t` of the way from the older to the newer.
     bool compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned parity, float t);
-    bool composes(unsigned slot) const { return slot < generatedCount_ && writable_[slot]; }
     overlay::Zone zone() const { return zone_; }
     // For tests: what the last update left (the zone's size).
-    ID3D12Resource* maskTexture(unsigned parity) const { return parity < 2 ? mask_[parity].Get() : nullptr; }
-    ID3D12Resource* countTexture() const { return state_.Get(); }
-    ID3D12Resource* movingTexture() const { return moving_.Get(); }
     std::string describe() const;
     // A mask is sampled every few frames and counted after the copy fence completes.
     // 0 = nothing found in that frame. Without the buffer the pass works as it does, uncounted.
     unsigned maskedPixels() const { return masked_; }
     uint64_t realFrames() const { return updates_; }
     uint64_t samples() const { return samples_; }
-    uint64_t samplesWithMask() const { return samplesWithMask_; }
-    // For tests: sample every frame, and count the sample taken last once the card has finished it.
-    void setSampleEvery(unsigned frames) { sampleEvery_ = frames ? frames : 1u; }
 
 private:
     void harvest();

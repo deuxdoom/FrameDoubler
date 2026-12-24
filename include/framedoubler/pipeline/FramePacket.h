@@ -36,12 +36,6 @@ struct Rational {
         return static_cast<int64_t>(static_cast<long double>(num) * 10000000.0L
             / static_cast<long double>(den) + (num >= 0 ? 0.5L : -0.5L));
     }
-    bool equals(const Rational& o) const {
-        if (known != o.known) { return false; }
-        if (!known) { return true; }
-        // Cross-multiply to avoid requiring a canonical form.
-        return static_cast<long double>(num) * o.den == static_cast<long double>(o.num) * den;
-    }
 };
 
 enum class SourceKind : uint8_t {
@@ -51,16 +45,6 @@ enum class SourceKind : uint8_t {
     Image = 4,        // WIC single image
     TestPattern,  // synthetic harness input
 };
-
-inline const char* sourceKindName(SourceKind k) {
-    switch (k) {
-    case SourceKind::File: return "File";
-    case SourceKind::CaptureCard: return "CaptureCard";
-    case SourceKind::Image: return "Image";
-    case SourceKind::TestPattern: return "TestPattern";
-    default: return "Unknown";
-    }
-}
 
 enum class SourcePixelFormat : uint8_t {
     Unknown = 0,

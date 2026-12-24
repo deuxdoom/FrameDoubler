@@ -231,14 +231,7 @@ VPage {
     // The NR layer card wraps the shared editor (NrLayerEditor.qml).
     // 显示同步 and 输出上限 (1.4.4 PresentationSettings), shared by the list 补帧
     // page and the node editor's output box (ProPage.PresentationRows).
-    component PresentationRows: ProPresentationRows {}    // A performance orb: a ring filled to `fraction` (green under 70 %, amber
-    // under 100 %, red above), the value in the middle, the label under it.
-    // Shared with the node page as ProPage.PerfOrb.
-    component PerfOrb: ProPerfOrb {}
-    // The three orbs every performance readout shows: total processing time
-    // against the source frame budget, GPU utilization, and whether the output
-    // keeps up with its target rate.
-    component PerfOrbs: ProPerfOrbs {}
+    component PresentationRows: ProPresentationRows {}
     // The status light: 1.4.4's 当前状态 (正常 / 补帧调度降档 / 输出未达标 /
     // 输入帧率不足 …) as a glowing strip with the detail beside it.
     component StatusLight: ProStatusLight {}
@@ -985,17 +978,11 @@ VPage {
                 BarButton {
                     id: proAudioButton
                     objectName: "pro-audio-tracks"
-                    glyph: proAudioMenu.captureSource ? (proAudioMenu.monitorOff ? "vol-off" : "vol") : "music"
+                    glyph: proAudioMenu.monitorOff ? "vol-off" : "vol"
                     tip: proAudioMenu.buttonLabel
-                    visible: framedoubler.hasSource && (!framedoubler.isCapture || proAudioMenu.captureSource)
-                    onTapped: {
-                        if (proAudioMenu.captureSource)
-                            framedoubler.setPreference("captureAudioMonitor", proAudioMenu.monitorOff)
-                        else
-                            proAudioMenu.openAt(proAudioButton, "up")
-                    }
+                    visible: framedoubler.hasSource
+                    onTapped: framedoubler.setPreference("captureAudioMonitor", proAudioMenu.monitorOff)
                     TapHandler {
-                        enabled: proAudioMenu.captureSource
                         acceptedButtons: Qt.RightButton
                         onTapped: proAudioMenu.openAt(proAudioButton, "up")
                     }
@@ -2435,7 +2422,6 @@ VPage {
                             on: framedoubler.beautyAnyEnabled
                             bypassed: framedoubler.beautyLayers.length > 0 && !framedoubler.beautyAnyEnabled
                             onToggled: on => framedoubler.setAllBeautyEnabled(on)
-                            headerActions: VTag { text: qsTr("实验"); kind: "exp" }
                             Repeater {
                                 model: framedoubler.beautyLayers.length
                                 delegate: BeautyLayerCard {
@@ -2594,9 +2580,9 @@ VPage {
     VMenu {
         id: presetMenu
         title: qsTr("预设")
-        items: framedoubler.presets.filter(p => !p.nodeMode)
+        items: framedoubler.presets
             .map(p => ({ label: p.name, note: p.note, checked: p.name === framedoubler.currentPresetName,
-                         tag: p.builtin ? qsTr("内置") : "", preset: p.index }))
+                         preset: p.index }))
             .concat([{ sep: true },
                      { label: qsTr("把当前设置另存为预设…"), icon: "plus", act: "save" },
                      { label: qsTr("管理预设…"), note: qsTr("重命名 · 复制 · 删除"), icon: "settings", act: "manage" }])

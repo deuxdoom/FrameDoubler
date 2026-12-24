@@ -20,7 +20,6 @@ enum class Handoff { NoWindow, Done, Released };
 enum class ProcessExit { Exited, Pending, Failed };
 using Notify = std::function<bool(Notice, DWORD, const std::filesystem::path& dump)>;
 
-std::wstring profileKey(const std::filesystem::path& profile);
 std::wstring launchTarget(std::span<const std::wstring> arguments);
 HWND findWindow(const std::wstring& key);
 
@@ -30,7 +29,7 @@ ProcessExit waitForExit(HANDLE process, bool endRequested);
 class Profile {
 public:
     Profile() = default;
-    Profile(std::filesystem::path directory, std::filesystem::path logDirectory, std::wstring key = {});
+    Profile(std::filesystem::path directory, std::filesystem::path logDirectory, std::wstring key);
 
     const std::wstring& key() const { return key_; }
     bool rememberOwner(bool windowReady) const;

@@ -11,7 +11,7 @@
 // live recording (LiveRecorder.h) in one of four layouts.
 // Split (CompareLayout::Split): the picture is split down the middle:
 //  - the right half is every presented frame, generated ones included (what
-//    PushFPS shows, with every enhancement);
+//    FrameDoubler shows, with every enhancement);
 //  - the left half is the console: the last real frame, held until the next
 //    real frame arrives, so it moves at the console's own frame rate.
 // Side by side (CompareLayout::SideBySide): the whole frame twice at half size,
@@ -27,7 +27,7 @@
 // Reveal (CompareLayout::Reveal, RecordingComparePlan.h): the whole picture, no
 // split. It opens on the console side; a glowing line sweeps left to right and
 // uncovers every presented frame, holds, sweeps back, and repeats. Left of the
-// line is PushFPS, right of it the console, so the PushFPS badge sits at the top
+// line is FrameDoubler, right of it the console, so its badge sits at the top
 // left and the console's at the top right, each cut off at the line with its
 // picture. The line and the badges are blended in (FdCompareOverlay.hlsl).
 //
@@ -39,7 +39,7 @@
 // is used as before.
 //
 // Labels: a luma-only label (RecordingLabel::luma) is copied in; a colour label
-// (RecordingLabel::rgba: rounded badges, the PushFPS logo) is blended onto the
+// (RecordingLabel::rgba: rounded badges, the FrameDoubler logo) is blended onto the
 // picture with its alpha (shaders/FdCompareOverlay.hlsl). In HDR (P010, PQ)
 // white is written at 203 nits, the HDR reference white. A label too large for
 // its place is scaled down to fit, never left out.
@@ -162,6 +162,7 @@ public:
     const std::vector<Overlay>& overlays() const { return overlays_; }
 
 private:
+    RecordingCompare& operator=(RecordingCompare&&) noexcept = default;
     struct SideBySide; // the compute passes, kept out of this header
     struct Vertical;
     struct Raw;
@@ -184,7 +185,7 @@ private:
     uint32_t outW_ = 0, outH_ = 0;
     CompareCrop crop_;
     bool hdr_ = false, holdValid_ = false, rawHold_ = false;
-    // Reveal: which overlays are the PushFPS badge, the console badge and the line (-1: none).
+    // Reveal: which overlays are the FrameDoubler badge, the console badge and the line (-1: none).
     int revealPush_ = -1, revealConsole_ = -1, revealLine_ = -1;
     uint32_t lineW_ = 0, revealX_ = 0;
     bool revealLineShown_ = false;

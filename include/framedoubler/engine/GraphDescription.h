@@ -57,24 +57,22 @@ struct StageRequest {
     bool nr=false,sr=false,fg=false;
     uint32_t fgMultiplier=2;
     uint32_t width=0,height=0;
-    bool stillImage=false;   // image preview/processing: no NR-first order
     bool exportJob=false;    // selected NR size, no present-sink FG/NR-first order
     bool nvidiaAdapter=true;
     // Raw capture-card or screen frames: nothing compressed for native-size RTX Video SR to repair.
     bool uncompressedSource=false;
-    const ChainRuntimeOrder* nodeOrder=nullptr; // paired with this settings transaction
     double liveSourceFps=0;
     bool resizeDeblur=false;
 };
 
 // Both passes must be supported by the graph adapter. An inactive second pass
 // keeps its saved settings.
-inline bool dualSrRuns(const EnhancementSettings& s,bool nvidiaAdapter,bool /*stillImage*/=false){
+inline bool dualSrRuns(const EnhancementSettings& s,bool nvidiaAdapter){
     return s.dualSrEnabled&&!deblurVideoSr(s.videoSrQuality)&&!deblurVideoSr(s.dualSrQuality)&&videoSrRunsOn(s.videoSrQuality,nvidiaAdapter)&&
         videoSrRunsOn(s.dualSrQuality,nvidiaAdapter);
 }
-inline pipeline::SrPrescale runningSrPrescale(const EnhancementSettings& s,bool nvidiaAdapter,bool stillImage=false){
-    return dualSrRuns(s,nvidiaAdapter,stillImage)?s.srPrescale:pipeline::SrPrescale::Off;
+inline pipeline::SrPrescale runningSrPrescale(const EnhancementSettings& s,bool nvidiaAdapter){
+    return dualSrRuns(s,nvidiaAdapter)?s.srPrescale:pipeline::SrPrescale::Off;
 }
 // Supersampling (user 2026-10-28): one RTX Video SR pass evaluates at its target
 // and the result is area-shrunk into srOutput before every later effect. Double
@@ -89,7 +87,6 @@ inline pipeline::SrOutput runningSrOutput(const EnhancementSettings& s,bool nvid
 inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const EnhancementSettings& savedSettings,
                                                pipeline::EnhanceGraphDesc& desc) {
     desc.fixedExecutionPlan.reset();desc.fixedExecutionPlanError.clear();
-    desc.runtimeNodeOrder=request.nodeOrder!=nullptr;
     if(savedSettings.nrLayerCount>savedSettings.nrLayers.size()||savedSettings.additionalColorCount>savedSettings.additionalColors.size()||
        savedSettings.additionalAntiAliasCount>savedSettings.additionalAntiAlias.size()||
        savedSettings.additionalBeautyCount>savedSettings.additionalBeauty.size()){
@@ -99,23 +96,9 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     if(request.exportJob)exportSettings=freezeExportSettings(savedSettings);
     const auto& settings=exportSettings?*exportSettings:savedSettings;
     auto chain=toChain(settings);
-    bool lowLatency=!request.exportJob&&settings.lowLatency&&request.nr;
-    if(request.nodeOrder){
-        const auto restored=restoreRuntimeOrder(settings,*request.nodeOrder,chain);
-        if(!restored.accepted){desc.fixedExecutionPlanError=restored.message;return {};}
-        uint32_t nr=chain.nodeCount,sr=chain.nodeCount;
-        for(uint32_t i=0;i<chain.nodeCount;++i){
-            if(!chain.nodes[i].enabled)continue;
-            if(chain.nodes[i].type==EffectType::NrEnhance&&nr==chain.nodeCount)nr=i;
-            if(chain.nodes[i].type==EffectType::SuperResolution)sr=i;
-        }
-        lowLatency=request.nr&&nr<sr&&sr<chain.nodeCount;
-        if(lowLatency&&(request.stillImage||request.exportJob)){
-            desc.fixedExecutionPlanError="node NR-before-SR offline execution requires ordered dispatcher";return {};
-        }
-    }
-    const auto policy=request.exportJob?exportNrSizePolicy(settings.nrRuntime,settings.nrPolicy):settings.nrPolicy;
-    const auto srPrescale=runningSrPrescale(settings,request.nvidiaAdapter,request.stillImage);
+    const bool lowLatency=!request.exportJob&&settings.lowLatency&&request.nr;
+    const auto policy=settings.nrPolicy;
+    const auto srPrescale=runningSrPrescale(settings,request.nvidiaAdapter);
     const auto srOutput=runningSrOutput(settings,request.nvidiaAdapter);
     if(!pipeline::Extent{request.width,request.height}.valid()||!pipeline::validSrTarget(settings.srTarget)||
        !pipeline::validNrSizePolicy(policy)||!pipeline::validSrPrescale(srPrescale)||!pipeline::validSrOutput(srOutput)){
@@ -130,12 +113,12 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     const bool resizeDeblur=deblur&&request.exportJob&&request.resizeDeblur;
     const bool srScale=request.sr&&(!deblur||resizeDeblur);
     auto plan=pipeline::ResolutionPlan::make({request.width,request.height},srScale,
-        policy,request.stillImage||request.exportJob,settings.revision,settings.srTarget,lowLatency,
+        policy,request.exportJob,settings.revision,settings.srTarget,lowLatency,
         0u,srPrescale,srOutput,
-        dualSrRuns(settings,request.nvidiaAdapter,request.stillImage),settings.dualSrTarget);
+        dualSrRuns(settings,request.nvidiaAdapter),settings.dualSrTarget);
     if(deblur)plan.srOutput=plan.source;
-    if(request.exportJob&&!request.stillImage)
-        plan.nr=exportNrProcessingExtent(plan.base,settings.nrRuntime,policy);
+    if(request.exportJob)
+        plan.nr=exportNrProcessingExtent(plan.base,policy);
     desc.sourceWidth=request.width;desc.sourceHeight=request.height;
     desc.workWidth=plan.base.width;desc.workHeight=plan.base.height;
     desc.srInputWidth=plan.srInput.width;desc.srInputHeight=plan.srInput.height;
@@ -148,7 +131,7 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     // ResolutionPlan::srApplied describes enlargement, not SDK execution. Raw capture has
     // no compression artifacts: there a source already at the target skips SR as in 2.0.6
     // (5090 field log 57: 4K->4K VSR cost ~8.7 ms a frame and pushed 60 fps over budget).
-    const bool nativeVideoRestore=request.sr&&!request.stillImage&&!request.uncompressedSource&&request.nvidiaAdapter&&
+    const bool nativeVideoRestore=request.sr&&!request.uncompressedSource&&request.nvidiaAdapter&&
         ngxVideoSr(settings.videoSrQuality);
     desc.enableSr=(plan.srApplied||nativeVideoRestore||(request.sr&&deblur))&&videoSrRunsOn(settings.videoSrQuality,request.nvidiaAdapter);
     desc.liveSourceFps=request.liveSourceFps;
@@ -157,13 +140,13 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     if(!desc.enableNr||!request.nvidiaAdapter||settings.opticalFlowBackend!=OpticalFlowBackend::Nvidia)
         plan.flow=plan.source;
     desc.flowWidth=plan.flow.width;desc.flowHeight=plan.flow.height;
-    desc.nrBeforeSr=!request.stillImage&&!request.exportJob&&lowLatency&&desc.enableNr&&desc.enableSr;
+    desc.nrBeforeSr=!request.exportJob&&lowLatency&&desc.enableNr&&desc.enableSr;
     desc.enableNvofStandalone=desc.enableNr;
     const bool temporalMotion=settings.usesNrTemporal();
     desc.enableNvofStandalone=desc.enableNr&&(motionUsesFlow(settings.nrMotion)||temporalMotion);
     desc.enableFg=request.fg&&(request.exportJob
         ? exportFrameGenerationSupported(settings.frameGenerationBackend,request.nvidiaAdapter)
-        : request.nvidiaAdapter||crossVendorFrameGeneration(settings.frameGenerationBackend));
+        : request.nvidiaAdapter);
     desc.fgMultiplier=request.fgMultiplier;
     desc.videoSrQuality=currentVideoSrQuality(settings.videoSrQuality);
     desc.vsrStrength=settings.vsrStrength;
@@ -189,11 +172,6 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     // Custom: static HDR output tuning (present blit curve + display metadata).
     desc.hdrCurve=settings.hdrCurve;
     desc.hdrMetadata=settings.hdrMetadata;
-    // Custom: the Dolby Vision follow rides with the curve. Every graph build goes
-    // through this function, so without it a rebuild (source open, backend
-    // recovery) silently dropped the switch while the curve survived.
-    desc.doviFollow=settings.doviFollow;
-    desc.doviFollowAverage=settings.doviFollowAverage;
     desc.hdrOutputMode=settings.hdrOutputMode;
     desc.fgMotion=settings.fgMotion;desc.srMotion=settings.srMotion;desc.nrMotion=settings.nrMotion;
     desc.settingsRevision=settings.revision;
@@ -220,27 +198,17 @@ inline pipeline::ResolutionPlan describeStages(const StageRequest& request,const
     }
     ChainExecutionPlan execution;
     const auto validation=compileChainExecutionPlan(chain,{{request.width,request.height},settings.srTarget,
-        request.stillImage,request.exportJob,desc.dualSr?srPrescale:pipeline::SrPrescale::Off,
+        request.exportJob,desc.dualSr?srPrescale:pipeline::SrPrescale::Off,
         desc.dualSr?pipeline::SrOutput::Target:srOutput,desc.dualSr,settings.dualSrTarget,deblur,resizeDeblur},execution);
     if(!validation.accepted){desc.fixedExecutionPlanError=validation.message;return plan;}
-    if(request.nodeOrder){
-        // Node order owns the first NR stage, even for an ordinary resize or
-        // same-size SR bypass. Each NR resource keeps its own compiled input.
-        uint32_t firstNr=execution.stepCount,firstSr=execution.stepCount;
-        for(uint32_t i=0;i<execution.stepCount;++i){
-            if(execution.steps[i].type==EffectType::NrEnhance&&firstNr==execution.stepCount)firstNr=i;
-            if(execution.steps[i].type==EffectType::SuperResolution)firstSr=i;
-        }
-        desc.nrBeforeSr=desc.enableNr&&firstSr<execution.stepCount&&firstNr<firstSr;
-    }
     for(uint32_t i=0;i<execution.stepCount;++i)
         if(execution.steps[i].type==EffectType::NrEnhance)desc.nrLayersExtent.push_back(execution.steps[i].processing);
     // Preserve disabled-stage diagnostic dimensions; these allocate no NR
     // feature. Active NR extents now come exclusively from the compiled plan.
     if(!desc.enableNr)for(const auto size:desc.nrLayersSizePolicy){
-        desc.nrLayersExtent.push_back(request.exportJob&&!request.stillImage?
-            exportNrProcessingExtent(plan.base,settings.nrRuntime,size):
-            pipeline::ResolutionPlan::make({request.width,request.height},srScale,size,request.stillImage,
+        desc.nrLayersExtent.push_back(request.exportJob?
+            exportNrProcessingExtent(plan.base,size):
+            pipeline::ResolutionPlan::make({request.width,request.height},srScale,size,false,
             settings.revision,settings.srTarget,lowLatency,
                 0u,srPrescale,srOutput,
                 desc.dualSr,settings.dualSrTarget).nr);

@@ -46,7 +46,6 @@ Item {
         && pointerPosition.y >= y + height - revealHeight && pointerPosition.y < y + height
     readonly property bool hovered: pointerInRevealArea || barHover.hovered
     readonly property bool opened: visible && (pinned || (!locked && (hovered || retract.running)))
-    readonly property real barY: bar.y
 
     readonly property var items: [
         { id: "home", icon: "home", tip: qsTr("홈") },

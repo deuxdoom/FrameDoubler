@@ -3,62 +3,56 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
+
 #include "framedoubler/Log.h"
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <format>
-#include <string>
 
 namespace framedoubler::diagnostics {
-// Wall time includes descheduling. No allocation or logging on normal frames.
+
 class CpuStallTrace {
     using Clock = std::chrono::steady_clock;
+    using Millis = std::chrono::duration<double, std::milli>;
+    struct Step { const char* name; Clock::duration time; };
+
+    const char* tag_;
+    uint64_t number_;
+    Millis threshold_;
+    std::atomic<const char*>* watchdog_;
+    Clock::time_point start_ = Clock::now(), previous_ = start_;
+    std::array<Step, 32> steps_;
+    size_t count_ = 0;
+
 public:
-    // stage, when given, receives each mark (string literals) for a watchdog.
-    explicit CpuStallTrace(const char* component, uint64_t frame = 0, double thresholdMs = 80.0,
+    explicit CpuStallTrace(const char* component, uint64_t frame = 0, double thresholdMs = 80,
                            std::atomic<const char*>* stage = nullptr)
-        : component_(component), frame_(frame), thresholdMs_(thresholdMs), stage_(stage) {}
-    void mark(const char* stage) {
-        if (stage_) stage_->store(stage, std::memory_order_relaxed);
+        : tag_(component), number_(frame), threshold_(thresholdMs), watchdog_(stage) {}
+
+    void mark(const char* stage) noexcept {
+        if (watchdog_) watchdog_->store(stage, std::memory_order_relaxed);
+        if (count_ == steps_.size()) return;
         const auto now = Clock::now();
-        if (count_ < samples_.size()) samples_[count_++] = {stage, ms(now - last_), now};
-        last_ = now;
-    }
-    // Deliberate waits must not look like work that failed to finish.
-    void excludeIdle(Clock::duration elapsed) {
-        start_+=elapsed;
-        last_+=elapsed;
-    }
-    void recordPrivate(uint64_t session,const pipeline::FrameBatch& batch) const {
-        if(!privateFrameTraceActive())return;
-        for(size_t i=0;i<count_;++i){
-            const auto& sample=samples_[i];
-            const auto host=std::chrono::duration_cast<std::chrono::nanoseconds>(sample.end.time_since_epoch()).count()/100;
-            FrameTraceEvent event{host,session,batch.identity,batch.batchId,0,batch.b100ns,TraceKind::Cpu,0,1,sample.ms};
-            event.frameKind="real";event.stage=sample.name;
-            recordPrivateFrame(event);
-        }
+        steps_[count_++] = {stage, now - previous_};
+        previous_ = now;
     }
     ~CpuStallTrace() {
-        const auto total = ms(Clock::now() - start_);
-        if (total < thresholdMs_) return;
+        const Millis elapsed = Clock::now() - start_;
+        if (elapsed < threshold_) return;
         mark("tail");
-        std::string detail;
-        for (size_t i = 0; i < count_; ++i)
-            detail += std::format(" {}Ms={:.3f}", samples_[i].name, samples_[i].ms);
-        log::info(component_, std::format("frame={} totalMs={:.3f}{}", frame_, total, detail));
+        try {
+            auto message = std::format("frame={} totalMs={:.3f}", number_, elapsed.count());
+            for (size_t i = 0; i < count_; ++i) {
+                const auto& step = steps_[i];
+                std::format_to(std::back_inserter(message), " {}Ms={:.3f}", step.name, Millis(step.time).count());
+            }
+            log::info(tag_, message);
+        } catch (...) {
+            // Diagnostics must not interrupt stack unwinding.
+        }
     }
-private:
-    static double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
-    struct Sample { const char* name; double ms; Clock::time_point end; };
-    const char* component_;
-    uint64_t frame_;
-    double thresholdMs_;
-    std::atomic<const char*>* stage_;
-    Clock::time_point start_ = Clock::now(), last_ = start_;
-    std::array<Sample, 32> samples_{};
-    size_t count_ = 0;
 };
-}
+
+} // namespace framedoubler::diagnostics

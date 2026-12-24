@@ -21,55 +21,147 @@
 #include <thread>
 
 namespace framedoubler::source {
+
 using Microsoft::WRL::ComPtr;
 namespace {
-double hostMs(){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();}
-struct ComScope {HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);~ComScope(){if(SUCCEEDED(hr))CoUninitialize();}};
-struct Handle {HANDLE value=nullptr;~Handle(){if(value)CloseHandle(value);} };
-bool checked(HRESULT hr,const char* operation){
-    if(FAILED(hr))log::error("wasapi-input",std::format("{} hr=0x{:08X}",operation,uint32_t(hr)));
-    return SUCCEEDED(hr);
+double hostMs() {
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
-bool isVbCable(IPropertyStore* properties){
-    PROPVARIANT description{};
-    const bool matches=SUCCEEDED(properties->GetValue(PKEY_DeviceInterface_FriendlyName,&description)) &&
-        description.vt==VT_LPWSTR && description.pwszVal &&
-        _wcsicmp(description.pwszVal,L"VB-Audio Virtual Cable")==0;
-    PropVariantClear(&description);
-    return matches;
+struct ComScope {
+    const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ~ComScope() { if (SUCCEEDED(hr)) CoUninitialize(); }
+};
+
+struct Handle {
+    HANDLE value = nullptr;
+    Handle() = default;
+    Handle(const Handle&) = delete;
+    ~Handle() { if (value) CloseHandle(value); }
+
+    bool resetStopSignal() {
+        if (value) return ResetEvent(value) != FALSE;
+        value = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        return value != nullptr;
+    }
+};
+
+bool checked(HRESULT result, const char* operation) {
+    if (SUCCEEDED(result)) return true;
+    log::error("wasapi-input", std::format("{} hr=0x{:08X}", operation, uint32_t(result)));
+    return false;
 }
+
+struct Description {
+    PROPVARIANT value{};
+    Description(IPropertyStore* store, REFPROPERTYKEY key) {
+        if (store && SUCCEEDED(store->GetValue(key, &value)) && value.vt == VT_LPWSTR)
+            text = value.pwszVal;
+    }
+    ~Description() { PropVariantClear(&value); }
+    Description(const Description&) = delete;
+    const wchar_t* text = nullptr;
+};
+
+bool isVbCable(IPropertyStore* properties) {
+    Description driver(properties, PKEY_DeviceInterface_FriendlyName);
+    return driver.text && !_wcsicmp(driver.text, L"VB-Audio Virtual Cable");
 }
-std::vector<WasapiInputDevice> WasapiAudioInput::devices(bool virtualSpeaker, bool includeDisabled){
-    ComScope apartment;std::vector<WasapiInputDevice> result;
-    if(FAILED(apartment.hr)&&apartment.hr!=RPC_E_CHANGED_MODE){checked(apartment.hr,"enumeration COM");return result;}
-    ComPtr<IMMDeviceEnumerator> enumerator;ComPtr<IMMDeviceCollection> collection;
-    if(!checked(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&enumerator)),"enumerator")||
-       !checked(enumerator->EnumAudioEndpoints(virtualSpeaker?eRender:eCapture,
-           DEVICE_STATE_ACTIVE | (includeDisabled?DEVICE_STATE_DISABLED:0),&collection),"EnumAudioEndpoints"))return result;
-    UINT count=0;if(!checked(collection->GetCount(&count),"GetCount"))return result;
-    for(UINT i=0;i<count;++i){
-        ComPtr<IMMDevice> device;ComPtr<IPropertyStore> properties;LPWSTR raw=nullptr;
-        if(!checked(collection->Item(i,&device),"Item")||!checked(device->GetId(&raw),"GetId"))continue;
-        WasapiInputDevice input{L"WASAPI recording endpoint",raw};CoTaskMemFree(raw);
-        const bool haveProperties=SUCCEEDED(device->OpenPropertyStore(STGM_READ,&properties));
-        if(virtualSpeaker&&(!haveProperties||!isVbCable(properties.Get())))continue;
-        PROPVARIANT name;PropVariantInit(&name);
-        if(haveProperties&&SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName,&name))&&name.vt==VT_LPWSTR&&name.pwszVal)input.name=name.pwszVal;
-        PropVariantClear(&name);result.push_back(std::move(input));
+
+std::optional<WasapiInputDevice> describe(IMMDevice* device, bool speaker) {
+    ComPtr<IPropertyStore> properties;
+    device->OpenPropertyStore(STGM_READ, &properties);
+    if (speaker && !isVbCable(properties.Get())) return {};
+
+    wchar_t* id = nullptr;
+    const auto hr = device->GetId(&id);
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owned(id, CoTaskMemFree);
+    if (!checked(hr, "GetId") || !id || !*id) return {};
+    Description name(properties.Get(), PKEY_Device_FriendlyName);
+    return WasapiInputDevice{name.text ? name.text : L"WASAPI recording endpoint", id};
+}
+} // namespace
+
+std::vector<WasapiInputDevice> WasapiAudioInput::devices(bool virtualSpeaker, bool includeDisabled) {
+    ComScope com;
+    if (com.hr != RPC_E_CHANGED_MODE && !checked(com.hr, "enumeration COM")) return {};
+    ComPtr<IMMDeviceEnumerator> service;
+    auto hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&service));
+    if (!checked(hr, "enumerator") || !service) return {};
+
+    const DWORD states = DEVICE_STATE_ACTIVE | (includeDisabled ? DEVICE_STATE_DISABLED : 0);
+    ComPtr<IMMDeviceCollection> devices;
+    hr = service->EnumAudioEndpoints(virtualSpeaker ? eRender : eCapture, states, &devices);
+    if (!checked(hr, "EnumAudioEndpoints") || !devices) return {};
+    UINT count = 0;
+    if (!checked(devices->GetCount(&count), "GetCount")) return {};
+
+    std::vector<WasapiInputDevice> result;
+    result.reserve(count);
+    for (UINT i = 0; i < count; ++i) {
+        ComPtr<IMMDevice> endpoint;
+        if (!checked(devices->Item(i, &endpoint), "Item") || !endpoint) continue;
+        if (auto info = describe(endpoint.Get(), virtualSpeaker)) result.push_back(std::move(*info));
     }
     return result;
 }
 struct WasapiAudioInput::Impl {
     mutable std::mutex mutex;std::unique_ptr<sink::CaptureAudioSession> session;
     std::wstring id,error;std::thread worker;Handle stopEvent;std::atomic<bool> stopping{true};
-    float gain=1;unsigned mode=0;int offset=0;double videoPts=0;int64_t videoHost=0;bool haveVideo=false;
+    double videoPts=0;int64_t videoHost=0;bool haveVideo=false;
     std::optional<int64_t> videoArrival;
-    WasapiInputMetrics metrics;bool injectedLoss=false,virtualSpeaker=false,bitstream=false;
+    WasapiInputMetrics metrics;bool injectedLoss=false,virtualSpeaker=false,bitstream=false,detectCarrier=false;
     std::vector<std::wstring> candidates;std::vector<bool> exclusiveRefused;
     avermedia::CardInputRoute route;std::function<avermedia::NonPcmArmStatus()> monitor;
     bool disabledSeen=false;std::wstring notice;
     static constexpr HRESULT kNextEndpoint=HRESULT_FROM_WIN32(ERROR_RETRY);
     void setNotice(const wchar_t* text){std::lock_guard lock(mutex);notice=text?text:L"";}
+
+    struct Controls {
+        float gain = 1;
+        unsigned mode = 0;
+        int offset = 0;
+
+        void apply(sink::CaptureAudioSession& target) const {
+            target.setGain(gain);
+            target.setSync(mode, offset);
+        }
+    } controls;
+
+    HRESULT openSession(const sink::WavePcmFormat& format) {
+        auto next = std::make_unique<sink::CaptureAudioSession>();
+        if (!next->configure(format)) return AUDCLNT_E_UNSUPPORTED_FORMAT;
+        Controls initial;
+        {
+            std::lock_guard lock(mutex);
+            initial = controls;
+        }
+        initial.apply(*next);
+        if (!next->start(virtualSpeaker ? id : std::wstring{})) return E_FAIL;
+
+        // Publish only a running session with the latest controls and video anchor.
+        std::lock_guard lock(mutex);
+        if (stopping) return E_ABORT;
+        if (controls.gain != initial.gain) next->setGain(controls.gain);
+        if (controls.mode != initial.mode || controls.offset != initial.offset)
+            next->setSync(controls.mode, controls.offset);
+        if (haveVideo) next->videoPresented(videoPts, videoHost, videoArrival);
+        session = std::move(next);
+        return S_OK;
+    }
+
+    void retire(HRESULT hr) {
+        std::unique_ptr<sink::CaptureAudioSession> previous;
+        {
+            std::lock_guard lock(mutex);
+            previous = std::move(session);
+            if (FAILED(hr) && hr != kNextEndpoint && !stopping)
+                error = std::format(L"WASAPI 输入失败 0x{:08X}；等待原设备重新连接，视频继续", uint32_t(hr));
+            if (hr == kNextEndpoint) notice.clear();
+        }
+        if (previous) previous->stop();
+    }
+
     HRESULT activate(IMMDevice* device,ComPtr<IAudioClient>& client){
         client.Reset();
         return device->Activate(__uuidof(IAudioClient),CLSCTX_INPROC_SERVER,nullptr,reinterpret_cast<void**>(client.GetAddressOf()));
@@ -81,7 +173,10 @@ struct WasapiAudioInput::Impl {
         HRESULT hr=client->GetDevicePeriod(&period,&minimum);if(FAILED(hr))return hr;
         hr=client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE,AUDCLNT_STREAMFLAGS_EVENTCALLBACK,period,period,&wave,nullptr);
         if(hr==AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED){
-            UINT32 frames=0;client->GetBufferSize(&frames);
+            UINT32 frames = 0;
+            hr = client->GetBufferSize(&frames);
+            if (FAILED(hr)) return hr;
+            if (frames == 0) return AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED;
             period=REFERENCE_TIME(10000000.0*frames/wave.nSamplesPerSec+0.5);
             if(FAILED(hr=activate(device,client)))return hr;
             hr=client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE,AUDCLNT_STREAMFLAGS_EVENTCALLBACK,period,period,&wave,nullptr);
@@ -135,20 +230,14 @@ struct WasapiAudioInput::Impl {
         }
         WAVEFORMATEX* mix=nullptr;
         auto freeWave=[](WAVEFORMATEX* value){CoTaskMemFree(value);};std::unique_ptr<WAVEFORMATEX,decltype(freeWave)> mixOwner(nullptr,freeWave);
-        if(!exclusive){hr=client->GetMixFormat(&mix);if(!checked(hr,"GetMixFormat"))return hr;mixOwner.reset(mix);}
+        if(!exclusive){hr=client->GetMixFormat(&mix);mixOwner.reset(mix);if(!checked(hr,"GetMixFormat"))return hr;}
         const WAVEFORMATEX* raw=exclusive?&exclusiveWave:mix;
         sink::WavePcmFormat format;
         if(!raw||!sink::parseWavePcm(raw,sizeof(WAVEFORMATEX)+raw->cbSize,format)){checked(AUDCLNT_E_UNSUPPORTED_FORMAT,"capture PCM format");return AUDCLNT_E_UNSUPPORTED_FORMAT;}
-        // IEC 61937 survives the shared float mix only when it is unchanged; MME's
-        // 16-bit conversion dithers it. Carrier input is played as 16-bit PCM.
-        const bool carrier=carrierMode&&raw->nChannels==2&&
+        // Probe a 16-bit copy of shared float input. Keep the original for playback.
+        const bool carrier=(carrierMode||detectCarrier)&&raw->nChannels==2&&
             ((format.floating&&raw->wBitsPerSample==32)||(!format.floating&&raw->wBitsPerSample==16&&format.validBits==16));
         if(carrierMode&&!carrier)log::warn("wasapi-input",std::format("bitstream input needs a 2-channel 16-bit/float mix; channels={} bits={} (plain PCM)",raw->nChannels,raw->wBitsPerSample));
-        sink::WavePcmFormat pcm16=format;
-        if(carrier){
-            const WORD align=4;WAVEFORMATEX w{WAVE_FORMAT_PCM,2,raw->nSamplesPerSec,raw->nSamplesPerSec*align,align,16,0};
-            if(!sink::parseWavePcm(&w,sizeof(w),pcm16))return AUDCLNT_E_UNSUPPORTED_FORMAT;
-        }
         if(!exclusive){
             const DWORD flags=AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (virtualSpeaker?AUDCLNT_STREAMFLAGS_LOOPBACK:0);
             hr=client->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,200000,0,raw,nullptr);
@@ -167,13 +256,8 @@ struct WasapiAudioInput::Impl {
         if(!QueryPerformanceFrequency(&frequency)||!QueryPerformanceCounter(&qpc)||frequency.QuadPart<=0)return E_FAIL;
         WasapiPacketClock clock(virtualSpeaker ? WasapiPacketClock::Input::Loopback : WasapiPacketClock::Input::Capture);
         clock.reset(raw->nSamplesPerSec,hostMs()-1000.0*double(qpc.QuadPart)/double(frequency.QuadPart));
-        {
-            std::lock_guard lock(mutex);session=std::make_unique<sink::CaptureAudioSession>();
-            if(!session->configure(carrier?pcm16:format)){session.reset();return AUDCLNT_E_UNSUPPORTED_FORMAT;}
-            session->setGain(gain);session->setSync(mode,offset);
-            if(!session->start(virtualSpeaker?id:std::wstring{})){session.reset();return E_FAIL;}
-            if(haveVideo)session->videoPresented(videoPts,videoHost,videoArrival);
-        }
+        hr = openSession(format);
+        if (FAILED(hr)) return hr;
         std::unique_ptr<DecodedCarrierFeed> decoded;std::unique_ptr<PcmCarrierRouter> router;
         std::vector<int16_t> words;uint64_t offGrid=0,offGridReported=0;double expectedSince=0;
         if(carrier){
@@ -223,23 +307,23 @@ struct WasapiAudioInput::Impl {
                             offGrid+=avermedia::floatToPcm16({static_cast<const float*>(packet),samples},words);
                             pcm=words.data();
                         }
-                        const auto routed=router->feed({reinterpret_cast<const uint8_t*>(pcm),samples*2},hostMs()/1000);
+                        const auto routed=router->feed({reinterpret_cast<const uint8_t*>(pcm),samples*2},hostMs()/1000,expected);
                         accepted=true;
                         if(routed.restorePcm){
                             session->stop();decoded->reset();session->setInputBitstream({});
-                            accepted=session->configure(pcm16)&&session->start();
+                            accepted=session->configure(format)&&session->start();
                             log::info("wasapi-input",std::format("carried bitstream ended; session back on PCM ok={}",accepted));
                         }
-                        if(accepted&&routed.route==PcmCarrierRouter::Route::Pcm)accepted=session->push(pcm,samples*2,stamp.ptsMs,stamp.discontinuity);
-                    }else accepted=session->push(packet,bytes,stamp.ptsMs,stamp.discontinuity);
+                        if(accepted&&routed.route==PcmCarrierRouter::Route::Pcm)accepted=session->push(packet,bytes,stamp.ptsMs,stamp.discontinuity);
+                    }else accepted=expected||session->push(packet,bytes,stamp.ptsMs,stamp.discontinuity);
                 }
                 hr=capture->ReleaseBuffer(frames);lease.held=false;if(!checked(hr,"ReleaseBuffer"))return hr;
                 if(!accepted){checked(E_FAIL,"shared PCM queue rejected packet");return E_FAIL;}
-                if(router){
+                if(carrierMode){
                     // The card sends Dolby: confirm that this input carries it, or try the next one.
-                    const auto& carried=router->state();
-                    if(router->decoding()&&!carrierFound)log::info("wasapi-input",std::format("carrier confirmed on card input {}/{}",current+1,candidates.size()));
-                    carrierFound=router->decoding();
+                    const bool decoding=router&&router->decoding();
+                    if(decoding&&!carrierFound)log::info("wasapi-input",std::format("carrier confirmed on card input {}/{}",current+1,candidates.size()));
+                    carrierFound=decoding;
                     const wchar_t* text=nullptr;
                     if(expected&&!carrierFound){
                         if(!expectedSince)expectedSince=hostMs();
@@ -249,7 +333,7 @@ struct WasapiAudioInput::Impl {
                                 :L"돌비 신호를 받지 못했습니다. PS5 오디오 포맷을 Dolby Audio로 바꿔 주세요";
                         }
                     }else expectedSince=0;
-                    if(expected&&carried.error.starts_with("unsupported"))text=L"지원하지 않는 돌비 형식입니다. PS5 오디오 포맷을 Dolby Audio로 바꿔 주세요";
+                    if(expected&&(!router||router->state().error.starts_with("unsupported")))text=L"지원하지 않는 돌비 형식입니다. PS5 오디오 포맷을 Dolby Audio로 바꿔 주세요";
                     else if(expected&&offGrid&&!exclusive)text=L"Windows 녹음 레벨을 100%로 두고 오디오 효과를 꺼 주세요";
                     setNotice(text);
                     if(offGrid>offGridReported&&(offGridReported==0||packets%500==0)){
@@ -266,49 +350,144 @@ struct WasapiAudioInput::Impl {
         }
         return S_OK;
     }
-    void run(){
-        ComScope apartment;
-        if(!checked(apartment.hr,"capture thread COM")){std::lock_guard lock(mutex);error=L"WASAPI 输入线程初始化失败";return;}
-        for(uint64_t attempt=0;!stopping;){
-            if(attempt){std::lock_guard lock(mutex);++metrics.retries;}
-            const HRESULT hr=stream();
-            {std::lock_guard lock(mutex);if(session)session->stop();session.reset();
-                if(FAILED(hr)&&hr!=kNextEndpoint)error=std::format(L"WASAPI 输入失败 0x{:08X}；等待原设备重新连接，视频继续",uint32_t(hr));}
-            if(SUCCEEDED(hr)||stopping)break;
-            if(hr==kNextEndpoint){attempt=0;setNotice(nullptr);continue;}
-            const DWORD backoff=DWORD(std::min<uint64_t>(++attempt,5)*1000);
-            log::warn("wasapi-input",std::format("input attempt={} failed hr=0x{:08X} retryInMs={} defaultFallback=0",attempt,uint32_t(hr),backoff));
-            if(WaitForSingleObject(stopEvent.value,backoff)==WAIT_OBJECT_0)break;
+
+    void run() {
+        ComScope com;
+        if (!checked(com.hr, "capture thread COM")) {
+            std::lock_guard lock(mutex);
+            error = L"WASAPI 输入线程初始化失败";
+            return;
+        }
+        const auto received = [this] {
+            std::lock_guard lock(mutex);
+            return metrics.packets;
+        };
+        unsigned delay = 0;
+        while (!stopping) {
+            if (delay) {
+                if (WaitForSingleObject(stopEvent.value, delay) != WAIT_TIMEOUT) return;
+                std::lock_guard lock(mutex);
+                ++metrics.retries;
+            }
+            try {
+                const auto before = received();
+                const auto hr = stream();
+                retire(hr);
+                if (stopping || SUCCEEDED(hr)) return;
+                if (hr == kNextEndpoint) {
+                    delay = 0;
+                    continue;
+                }
+                delay = received() == before ? std::min(5000u, delay + 1000) : 1000;
+                log::warn("wasapi-input", std::format("input failed hr=0x{:08X} retryInMs={} defaultFallback=0",
+                                                     uint32_t(hr), delay));
+            } catch (...) {
+                retire(E_FAIL);
+                std::lock_guard lock(mutex);
+                error = L"WASAPI 输入线程异常，请重新连接";
+                return;
+            }
         }
     }
 };
-WasapiAudioInput::WasapiAudioInput():p_(std::make_unique<Impl>()){}
-WasapiAudioInput::~WasapiAudioInput(){stop();}
-bool WasapiAudioInput::configure(std::wstring id,bool virtualSpeaker){
-    if(p_->worker.joinable()||id.empty())return false;
-    p_->id=std::move(id);p_->virtualSpeaker=virtualSpeaker;p_->bitstream=false;return true;
+
+WasapiAudioInput::WasapiAudioInput() : p_(std::make_unique<Impl>()) {}
+WasapiAudioInput::~WasapiAudioInput() { stop(); }
+
+bool WasapiAudioInput::configure(std::wstring endpoint, bool speaker, bool detect) {
+    auto& input = *p_;
+    if (input.worker.joinable() || endpoint.empty()) return false;
+    input.id = std::move(endpoint);
+    input.virtualSpeaker = speaker;
+    input.bitstream = false;
+    input.detectCarrier = detect && !speaker;
+    input.monitor = {};
+    input.candidates.clear();
+    input.exclusiveRefused.clear();
+    return true;
 }
-bool WasapiAudioInput::configureBitstream(std::vector<std::wstring> endpoints,std::function<avermedia::NonPcmArmStatus()> monitor,
-                                            size_t pcmIndex,bool preferBitstream){
-    if(p_->worker.joinable()||pcmIndex>=endpoints.size())return false;
-    auto& p=*p_;p.id=endpoints[pcmIndex];p.candidates=std::move(endpoints);p.exclusiveRefused.assign(p.candidates.size(),false);
-    p.route=avermedia::CardInputRoute(pcmIndex,preferBitstream);p.monitor=std::move(monitor);
-    p.disabledSeen=false;p.virtualSpeaker=false;p.bitstream=true;return true;
+
+bool WasapiAudioInput::configureBitstream(std::vector<std::wstring> endpoints,
+        std::function<avermedia::NonPcmArmStatus()> readState, size_t pcmIndex, bool preferBitstream) {
+    auto& input = *p_;
+    if (input.worker.joinable() || pcmIndex >= endpoints.size() || endpoints[pcmIndex].empty()) return false;
+    input.id = endpoints[pcmIndex];
+    input.candidates = std::move(endpoints);
+    input.exclusiveRefused.assign(input.candidates.size(), false);
+    input.route = avermedia::CardInputRoute(pcmIndex, preferBitstream);
+    input.monitor = std::move(readState);
+    input.disabledSeen = input.virtualSpeaker = input.detectCarrier = false;
+    input.bitstream = true;
+    return true;
 }
-bool WasapiAudioInput::start(){
-    if(p_->worker.joinable()||p_->id.empty())return false;
-    if(p_->stopEvent.value)CloseHandle(p_->stopEvent.value);
-    p_->stopEvent.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p_->stopEvent.value)return false;
-    p_->stopping=false;
-    {std::lock_guard lock(p_->mutex);p_->error.clear();p_->metrics={};p_->injectedLoss=false;}
-    try{p_->worker=std::thread([this]{try{p_->run();}catch(const std::exception& e){log::error("wasapi-input",e.what());std::lock_guard lock(p_->mutex);if(p_->session)p_->session->stop();p_->session.reset();p_->error=L"WASAPI 输入线程异常，请重新连接";}});}
-    catch(...){p_->stopping=true;return false;}return true;
+
+bool WasapiAudioInput::start() {
+    auto& input = *p_;
+    if (input.worker.joinable() || input.id.empty() || !input.stopEvent.resetStopSignal()) return false;
+    {
+        std::lock_guard lock(input.mutex);
+        input.error.clear();
+        input.notice.clear();
+        input.metrics = {};
+        input.injectedLoss = false;
+    }
+    input.stopping = false;
+    try {
+        input.worker = std::thread(&Impl::run, &input);
+        return true;
+    } catch (...) {
+        input.stopping = true;
+        return false;
+    }
 }
-void WasapiAudioInput::stop(){p_->stopping=true;if(p_->stopEvent.value)SetEvent(p_->stopEvent.value);if(p_->worker.joinable())p_->worker.join();}
-void WasapiAudioInput::setGain(float value){std::lock_guard lock(p_->mutex);p_->gain=sink::clampAudioGain(value);if(p_->session)p_->session->setGain(p_->gain);}
-void WasapiAudioInput::setSync(unsigned mode,int offset){std::lock_guard lock(p_->mutex);p_->mode=std::min(mode,2u);p_->offset=std::clamp(offset,-250,250);if(p_->session)p_->session->setSync(p_->mode,p_->offset);}
-void WasapiAudioInput::videoPresented(double pts,int64_t host,std::optional<int64_t> arrival){std::lock_guard lock(p_->mutex);p_->haveVideo=true;p_->videoPts=pts;p_->videoHost=host;p_->videoArrival=arrival;if(p_->session)p_->session->videoPresented(pts,host,arrival);}
-void WasapiAudioInput::videoReset(bool resetAudio){std::lock_guard lock(p_->mutex);p_->haveVideo=false;if(p_->session)p_->session->videoReset(resetAudio);}
-sink::CaptureAudioState WasapiAudioInput::snapshot()const{std::lock_guard lock(p_->mutex);auto state=p_->session?p_->session->snapshot():sink::CaptureAudioState{};if(!p_->error.empty())state.error=p_->error;state.notice=p_->notice;return state;}
-WasapiInputMetrics WasapiAudioInput::metrics()const{std::lock_guard lock(p_->mutex);return p_->metrics;}
+
+void WasapiAudioInput::stop() {
+    if (!p_->worker.joinable()) return;
+    p_->stopping = true;
+    SetEvent(p_->stopEvent.value);
+    p_->worker.join();
 }
+
+void WasapiAudioInput::setGain(float value) {
+    std::lock_guard guard(p_->mutex);
+    auto& level = p_->controls.gain;
+    level = sink::clampAudioGain(value);
+    if (p_->session) p_->session->setGain(level);
+}
+
+void WasapiAudioInput::setSync(unsigned mode, int offset) {
+    std::lock_guard guard(p_->mutex);
+    auto& controls = p_->controls;
+    controls.mode = std::min(mode, 2u);
+    controls.offset = std::clamp(offset, -250, 250);
+    if (p_->session) p_->session->setSync(controls.mode, controls.offset);
+}
+
+void WasapiAudioInput::videoPresented(double pts, int64_t host, std::optional<int64_t> arrival) {
+    std::lock_guard guard(p_->mutex);
+    p_->haveVideo = true;
+    p_->videoPts = pts;
+    p_->videoHost = host;
+    p_->videoArrival = arrival;
+    if (p_->session) p_->session->videoPresented(pts, host, arrival);
+}
+
+void WasapiAudioInput::videoReset(bool resetAudio) {
+    std::lock_guard guard(p_->mutex);
+    p_->haveVideo = false;
+    if (p_->session) p_->session->videoReset(resetAudio);
+}
+
+sink::CaptureAudioState WasapiAudioInput::snapshot() const {
+    std::lock_guard guard(p_->mutex);
+    auto result = p_->session ? p_->session->snapshot() : sink::CaptureAudioState{};
+    if (!p_->error.empty()) result.error = p_->error;
+    result.notice = p_->notice;
+    return result;
+}
+
+WasapiInputMetrics WasapiAudioInput::metrics() const {
+    std::lock_guard guard(p_->mutex);
+    return p_->metrics;
+}
+} // namespace framedoubler::source

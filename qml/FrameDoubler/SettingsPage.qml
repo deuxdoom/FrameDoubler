@@ -4,10 +4,7 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 // 设置, rebuilt from the design (pages-b.js PAGES.set + pages.css .set).
 //
-// Design: a 220px nav column (外观 / 启动与窗口 / 播放 / 音频 / 性能 / 兼容 /
-// PS5 串流 / 快捷键 / 组件与许可 / 关于 / 赞助作者; split 2026-10-05 because one page held
-// almost every setting) and a large body. The design deliberately has NO
-// capture-card section here: capture settings live in the capture dialog.
+// Capture output is configured here. Device selection stays in the capture dialog.
 //
 // Rows that would need engine support this build does not have say so, rather than
 // being drawn as switches that would do nothing.
@@ -15,7 +12,6 @@ import QtQuick
 import "FdCaptionSizes.js" as Sizes
 import QtQuick.Controls
 import QtQuick.Layouts
-import "FdGameSubZones.js" as Zones
 
 VPage {
     id: root
@@ -31,52 +27,84 @@ VPage {
     onVisibleChanged: if (!visible) capturingKey = ""
     onSectionChanged: {
         capturingKey = ""
+        if (revealTimer) revealTimer.cancel()
         if (settingsBodyScroll) settingsBodyScroll.contentY = settingsBodyScroll.originY
-        // M32: the section's groups redraw one after another (pages-b.js
-        // render(true): 480 ms, i*40 ms, y 12).
-        Qt.callLater(() => stagger(sectionColumns[section]?.item))
+        Qt.callLater(enterSection)
     }
-    readonly property var sectionColumns: ({ look: secLook, window: secWindow, play: secPlay, rec: secRec, audio: secAudio, gamesub: secGameSub, perf: secPerf, compat: secCompat, keys: secKeys, comp: secComp, about: secAbout })
-    // Opens a section and scrolls to one of its items (프로 모드 → 마이크 세부 설정).
+    function enterSection() {
+        stagger(sectionColumns[section]?.item)
+        showNavigationSelection()
+    }
+    readonly property var sectionColumns: ({ look: secLook, window: secWindow, play: secPlay, rec: secRec, audio: secAudio, captions: secCaptions, gamesub: secGameSub, perf: secPerf, compat: secCompat, keys: secKeys, comp: secComp, about: secAbout })
+
     function reveal(sectionId, name, fallback = "") {
         section = sectionId
-        revealTimer.target = name
-        revealTimer.fallback = fallback
-        revealTimer.pass = 0
-        revealTimer.waits = 0
-        revealTimer.settledHeight = -1
-        revealTimer.restart()
+        revealTimer.open(name, fallback)
     }
+
     Timer {
         id: revealTimer
-        property string target: ""
-        property string fallback: ""
-        property int pass: 0
-        property int waits: 0
-        property real settledHeight: -1
         interval: 80
-        // A hidden page lays nothing out: wait for it to show (Main.qml showTimer), then scroll again until the
-        // section's height holds still while its groups rise in.
-        onTriggered: {
-            if (!root.current && waits++ < 40) { restart(); return }
-            const find = (item, name) => {
-                if (!item || !item.visible) return null
-                if (item.objectName === name || item.helpTopic === name) return item
-                for (let i = 0; i < item.children.length; ++i) { const r = find(item.children[i], name); if (r) return r }
-                return null
+        property string target
+        property string fallback
+        property Item match
+        property int remaining
+        property int passes
+        property real previousHeight
+
+        function cancel() {
+            stop()
+            match = null
+            remaining = 0
+        }
+        function open(name, alternative) {
+            cancel()
+            target = name
+            fallback = alternative
+            remaining = 40
+            previousHeight = -1
+            passes = 0
+            restart()
+        }
+        function lookup(column) {
+            if (match && match.visible && accepts(match, target)) return match
+            let alternate = null
+            const pending = [column]
+            while (pending.length) {
+                const node = pending.pop()
+                if (!node.visible) continue
+                if (accepts(node, target)) {
+                    match = node
+                    return node
+                }
+                if (!alternate && fallback && accepts(node, fallback)) alternate = node
+                const children = node.children
+                for (let i = children.length - 1; i >= 0; --i) pending.push(children[i])
             }
-            const column = root.sectionColumns[root.section]?.item
-            const item = find(column, target) || (fallback && find(column, fallback))
-            if (!item || !settingsBodyScroll) return
-            const settled = column.height === settledHeight
-            settledHeight = column.height
-            const y = item.mapToItem(settingsBodyScroll.contentItem, 0, 0).y - (item.motionDy || 0) - 12
-            const bottom = Math.max(0, settingsBodyScroll.contentHeight - settingsBodyScroll.height)
-            settingsBodyScroll.contentY = settingsBodyScroll.originY + Math.max(0, Math.min(y, bottom))
-            if (++pass < 4 || (!settled && pass < 20)) restart()
+            return alternate
+        }
+        function accepts(node, key) {
+            return node.objectName === key || node.helpTopic === key
+        }
+        onTriggered: {
+            const column = root.current ? root.sectionColumns[root.section]?.item : null
+            const item = column && column.visible ? lookup(column) : null
+            if (!item) {
+                if (--remaining > 0) restart()
+                else cancel()
+                return
+            }
+            const view = settingsBodyScroll
+            const y = item.mapToItem(view.contentItem, 0, 0).y - (item.motionDy || 0) - 12
+            view.contentY = view.originY + Math.max(0, Math.min(y, view.contentHeight - view.height))
+            const resizing = previousHeight !== column.height
+            previousHeight = column.height
+            ++passes
+            if (passes < 4 || (resizing && passes < 20)) restart()
+            else cancel()
         }
     }
-    // What 설정 → 오디오 → 마이크 holds beyond the switch: device, separate track and filters.
+
     function micSummary() {
         const id = framedoubler.recordingMicrophoneId
         const device = id === "" ? qsTr("系统默认麦克风")
@@ -104,16 +132,182 @@ VPage {
     readonly property var sections: [
         { id: "look",   label: qsTr("外观"), icon: "palette" },
         { id: "window", label: qsTr("启动与窗口"), icon: "appwin" },
-        { id: "play",   label: qsTr("播放", "section"), icon: "play" },
-        { id: "rec",    label: qsTr("녹화"), icon: "video" },  // FrameDoubler: own tab, as PushFPS (2026-11-27)
+        { id: "play",   label: qsTr("캡쳐"), icon: "tv" },
+        { id: "rec",    label: qsTr("녹화"), icon: "video" },
         { id: "audio",  label: qsTr("音频"), icon: "vol" },
-        { id: "gamesub", label: qsTr("자막 강화"), icon: "cc", beta: true },
+        { id: "captions", label: qsTr("字幕"), icon: "chat" },
+        { id: "gamesub", label: qsTr("자막 강화"), icon: "cc" },
         { id: "perf",   label: qsTr("性能"), icon: "gauge" },
         { id: "compat", label: qsTr("兼容"), icon: "monitor" },
         { id: "keys",  label: qsTr("快捷键"), icon: "zap" },
         { id: "comp",  label: qsTr("组件与许可"), icon: "box" },
         { id: "about", label: qsTr("关于"), icon: "info" }
     ]
+
+    component HdrNumber: VRow {
+        id: row
+        required property string field
+        property bool metadata: false
+        property int low: 0
+        property int high: 4000
+        property int initial: 0
+        readonly property var reading: row.metadata ? framedoubler.hdrMetadataParams[row.field]
+                                                    : framedoubler.hdrCurveParams[row.field]
+        value: String(reading ?? "—")
+        VSlider {
+            objectName: (row.metadata ? "hdrmeta-" : "hdrcurve-") + row.field
+            implicitWidth: 150
+            from: row.low
+            to: row.high
+            defaultValue: row.initial
+            resettable: true
+            valueFromModel: true
+            value: row.reading ?? row.initial
+            onMoved: v => {
+                const rounded = Math.round(v)
+                if (row.metadata) framedoubler.setHdrMetadataParameter(row.field, rounded)
+                else framedoubler.setHdrCurveParameter(row.field, rounded)
+            }
+        }
+    }
+
+    component HdrOptions: ColumnLayout {
+        spacing: 0
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            spacing: 6
+            Repeater {
+                model: [
+                    { key: "standard", label: qsTr("标准") },
+                    { key: "darkLift", label: qsTr("暗场提亮") },
+                    { key: "highlightGuard", label: qsTr("高光保护") },
+                    { key: "darkAndBright", label: qsTr("暗亮双修") },
+                    { key: "brightRoom", label: qsTr("明亮环境") },
+                    { key: "darkRoom", label: qsTr("暗室观影") },
+                    { key: "punch", label: qsTr("强化冲击") }
+                ]
+                delegate: VButton {
+                    required property var modelData
+                    ghost: true
+                    primary: framedoubler.hdrTuningPreset === modelData.key
+                    text: modelData.label
+                    onClicked: framedoubler.applyHdrTuningPreset(modelData.key)
+                }
+            }
+        }
+        VRow {
+            label: qsTr("HDR 亮度曲线")
+            value: framedoubler.hdrCurve ? qsTr("已开启") : qsTr("已关闭")
+            hint: qsTr("静态曲线：抬暗部、定中灰、压高光")
+            VSwitch {
+                objectName: "hdrcurve-enabled"
+                checked: framedoubler.hdrCurve
+                onToggled: state => framedoubler.hdrCurve = state
+            }
+        }
+        VRow {
+            label: qsTr("强度")
+            value: framedoubler.hdrCurveStrength + "%"
+            hint: qsTr("0% 关闭曲线；峰值保护与元数据独立")
+            VSlider {
+                objectName: "hdrcurve-strength"
+                from: 0
+                to: 200
+                implicitWidth: 120
+                defaultValue: 100
+                resettable: true
+                value: framedoubler.hdrCurveStrength
+                onMoved: v => framedoubler.hdrCurveStrength = Math.round(v)
+            }
+        }
+        VRow {
+            readonly property var display: framedoubler.hdrDisplayInfo
+            label: qsTr("显示设备峰值 (nit)")
+            value: framedoubler.hdrDisplayPeakNits > 0 ? framedoubler.hdrDisplayPeakNits + " nit" : qsTr("自动")
+            hint: display.valid ? qsTr("系统报告：峰值 %1、全屏 %2、黑位 %3 nit")
+                 .arg(display.peakNits).arg(display.fullFrameNits).arg(Number(display.minNits).toFixed(3))
+                 : qsTr("0 = 自动使用系统报告值")
+            VSlider {
+                objectName: "hdrcurve-displaypeak"
+                from: 0
+                to: 4000
+                implicitWidth: 120
+                defaultValue: 0
+                resettable: true
+                value: framedoubler.hdrDisplayPeakNits
+                onMoved: v => framedoubler.hdrDisplayPeakNits = Math.round(v)
+            }
+        }
+        HdrNumber {
+            label: qsTr("暗部抬升 (0.01 EV)")
+            field: "shadowLiftEv100"
+            low: -200
+            high: 200
+        }
+        HdrNumber {
+            label: qsTr("抬升范围 (nit)")
+            hint: qsTr("只在这个亮度以下的暗部生效")
+            field: "shadowRangeNits"
+            low: 1
+            high: 100
+            initial: 10
+        }
+        HdrNumber {
+            label: qsTr("中灰 (nit)")
+            hint: qsTr("203 = 中性；调高整体变亮，峰值不变")
+            field: "midGrayNits"
+            low: 100
+            high: 500
+            initial: 203
+        }
+        HdrNumber {
+            label: qsTr("高光起点 (nit)")
+            hint: qsTr("0 = 不做高光滚降")
+            field: "highlightStartNits"
+            high: 2000
+        }
+        HdrNumber {
+            label: qsTr("滚降强度 (%)")
+            field: "rollOffPercent"
+            low: 10
+            high: 200
+            initial: 100
+        }
+        HdrNumber {
+            label: qsTr("峰值上限 (nit)")
+            hint: qsTr("0 = 不限制")
+            field: "peakCapNits"
+        }
+        VRow {
+            label: qsTr("HDR 元数据")
+            value: framedoubler.hdrMetadataEnabled ? qsTr("已启用（HDR10）") : qsTr("已关闭")
+            hint: qsTr("HDR10 提示；系统或显示器可能忽略")
+            VSwitch {
+                objectName: "hdrmeta-enabled"
+                checked: framedoubler.hdrMetadataEnabled
+                onToggled: state => framedoubler.hdrMetadataEnabled = state
+            }
+        }
+        HdrNumber {
+            label: qsTr("母版峰值 (nit)")
+            hint: qsTr("0 = 跟随片源；实际效果取决于显示设备")
+            field: "masteringPeakNits"
+            metadata: true
+        }
+        HdrNumber {
+            label: qsTr("MaxCLL (nit)")
+            hint: qsTr("0 = 跟随片源")
+            field: "maxCllNits"
+            metadata: true
+        }
+        HdrNumber {
+            label: qsTr("MaxFALL (nit)")
+            hint: qsTr("0 = 跟随片源")
+            field: "maxFallNits"
+            metadata: true
+        }
+    }
 
     component Section: Loader {
         required property string sectionId
@@ -123,6 +317,20 @@ VPage {
         active: false
         onSelectedChanged: if (selected) active = true
         Component.onCompleted: if (selected) active = true
+    }
+
+    function showNavigationSelection() {
+        if (!navButtons || !navScroll || navScroll.height <= 0) return
+        for (let i = 0; i < navButtons.count; ++i) {
+            const row = navButtons.itemAt(i)
+            if (!row || !row.selected) continue
+            const top = row.mapToItem(navScroll.contentItem, 0, 0).y
+            const bottom = top + row.height
+            if (top < navScroll.contentY) navScroll.contentY = top
+            else if (bottom > navScroll.contentY + navScroll.height)
+                navScroll.contentY = bottom - navScroll.height
+            return
+        }
     }
 
     // --- nav ---------------------------------------------------------------
@@ -142,6 +350,8 @@ VPage {
 
         Flickable {
             id: navScroll
+            onHeightChanged: Qt.callLater(root.showNavigationSelection)
+            onContentHeightChanged: Qt.callLater(root.showNavigationSelection)
             objectName: "settings-navigation"
             anchors.fill: parent
             anchors.margins: 10
@@ -160,13 +370,15 @@ VPage {
             VH2 { text: qsTr("设置"); Layout.margins: 8 }
             Item { implicitHeight: 6 }
             Repeater {
+                id: navButtons
                 model: root.sections
                 delegate: Rectangle {
                     required property var modelData
+                    readonly property bool selected: root.section === modelData.id
                     Layout.fillWidth: true
                     implicitHeight: Math.max(36, navLabel.implicitHeight + 8)
                     radius: 9
-                    color: root.section === modelData.id ? Theme.card3
+                    color: selected ? Theme.card3
                          : navHover.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.d(200) } }
                     // .setnav button: icon, 10px, label.
@@ -186,10 +398,9 @@ VPage {
                             id: navLabel
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            wrapMode: modelData.beta ? Text.Wrap : Text.NoWrap
-                            elide: modelData.beta ? Text.ElideNone : Text.ElideRight
+                            elide: Text.ElideRight
                             text: modelData.label
-                            color: root.section === modelData.id ? Theme.t1 : Theme.t2
+                            color: selected ? Theme.t1 : Theme.t2
                             font.family: Theme.fontUi
                             font.pixelSize: 13
                             font.weight: Font.Medium
@@ -198,11 +409,6 @@ VPage {
                             visible: modelData.id === "gamesub" && !!framedoubler.gameSubAssets?.availableVersion
                             implicitWidth: 8; implicitHeight: 8; radius: 4
                             color: Theme.accent
-                        }
-                        VTag {
-                            visible: modelData.beta === true
-                            text: "Beta"
-                            kind: "exp"
                         }
                     }
                     ToolTip.visible: navHover.hovered && navLabel.truncated
@@ -234,6 +440,7 @@ VPage {
 
         Flickable {
             id: settingsBodyScroll
+            onMovementStarted: revealTimer.cancel()
             anchors.fill: parent
             contentHeight: body.implicitHeight + 44
             clip: true
@@ -602,15 +809,15 @@ VPage {
                     }
                 }
 
-                // --- 播放 ---
+                // --- Capture output ---
                 Section {
                     id: secPlay
                     sectionId: "play"
                     sourceComponent: ColumnLayout {
                         spacing: 12
-                        VH1 { text: qsTr("播放", "section") }
+                        VH1 { text: qsTr("캡쳐") }
                         Text {
-                            text: qsTr("文件播放、字幕与截图的默认行为。")
+                            text: qsTr("HDR 출력과 스크린샷의 기본 설정입니다.")
                             color: Theme.t2
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fsBody
@@ -618,18 +825,6 @@ VPage {
                             wrapMode: Text.WordWrap
                         }
                         VGroup {
-                            VRow {
-                                label: qsTr("解码")
-                                hint: (framedoubler.preferences.decode || "auto") === "hardware"
-                                      ? qsTr("强制硬解 = 只用硬件解码，打不开时报错不回退；下次打开文件生效")
-                                      : qsTr("自动 = 优先硬解，失败回退软解；下次打开文件生效")
-                                VSeg {
-                                    objectName: "set-decode"
-                                    options: [{ id: "auto", label: qsTr("自动") }, { id: "hardware", label: qsTr("强制硬解") }, { id: "software", label: qsTr("软解") }]
-                                    current: framedoubler.preferences.decode || "auto"
-                                    onPicked: id => framedoubler.setPreference("decode", id)
-                                }
-                            }
                             VRow {
                                 label: qsTr("HDR 输出格式")
                                 hint: qsTr("HDR10 默认；补帧固定 HDR10，需要 Windows HDR 开启")
@@ -645,11 +840,6 @@ VPage {
                                 }
                             }
                             VRow {
-                                label: qsTr("自动去隔行")
-                                hint: framedoubler.deinterlaceAvailable ? qsTr("只处理标记为隔行的视频，优先使用 GPU；软解使用兼容算法。下次打开视频生效。") : qsTr("当前软件包未包含去隔行组件")
-                                VSwitch { enabled: framedoubler.deinterlaceAvailable; checked: framedoubler.preferences.deinterlace !== false; onToggled: checked => framedoubler.setPreference("deinterlace",checked) }
-                            }
-                            VRow {
                                 label: qsTr("HDR 亮度曲线") + " / " + qsTr("HDR 元数据")
                                 VButton {
                                     objectName: "set-hdr-advanced-toggle"
@@ -658,133 +848,12 @@ VPage {
                                     onClicked: root.hdrAdvancedExpanded = !root.hdrAdvancedExpanded
                                 }
                             }
-                            ColumnLayout {
+                            Loader {
                                 objectName: "set-hdr-advanced-body"
                                 Layout.fillWidth: true
-                                spacing: 0
-                                visible: root.hdrAdvancedExpanded
-                                // HDR 亮度曲线: static, so the highlights are protected.
-                                // One-click presets (same ids as the list page).
-                                Flow {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: implicitHeight
-                                    spacing: 6
-                                    Repeater {
-                                        model: [{id:"standard",label:qsTr("标准")},
-                                                {id:"darkLift",label:qsTr("暗场提亮")},
-                                                {id:"highlightGuard",label:qsTr("高光保护")},
-                                                {id:"darkAndBright",label:qsTr("暗亮双修")},
-                                                {id:"brightRoom",label:qsTr("明亮环境")},
-                                                {id:"darkRoom",label:qsTr("暗室观影")},
-                                                {id:"punch",label:qsTr("强化冲击")}]
-                                        delegate: VButton {
-                                            required property var modelData
-                                            text: modelData.label
-                                            ghost: true
-                                            primary: framedoubler.hdrTuningPreset === modelData.id
-                                            onClicked: framedoubler.applyHdrTuningPreset(modelData.id)
-                                        }
-                                    }
-                                }
-                                VRow {
-                                    label: qsTr("HDR 亮度曲线")
-                                    hint: qsTr("静态曲线：抬暗部、定中灰、压高光")
-                                    value: framedoubler.hdrCurve ? qsTr("已开启") : qsTr("已关闭")
-                                    VSwitch {
-                                        objectName: "hdrcurve-enabled"
-                                        checked: framedoubler.hdrCurve
-                                        onToggled: checked => framedoubler.hdrCurve = checked
-                                    }
-                                }
-                                VRow {
-                                    label: qsTr("强度")
-                                    hint: qsTr("0% 关闭曲线；峰值保护与元数据独立")
-                                    value: framedoubler.hdrCurveStrength + "%"
-                                    VSlider {
-                                        objectName: "hdrcurve-strength"
-                                        implicitWidth: 120
-                                        valueFromModel: true
-                                        resettable: true; defaultValue: 100
-                                        from: 0; to: 200
-                                        value: framedoubler.hdrCurveStrength
-                                        onMoved: value => framedoubler.hdrCurveStrength = Math.round(value)
-                                    }
-                                }
-                                VRow {
-                                    label: qsTr("显示设备峰值 (nit)")
-                                    hint: framedoubler.hdrDisplayInfo.valid
-                                        ? qsTr("系统报告：峰值 %1、全屏 %2、黑位 %3 nit")
-                                            .arg(framedoubler.hdrDisplayInfo.peakNits)
-                                            .arg(framedoubler.hdrDisplayInfo.fullFrameNits)
-                                            .arg(Number(framedoubler.hdrDisplayInfo.minNits).toFixed(3))
-                                        : qsTr("0 = 自动使用系统报告值")
-                                    value: framedoubler.hdrDisplayPeakNits > 0
-                                        ? (framedoubler.hdrDisplayPeakNits + " nit") : qsTr("自动")
-                                    VSlider {
-                                        objectName: "hdrcurve-displaypeak"
-                                        implicitWidth: 120
-                                        valueFromModel: true
-                                        resettable: true; defaultValue: 0
-                                        from: 0; to: 4000
-                                        value: framedoubler.hdrDisplayPeakNits
-                                        onMoved: value => framedoubler.hdrDisplayPeakNits = Math.round(value)
-                                    }
-                                }
-                                Repeater {
-                                    model: [{key:"shadowLiftEv100",label:qsTr("暗部抬升 (0.01 EV)"),from:-200,to:200,def:0},
-                                            {key:"shadowRangeNits",label:qsTr("抬升范围 (nit)"),from:1,to:100,def:10,hint:qsTr("只在这个亮度以下的暗部生效")},
-                                            {key:"midGrayNits",label:qsTr("中灰 (nit)"),from:100,to:500,def:203,hint:qsTr("203 = 中性；调高整体变亮，峰值不变")},
-                                            {key:"highlightStartNits",label:qsTr("高光起点 (nit)"),from:0,to:2000,def:0,hint:qsTr("0 = 不做高光滚降")},
-                                            {key:"rollOffPercent",label:qsTr("滚降强度 (%)"),from:10,to:200,def:100},
-                                            {key:"peakCapNits",label:qsTr("峰值上限 (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 不限制")}]
-                                    delegate: VRow {
-                                        required property var modelData
-                                        label: modelData.label
-                                        hint: modelData.hint || ""
-                                        value: String(framedoubler.hdrCurveParams[modelData.key] ?? "—")
-                                        VSlider {
-                                            objectName: "hdrcurve-" + modelData.key
-                                            implicitWidth: 150
-                                            valueFromModel: true
-                                            resettable: true; defaultValue: modelData.def
-                                            from: modelData.from; to: modelData.to
-                                            value: framedoubler.hdrCurveParams[modelData.key] ?? modelData.def
-                                            onMoved: value => framedoubler.setHdrCurveParameter(modelData.key, Math.round(value))
-                                        }
-                                    }
-                                }
-                                // HDR 元数据: what the display's own tone mapping works from.
-                                VRow {
-                                    label: qsTr("HDR 元数据")
-                                    hint: qsTr("HDR10 提示；系统或显示器可能忽略")
-                                    value: framedoubler.hdrMetadataEnabled ? qsTr("已启用（HDR10）") : qsTr("已关闭")
-                                    VSwitch {
-                                        objectName: "hdrmeta-enabled"
-                                        checked: framedoubler.hdrMetadataEnabled
-                                        onToggled: checked => framedoubler.hdrMetadataEnabled = checked
-                                    }
-                                }
-                                Repeater {
-                                    model: [{key:"masteringPeakNits",label:qsTr("母版峰值 (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 跟随片源；实际效果取决于显示设备")},
-                                            {key:"maxCllNits",label:qsTr("MaxCLL (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 跟随片源")},
-                                            {key:"maxFallNits",label:qsTr("MaxFALL (nit)"),from:0,to:4000,def:0,hint:qsTr("0 = 跟随片源")}]
-                                    delegate: VRow {
-                                        required property var modelData
-                                        label: modelData.label
-                                        hint: modelData.hint || ""
-                                        value: String(framedoubler.hdrMetadataParams[modelData.key] ?? "—")
-                                        VSlider {
-                                            objectName: "hdrmeta-" + modelData.key
-                                            implicitWidth: 150
-                                            valueFromModel: true
-                                            resettable: true; defaultValue: modelData.def
-                                            from: modelData.from; to: modelData.to
-                                            value: framedoubler.hdrMetadataParams[modelData.key] ?? modelData.def
-                                            onMoved: value => framedoubler.setHdrMetadataParameter(modelData.key, Math.round(value))
-                                        }
-                                    }
-                                }
-
+                                active: root.hdrAdvancedExpanded
+                                visible: active
+                                sourceComponent: HdrOptions {}
                             }
                             VRow {
                                 label: qsTr("截图保存位置")
@@ -845,7 +914,7 @@ VPage {
                     }
                 }
 
-                // --- 녹화: its own tab, as in PushFPS (user request 2026-11-27); FrameDoubler keeps it under 播放 ---
+                // --- Recording ---
                 Section {
                     id: secRec
                     sectionId: "rec"
@@ -1240,7 +1309,7 @@ VPage {
                         spacing: 12
                         VH1 { text: qsTr("性能") }
                         Text {
-                            text: qsTr("显卡调度、预热与资源监控。默认设置适合大多数机器。")
+                            text: qsTr("显卡优先级与资源监控。默认设置适合大多数电脑。")
                             color: Theme.t2
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fsBody
@@ -1250,24 +1319,14 @@ VPage {
                         VGroup {
                             VRow {
                                 label: qsTr("GPU 优先级")
-                                hint: framedoubler.gpuPriorityStatus + qsTr("；默认“高”，同时运行游戏或其他重负载程序变慢时可改为“普通”")
+                                hintBelow: true
+                                hint: framedoubler.gpuPriorityStatus + " · " + qsTr("자동은 30fps 캡처에서 CUDA VFG 높음 2배를 쓸 때 GPU 여유에 따라 높음과 실시간을 전환합니다.")
                                 VSeg {
                                     objectName: "set-gpu-priority"
-                                    options: [{ id: "normal", label: qsTr("普通") }, { id: "high", label: qsTr("高") }, { id: "realtime", label: qsTr("实时") }]
-                                    current: framedoubler.preferences.gpuPriority || "high"
+                                    options: [{ id: "auto", label: qsTr("自动") }, { id: "normal", label: qsTr("普通") },
+                                              { id: "high", label: qsTr("高") }, { id: "realtime", label: qsTr("实时") }]
+                                    current: framedoubler.preferences.gpuPriority || "auto"
                                     onPicked: id => framedoubler.setPreference("gpuPriority", id)
-                                }
-                            }
-                            VRow {
-                                label: qsTr("启动时预热增强组件")
-                                hint: !framedoubler.enhancementPrewarmAvailable
-                                      ? qsTr("当前显卡不支持预热")
-                                      : qsTr("默认关闭。开启后首页空闲时预先准备已启用的单层 NR 或超分，首次打开约快 2 秒；准备好后会一直占用约 0.8–1.8 GB 显存，直到打开视频")
-                                VSwitch {
-                                    objectName: "set-prewarm-enhancement"
-                                    enabled: framedoubler.enhancementPrewarmAvailable
-                                    checked: framedoubler.preferences.prewarmEnhancement === true
-                                    onToggled: v => framedoubler.setPreference("prewarmEnhancement", v)
                                 }
                             }
                             VRow {
@@ -1465,7 +1524,7 @@ VPage {
                                     { id: "screenshot", a: qsTr("截图") },
                                     { id: "record", a: qsTr("开始 / 停止录制") },
                                     { id: "recordPause", a: qsTr("녹화 일시정지 / 재개") },
-                                    { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 播放」开启即时回放") },
+                                    { id: "replay", a: qsTr("保存即时回放"), note: qsTr("需先在「设置 → 录制」开启即时回放") },
                                     { id: "replayToggle", a: qsTr("즉시 리플레이 켜기 / 끄기") },
                                     { id: "clipMarker", a: qsTr("클립 마커 추가") },
                                     { id: "micMute", a: qsTr("마이크 음소거"), note: qsTr("녹화는 계속하고 마이크 소리만 뺍니다.") },
@@ -1568,6 +1627,39 @@ VPage {
                 }
 
                 Section {
+                    id: secCaptions
+                    sectionId: "captions"
+                    sourceComponent: ColumnLayout {
+                        spacing: 12
+                        RowLayout {
+                            VH1 { text: qsTr("字幕") }
+                            VHelp { topicId: "speech-start" }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("캡처 카드로 들어오는 게임 음성을 받아써 자막으로 보여 줍니다. 게임 종류와 관계없이 쓸 수 있습니다.")
+                            color: Theme.t2
+                            font.family: Theme.fontUi
+                            font.pixelSize: Theme.fsBody
+                            wrapMode: Text.WordWrap
+                        }
+                        Loader { Layout.fillWidth: true; active: secCaptions.visible; sourceComponent: FdLiveGameCaptionsOptions {} }
+                        VGroup {
+                            Layout.fillWidth: true
+                            VRow {
+                                label: qsTr("표시 방법")
+                                hint: qsTr("글꼴·스타일·크기와 저장 여부는 GTA 6 자막과 함께 설정합니다.")
+                                VButton {
+                                    objectName: "captions-display-open"
+                                    text: qsTr("설정 열기")
+                                    onClicked: root.reveal("gamesub", "caption-display")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section {
                     id: secGameSub
                     sectionId: "gamesub"
                     sourceComponent: ColumnLayout {
@@ -1575,20 +1667,17 @@ VPage {
                         RowLayout {
                             objectName: "sub-start"
                             VH1 { text: qsTr("자막 강화") }
-                            VTag { text: "Beta"; kind: "exp" }
                             VHelp { topicId: "sub-start" }
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: qsTr("GTA 6 전용 자막은 아래 GTA 6에서 자료를 설치하고 켜세요. ‘모든 게임’의 음성 모델 설치와 스위치는 건너뛰어도 됩니다.")
+                            text: qsTr("GTA 6 전용 자막은 아래 GTA 6에서 자료를 설치하고 켜세요. 다른 게임의 음성 자막은 ‘자막’ 탭에 있습니다.")
                             color: Theme.t2
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fsBody
                             wrapMode: Text.WordWrap
                         }
-                        VH2 { text: qsTr("모든 게임") }
-                        Loader { Layout.fillWidth: true; active: secGameSub.visible; sourceComponent: FdLiveGameCaptionsOptions {} }
-                        VH2 { text: qsTr("공통 표시와 저장") }
+                        VH2 { objectName: "caption-display"; text: qsTr("표시 방법") }
                         VGroup {
                             Layout.fillWidth: true
                             VRow {
@@ -1669,17 +1758,6 @@ VPage {
                                 }
                             }
                             VRow {
-                                id: bottomPosition
-                                label: qsTr("하단 중앙 자막 위치")
-                                helpTopic: "sub-bottom-space"
-                                hint: qsTr("게임 자체 자막 아래에 두려면 0% 아래로 내리세요.")
-                                FdCaptionHeightSlider {
-                                    label: bottomPosition.label
-                                    value: Zones.bottomPercent(framedoubler.preferences)
-                                    onMoved: value => framedoubler.setPreference("captionBottomSpace", value)
-                                }
-                            }
-                            VRow {
                                 label: qsTr("녹화와 스크린샷에 자막 포함")
                                 helpTopic: "sub-save"
                                 VSwitch {
@@ -1736,23 +1814,11 @@ VPage {
                                 }
                             }
                             VRow {
-                                label: qsTr("내려받기 경로")
-                                hint: qsTr("기본은 Veyra GitHub입니다. 그곳에서 받지 못하면 FrameDoubler 백업 릴리스에서 한 번 더 받습니다.")
-                                hintBelow: true
-                                VSeg {
-                                    objectName: "set-runtime-source"
-                                    enabled: root.runtimeState.active !== true
-                                    options: [{ id: "veyra", label: "Veyra GitHub" }, { id: "framedoubler", label: qsTr("FrameDoubler (백업)") }]
-                                    current: framedoubler.preferences.runtimeSource === "framedoubler" ? "framedoubler" : "veyra"
-                                    onPicked: id => framedoubler.setPreference("runtimeSource", id)
-                                }
-                            }
-                            VRow {
                                 label: qsTr("런타임 관리")
                                 hint: root.runtimeState.updateAvailable === true
                                       ? qsTr("%1 버전을 쓰고 있습니다. 업데이트하면 DLSS 초해상도가 %2 버전으로 바뀝니다. 캡처 중이면 다시 시작한 뒤 업데이트합니다.")
                                             .arg(root.runtimeState.version).arg(root.runtimeState.latestVersion)
-                                      : qsTr("선택한 경로에서 내려받아 SHA-256을 확인한 NVIDIA 구성 요소입니다.")
+                                      : qsTr("FrameDoubler 릴리스에서 내려받아 SHA-256을 확인한 NVIDIA 구성 요소입니다.")
                                 hintBelow: true
                                 Row {
                                     spacing: 6
@@ -1802,8 +1868,8 @@ VPage {
                                     label: modelData.name
                                     hint: modelData.detail
                                     VTag {
-                                        text: modelData.experimental ? qsTr("实验") : (modelData.loaded ? qsTr("已加载") : qsTr("未加载"))
-                                        kind: modelData.experimental ? "exp" : (modelData.loaded ? "ok" : "")
+                                        text: modelData.loaded ? qsTr("已加载") : qsTr("未加载")
+                                        kind: modelData.loaded ? "ok" : ""
                                     }
                                 }
                             }
@@ -1812,7 +1878,6 @@ VPage {
                 }
 
                 // --- 关于 ------------------------------------------------
-                // FrameDoubler (2026-11-29): laid out like PushFPS's About.
                 Section {
                     id: secAbout
                     sectionId: "about"
@@ -1836,18 +1901,11 @@ VPage {
                                     font.pixelSize: Theme.fsBody
                                 }
                                 Text {
-                                    objectName: "about-upstream"
-                                    text: qsTr("Veyra(Likely7) 기반 · 캡처 카드 콘솔 게임을 위한 실시간 프레임 생성")
+                                    objectName: "about-description"
+                                    text: qsTr("캡처 카드 콘솔 게임을 위한 실시간 프레임 생성")
                                     color: Theme.t2
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fsBody
-                                }
-                                Text {
-                                    objectName: "about-pushfps"
-                                    text: qsTr("HUD 보호와 프레임 페이싱 등 일부 기능은 PushFPS(DosukaSOL)에서 가져왔습니다")
-                                    color: Theme.t3
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: Theme.fsSmall
                                 }
                             }
                         }
@@ -1855,7 +1913,7 @@ VPage {
                         Text {
                             objectName: "about-license-notice"
                             Layout.fillWidth: true
-                            text: qsTr("FrameDoubler는 Veyra를 수정한 자유 소프트웨어이며 GNU 일반 공중 사용 허가서 버전 3(GPL-3.0)에 따라 배포됩니다. 이 라이선스의 조건에 따라 사용, 수정, 재배포할 수 있습니다. 어떠한 보증도 제공되지 않습니다.")
+                            text: qsTr("FrameDoubler는 자유 소프트웨어이며 GNU 일반 공중 사용 허가서 버전 3(GPL-3.0)에 따라 배포됩니다. 이 라이선스의 조건에 따라 사용, 수정, 재배포할 수 있습니다. 어떠한 보증도 제공되지 않습니다.")
                             color: Theme.t3
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fsSmall
@@ -1884,16 +1942,6 @@ VPage {
                                 label: qsTr("许可证")
                                 hint: "GNU GPL-3.0"
                                 VButton { objectName: "about-open-license"; text: qsTr("查看许可证"); onClicked: framedoubler.openLink("license") }
-                            }
-                            VRow {
-                                label: "Veyra"
-                                hint: qsTr("FrameDoubler의 기반 · Likely7 제작")
-                                VButton { objectName: "about-open-veyra"; text: qsTr("访问页面"); iconName: "external"; onClicked: framedoubler.openLink("veyra") }
-                            }
-                            VRow {
-                                label: "PushFPS"
-                                hint: qsTr("일부 기능의 출처 · DosukaSOL 제작")
-                                VButton { objectName: "about-open-pushfps"; text: qsTr("访问页面"); iconName: "external"; onClicked: framedoubler.openLink("pushfps") }
                             }
                             VRow {
                                 label: qsTr("源代码")
@@ -1971,29 +2019,13 @@ VPage {
                                 VButton { text: qsTr("打开目录"); ghost: true; iconName: "folder"; onClicked: framedoubler.openDataFolder() }
                             }
                         }
-                        // What the engine reports, shown verbatim.
-                        Rectangle {
-                            objectName: "about-diagnostics"
-                            Layout.fillWidth: true
-                            implicitHeight: 200
-                            radius: 9
-                            color: Theme.card2
-                            clip: true
-                            Flickable {
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                contentHeight: diagText.implicitHeight
-                                clip: true
-                                ScrollBar.vertical: VScrollBar { }
-                                Text {
-                                    id: diagText
-                                    width: parent.width
-                                    text: secAbout.visible ? framedoubler.diagnosticsReport() : ""
-                                    color: Theme.t2
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: Theme.fsSmall
-                                    wrapMode: Text.Wrap
-                                }
+                        VGroup {
+                            Layout.topMargin: 6
+                            VRow {
+                                objectName: "about-coffee"
+                                label: qsTr("개발자에게 커피 한 잔")
+                                hint: qsTr("FrameDoubler가 도움이 되었다면 개발을 응원해 주세요")
+                                FdCoffeeButton { objectName: "about-open-coffee"; tip: qsTr("후원하기"); onClicked: framedoubler.openLink("coffee") }
                             }
                         }
                     }

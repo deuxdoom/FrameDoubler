@@ -21,9 +21,6 @@ class NvapiArchSpoof {
 public:
     static constexpr uint32_t kNvapiGetArchInfoId = 0xD8265D24u;   // nvapi_QueryInterface id
     static constexpr uintptr_t kGetArchInfoWrapperRva = 0x1670u; // audited 310.7 internal wrapper
-    static constexpr uint32_t kArchBlackwell = 0x1B0u;             // NV_GPU_ARCHITECTURE_GB200
-    static constexpr uint32_t kArchAda = 0x190u;                   // NV_GPU_ARCHITECTURE_AD100
-    static constexpr uint32_t kArchAmpere = 0x170u;                // NV_GPU_ARCHITECTURE_GA100
 
     // `module` is the loaded nvngx_dlssg.dll. `reportedArchitecture` is an
     // NV_GPU_ARCHITECTURE_ID; 0 refuses.

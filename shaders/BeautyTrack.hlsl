@@ -23,7 +23,7 @@
 cbuffer TrackParams : register(b0) {
     uint tDetWidth; uint tDetHeight;    // detector content size, pixels
     uint tCapacity;                     // candidate list capacity
-    uint tFlags;                        // bit 0 detected this frame, bit 1 reset, bit 2 still picture
+    uint tFlags;                        // bit 0 detected this frame, bit 1 reset
     float tDtMs;                        // time since the previous frame (source timestamps)
     float tMinCutoff;                   // One Euro cutoff of a face at rest, Hz
     float tNms;                         // suppression IoU
@@ -124,12 +124,12 @@ void main(uint t : SV_GroupIndex) {
     }
     if (t != 0) return;
 
-    const bool reset = (tFlags & 2u) != 0, still = (tFlags & 4u) != 0;
-    const float dt = still ? 0.0 : max(tDtMs, 0.0);
-    // A frame without a step on the timeline (reset, picture) shows its faces at once.
-    const bool instant = reset || still || dt <= 0.0;
+    const bool reset = (tFlags & 2u) != 0;
+    const float dt = max(tDtMs, 0.0);
+    // A frame without a step on the timeline (reset) shows its faces at once.
+    const bool instant = reset || dt <= 0.0;
     BeautyFace header = Faces[0];
-    uint count = (reset || still) ? 0u : min(header.meta.x, kBeautyMaxFaces);
+    uint count = reset ? 0u : min(header.meta.x, kBeautyMaxFaces);
     uint nextId = reset ? 1u : max(header.meta.y, 1u);
     BeautyFace tracks[kBeautyMaxFaces];
     float4 predicted[kBeautyMaxFaces];

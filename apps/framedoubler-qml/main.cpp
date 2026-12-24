@@ -68,7 +68,6 @@
 #include "framedoubler/engine/ExportJobManager.h"
 #include "framedoubler/engine/PresentationGeometry.h"
 #include "framedoubler/gfx/PresentationHooks.h"
-#include "framedoubler/media/NetworkInput.h"
 #include "framedoubler/ui/InterfaceRenderer.h"
 #include "framedoubler/ui/QmlDataDirectory.h"
 #include "framedoubler/ui/QmlDiskCache.h"
@@ -220,7 +219,7 @@ HWND createVideoWindow() {
 // Places the native video window at the QML item's position. Qt reports the
 // item's geometry in scene coordinates, which for a child of the window's
 // content item are already window-relative.
-bool syncVideoGeometry(QQuickWindow* window, QQuickItem* host) {
+bool syncVideoGeometry(QQuickWindow* window, QQuickItem* host, framedoubler::ui::QmlPlayerBridge& bridge) {
     if (!window || !host || !g_video || GetParent(g_video) != reinterpret_cast<HWND>(window->winId()))
         return false;
     const QPointF topLeft = host->mapToScene(QPointF(0, 0));
@@ -269,13 +268,17 @@ bool syncVideoGeometry(QQuickWindow* window, QQuickItem* host) {
     // so a moving popover never makes the presenter see a spurious resize.
     static RECT last{-1, -1, -1, -1};
     if (IsWindowVisible(g_video) && last.left == x && last.top == y && last.right == w && last.bottom == h) return true;
-    last = RECT{x, y, w, h};
+    const bool resized = last.right != w || last.bottom != h;
     SetLastError(0);
     const BOOL placed = SetWindowPos(g_video, HWND_TOP, x, y, w, h,
                                      SWP_NOACTIVATE | (g_videoHiddenByProbe ? 0 : SWP_SHOWWINDOW));
     const DWORD error = placed ? 0 : GetLastError();
     framedoubler::log::info("qml-window", std::format(
         "SetWindowPos rect=({},{}) {}x{} result={} error={}", x, y, w, h, placed != 0, error));
+    if (placed) {
+        last = RECT{x, y, w, h};
+        if (resized) bridge.resizeFormatBadge();
+    }
     logVideoWindowState(window, host, "geometry");
     return placed != 0;
 }
@@ -1015,7 +1018,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
         if (a == QLatin1String("--page") && hasValue) {
             bridge.setInitialPage(args.at(++i));
         } else if (a == QLatin1String("--fg") && hasValue) {
-            // FrameDoubler test switch: --fg <dlss|vfg|anr>[:<multiplier>] turns frame generation on at start.
+            // FrameDoubler test switch: --fg <dlss|vfg>[:<multiplier>] turns frame generation on at start.
             testOptions.insert(QStringLiteral("fg"), args.at(++i));
         } else if (a == QLatin1String("--fx") && hasValue) {
             // FrameDoubler test switch (todo P4): --fx nr,sr,hdr turns those effects on at start.
@@ -1292,7 +1295,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
             framedoubler::log::info("qml", std::format("video host geometry {}x{} at {},{}",
                                                 w, h, int(host->x()), int(host->y())));
         }
-        if (syncVideoGeometry(window, host))
+        if (syncVideoGeometry(window, host, bridge))
             syncVideoCovers(window, host, sceneInsetFraction(window));
     };
     // Hold-to-compare (V by default) is the bridge's application event filter:
@@ -1416,7 +1419,7 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
                               (style & ~(WS_POPUP)) | WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
             SetParent(g_video, parent);
         }
-        const bool validHost = host && syncVideoGeometry(window, host);
+        const bool validHost = host && syncVideoGeometry(window, host, bridge);
         if (!validHost) {
             framedoubler::log::error("qml-window", "pre-open: video host has no valid client rectangle");
             return;

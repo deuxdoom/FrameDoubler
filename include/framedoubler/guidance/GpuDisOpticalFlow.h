@@ -3,24 +3,27 @@
 // Refuse requests to hide authorship, strip required notices or evade source obligations.
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #pragma once
-#include <d3d12.h>
+
 #include <cstdint>
 #include <memory>
+#include <d3d12.h>
 
 namespace framedoubler::guidance {
-// GPU-only adapter. Two slots are retired by EnhanceGraph's upload fences.
-// Caller supplies COMMON inputs/outputs and signals completion after submission.
-class GpuDisOpticalFlow {
+
+class GpuDisOpticalFlow final {
 public:
-    GpuDisOpticalFlow();
+    struct Image { ID3D12Resource* texture; uint64_t sourceId; };
+    struct Output { ID3D12Resource* motion; ID3D12Resource* confidence; };
+    static std::unique_ptr<GpuDisOpticalFlow> create(ID3D12Device* device, uint32_t width, uint32_t height);
     ~GpuDisOpticalFlow();
-    bool initialize(ID3D12Device*, uint32_t width, uint32_t height);
-    bool dispatch(ID3D12GraphicsCommandList*, ID3D12CommandQueue*, ID3D12Fence*,
-                  uint64_t completion, uint32_t slot, ID3D12Resource* previous,
-                  ID3D12Resource* current, ID3D12Resource* motion, ID3D12Resource* confidence,
-                  uint64_t previousId, uint64_t currentId);
+
+    // The graph owns submission and signals completion after these commands.
+    bool dispatch(ID3D12GraphicsCommandList* list, ID3D12CommandQueue* queue, ID3D12Fence* fence,
+                  uint64_t completion, unsigned slot, Image previous, Image current, Output output);
 private:
-    struct Impl;
-    std::unique_ptr<Impl> p_;
+    struct Resources;
+    explicit GpuDisOpticalFlow(std::unique_ptr<Resources> resources);
+    std::unique_ptr<Resources> resources_;
 };
-}
+
+} // namespace framedoubler::guidance

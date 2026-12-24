@@ -21,12 +21,8 @@ Item {
     property bool onboardingActive: false
     readonly property Item captureSettings: captureLoader.item
     function prepareCapture() { captureLoader.active = true }
-    readonly property bool captureGuideOpen: captureGuide.visible
     onDialogChanged: {
-        if (dialog !== "capture") {
-            legacyCapturePicker.close()
-            captureGuide.close()
-        }
+        if (dialog !== "capture") legacyCapturePicker.close()
     }
 
     function open(key) {
@@ -73,7 +69,6 @@ Item {
     signal startScreen()
     signal helpFeatureRequested(var destination)
 
-    CaptureGuideDialog { id: captureGuide }
 
     CaptureLegacyPicker {
         id: legacyCapturePicker
@@ -115,7 +110,6 @@ Item {
                 dialogHost: host
                 onboardingActive: host.onboardingActive
                 legacyPicker: legacyCapturePicker
-                onGuideRequested: captureGuide.open()
             }
         }
     }
@@ -134,8 +128,10 @@ Item {
     LazyDialog { lazyKey: "games"; sourceComponent: Component { FdGamePresetsDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "hud"; sourceComponent: Component { FdHudDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "hud-manual"; sourceComponent: Component { FdHudDialog { dialogHost: host; manualProtection: true } } }
+    LazyDialog { lazyKey: "subtitles"; sourceComponent: Component { FdGameSubEditor { dialogHost: host } } }
     LazyDialog { lazyKey: "capturetools"; sourceComponent: Component { FdCaptureToolsDialog { dialogHost: host } } }
-    FdOptimizeDialog { dialogHost: host }
+    readonly property bool optimizationApplied: optimizer.applied
+    FdOptimizeDialog { id: optimizer; dialogHost: host }
     LazyDialog { lazyKey: "diagnose"; sourceComponent: Component { FdDiagnoseDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "qualitytest"; sourceComponent: Component { FdQualityTestDialog { dialogHost: host } } }
     LazyDialog { lazyKey: "latencyguide"; sourceComponent: Component { FdLatencyGuideDialog { dialogHost: host } } }

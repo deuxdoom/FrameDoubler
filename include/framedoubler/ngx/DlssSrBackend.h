@@ -74,8 +74,6 @@ public:
     bool created() const { return handle_ != nullptr; }
     uint64_t createResult() const { return createResult_; }
     uint64_t evaluateCount() const { return evaluateCount_; }
-    uint64_t bypassCount() const { return bypassCount_; }
-    bool isBypass() const; // true when input == output extent (never for DLAA)
 
     // 1:1 bypass: the entire SR backend is skipped (Playbook section 11).
     // Checks BOTH dimensions to handle non-uniform extents correctly.
@@ -91,11 +89,9 @@ private:
     NVSDK_NGX_Handle* handle_ = nullptr;
     uint64_t createResult_ = 0;
     uint64_t evaluateCount_ = 0;
-    uint64_t bypassCount_ = 0;
     uint32_t inputWidth_ = 0;
     uint32_t inputHeight_ = 0;
-    uint32_t outputWidth_ = 0;
-    uint32_t outputHeight_ = 0;
+    bool bypass_ = false;
     bool nativeResolution_ = false;
 };
 

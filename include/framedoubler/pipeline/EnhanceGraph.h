@@ -5,6 +5,7 @@
 #pragma once
 #include "framedoubler/engine/EffectChain.h"
 #include <optional>
+#include <span>
 #include "framedoubler/engine/BackendRecovery.h"
 #include "framedoubler/pipeline/ColorGradeTables.h"
 #include "framedoubler/pipeline/ColorGradeInstance.h"
@@ -41,7 +42,6 @@
 #include <cstdint>
 #include "framedoubler/Result.h"
 #include "framedoubler/pipeline/ResetCoordinator.h"
-#include "framedoubler/diagnostics/DiagnosticEvent.h"
 #include <functional>
 #include <future>
 #include <memory>
@@ -131,10 +131,6 @@ struct EnhanceGraphDesc {
     // live: the curve reaches the present blit, the metadata the display.
     engine::HdrCurveSettings hdrCurve;
     engine::HdrMetadataSettings hdrMetadata;
-    // Custom: follow the Dolby Vision level 1 for the curve's highlight start.
-    bool doviFollow=false;
-    // Custom: also use the frame's average brightness for the knee.
-    bool doviFollowAverage=false;
     // RTX Video HDR is an SDR -> HDR stage: it only ever runs for an SDR input,
     // and an HDR source keeps the native HDR path (HDR10 / Dolby Vision) instead of
     // being tone-mapped down first.
@@ -146,7 +142,6 @@ struct EnhanceGraphDesc {
     // N1: packed capture ingress (1 BGR24, 2 RGB555, 3 RGB565, 4 UYVY, 5 YVYU).
     // The driver's bytes are uploaded 1:1 and unpacked by the upload shader.
     uint32_t packedInput = 0;
-    bool stillImage = false;     // no temporal motion/FG history for a single image
     uint32_t nrWidth=0,nrHeight=0; // zero preserves legacy native working extent
     uint32_t flowWidth=0,flowHeight=0; // zero preserves legacy source-space NVOF extent
     // Three-step SR (RTX Video SR): what SR reads after the prescale and what it
@@ -225,8 +220,6 @@ struct EnhanceGraphDesc {
     // Spatial anti-aliasing by parameter ordinal (0 = list card / first node). Only
     // instances with a step in fixedExecutionPlan run; the settings carry the values.
     std::array<engine::AntiAliasSettings,engine::kMaxAntiAliasInstances> antiAlias{};
-    // The anti-aliasing executor is compiled into this build (EnhanceGraph).
-    static constexpr bool antiAliasExecutor=true;
     bool antiAliasActive() const {
         for(const auto& a:antiAlias)if(a.enabled)return true;
         return false;
@@ -236,255 +229,79 @@ struct EnhanceGraphDesc {
     engine::BeautyDetection beautyDetection{};
     bool beautyRequireDetector=false;    // export: a missing face detector fails the job before it starts
     std::wstring beautyModelPath;        // empty: the shipped YuNet file (beauty::locateFaceModel)
-    static constexpr bool beautyExecutor=true;
     bool beautyActive() const {
         for(const auto& b:beauty)if(b.enabled)return true;
         return false;
     }
-    // Production builders compile once and use this plan for NR resource
-    // sizes and node tail Color routing after the fixed base block. This is
-    // NOT an arbitrary-order GPU dispatcher. Direct
-    // diagnostic builders may omit it. Neither field crosses the worker ABI.
+    // The stage order the product builders compiled. Padded still-image tiles omit it.
     std::optional<engine::ChainExecutionPlan> fixedExecutionPlan;
-    bool runtimeNodeOrder=false;
     std::string fixedExecutionPlanError;
-    // Supported non-ingress positions include the SR/NR boundaries and
-    // contiguous NR layers. Other interleaving still fails admission.
-    uint32_t nrBeforeSrLayerCount() const {
-        if(!runtimeNodeOrder||!fixedExecutionPlan)return 0;
-        uint32_t count=0;
-        for(uint32_t i=0;i<fixedExecutionPlan->stepCount&&i<fixedExecutionPlan->steps.size();++i){
-            const auto type=fixedExecutionPlan->steps[i].type;
-            if(type==engine::EffectType::SuperResolution)return count;
-            if(type==engine::EffectType::NrEnhance)++count;
-        }
-        return 0;
+    using Stage = engine::EffectType;
+    using Steps = std::span<const engine::ChainExecutionStep>;
+    enum class PassSlot : uint8_t { None, Ingress, SourcePost, PreSr, Tail };
+
+    Steps plannedSteps() const {
+        if (!fixedExecutionPlan) return {};
+        const auto& plan = *fixedExecutionPlan;
+        return {plan.steps.data(), std::min<size_t>(plan.stepCount, plan.steps.size())};
     }
-    bool splitNrAcrossSr() const {
-        const auto before=nrBeforeSrLayerCount();
-        return before&&fixedExecutionPlan&&before<fixedExecutionPlan->resourceCounts[size_t(engine::EffectType::NrEnhance)];
+
+    Extent nrFullExtent() const {
+        return nrBeforeSr ? Extent{sourceWidth, sourceHeight} : Extent{workWidth, workHeight};
     }
-    // The source-size prefix has an unenhanced reference before SR. After
-    // SR, workRgba already contains that prefix's NR and is not an original.
-    bool protectionBeforeSr() const {
-        if(!splitNrAcrossSr())return false;
-        const auto& plan=*fixedExecutionPlan;
-        for(uint32_t i=1;i<plan.stepCount&&i<plan.steps.size();++i){
-            if(plan.steps[i].type==engine::EffectType::SuperResolution)return false;
-            if(plan.steps[i].type!=engine::EffectType::Protection)continue;
-            if(plan.steps[i-1].type!=engine::EffectType::NrEnhance)return false;
-            for(uint32_t j=i+1;j<plan.stepCount&&j<plan.steps.size();++j){
-                if(plan.steps[j].type==engine::EffectType::SuperResolution)return true;
-                if(plan.steps[j].type!=engine::EffectType::Color)return false;
-            }
-            return false;
-        }
-        return false;
-    }
-    // Protection may restore the upstream NR stack before another same-size
-    // NR consumes it. A split chain still has no all-NR original after SR.
-    uint32_t interNrProtectionTarget() const {
-        if(!runtimeNodeOrder||!fixedExecutionPlan)return engine::kMaxNrInstances;
-        const auto& plan=*fixedExecutionPlan;bool afterSr=false;
-        for(uint32_t i=0;i<plan.stepCount&&i<plan.steps.size();++i){
-            if(plan.steps[i].type==engine::EffectType::SuperResolution)afterSr=true;
-            if(plan.steps[i].type!=engine::EffectType::Protection)continue;
-            if(!i||plan.steps[i-1].type!=engine::EffectType::NrEnhance||
-               (afterSr&&splitNrAcrossSr()))return engine::kMaxNrInstances;
-            for(uint32_t j=i+1;j<plan.stepCount&&j<plan.steps.size();++j){
-                if(plan.steps[j].type==engine::EffectType::NrEnhance)return plan.steps[j].resourceIndex;
-                if(plan.steps[j].type!=engine::EffectType::Color)break;
-            }
-            return engine::kMaxNrInstances;
-        }
-        return engine::kMaxNrInstances;
-    }
-    Extent nrFullExtent(size_t resource) const {
-        if(runtimeNodeOrder&&fixedExecutionPlan){
-            for(uint32_t i=0;i<fixedExecutionPlan->stepCount&&i<fixedExecutionPlan->steps.size();++i){
-                const auto& step=fixedExecutionPlan->steps[i];
-                if(step.type==engine::EffectType::NrEnhance&&step.resourceIndex==resource)return step.input;
-            }
-        }
-        return nrBeforeSr?Extent{sourceWidth,sourceHeight}:Extent{workWidth,workHeight};
-    }
-    // SR/FG share these textures. An NR layer before a shrink can be larger.
+
     Extent nrGuidanceExtent() const {
-        Extent size{workWidth,workHeight};
-        if(!enableNr||noFeatures||noNgx)return size;
-        const auto include=[&](Extent layer){
-            size.width=std::max(size.width,layer.width);
-            size.height=std::max(size.height,layer.height);
-        };
-        if(nrLayersExtent.empty())include({nrWidth,nrHeight});
-        for(const auto layer:nrLayersExtent)include(layer);
-        return size;
-    }
-    bool finalNrAfterSr() const { return !nrBeforeSr||splitNrAcrossSr(); }
-    // ---- insertion slots -------------------------------------------------------
-    // Same-size passes (Color, anti-aliasing, beauty) run in one of these slots, in
-    // plan order. A node chain places each step by its neighbours, with the exact
-    // rules the Color-only slots had, a neighbouring same-size pass of any kind
-    // counting as contiguous. List mode places them by type. Ingress is the fused /
-    // in-place grade of the input conversion (Color only); SourcePost runs right
-    // after it at source size, before any enlargement or NR.
-    enum class PassSlot : uint8_t { None, Ingress, SourcePost, PreSr, PreNr, InterNr, Tail };
-    static constexpr bool samePass(engine::EffectType type){
-        return type==engine::EffectType::Color||type==engine::EffectType::AntiAliasing||
-            type==engine::EffectType::Beauty||type==engine::EffectType::VideoDenoise;
-    }
-    uint32_t planStepOf(engine::EffectType type,uint32_t parameter) const {
-        if(!fixedExecutionPlan)return engine::kMaxChainNodes;
-        const auto& plan=*fixedExecutionPlan;
-        for(uint32_t i=0;i<plan.stepCount&&i<plan.steps.size();++i)
-            if(plan.steps[i].type==type&&plan.steps[i].parameterIndex==parameter)return i;
-        return engine::kMaxChainNodes;
-    }
-    // A node-chain step in front of every SR / NR / protection step. Anti-aliasing
-    // and beauty there run at source size after the input conversion; a Color there
-    // joins them once a non-Color pass precedes it (it cannot be fused before it).
-    bool sourcePostStep(uint32_t s) const {
-        if(!runtimeNodeOrder||!fixedExecutionPlan)return false;
-        using engine::EffectType;
-        const auto& plan=*fixedExecutionPlan;bool afterPass=false;
-        for(uint32_t i=0;i<plan.stepCount&&i<plan.steps.size();++i){
-            const auto type=plan.steps[i].type;
-            if(type==EffectType::SuperResolution||type==EffectType::NrEnhance||type==EffectType::Protection)return false;
-            if(i==s)return samePass(type)&&(type!=EffectType::Color||afterPass);
-            if(samePass(type)&&type!=EffectType::Color)afterPass=true;
+        Extent area{workWidth, workHeight};
+        if (enableNr && !noFeatures && !noNgx) {
+            const auto cover = [&](Extent e) {
+                area.width = std::max(area.width, e.width);
+                area.height = std::max(area.height, e.height);
+            };
+            if (nrLayersExtent.empty()) cover({nrWidth, nrHeight});
+            for (auto e : nrLayersExtent) cover(e);
         }
-        return false;
+        return area;
     }
-    bool preSrStep(uint32_t s) const {
-        if(!runtimeNodeOrder||!fixedExecutionPlan||!nrBeforeSr)return false;
-        using engine::EffectType;
-        const auto& plan=*fixedExecutionPlan;
-        bool afterNr=false;
-        for(uint32_t i=0;i<plan.stepCount&&i<plan.steps.size();++i){
-            const auto& step=plan.steps[i];
-            if(step.type==EffectType::SuperResolution)return false;
-            if(step.type==EffectType::NrEnhance)afterNr=true;
-            if(i!=s)continue;
-            if(!samePass(step.type)||!afterNr)return false;
-            for(uint32_t j=i+1;j<plan.stepCount&&j<plan.steps.size();++j){
-                if(plan.steps[j].type==EffectType::SuperResolution)return true;
-                if(!samePass(plan.steps[j].type))break;
-            }
-            return false;
-        }
-        return false;
+
+    static constexpr bool samePass(Stage type) {
+        return type == Stage::Color || type == Stage::AntiAliasing ||
+               type == Stage::VideoDenoise || type == Stage::Beauty;
     }
-    bool preNrStep(uint32_t s) const {
-        if(!runtimeNodeOrder||!fixedExecutionPlan||(nrBeforeSr&&!splitNrAcrossSr()))return false;
-        using engine::EffectType;
-        bool afterSr=false;
-        for(uint32_t i=0;i<fixedExecutionPlan->stepCount&&i<fixedExecutionPlan->steps.size();++i){
-            const auto& step=fixedExecutionPlan->steps[i];
-            if(step.type==EffectType::NrEnhance&&afterSr)return false;
-            if(step.type==EffectType::SuperResolution)afterSr=true;
-            if(i!=s)continue;
-            if(!samePass(step.type)||!afterSr)return false;
-            for(uint32_t j=i+1;j<fixedExecutionPlan->stepCount&&j<fixedExecutionPlan->steps.size();++j)
-                if(fixedExecutionPlan->steps[j].type==EffectType::NrEnhance)return true;
-            return false;
-        }
-        return false;
+
+    // Where a same-size pass runs. Grades fuse into the input conversion unless the
+    // denoiser needs the picture first; anti-aliasing without NR runs at source size;
+    // the rest follows the NR group.
+    PassSlot slotOfStep(uint32_t index) const {
+        const auto steps = plannedSteps();
+        if (index >= steps.size() || !samePass(steps[index].type)) return PassSlot::None;
+        const auto type = steps[index].type;
+        const auto previous = steps.first(index);
+        if (type == Stage::Color) return videoDenoiseEnabled ? PassSlot::SourcePost : PassSlot::Ingress;
+        if (type == Stage::VideoDenoise) return PassSlot::SourcePost;
+        if (type == Stage::AntiAliasing && std::none_of(previous.begin(), previous.end(),
+                [](const auto& step) { return step.type == Stage::NrEnhance; }))
+            return PassSlot::SourcePost;
+        return nrBeforeSr ? PassSlot::PreSr : PassSlot::Tail;
     }
-    // Compact NR resource ordinal consuming this step. Only a contiguous
-    // NR -> [Protection] -> same-size pass(es) -> NR segment is admitted here.
-    // Crossing SR needs a separate boundary, not a relaxed rank check.
-    uint32_t interNrStepTarget(uint32_t s) const {
-        if(!runtimeNodeOrder||!fixedExecutionPlan)return engine::kMaxNrInstances;
-        using engine::EffectType;
-        const auto& plan=*fixedExecutionPlan;
-        bool afterNr=false;
-        for(uint32_t i=0;i<plan.stepCount&&i<plan.steps.size();++i){
-            const auto& step=plan.steps[i];
-            if(step.type==EffectType::NrEnhance)afterNr=true;
-            else if(!samePass(step.type)&&
-                    !(step.type==EffectType::Protection&&interNrProtectionTarget()<engine::kMaxNrInstances))afterNr=false;
-            if(i!=s)continue;
-            if(!samePass(step.type)||!afterNr)return engine::kMaxNrInstances;
-            for(uint32_t j=i+1;j<plan.stepCount&&j<plan.steps.size();++j){
-                const auto& next=plan.steps[j];
-                if(next.type==EffectType::NrEnhance)return next.resourceIndex;
-                if(!samePass(next.type))break;
-            }
-            return engine::kMaxNrInstances;
-        }
-        return engine::kMaxNrInstances;
-    }
-    bool tailStep(uint32_t s) const {
-        if(!runtimeNodeOrder||!fixedExecutionPlan)return false;
-        using engine::EffectType;
-        bool afterBase=false;
-        for(uint32_t i=0;i<fixedExecutionPlan->stepCount&&i<fixedExecutionPlan->steps.size();++i){
-            const auto& step=fixedExecutionPlan->steps[i];
-            if(step.type==EffectType::SuperResolution||step.type==EffectType::NrEnhance||step.type==EffectType::Protection)afterBase=true;
-            if(i!=s)continue;
-            if(!samePass(step.type)||!afterBase)return false;
-            for(uint32_t j=i+1;j<fixedExecutionPlan->stepCount&&j<fixedExecutionPlan->steps.size();++j){
-                const auto type=fixedExecutionPlan->steps[j].type;
-                if(type==EffectType::SuperResolution||type==EffectType::NrEnhance||type==EffectType::Protection)return false;
-            }
-            return true;
-        }
-        return false;
-    }
-    // Where a plan step runs. `interTarget` receives the NR resource of an InterNr step.
-    // A plan step behind an NR step.
-    bool afterNrStep(uint32_t s) const {
-        if(!fixedExecutionPlan)return false;
-        for(uint32_t i=0;i<s&&i<fixedExecutionPlan->stepCount&&i<fixedExecutionPlan->steps.size();++i)
-            if(fixedExecutionPlan->steps[i].type==engine::EffectType::NrEnhance)return true;
-        return false;
-    }
+
     bool sourcePostActive() const {
-        // Without a compiled plan (tiled full-resolution images) enabled
-        // anti-aliasing instances follow the list chain: behind NR when NR
-        // runs, otherwise at source size.
-        if(!fixedExecutionPlan)return videoDenoiseEnabled||(antiAliasActive()&&!enableNr);
-        for(uint32_t i=0;i<fixedExecutionPlan->stepCount&&i<fixedExecutionPlan->steps.size();++i)
-            if(slotOfStep(i)==PassSlot::SourcePost)return true;
+        if (!fixedExecutionPlan) return videoDenoiseEnabled || (antiAliasActive() && !enableNr);
+        for (uint32_t i = 0; i < plannedSteps().size(); ++i)
+            if (slotOfStep(i) == PassSlot::SourcePost) return true;
         return false;
     }
-    PassSlot slotOfStep(uint32_t s,uint32_t* interTarget=nullptr) const {
-        using engine::EffectType;
-        if(!fixedExecutionPlan||s>=fixedExecutionPlan->stepCount||s>=fixedExecutionPlan->steps.size())return PassSlot::None;
-        const auto type=fixedExecutionPlan->steps[s].type;
-        if(!samePass(type))return PassSlot::None;
-        if(!runtimeNodeOrder){
-            // List mode: the grade is fused into the input conversion; beauty and,
-            // whenever NR runs, anti-aliasing follow the whole NR group
-            // (compileChainExecutionPlan). Without NR anti-aliasing runs at source
-            // size right after the input conversion.
-            if(type==EffectType::VideoDenoise)return PassSlot::SourcePost;
-            if(type==EffectType::Color)return videoDenoiseEnabled?PassSlot::SourcePost:PassSlot::Ingress;
-            if(type==EffectType::AntiAliasing&&!afterNrStep(s))return PassSlot::SourcePost;
-            return nrBeforeSr?PassSlot::PreSr:PassSlot::Tail;
-        }
-        if(sourcePostStep(s))return PassSlot::SourcePost;
-        if(preNrStep(s))return PassSlot::PreNr;
-        if(preSrStep(s))return PassSlot::PreSr;
-        if(const auto target=interNrStepTarget(s);target<engine::kMaxNrInstances){if(interTarget)*interTarget=target;return PassSlot::InterNr;}
-        if(tailStep(s))return PassSlot::Tail;
-        return type==EffectType::Color?PassSlot::Ingress:PassSlot::None;
-    }
-    // Color wrappers (parameter ordinal), as before.
-    bool preSrColor(uint32_t parameter) const { return preSrStep(planStepOf(engine::EffectType::Color,parameter)); }
-    bool preNrColor(uint32_t parameter) const { return preNrStep(planStepOf(engine::EffectType::Color,parameter)); }
-    uint32_t interNrColorTarget(uint32_t parameter) const { return interNrStepTarget(planStepOf(engine::EffectType::Color,parameter)); }
-    bool tailColor(uint32_t parameter) const { return tailStep(planStepOf(engine::EffectType::Color,parameter)); }
-    bool sourcePostColor(uint32_t parameter) const {
-        if(!fixedExecutionPlan)return videoDenoiseEnabled;
-        return slotOfStep(planStepOf(engine::EffectType::Color,parameter))==PassSlot::SourcePost;
-    }
-    // A Color that runs as a node pass (its own texture) instead of the fused /
-    // in-place input grade.
+
     bool nodeColor(uint32_t parameter) const {
-        return preNrColor(parameter)||preSrColor(parameter)||tailColor(parameter)||sourcePostColor(parameter)||
-            interNrColorTarget(parameter)<engine::kMaxNrInstances;
+        if (!fixedExecutionPlan) return videoDenoiseEnabled;
+        const auto steps = plannedSteps();
+        for (uint32_t i = 0; i < steps.size(); ++i) {
+            const auto& step = steps[i];
+            if (step.type == Stage::Color && step.parameterIndex == parameter)
+                return slotOfStep(i) != PassSlot::Ingress;
+        }
+        return false;
     }
+
     std::string_view validateFixedExecutionPlan() const {
         if(!fixedExecutionPlanError.empty())return fixedExecutionPlanError;
         if(!fixedExecutionPlan)return {};
@@ -494,12 +311,6 @@ struct EnhanceGraphDesc {
             return "fixed execution plan output/count mismatch";
         std::array<uint32_t,engine::effectTypeCount> counts{};
         Extent cursor{sourceWidth,sourceHeight}; int lastRank=-1;
-        const bool split=splitNrAcrossSr();
-        const bool interProtection=interNrProtectionTarget()<engine::kMaxNrInstances;
-        if(interProtection&&(noFeatures||noNgx))return "inter-NR protection requires active NR resources";
-        if(split&&(noFeatures||noNgx))return "split NR execution requires active NR resources";
-        if(split&&protection.enabled&&!protectionBeforeSr()&&!interProtection)return "split NR protection requires a stage-local original reference";
-        bool afterSr=false;
         for(uint32_t i=0;i<plan.stepCount;++i){
             const auto& step=plan.steps[i];const auto type=size_t(step.type);
             if(type>=counts.size())return "unknown fixed execution stage";
@@ -507,75 +318,32 @@ struct EnhanceGraphDesc {
             if(step.type==EffectType::AntiAliasing){
                 if(step.parameterIndex>=antiAlias.size()||!antiAlias[step.parameterIndex].enabled)
                     return "anti-aliasing parameter index/enabled mismatch";
-                if(!antiAliasExecutor)return "anti-aliasing is not available in this build";
             }
             if(step.type==EffectType::VideoDenoise&&(!videoDenoiseEnabled||step.parameterIndex!=0))
                 return "video denoise parameter mismatch";
             if(step.type==EffectType::Beauty){
                 if(step.parameterIndex>=beauty.size()||!beauty[step.parameterIndex].enabled)
                     return "beauty parameter index/enabled mismatch";
-                if(!beautyExecutor)return "beauty nodes are not available in this build";
             }
             // Same-size passes take the rank of the slot they run in.
-            PassSlot passSlot=PassSlot::None;
-            if(samePass(step.type)){
-                passSlot=slotOfStep(i);
-                if(passSlot==PassSlot::None)return "same-size node position is not supported by the fixed dispatcher";
-                // List mode: anti-aliasing without NR runs at source size first; the
-                // beauty group and, with NR, anti-aliasing follow the whole NR group
-                // (with its protection). Node slots below.
-                if(step.type!=EffectType::Color)
-                    rank=passSlot==PassSlot::SourcePost?0:int(EffectType::Protection);
-            }
+            const PassSlot passSlot=slotOfStep(i);
+            if(samePass(step.type)&&step.type!=EffectType::Color)
+                rank=passSlot==PassSlot::SourcePost?0:nrBeforeSr?2:3;
             if(nrBeforeSr){
                 if(step.type==EffectType::NrEnhance)rank=1;
                 if(step.type==EffectType::Protection)rank=2;
                 if(step.type==EffectType::SuperResolution)rank=3;
-                // Right after the NR group.
-                if((step.type==EffectType::Beauty||(step.type==EffectType::AntiAliasing&&passSlot!=PassSlot::SourcePost))&&!runtimeNodeOrder)rank=2;
             }
-            if(runtimeNodeOrder){
-                if(step.type==EffectType::Protection&&interProtection)rank=nrBeforeSr?1:2;
-                if(step.type==EffectType::Color&&
-                   (step.parameterIndex>additionalColorCount||step.parameterIndex>=engine::kMaxColorInstances||
-                    !(step.parameterIndex?additionalColors[step.parameterIndex-1].enabled:color.enabled)))
-                    return "node Color parameter index/enabled mismatch";
-                if(samePass(step.type)){
-                    if(passSlot==PassSlot::Tail)rank=4;
-                    else if(passSlot==PassSlot::PreNr)rank=2;
-                    else if(passSlot==PassSlot::PreSr)rank=3;
-                    else if(passSlot==PassSlot::InterNr)rank=nrBeforeSr?1:2;
-                }
-                if(step.type==EffectType::VideoHdr)rank=5;
-                if(step.type==EffectType::FrameGeneration)rank=6;
-            }
-            if(split){
-                if(step.type==EffectType::Protection){
-                    if(!protectionBeforeSr()&&!interProtection)return "split NR protection requires a stage-local original reference";
-                    rank=interProtection?1:2;
-                }
-                if(step.type==EffectType::SuperResolution){rank=3;afterSr=true;}
-                if(step.type==EffectType::NrEnhance)rank=afterSr?4:1;
-                if(samePass(step.type)){
-                    if(passSlot==PassSlot::Tail)rank=6;
-                    else if(passSlot==PassSlot::PreNr)rank=4;
-                    else if(passSlot==PassSlot::PreSr)rank=2;
-                    else if(passSlot==PassSlot::InterNr)rank=afterSr?4:1;
-                }
-                if(step.type==EffectType::VideoHdr)rank=7;
-                if(step.type==EffectType::FrameGeneration)rank=8;
-            }
-            if(step.type==EffectType::NrStabilizer)rank=split?5:nrBeforeSr?2:3;
-            if(step.type==EffectType::Exclusion)rank=split?7:runtimeNodeOrder?5:4;
-            if(rank<lastRank)return "ordered node execution is not supported by fixed dispatcher";
+            if(step.type==EffectType::NrStabilizer)rank=nrBeforeSr?2:3;
+            if(step.type==EffectType::Exclusion)rank=4;
+            if(rank<lastRank)return "effect order is not supported by the graph";
             lastRank=rank;
             if(step.input!=cursor||!step.processing.valid()||!step.output.valid()||
                step.resourceIndex!=counts[type]++)return "invalid fixed stage dimensions/resource index";
             if(step.type!=EffectType::SuperResolution&&step.output!=cursor)
                 return "fixed non-SR stage changes output dimensions";
             if(step.type==EffectType::NrEnhance){
-                const Extent full=split?nrFullExtent(step.resourceIndex):(nrBeforeSr?Extent{sourceWidth,sourceHeight}:Extent{workWidth,workHeight});
-                if(!enableNr||step.input!=full||step.resourceIndex>=nrLayersExtent.size()||
+                if(!enableNr||step.input!=nrFullExtent()||step.resourceIndex>=nrLayersExtent.size()||
                    step.processing!=nrLayersExtent[step.resourceIndex]||step.parameterIndex>=engine::kMaxNrInstances)
                     return "fixed NR plan/resource dimensions mismatch";
             }
@@ -587,8 +355,6 @@ struct EnhanceGraphDesc {
         return {};
     }
     std::wstring runtimeAbsPath; // absolute runtime_local/nvidia path
-    // Optional stage instrumentation hook (GPU timing experiments).
-    std::function<void(const char*)> stageMark;
     // Product host supplies a cancellable, isolated compatibility startup probe.
     std::function<bool(const EnhanceGraphDesc&,const gfx::D3D12DeviceContext&)> compatibilityPreflight;
     // Output dither step for the 8/10-bit write paths, in coded units. -1 keeps
@@ -596,18 +362,6 @@ struct EnhanceGraphDesc {
     // otherwise) so ungraded output stays byte-identical; tests and diagnostics
     // can force a value (0 disables it).
     float outputDitherStep=-1.0f;
-    // Isolated contract probes only. Unset by every product entry point.
-    // Caller retains any supplied resources until graph drain/shutdown.
-    std::function<void(NVSDK_NGX_Parameter*,ID3D12Resource*,ID3D12Resource*,uint32_t,uint32_t)> nrParameterProbe;
-    // Isolated SR diagnostics only; unset by product entry points. Borrowed
-    // working-extent RG16F current->previous pixel motion, ready in SRV state.
-    // Caller retains it through graph drain/shutdown, synchronizing any writes.
-    ID3D12Resource* srMotionProbe = nullptr;
-    // Same borrowed diagnostic contract as srMotionProbe, for FG only.
-    ID3D12Resource* fgMotionProbe = nullptr;
-    // Optional preview-only, bounded actual-size pool on this same snippet
-    // session. Admission stays at the normal-load configurations measured.
-    std::optional<uint32_t> nrAutoPoolLayer;
 };
 
 class EnhanceGraph {
@@ -634,16 +388,11 @@ public:
     // LUT the ingest shader samples. Without a LUT the strength stays 0.
     bool setColorLut(const float* rgb,unsigned size,unsigned instance=0);
     bool createViews();
-    // Re-activating an inactive graph must seed a new full paused evaluation;
-    // caller still passes reset=true to reset all temporal histories.
-    void invalidatePausedResidualCache() noexcept {
-        pausedNrCacheValid_=pausedNrResidualOnly_=false;pausedNrFrame_=nullptr;pausedNrSettings_.reset();
-    }
 
     struct FrameOutputs {
         FrameBatch batch;
         uint32_t fgCandidates=0,fgEvaluated=0,fgSkippedBeforeEval=0,fgSkippedForReset=0;
-        bool historyReset=false,fgRecovery=false,fgBudgetSeed=false,fgReduced=false,fgFast=false,fgFastForBudget=false;
+        bool historyReset=false,fgRecovery=false,fgFast=false,fgFastForBudget=false;
         bool fgMixedForBudget=false;
         ResetReason detectedReset=ResetReason::None;
         int measuredContentRate=0;
@@ -668,14 +417,9 @@ public:
     // does not own the demuxer). `reset` marks the first frame of a new
     // temporal epoch (open/seek/...): NVOF/FG history is not consumed.
     // Returns false on hard failure (run verdict must FAIL).
-    // Reduced: the full group does not fit its deadline but one midpoint
-    // frame does. Run a presentable 2X group WITHOUT resetting history
-    // (fg_harness --fg-planar-alt verified 5/1/5 alternation keeps correct
-    // interpolation positions). The pair keeps its true A/B PTS; only the
-    // number of outputs changes, and it is reported as previewFgMultiplier.
     // Fast: the faster VFG model for this pair, its frame would miss the refresh.
     // FastForBudget: the same because the budget rejected the chosen model.
-    enum class FgDecision { Skip, Evaluate, Seed, Reduced, Fast, FastForBudget, MixedForBudget };
+    enum class FgDecision { Skip, Evaluate, Fast, FastForBudget, MixedForBudget };
     using FgAdmission=std::function<FgDecision(const FrameBatch&,bool warmingHistory)>;
     // `hardwareSurface` carries the decoded texture for paths whose surface
     // does not travel inside the AVFrame (D3D11VA). It must be provided exactly
@@ -684,7 +428,7 @@ public:
     // an independent command ring only. Must not re-enter process, reset,
     // timing collection, or structural/settings mutation. Resolving an old
     // lease's status and recording its consumer fence are allowed. Never retained.
-    bool process(const AVFrame* frame, double ptsMs, bool reset, FrameOutputs& out, uint64_t sourceFrameId = 0, const ColorDescription* color = nullptr, const HardwareSurfaceInput* hardwareSurface = nullptr, bool retainReferences = true, const FgAdmission& admitFg = {}, unsigned previewMultiplier = 0, bool pausedResidualRefresh = false, const std::function<void()>& previewCheckpoint = {}, const AVFrame* doviEl = nullptr, const DoviP7Constants* doviP7 = nullptr);
+    bool process(const AVFrame* frame, double ptsMs, bool reset, FrameOutputs& out, uint64_t sourceFrameId = 0, const ColorDescription* color = nullptr, const HardwareSurfaceInput* hardwareSurface = nullptr, bool retainReferences = true, const FgAdmission& admitFg = {}, unsigned previewMultiplier = 0, const std::function<void()>& previewCheckpoint = {}, const AVFrame* doviEl = nullptr, const DoviP7Constants* doviP7 = nullptr);
     bool nextFrameSlotAvailable()const {
         const unsigned slot=unsigned(realFrameIndex_%2);
         if(presentationFences_[slot]&&presentationFences_[slot]->GetCompletedValue()<presentationValues_[slot])return false;
@@ -707,21 +451,14 @@ public:
     // Full-batch consumers (export/file accounting) still use resolveGeneration.
     bool resolveFrame(FrameOutputs& out,uint32_t index);
     bool applySettings(const engine::EnhancementSettings&);
-    bool selectAutoNrLevel(unsigned level);
-    bool autoNrPoolReady()const{return nrAutoPoolReady_;}
-    unsigned autoNrLevel()const{return nrAutoLevel_;}
     // NR inference reuse (NrReuse.h): active only in a preview graph built with
     // a mode other than Off and a supported NR chain. Auto takes its level
     // from the engine; a manual mode pins it. Empty reason: active or not asked.
     bool nrReuseActive()const{return nrReusePass_!=nullptr;}
     bool nrReuseAutomatic()const{return nrReusePass_&&desc_.nrReuse==engine::NrReuseMode::Auto;}
     unsigned nrReuseLevel()const{return nrReuseScheduler_.level();}
-    // The last processed frame reused instead of inferring. A paused picture
-    // must be fully inferred, so the engine re-renders such a frame on pause.
-    bool nrReuseLastFrameReused()const{return nrReusePass_&&nrReuseScheduler_.lastReused();}
     void setNrReuseLevel(unsigned level);
     const std::string& nrReuseUnavailable()const{return nrReuseUnavailable_;}
-    Extent autoNrExtent()const{return nrAutoPoolReady_&&desc_.nrAutoPoolLayer?desc_.nrLayersExtent[*desc_.nrAutoPoolLayer]:Extent{};}
 
     // s10 ownership-order teardown: NVOF fence drain must happen BEFORE this
     // call (it needs the ring and out-fence alive). Releases features, NVOF
@@ -731,7 +468,6 @@ public:
 
     struct Metrics {
         uint64_t nrEvaluateCount = 0;
-        uint64_t pausedNrResidualReuses = 0;
         uint64_t srEvaluateCount = 0;
         uint64_t nvofExecuteCount = 0;
         uint64_t gpuDisExecuteCount = 0;
@@ -743,7 +479,6 @@ public:
         uint64_t nrReuseFrames = 0, nrReuseChainedMotion = 0;
     };
     const Metrics& metrics() const { return metrics_; }
-    const std::string& mvecSource() const { return mvecSource_; }
     bool nrCreated() const { return !nrInstances_.empty() && nrInstances_.front()->handle() != nullptr; }
     bool initialized() const { return initialized_; }
     uint32_t sourceWidth() const { return srcW_; }
@@ -765,9 +500,6 @@ public:
     ID3D12Resource* sourceReference(unsigned slot=0)const{return sourceReferences_[slot%2].Get();}
     ID3D12Resource* unmaskedVideo(unsigned slot)const{return videoFrame_[slot%2].Get();}
     ID3D12Resource* fgInput(unsigned slot) const;
-    // Diagnostic SRV: xy current-to-previous pixels, z trusted, w cut.
-    ID3D12Resource* hudBackgroundMotion(unsigned slot) const;
-    ID3D12Resource* hudProtectionCounters(unsigned slot) const;
     bool srEnabled() const { return srEnabled_; }
     bool nrEnabled() const { return nrEnabled_; }
     bool fgEnabled() const { return fgEnabled_; }
@@ -777,20 +509,10 @@ public:
     // the ceiling could never engage and the control would silently do nothing.
     bool hdrInput() const { return desc_.hdrInput; }
     bool videoHdrActive() const {return desc_.convertVideoHdr();}
-    // Custom: this frame took the P7 enhancement-layer reconstruction path. The present
-    // blit needs it to know that its 10-bit swapchain is quantising a 12-bit signal, which
-    // is the case where truncation leaves visible banding and dithering is worth doing.
-    bool doviP7Active() const {return p7Ready_;}
     // Custom: static HDR output tuning. The curve is read by the present blit,
     // the metadata is sent to the display.
     const engine::HdrCurveSettings& hdrCurve() const {return desc_.hdrCurve;}
     const engine::HdrMetadataSettings& hdrMetadata() const {return desc_.hdrMetadata;}
-    // Custom: whether the present blit follows the Dolby Vision level 1.
-    bool doviFollow() const {return desc_.doviFollow;}
-    bool doviFollowAverage() const {return desc_.doviFollowAverage;}
-    // Custom (P5): the enhancement layer that arrived with the frame in flight,
-    // null when this frame has none (the reconstruction then uses zero residual).
-    const AVFrame* doviElFrame() const {return doviElFrame_;}
     // Colour description of the frame in flight, so the display metadata can fall
     // back to the source's own MaxCLL / MaxFALL / mastering peak.
     const pipeline::ColorDescription& sourceColor() const {return lastSourceColor_;}
@@ -827,37 +549,20 @@ public:
     // FrameDoubler: FrameDoubler's dynamic HUD protection belonged to its own HUD lock pass, which the graph no longer uses.
     // Requested output multiplier (2 = one generated frame).
     uint32_t fgMultiplier() const { return desc_.fgMultiplier; }
-    uint64_t lastNvofSignal() const;
-    bool usesComputeQueue() const;
 
     // Present-side access to the produced frame slots (probe sink path).
     ID3D12Resource* videoFrameResource(uint32_t slot) const;
     ID3D12Resource* generatedFrameResource(uint32_t slot) const;
-    // Guidance outputs (quality statistics; diagnostic readback only).
-    ID3D12Resource* flowResource() const { return flowTex_.Get(); }
-    ID3D12Resource* confidenceResource() const { return confTex_.Get(); }
-    // Test-only borrowed ingress output. Read after process, restore NON_PIXEL_SHADER_RESOURCE.
-    ID3D12Resource* diagnosticLinearInput() const { return srcRgba_.Get(); }
     // Offline diagnostics only. Borrowed after process; restore NON_PIXEL_SHADER_RESOURCE.
     ID3D12Resource* diagnosticNrBase() const { return desc_.nrBeforeSr?srcRgba_.Get():workRgba_.Get(); }
     // Last layer's pre-temporal result; stack protection is applied afterwards.
-    ID3D12Resource* diagnosticNrRaw() const { return !nrInstances_.empty()&&nrInstances_.back()->stabilised?nrInstances_.back()->temporal().raw():(!nrInstances_.empty()?nrInstances_.back()->fullTarget():residualRgba_.Get()); }
     ID3D12Resource* diagnosticNrFiltered() const { return residualRgba_.Get(); }
-    ID3D12Resource* diagnosticPreSrProtection() const { return preSrProtectionRgba_.Get(); }
-    ID3D12Resource* diagnosticInterNrProtection() const { return interNrProtectionRgba_.Get(); }
-    ID3D12Resource* diagnosticVideoSrInput() const { return videoSrInput_.Get(); }
-    ID3D12Resource* diagnosticFirstSrLinear() const { return desc_.dualSr && srEnabled_ ? srPrescaleInput() : nullptr; }
-    ID3D12Resource* diagnosticVideoSrOutput() const { return videoSrOutput_.Get(); }
-    ID3D12Resource* diagnosticNrLayerInput(size_t index) const { return index < nrInstances_.size() ? nrInstances_[index]->input() : nullptr; }
     ID3D12Resource* diagnosticNrLayerOutput(size_t index) const { return index < nrInstances_.size() ? nrInstances_[index]->fullTarget() : nullptr; }
     engine::NrLayerSettings diagnosticNrLayerSettings(size_t index) const {
         if(index>=nrInstances_.size())return {};
         const auto& n=*nrInstances_[index];
-        const bool beforeSr=desc_.nrBeforeSr&&(!desc_.splitNrAcrossSr()||index<desc_.nrBeforeSrLayerCount());
-        return {n.model,n.residualSettings,desc_.nrRuntime,n.temporalEnabled,beforeSr,n.enabled};
+        return {n.model,n.residualSettings,desc_.nrRuntime,n.temporalEnabled,desc_.nrBeforeSr,n.enabled};
     }
-    uint64_t diagnosticNrInputRevision(size_t index) const { return index<nrInstances_.size()?nrInstances_[index]->inputRevision:0; }
-    D3D12_RESOURCE_STATES diagnosticResourceState(ID3D12Resource* resource) const { return tracker_.get(resource); }
     // Non-empty when the colour stage refused the referenced LUT (input space
     // does not match the content domain). The engine surfaces this in the
     // status panel so the refusal is visible, not only logged.
@@ -865,40 +570,20 @@ public:
     // DLAA instances that pass the picture through instead (shown with the
     // colour status, like a refused LUT), and how many DLAA evaluations ran.
     const std::wstring& antiAliasNotice() const { return antiAliasNotice_; }
-    uint64_t dlaaEvaluateCount() const;
-    uint64_t dlaaMotionEvaluateCount() const;
     // Beauty nodes: a problem that disables them (shown, never only logged), and the
     // faces the shared tracker found a few frames ago (status only; the picture
     // uses this frame's GPU result).
     const std::wstring& beautyNotice() const { return beautyNotice_; }
     bool beautyNodesActive() const { return beautyNodesActive_; }
-    bool beautyDetectorReady() const { return faceTracker_&&faceTracker_->ready(); }
     uint32_t beautyFaceCount() const { return faceTracker_?faceTracker_->faceCount():0; }
-    uint64_t beautyDetections() const { return faceTracker_?faceTracker_->detections():0; }
-    // Tests: the tracked faces (non-pixel SRV state between frames).
-    ID3D12Resource* beautyFacesBuffer() const { return beautyNodesActive_?beautyFaces():nullptr; }
-    ID3D12Resource* beautyShapesBuffer() const { return beautyNodesActive_?beautyShapes():nullptr; }
-    bool beautyMeshReady() const { return faceTracker_&&faceTracker_->meshReady(); }
     // True when the colour stage exists in this graph (master switch on and not
     // neutral). The encoder uses it to dither its 8/10-bit conversion output.
-    bool colorGradeActive() const { return colorActive_||additionalColorActiveCount_!=0||tailColorActiveCount_!=0||preNrColorActiveCount_!=0||preSrColorActiveCount_!=0||interNrColorActiveCount_!=0||sourcePostColorActiveCount_!=0; }
+    bool colorGradeActive() const { return colorActive_||additionalColorActiveCount_!=0||tailColorActiveCount_!=0||preSrColorActiveCount_!=0||sourcePostColorActiveCount_!=0; }
     // Effective dither step for the 8/10-bit output paths (0 = no dither).
     float outputDitherStep() const;
-    // Isolated diagnostics only: existing constant guidance, borrowed lifetime.
-    // A caller writing before the first real frame must restore COMMON state.
-    ID3D12Resource* diagnosticDepthResource(bool frameGeneration) const { return frameGeneration?depthTex_.Get():nrZeroDepth_.Get(); }
-    // Test-only: FlowRefine output (flow extent RGBA16F: vector, cost, forward-backward disagreement).
-    ID3D12Resource* diagnosticRefinedFlow() const { return fgFlowRefined_.Get(); }
-    uint32_t nvofRawWidth() const { return rawW_; }
-    uint32_t nvofRawHeight() const { return rawH_; }
 
     // Teardown/diagnostics accessors: the s10 NVOF out-fence drain runs while
     // the ring/fence/event are alive, i.e. BEFORE shutdown().
-    ID3D12Fence* nvofOutFenceResource() const { return nvofOutFence_.Get(); }
-    HANDLE nvofOutEventHandle() const { return nvofOutEvent_; }
-    bool nvofSessionInitialized() const;
-    uint64_t nvofNextOutValue() const;
-    uint64_t nrCreateResult() const { return nrResult_; }
     uint64_t failedNgxResult() const;
     bool vfgAdaMediumMemoryFault() const;
     bool vfgMediumBlocked() const;
@@ -907,13 +592,12 @@ public:
     // 2 runtime missing, 3 RTX 30 or RTX 40 above 2x keeps the default
     // runtime, 4 the runtime refused this GPU and the default one runs.
     uint32_t dlssgLiteState() const {return dlssgLiteState_;}
-    bool fgCapabilityAvailable() const { return fgCapsAvailable_; }
     int fgMultiFrameCountMax() const { return fgMultiFrameMax_; }
     // Scenario toggles (probe/UI): gates only; the feature handles stay alive.
     // setNrEnabled also refreshes the section-5 blit SRV (slot 2) so the
     // videoFrame source follows workRgba (NR off) or finalRgba (NR on).
     void setNrEnabled(bool on);
-    void setFgEnabled(bool on) { fgEnabled_ = on && !desc_.stillImage; }
+    void setFgEnabled(bool on) { fgEnabled_ = on; }
     bool fgCreated() const;
     bool vfgFastReady() const;
     bool vfgDirectMlActive() const;
@@ -989,21 +673,15 @@ private:
     UINT dlaaFlowSet(UINT index)const{return 5+UINT(nrInstances_.size())+index;}
     ComPtr<ID3D12Resource> videoHdrInput_,videoHdrOutput_;
     ComPtr<ID3D12Resource> residualRgba_,nrFlow_,baseFlow_;
-    ComPtr<ID3D12Resource> preSrProtectionRgba_;
-    ComPtr<ID3D12Resource> interNrProtectionRgba_;
     // NR layers. One entry means the single-layer product path; the probe in
     // tools/nr_probe verified several handles coexist on one snippet session.
     std::vector<std::unique_ptr<NrInstance>> nrInstances_;
-    std::array<std::unique_ptr<NrInstance>,5> nrAutoPool_;
-    unsigned nrAutoLevel_=0;
-    bool nrAutoPoolReady_=false,nrAutoResetPending_=false;
     bool createNrFeature(NrInstance& layer);
-    bool createAutoNrPool();
     bool submitGraph(uint32_t slot);
     // The layer count the current graph was built with, so a settings change
     // that adds or removes a layer is detected as a rebuild.
     uint32_t nrLayerCount_=1;
-    // FG motion with the optical-flow source (graph DLSS/ANR): per-pixel refined NVOF
+    // FG motion with the optical-flow source (graph DLSS): per-pixel refined NVOF
     // vectors with disocclusion fill
     // (FlowRefine/FlowFill), never zeroed. NR/SR keep the validated baseFlow_.
     // desc.fgMotionRefine=false (or FRAMEDOUBLER_TEST_FLOW_REFINE=0) restores the previous input.
@@ -1062,10 +740,6 @@ private:
     std::string nrReuseIneligibility() const;
     // 纹理 / 清晰度 / 去朦胧 of the list grade fused into input conversion (srcRgba_).
     ColorDetailPass colorDetail_;
-    // The texture the rest of the graph reads as "the NR result". Without the
-    // stabiliser this is residualRgba_; with it, the stabilised copy the pass
-    // produces. Set once per frame, read by the SR/FG/tail bindings below.
-    ID3D12Resource* nrOutputView_=nullptr;
     bool createNrHoldPass();
     bool createNrReusePass();
     // --- colour grade (v4): CPU-baked tables read by the ingest shaders -----
@@ -1073,14 +747,7 @@ private:
     std::wstring colorLutNotice_;
     bool colorDirty_=true;
     ColorGradeTables colorTables_;
-    ComPtr<ID3D12Resource> colorCurveTex_,colorHueTex_,colorLumTex_,colorLutTex_;
-    // Only write the upload resources of the acquired (completed) command slot.
-    std::vector<std::array<ComPtr<ID3D12Resource>,3>> colorTableUploads_;
-    unsigned colorLutSize_=0;
-    std::vector<float> colorLutUpload_;
-    unsigned colorLutPending_=0;
-    std::array<ComPtr<ID3D12Resource>,2> colorLutStaging_{};
-    unsigned colorLutStagingSlot_=0;
+    GradeResources colorResources_;
     bool createColorResources();
     bool createAdditionalColorResources();
     bool createNodeColorResources();
@@ -1091,21 +758,15 @@ private:
     // resource ordinal. Only enabled non-ingress nodes allocate resources.
     std::array<std::unique_ptr<ColorGradeInstance>,engine::kMaxColorInstances> nodeColorInstances_{};
     std::array<ComPtr<ID3D12Resource>,engine::kMaxColorInstances> nodeColorOutputs_{};
-    unsigned tailColorActiveCount_=0,preNrColorActiveCount_=0,preSrColorActiveCount_=0,interNrColorActiveCount_=0,sourcePostColorActiveCount_=0;
+    unsigned tailColorActiveCount_=0,preSrColorActiveCount_=0,sourcePostColorActiveCount_=0;
     // Same-size passes per insertion slot, in plan order (EnhanceGraphDesc::slotOfStep).
     // Each pass reads the previous pass's output; the slot output is the last one.
     struct SlotPass {
         uint32_t step=0;engine::EffectType type=engine::EffectType::Color;uint32_t parameter=0;ID3D12Resource* output=nullptr;
         uint32_t width=0,height=0,resource=0; // output extent; resource ordinal of the plan step
     };
-    std::vector<SlotPass> sourcePostPasses_,preSrPasses_,preNrPasses_,tailPasses_;
-    std::array<std::vector<SlotPass>,engine::kMaxNrInstances> interNrPasses_{};
+    std::vector<SlotPass> sourcePostPasses_,preSrPasses_,tailPasses_;
     ID3D12Resource* sourcePostOutput_=nullptr; // source size, after the input conversion
-    bool slotPassesActive() const {
-        if(!sourcePostPasses_.empty()||!preSrPasses_.empty()||!preNrPasses_.empty()||!tailPasses_.empty())return true;
-        for(const auto& passes:interNrPasses_)if(!passes.empty())return true;
-        return false;
-    }
     ID3D12Resource* chainSlotViews(const std::vector<SlotPass>& passes,ID3D12Resource* input,const char* where);
     bool dispatchSlotPasses(ID3D12GraphicsCommandList* list,const std::vector<SlotPass>& passes,unsigned slot,
                             const char* where,bool log,bool reset);
@@ -1172,33 +833,20 @@ private:
     ID3D12Resource* beautyOriginalSource_=nullptr;
     bool beautyNodesActive_=false,beautyOriginalValid_=false,beautyDetectFailureLogged_=false;
     std::wstring beautyNotice_;
-    bool tailColorExecutionLogged_=false,preNrColorExecutionLogged_=false;
+    bool tailColorExecutionLogged_=false;
     bool preSrColorExecutionLogged_=false;
-    bool interNrColorExecutionLogged_=false;
     bool sourcePostExecutionLogged_=false;
     ID3D12Resource* tailColorOutput_=nullptr; // borrowed from nodeColorOutputs_
-    ID3D12Resource* preNrColorOutput_=nullptr;
     ID3D12Resource* preSrColorOutput_=nullptr;
-    std::array<ID3D12Resource*,engine::kMaxNrInstances> interNrColorOutputs_{};
     ID3D12Resource* sourceStageOutput() const { return sourcePostOutput_?sourcePostOutput_:srcRgba_.Get(); }
-    ID3D12Resource* nrBaseInput() const { return desc_.nrBeforeSr?sourceStageOutput():(preNrColorOutput_?preNrColorOutput_:workRgba_.Get()); }
-    ID3D12Resource* preSrBaseInput() const {
-        if(preSrProtectionRgba_)return preSrProtectionRgba_.Get();
-        const auto before=desc_.nrBeforeSrLayerCount();
-        return desc_.splitNrAcrossSr()&&before<=nrInstances_.size()?nrInstances_[before-1]->fullTarget():residualRgba_.Get();
-    }
+    ID3D12Resource* nrBaseInput() const { return desc_.nrBeforeSr?sourceStageOutput():workRgba_.Get(); }
     ID3D12Resource* srStageInput() const {
-        return preSrColorOutput_?preSrColorOutput_:(desc_.nrBeforeSr?preSrBaseInput():sourceStageOutput());
+        return preSrColorOutput_?preSrColorOutput_:(desc_.nrBeforeSr?residualRgba_.Get():sourceStageOutput());
     }
     ID3D12Resource* srPrescaleInput() const {
         return firstSrLinear_ ? firstSrLinear_.Get() : srStageInput();
     }
-    ID3D12Resource* nrLayerBase(size_t layer) const {
-        if(layer<interNrColorOutputs_.size()&&interNrColorOutputs_[layer])return interNrColorOutputs_[layer];
-        if(interNrProtectionRgba_&&layer==desc_.interNrProtectionTarget())return interNrProtectionRgba_.Get();
-        if(desc_.splitNrAcrossSr()&&layer==desc_.nrBeforeSrLayerCount())return preNrColorOutput_?preNrColorOutput_:workRgba_.Get();
-        return layer?nrInstances_[layer-1]->fullTarget():nrBaseInput();
-    }
+    ID3D12Resource* nrLayerBase(size_t layer) const { return layer?nrInstances_[layer-1]->fullTarget():nrBaseInput(); }
     void refreshColorTables();
     bool uploadColorTables(ID3D12GraphicsCommandList* list,uint32_t slot);
     DescriptorStager stager_;
@@ -1267,17 +915,8 @@ private:
     ID3D12DescriptorHeap* captureWarmupHeap_ = nullptr; // borrowed during warmCapture
     uint64_t realFrameIndex_ = 0;
     uint64_t sceneLastSourceId_ = 0; // source id of the last scene-analysed frame
-    // Only a successful explicit paused/still-frame reset may seed this.
-    // Ordinary playback, source changes, failures and non-residual edits
-    // invalidate it. No cross-frame/duplicate-source reuse is performed.
-    bool pausedNrCacheValid_=false,pausedNrResidualOnly_=false;
-    const AVFrame* pausedNrFrame_=nullptr;
-    uint64_t pausedNrSourceId_=0;
-    double pausedNrPts_=0;
-    std::optional<engine::EnhancementSettings> lastAppliedSettings_,pausedNrSettings_;
     uint64_t epoch_ = 0;
     std::weak_ptr<FrameLease> realLeases_[2],generatedLeases_[kGeneratedPoolSlots];
-    uint32_t nextListSlot_ = 0;
     uint64_t uploadFences_[2] = {};
     std::array<Microsoft::WRL::ComPtr<ID3D12Fence>,2> presentationFences_;
     std::array<uint64_t,2> presentationValues_{};
@@ -1286,10 +925,7 @@ private:
     std::shared_ptr<AVFrame> hardwareInputFrames_[2];
     core::SceneCadenceAnalyzer scene_;
     std::vector<uint8_t> previousLuma_;
-    // Reused per-frame scratch (sweep A4/A5): diagnostic context and the
-    // 64x36 luma sample / 256-bin histogram used by scene/cadence analysis.
-    diagnostics::DiagnosticEvent frameDiagnostic_;
-    uint32_t diagnosticFlowPerf_=~0u;
+    // 64x36 luma sample and 256-bin histogram, reused every frame.
     std::vector<uint8_t> lumaSample_;
     std::vector<double> lumaHistogram_=std::vector<double>(256,0.0);
     pipeline::ColorDescription lastSourceColor_{};
@@ -1297,7 +933,6 @@ private:
     bool prevValid_ = false;
     bool fgHistorySkipped_ = false;
     Metrics metrics_{};
-    std::string mvecSource_ = "nvof";
 };
 
 } // namespace framedoubler::pipeline

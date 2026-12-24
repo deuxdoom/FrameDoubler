@@ -41,29 +41,14 @@ ColumnLayout {
     signal duplicateRequested(int nodeIndex)
     signal removeRequested(int nodeIndex)
     signal orderEdited(bool enabled)
-    property string autoReason: ""
     readonly property bool manualSize: layerData.manualSize ?? false
     property int lastManualPercent: 100
-    function updateAutoReason() {
-        autoReason = framedoubler.nrAutoSelectionReason(layerData.index)
-        if (layerData.manualSize) lastManualPercent = layerData.sizePercent ?? 100
-    }
-    Component.onCompleted: updateAutoReason()
-    onLayerDataChanged: updateAutoReason()
-    // The snapshot arrives about 60 times a second and both editor pages stay
-    // loaded; a hidden editor catches up when it is shown.
-    onVisibleChanged: if (visible) updateAutoReason()
-    Connections {
-        target: framedoubler
-        function onSettingsChanged() { editor.updateAutoReason() }
-        function onChainChanged() { editor.updateAutoReason() }
-        function onSnapshotChanged() { if (editor.visible) editor.updateAutoReason() }
-        function onEffectCapabilitiesChanged() { editor.updateAutoReason() }
-    }
+    function rememberManualPercent() { if (layerData.manualSize) lastManualPercent = layerData.sizePercent ?? 100 }
+    Component.onCompleted: rememberManualPercent()
+    onLayerDataChanged: rememberManualPercent()
     readonly property var sizeChoices: [
         {id:"2",label:"480p"}, {id:"3",label:"720p"}, {id:"4",label:"900p"},
         {id:"0",label:qsTr("1080p · 默认")}, {id:"5",label:"1440p"}, {id:"1",label:qsTr("原生")},
-        {id:"6",label:qsTr("自动（按负载）"),disabled:autoReason.length>0,note:autoReason},
         {id:"manual",label:qsTr("手动")}
     ]
     readonly property string sizeLabel: manualSize ? qsTr("手动") : sizeChoices.find(o => Number(o.id) === layerData.sizePolicy)?.label ?? qsTr("未知")
@@ -187,14 +172,6 @@ ColumnLayout {
     }
     Text {
         Layout.fillWidth: true
-        visible: editor.layerData.sizePolicy === 6
-        text: qsTr("自动档在预览中按增强耗时调整 100%–40%；预建实例约增加 1.7GB 显存及半秒启动时间。视频导出固定按最高 1440p 处理，输出尺寸不变。") +
-              (framedoubler.nrAutoStatus.length > 0 ? "\n" + framedoubler.nrAutoStatus : "")
-        color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11
-        wrapMode: Text.WordWrap
-    }
-    Text {
-        Layout.fillWidth: true
         text: qsTr("预览与视频导出都按所选内部分辨率处理，保留比例且不放大小输入，输出尺寸不变；图片导出仍完整处理。")
         color: Theme.t3; font.family: Theme.fontUi; font.pixelSize: 11
         wrapMode: Text.WordWrap
@@ -258,7 +235,7 @@ ColumnLayout {
             }
         }
         VRow {
-            label: qsTr("风格 · 实验")
+            label: qsTr("风格")
             VSeg {
                 objectName: "nr-style"
                 options: [{id:"0",label:"0"},{id:"1",label:"1"},{id:"2",label:"2"}]
@@ -267,7 +244,7 @@ ColumnLayout {
             }
         }
         VRow {
-            label: qsTr("自动遮罩 · 实验")
+            label: qsTr("自动遮罩")
             hint: editor.layerData.skin >= 0 ? qsTr("인물 피부 보정을 켜면 함께 켜집니다.") : ""
             VSwitch {
                 objectName: "nr-autoMask"
@@ -404,9 +381,9 @@ ColumnLayout {
         }
     }
     VSubGroup {
-        objectName: "nr-experimental-group"
+        objectName: "nr-other-group"
         Layout.fillWidth: true
-        label: qsTr("实验"); count: editor.layerData.temporal ? 3 : 2
+        label: qsTr("其他"); count: editor.layerData.temporal ? 3 : 2
         VRow {
             label: qsTr("时间域防闪烁")
             hint: editor.layerData.correctionEnabled ? qsTr("画面调控已接管时域稳定；关闭调控后恢复此设置") : qsTr("需要光流；关掉则不做时域累积")

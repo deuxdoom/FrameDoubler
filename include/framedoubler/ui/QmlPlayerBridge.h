@@ -56,16 +56,12 @@ class QmlPlayerBridge : public QObject {
     // the Dolby Vision follow / P7 composite switches.
     Q_PROPERTY(bool fgAutoMultiplierEnabled READ fgAutoMultiplier WRITE setFgAutoMultiplier NOTIFY settingsChanged)
     Q_PROPERTY(bool fgAutoMultiplierAvailable READ fgAutoMultiplierAvailable NOTIFY settingsChanged)
-    Q_PROPERTY(bool doviFollow READ doviFollow WRITE setDoviFollow NOTIFY settingsChanged)
-    Q_PROPERTY(bool doviP7Compose READ doviP7Compose WRITE setDoviP7Compose NOTIFY settingsChanged)
-    Q_PROPERTY(bool doviFollowAverage READ doviFollowAverage WRITE setDoviFollowAverage NOTIFY settingsChanged)
     Q_PROPERTY(QString outputSummary READ outputSummary NOTIFY snapshotChanged)
     Q_PROPERTY(QString srStageSummary READ srStageSummary NOTIFY snapshotChanged)
     Q_PROPERTY(QString srStageNote READ srStageNote NOTIFY snapshotChanged)
     Q_PROPERTY(bool fullscreenMemorySafe READ fullscreenMemorySafe NOTIFY playerStateChanged)
     Q_PROPERTY(double queuedFrames READ queuedFrames NOTIFY snapshotChanged)
     Q_PROPERTY(bool queuedFramesKnown READ queuedFramesKnown NOTIFY snapshotChanged)
-    Q_PROPERTY(int skippedFrames READ skippedFrames NOTIFY snapshotChanged)
     Q_PROPERTY(QString flowBackend READ flowBackend NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantList stageTimings READ stageTimings NOTIFY snapshotChanged)
     Q_PROPERTY(QVariantList cpuTimings READ cpuTimings NOTIFY snapshotChanged)
@@ -91,7 +87,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString submitFpsLabel READ submitFpsLabel NOTIFY snapshotChanged)
     Q_PROPERTY(bool captureHalfRateSuggested READ captureHalfRateSuggested NOTIFY playerStateChanged)
     Q_PROPERTY(QVariantList fgMultiplierChoices READ fgMultiplierChoices NOTIFY fgChoicesChanged)
-    Q_PROPERTY(bool fgStrict READ fgStrict WRITE setFgStrict NOTIFY settingsChanged)
     Q_PROPERTY(bool fgLowQueue READ fgLowQueue WRITE setFgLowQueue NOTIFY settingsChanged)
     Q_PROPERTY(int nvidiaLowLatency READ nvidiaLowLatency WRITE setNvidiaLowLatency NOTIFY presentationChanged)
     Q_PROPERTY(bool nvidiaLowLatencyAvailable READ nvidiaLowLatencyAvailable NOTIFY effectCapabilitiesChanged)
@@ -191,7 +186,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QStringList seasonalPalettes READ seasonalPalettes NOTIFY seasonalPalettesChanged)
     Q_PROPERTY(QString activePalette READ activePalette NOTIFY activePaletteChanged)
     Q_PROPERTY(QString gpuPriorityStatus READ gpuPriorityStatus NOTIFY preferencesChanged)
-    Q_PROPERTY(bool enhancementPrewarmAvailable READ enhancementPrewarmAvailable CONSTANT)
     // The interface language in use after "auto" is resolved;
     // preferences.language holds the choice itself.
     Q_PROPERTY(QString uiLanguage READ uiLanguage NOTIFY preferencesChanged)
@@ -252,12 +246,10 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString version READ version CONSTANT)
 
     // --- playback ----------------------------------------------------------
-    Q_PROPERTY(bool deinterlaceAvailable READ deinterlaceAvailable CONSTANT)
     Q_PROPERTY(QString statusText READ statusText NOTIFY playerStateChanged)
     Q_PROPERTY(bool openingSource READ openingSource NOTIFY playerStateChanged)
     Q_PROPERTY(bool captureEnhancementLoading READ captureEnhancementLoading NOTIFY playerStateChanged)
     Q_PROPERTY(bool running READ running NOTIFY playerStateChanged)
-    Q_PROPERTY(bool paused READ paused NOTIFY playerStateChanged)
     Q_PROPERTY(bool failed READ failed NOTIFY playerStateChanged)
     Q_PROPERTY(bool isCapture READ isCapture NOTIFY playerStateChanged)
     Q_PROPERTY(bool hasSource READ hasSource NOTIFY playerStateChanged)
@@ -272,7 +264,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(int sourceHeight READ sourceHeight NOTIFY playerStateChanged)
     Q_PROPERTY(double sourceFps READ sourceFps NOTIFY snapshotChanged)
     Q_PROPERTY(int sourceRotation READ sourceRotation NOTIFY playerStateChanged)
-    Q_PROPERTY(int previewRotation READ previewRotation NOTIFY compareChanged)
     // The film's display aspect, so the window can snap to it in cinema mode
     // exactly as the prototype's fitAspect() does. 0 when nothing is open.
     Q_PROPERTY(double sourceAspect READ sourceAspect NOTIFY playerStateChanged)
@@ -287,13 +278,9 @@ class QmlPlayerBridge : public QObject {
     // 1% low of the presents over the last ten seconds (FramePaceWindow).
     Q_PROPERTY(double submitLowFps READ submitLowFps NOTIFY snapshotChanged)
     Q_PROPERTY(bool submitLowFpsKnown READ submitLowFpsKnown NOTIFY snapshotChanged)
-    Q_PROPERTY(double lateMs READ lateMs NOTIFY snapshotChanged)
-    Q_PROPERTY(double lateP95Ms READ lateP95Ms NOTIFY snapshotChanged)
+    Q_PROPERTY(double latencyP95Ms READ latencyP95Ms NOTIFY snapshotChanged)
     Q_PROPERTY(QString metricsSummary READ metricsSummary NOTIFY snapshotChanged)
     Q_PROPERTY(bool nrActive READ nrActive NOTIFY playerStateChanged)
-    Q_PROPERTY(bool nrAutoActive READ nrAutoActive NOTIFY snapshotChanged)
-    Q_PROPERTY(int nrAutoPercent READ nrAutoPercent NOTIFY snapshotChanged)
-    Q_PROPERTY(QString nrAutoStatus READ nrAutoStatus NOTIFY snapshotChanged)
     Q_PROPERTY(bool srActive READ srActive NOTIFY playerStateChanged)
     Q_PROPERTY(bool srEnlarging READ srEnlarging NOTIFY snapshotChanged)
     Q_PROPERTY(bool fgActive READ fgActive NOTIFY playerStateChanged)
@@ -530,7 +517,6 @@ class QmlPlayerBridge : public QObject {
     // Capture dialog preview: the session's poster still (the engine's own
     // first-frame poster), as a data URL; "" when the session has none. Never a
     // periodic readback: that would stall the live capture path.
-    Q_PROPERTY(QString capturePreviewUrl READ capturePreviewUrl NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureSignalText READ captureSignalText NOTIFY snapshotChanged)
     Q_PROPERTY(QString captureSignalLevel READ captureSignalLevel NOTIFY snapshotChanged)
     // The capture state every page shows: idle, opening, driver, live, nosignal, black,
@@ -554,15 +540,10 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool applying READ applying NOTIFY playerStateChanged)
 
     // --- effect chain ------------------------------------------------------
-    // The chain as data. List mode renders it; node mode renders the same
-    // objects with positions. Both edit one chain, so switching modes never
-    // loses work.
+    // The chain as data.
     Q_PROPERTY(QVariantList chain READ chain NOTIFY chainChanged)
-    Q_PROPERTY(QVariantList nodeConnections READ nodeConnections NOTIFY chainChanged)
-    Q_PROPERTY(QVariantList effectCatalog READ effectCatalog NOTIFY chainChanged)
     Q_PROPERTY(QString chainError READ chainError NOTIFY chainChanged)
     Q_PROPERTY(bool chainValid READ chainValid NOTIFY chainChanged)
-    Q_PROPERTY(int nodeMode READ nodeMode WRITE setNodeMode NOTIFY chainChanged)
 
     // --- dialogs the UI opens ----------------------------------------------
     Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
@@ -574,8 +555,6 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QObject* gameSubAssets READ gameSubAssets CONSTANT)
     Q_PROPERTY(QObject* gameSub READ gameSub CONSTANT)
     Q_PROPERTY(QObject* liveGameCaptions READ liveGameCaptions CONSTANT)
-    Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY playerStateChanged)
-    Q_PROPERTY(int selectedAudioTrack READ selectedAudioTrack WRITE setSelectedAudioTrack NOTIFY playerStateChanged)
     // The last capture session the user actually ran, for the home page's
     // "continue" row. Absent until one exists: nothing is invented.
     Q_PROPERTY(bool hasCaptureSession READ hasCaptureSession NOTIFY playerStateChanged)
@@ -669,7 +648,6 @@ public:
     QString srStageNote() const;
     double queuedFrames() const;
     bool queuedFramesKnown() const;
-    int skippedFrames() const;
     QString flowBackend() const;
     QVariantList stageTimings() const;
     QVariantList cpuTimings() const;
@@ -694,8 +672,8 @@ public:
     void setFgEnabled(bool enabled);
     QVariantMap runtimeInstall() const;
     Q_INVOKABLE void installRuntime();
-    void startRuntimeDownload(bool veyra);
-    Q_INVOKABLE void cancelRuntimeInstall();
+    // Asks for the runtime ZIP the user downloaded and installs it.
+    Q_INVOKABLE void chooseRuntimeArchive();
     Q_INVOKABLE void restartAfterRuntimeInstall();
     // Replaces an older installed runtime; restarts first when its DLLs are in use.
     Q_INVOKABLE void updateRuntime();
@@ -716,8 +694,6 @@ public:
     QString submitFpsLabel() const;
     bool captureHalfRateSuggested() const;
     QVariantList fgMultiplierChoices() const;
-    bool fgStrict() const;
-    void setFgStrict(bool value);
     bool fgLowQueue() const;
     int nvidiaLowLatency() const;
     void setNvidiaLowLatency(int value);
@@ -818,7 +794,6 @@ public:
     QStringList seasonalPalettes() const { return seasonalPalettes_; }
     QString activePalette() const;
     QString gpuPriorityStatus() const;
-    bool enhancementPrewarmAvailable() const;
     QString uiLanguage() const;
     // main.cpp hands over the QML engine so a language change retranslates the scene.
     void setQmlEngine(QQmlEngine* engine);
@@ -850,7 +825,6 @@ public:
     // or GamePP (gfx/PresentationHooks.h).
     Q_INVOKABLE bool presentationOverlayRunning() const;
     Q_INVOKABLE void openFeedbackPage();
-    Q_INVOKABLE void openReleasesPage();
     // 设置 → 赞助作者: opens the author's page for `id` (douyin, x, github,
     // youtube, kofi) in the browser. The addresses live here; any other id does nothing.
     QObject* updates() const;
@@ -870,10 +844,8 @@ public:
     // --- property accessors (Q_PROPERTY READ targets) -----------------------
     // Split into read-only and read-write so a reviewer can see at a glance
     // which values the UI can command and which it can only display.
-    bool deinterlaceAvailable() const;
     QString statusText() const;
     bool running() const;
-    bool paused() const;
     bool failed() const;
     bool isCapture() const;
     bool hasSource() const;
@@ -889,8 +861,6 @@ public:
     int sourceHeight() const;
     double sourceFps() const;
     int sourceRotation() const;
-    int previewRotation() const;
-    Q_INVOKABLE void rotatePictureClockwise();
     double sourceAspect() const;
     double previewAspect() const;
 
@@ -898,13 +868,9 @@ public:
     bool submitFpsKnown() const;
     double submitLowFps() const;
     bool submitLowFpsKnown() const;
-    double lateMs() const;
-    double lateP95Ms() const;
+    double latencyP95Ms() const;
     QString metricsSummary() const;
     bool nrActive() const;
-    bool nrAutoActive() const;
-    int nrAutoPercent() const;
-    QString nrAutoStatus() const;
     bool srActive() const;
     bool srEnlarging() const;
     bool fgActive() const;
@@ -932,6 +898,8 @@ public:
     void setSrEnabled(bool value);
     int fgMultiplier() const;
     void setFgMultiplier(int value);
+    Q_INVOKABLE int configuredFgMultiplier() const;
+    Q_INVOKABLE void restoreFgState(bool enabled, int multiplier);
     bool lowLatency() const;
     void setLowLatency(bool value);
     bool nrTemporal() const;
@@ -1016,12 +984,10 @@ public:
     bool antiAliasEnabled() const;
     void setAntiAliasEnabled(bool enabled);
     QVariantMap antiAliasParams() const;
-    Q_INVOKABLE QVariantMap antiAliasParamsAt(int index) const;
     QVariantList beautyLayers() const;
     QVariantMap beautyDetection() const;
     QString beautyStatus() const;
     // `index` is the chain node index (node mode cards, list layers alike).
-    Q_INVOKABLE QVariantMap beautyParamsAt(int index) const;
     Q_INVOKABLE bool setBeautyParameterAt(int index, const QString& key, double value);
     // List mode: a copy right behind the layer; a move within the beauty group.
     Q_INVOKABLE int duplicateBeautyLayer(int index);
@@ -1087,7 +1053,6 @@ public:
     Q_INVOKABLE bool clearMaskRegions(bool allEffects);
     Q_INVOKABLE bool setExclusionRegionMode(int index,int mode);
     Q_INVOKABLE bool setStabilizerParameter(int index,const QString& key,double value);
-    Q_INVOKABLE bool setProtectionRegion(double left, double top, double right, double bottom, double feather);
     bool colorEnabled() const;
     void setColorEnabled(bool value);
     int audioOffsetMs() const;
@@ -1205,7 +1170,6 @@ public:
     Q_INVOKABLE void toggleExportTrack(bool audio,int index,bool keep);
     Q_INVOKABLE void clearFinishedExportItems();
     Q_INVOKABLE QString fileThumbnailId(const QString& path, double seconds) const;
-    QString capturePreviewUrl() const;
     QString captureSignalText() const;
     QString captureSignalLevel() const;
     QString captureState() const;
@@ -1231,20 +1195,12 @@ public:
     Q_INVOKABLE bool beginProtectionDraw(const QString& shape);
     Q_INVOKABLE void updateProtectionDraw(double x0, double y0, double x1, double y1);
     Q_INVOKABLE bool commitProtectionDraw(double x0, double y0, double x1, double y1);
-    Q_INVOKABLE bool removeProtectionRegion(int index);
-    Q_INVOKABLE bool clearProtectionRegions();
-    Q_INVOKABLE bool setProtectionFeather(double pixels);
 
     QVariantList chain() const;
-    QVariantList nodeConnections() const;
     QVariantList nrLayers() const;
     Q_INVOKABLE bool setNrLayerParameter(int index, const QString& key, double value);
-    Q_INVOKABLE QString nrAutoSelectionReason(int index) const;
-    QVariantList effectCatalog() const;
     QString chainError() const;
     bool chainValid() const;
-    int nodeMode() const;
-    void setNodeMode(int mode);
 
     QVariantList presets() const;
     QString currentPresetName() const;
@@ -1257,9 +1213,6 @@ public:
     Q_INVOKABLE void renderSubtitleOverlay(QSize canvas, const QVariantList& panels,
                                            const QString& family, const QString& style, int opacity, bool gameSub);
     Q_INVOKABLE void clearSubtitleOverlay(bool gameSub);
-    QVariantList audioTracks() const;
-    int selectedAudioTrack() const;
-    void setSelectedAudioTrack(int index);
     bool hasCaptureSession() const;
     QString captureSessionSummary() const;
     QString colorStatus() const;
@@ -1309,9 +1262,7 @@ public:
     int selectedColourLayer() const;
     void setSelectedColourLayer(int index);
     QVariantMap colourState() const;
-    Q_INVOKABLE double colourParameter(const QString& name) const;
     Q_INVOKABLE bool setColourParameter(const QString& name, double value);
-    Q_INVOKABLE bool resetColourParameter(const QString& name);
     Q_INVOKABLE bool setColourCurve(int channel, const QVariantList& points);
     Q_INVOKABLE bool setColourWheel(int zone, double hue, double saturation, double luminance);
     Q_INVOKABLE bool setColourOption(const QString& name, int value);
@@ -1334,6 +1285,7 @@ public:
     // window of the QML window and hands it over; the bridge never draws QML
     // into it and Qt never touches its swapchain.
     void attachVideoWindow(qulonglong nativeHandle);
+    void resizeFormatBadge();
 
     // Run immediately before the engine opens a source. The presenter reads the
     // host window's client size once, when it initialises, and builds the
@@ -1411,7 +1363,6 @@ public:
     // The export target without the dialog (the dialog's result, or --export-out in a test).
     void setExportPath(const QString& path);
     Q_INVOKABLE void startExport();
-    Q_INVOKABLE void enqueueExportFile(const QString& input, const QString& output);
     Q_INVOKABLE void relinkExportSource(qulonglong id, bool chooseFile);
     Q_INVOKABLE void addExportFilesDialog();
     Q_INVOKABLE void cancelExport();
@@ -1431,27 +1382,17 @@ public:
     // before it) and reports why when it is not.
     Q_INVOKABLE int addEffect(const QString& type);
     Q_INVOKABLE int duplicateNrLayer(int index);
-    Q_INVOKABLE int nodeIndexForId(uint id) const;
-    Q_INVOKABLE int duplicateNode(uint id);
-    Q_INVOKABLE bool resetNode(uint id);
-    Q_INVOKABLE bool connectNodes(uint from, uint to);
-    Q_INVOKABLE bool disconnectNode(uint from);
-    Q_INVOKABLE bool insertNodeAfter(uint id, uint after);
     Q_INVOKABLE bool removeEffect(int index);
-    Q_INVOKABLE bool moveEffect(int from, int to);
     Q_INVOKABLE bool setEffectEnabled(int index, bool enabled);
     // Every NR layer off at once; on again restores the layers that were on.
     Q_INVOKABLE bool setAllNrEnabled(bool enabled);
     bool nrAnyEnabled() const;
-    // Node-mode positions are UI state and persist with the chain.
-    Q_INVOKABLE bool setEffectPosition(int index, double x, double y);
-    Q_INVOKABLE QVariantMap effectDescriptor(const QString& type) const;
 
     // Presets. A preset carries selected parts, so there is one preset concept,
     // not several.
     Q_INVOKABLE bool applyPresetIndex(int index);
     Q_INVOKABLE bool selectExportPreset(int index);
-    Q_INVOKABLE bool savePresetAs(const QString& name, int contentsMask, bool nodeMode);
+    Q_INVOKABLE bool savePresetAs(const QString& name, int contentsMask);
     Q_INVOKABLE bool deletePreset(int index);
     Q_INVOKABLE bool renamePreset(int index, const QString& name);
     Q_INVOKABLE bool duplicatePreset(int index);
@@ -1463,7 +1404,6 @@ public:
     // Diagnostics for the settings page: what the engine actually reports,
     // never a summary written by hand.
     Q_INVOKABLE QString diagnosticsReport() const;
-    Q_INVOKABLE void openProjectPage();
     Q_INVOKABLE void copyDiagnostics();
     // homepage, source, license, veyra, pushfps
     Q_INVOKABLE void openLink(const QString& key);
@@ -1482,6 +1422,7 @@ public:
     Q_INVOKABLE void refreshComponentList();
 
     void showFormatBadge(const engine::PlayerSnapshot& snapshot);
+    void drawFormatBadge();
 
     void maybeApplyFgAutoMultiplier();
 
@@ -1491,16 +1432,11 @@ public:
 
     void applyFgMultiplier(int multiplier);
 
-    bool doviFollow() const;
-    void setDoviFollow(bool on);
-    bool doviP7Compose() const;
-    void setDoviP7Compose(bool on);
-    bool doviFollowAverage() const;
-    void setDoviFollowAverage(bool on);
 
 signals:
     void mediaOpenRequested(); // Synchronous intent, before opening or waiting for success.
 
+    void gameSubHudRefreshRequested();
     void audioDevicesChanged();
     void preferencesChanged();
     void seasonalPalettesChanged();
@@ -1613,12 +1549,12 @@ private:
     void applyPlayPriority();
     // Pushes a stored preference to whatever consumes it (
     // audio endpoint). Called after load and after every accepted change.
+    void startRuntimeInstall(const QString& archive);
     void applyPreference(const QString& key);
     void capturePreset(engine::PresetEntry& entry, uint32_t contents) const;
     void resetPartialPresetBaseline();
     engine::PresetProOptions captureProOptions(uint32_t contents) const;
     void restoreProOptions(const engine::PresetEntry& entry, const engine::EnhancementSettings& settings);
-    void scheduleEnhancementPrewarm();
     // Hold-to-compare key (press/release), handled for the whole application.
     bool eventFilter(QObject* watched, QEvent* event) override;
     void pollScreenshot();

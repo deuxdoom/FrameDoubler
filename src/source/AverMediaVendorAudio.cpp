@@ -4,7 +4,7 @@
 // For GPLv3 distribution, keep notices, mark and date changes, and provide corresponding source for binaries.
 #include "framedoubler/source/AverMediaVendorAudio.h"
 #include "framedoubler/source/AverMediaAudioSwitch.h"
-#include "framedoubler/Log.h"
+#include "AverMediaCalls.h"
 #include <windows.h>
 #include <objbase.h>
 #include <array>
@@ -20,28 +20,6 @@
 
 namespace framedoubler::source {
 namespace {
-double nowSeconds(){return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();}
-std::string narrow(const std::wstring& text){
-    const int size=WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),nullptr,0,nullptr,nullptr);
-    std::string out(size>0?size_t(size):0,'\0');
-    if(size>0)WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),out.data(),size,nullptr,nullptr);return out;
-}
-// Local x64 mirror of the fixed public headers in THIRD_PARTY_NOTICES. The
-// wrapper owns one opaque pointer; never inspect its private implementation.
-using ForeignFn=uintptr_t(*)(void*,void*,void*);
-struct ForeignCall {ForeignFn fn=nullptr;void* self=nullptr;void* a=nullptr;void* b=nullptr;uintptr_t result=0;DWORD fault=0;};
-void invoke(ForeignCall* call){
-    __try {call->result=call->fn(call->self,call->a,call->b);}
-    __except(GetExceptionCode()==0xE06D7363?EXCEPTION_CONTINUE_SEARCH:(call->fault=GetExceptionCode(),EXCEPTION_EXECUTE_HANDLER)){}
-}
-void formatLog(char* out,size_t size,const char* format,char* args) noexcept {
-    __try {if(args)std::vsnprintf(out,size,format,args);else std::snprintf(out,size,"%s",format);}
-    __except(EXCEPTION_EXECUTE_HANDLER){std::snprintf(out,size,"vendor log formatting fault");}
-}
-void vendorLog(const char* format,char* args) noexcept {
-    if(!format)return;char text[1024]{};formatLog(text,sizeof(text),format,args);
-    try{log::info("capture-audio-vendor",text);}catch(...){}
-}
 constexpr const char* exports[]={
     "??0AudioDevice@AVerMedia@@QEAA@XZ",
     "??1AudioDevice@AVerMedia@@QEAA@XZ",
@@ -54,184 +32,294 @@ constexpr const char* exports[]={
     "?UpdateDevice@AudioDevice@AVerMedia@@QEAA_NAEBV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@std@@0@Z"
 };
 enum Entry {Ctor,Dtor,Connect,DeviceList,Reset,SetCallback,Start,Stop,Update,EntryCount};
+
+using namespace avermedia::sdk;
+using Device = avermedia::DeviceInfo;
+using Callback = avermedia::AudioDealer;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+double nowSeconds() {
+    return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
 }
 
-struct AverMediaVendorAudio::Impl {
-    mutable std::mutex mutex;
-    std::condition_variable changed;
-    AverMediaVendorAudioState state;
+struct Graph {
+    Object instance;
+    HMODULE module = nullptr;
+    std::array<DLL_DIRECTORY_COOKIE, 2> search{};
+    Export<void*, void*> construct;
+    Export<void, void*> destroy;
+    Export<bool, void*> connect, reset, start, stop;
+    Export<void, std::vector<Device>*> enumerate;
+    Export<bool, void*, Callback*> attach;
+    Export<bool, void*, const std::wstring*, const std::wstring*> update;
+    bool alive = false, quarantined = false;
+
+    bool open(const fs::path& path) {
+        const auto root = fs::absolute(path);
+        const auto bin = root / coreFolder;
+        search[0] = AddDllDirectory(bin.c_str());
+        search[1] = AddDllDirectory((root / dataFolder).c_str());
+        module = load(bin / L"avt_dshow_core.dll");
+        if (!module) return false;
+        if (!(construct.bind(module, exports[Ctor]) && destroy.bind(module, exports[Dtor])
+                && connect.bind(module, exports[Connect]) && reset.bind(module, exports[Reset])
+                && enumerate.bind(module, exports[DeviceList]) && attach.bind(module, exports[SetCallback])
+                && update.bind(module, exports[Update]) && start.bind(module, exports[Start])
+                && stop.bind(module, exports[Stop]))) return false;
+        captureLogs(module);
+        return true;
+    }
+
+    void release() {
+        if (module && !quarantined) FreeLibrary(std::exchange(module, nullptr));
+        for (auto& cookie : search)
+            if (cookie) RemoveDllDirectory(std::exchange(cookie, nullptr));
+    }
+
+    bool devices(std::vector<Device>& result) {
+        alive = construct(instance.clear()) != nullptr;
+        return alive && enumerate(&result);
+    }
+
+    bool run(const Device& card, Callback* sink) {
+        void* self = instance.address();
+        return reset(self) && update(self, &card.friendlyName, &card.devicePath)
+            && connect(self) && attach(self, sink) && start(self);
+    }
+
+    bool close() {
+        if (!std::exchange(alive, false)) return !quarantined;
+        void* self = instance.address();
+        // An unconfirmed Stop can leave a live SDK thread in this module.
+        if (stop(self)) {
+            attach(self, nullptr);
+            if (destroy(self)) return true;
+        }
+        quarantined = true;
+        return false;
+    }
+};
+} // namespace
+
+struct AverMediaVendorAudio::Impl final : Callback {
+    const unsigned stallMs, maxRestarts;
     std::thread worker;
-    std::atomic<bool> stopRequested=false,restartRequested=false;
-    std::atomic<double> lastCallbackAt=0;
-    HANDLE stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-    unsigned stallMs=6000,maxRestarts=3;
-    std::wstring preferName,preferPath;
-    std::array<ForeignFn,EntryCount> api{};
-    alignas(16) std::array<unsigned char,64> storage{};
-    bool constructed=false;
-    bool quarantine=false;
-    HMODULE module=nullptr;
-    std::vector<DLL_DIRECTORY_COOKIE> directories;
-    std::mutex decodeMutex;
-    bool tearingDown=true;
+    std::atomic<bool> stopping = false, retry = false;
+    std::atomic<double> lastPacket = 0;
+    HANDLE wake = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+
+    std::mutex stateLock, inputLock;
+    std::condition_variable settled;
+    AverMediaVendorAudioState status;
+    Graph graph;
+    AverMediaAudioSwitch audioSwitch;
+    Device requested;
+    PcmCallback output;
+    AverMediaAudioCarrier::BurstCallback tap;
     std::unique_ptr<AverMediaAudioCarrier> carrier;
-    AverMediaAudioSwitch nonPcmSwitch;
-    PcmCallback onPcm;
-    AverMediaAudioCarrier::BurstCallback onBurst;
-    struct Dealer final:avermedia::AudioDealer {
-        Impl* owner=nullptr;
-        int onAudioData(avermedia::SampleInfo info,unsigned char* data,long length) override {
-            if(!owner||!data||length<=0)return TRUE;
-            try{return owner->onCarrier(info,data,size_t(length))?TRUE:FALSE;}
-            catch(...){owner->recordError("vendor callback exception");owner->restartRequested=true;return FALSE;}
+
+    Impl(unsigned timeout, unsigned limit) : stallMs(std::max(50u, timeout)), maxRestarts(limit) {}
+    ~Impl() override { if (wake) CloseHandle(wake); }
+
+    bool error(const char* reason) {
+        {
+            std::lock_guard lock(stateLock);
+            status.error.assign(reason, reason + std::strlen(reason));
         }
-    } dealer;
-    Impl(){dealer.owner=this;}
-    ~Impl(){if(stopEvent)CloseHandle(stopEvent);}
-    void recordError(const std::string& why){
-        {std::lock_guard lock(mutex);state.error.assign(why.begin(),why.end());}
-        changed.notify_all();log::warn("capture-audio-vendor",why);
+        log::warn(tag, reason);
+        return false;
     }
-    bool call(Entry entry,void* a=nullptr,void* b=nullptr,bool boolean=true){
-        if(!api[entry])return false;
-        ForeignCall c{api[entry],entry==DeviceList?a:storage.data(),entry==DeviceList?nullptr:a,b};
-        try{invoke(&c);}catch(...){recordError(std::string("C++ exception calling ")+exports[entry]);return false;}
-        if(c.fault){recordError(std::format("vendor call fault entry={} seh=0x{:08X}",exports[entry],c.fault));return false;}
-        if(entry==Ctor)return c.result==reinterpret_cast<uintptr_t>(storage.data());
-        return !boolean||(c.result&0xff)!=0;
-    }
-    bool load(){
-        auto root=AverMediaAudioSwitch::locateComponentRoot();
-        if(root.empty()){recordError("AVerMedia Multichannel Audio component not installed");return false;}
-        wchar_t absolute[32768]{};const DWORD size=GetFullPathNameW(root.c_str(),32768,absolute,nullptr);
-        if(!size||size>=32768){recordError("invalid vendor component path");return false;}root=absolute;
-        const auto coreDir=root+L"\\obs-plugins\\64bit",dataDir=root+L"\\data\\obs-plugins\\AVerMediaMultichannelAudio";
-        for(const auto& dir:{coreDir,dataDir})if(GetFileAttributesW(dir.c_str())!=INVALID_FILE_ATTRIBUTES){
-            auto cookie=AddDllDirectory(dir.c_str());if(cookie)directories.push_back(cookie);
-        }
-        module=LoadLibraryExW((coreDir+L"\\avt_dshow_core.dll").c_str(),nullptr,
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS|LOAD_LIBRARY_SEARCH_USER_DIRS);
-        if(!module){recordError(std::format("LoadLibraryExW vendor audio failed error={}",GetLastError()));return false;}
-        for(size_t i=0;i<api.size();++i){
-            api[i]=reinterpret_cast<ForeignFn>(GetProcAddress(module,exports[i]));
-            if(!api[i]){recordError(std::string("missing vendor export ")+exports[i]);return false;}
-        }
-        // LogHelper supplies a va_list, not an extra printable string.
-        for(auto level:{"Debug","Info","Warning","Error"}){
-            const auto name=std::format("?set{}Handler@LogHelper@@YAXP6AXPEBDPEAD@Z@Z",level);
-            auto fn=reinterpret_cast<ForeignFn>(GetProcAddress(module,name.c_str()));
-            if(fn){ForeignCall c{fn,reinterpret_cast<void*>(vendorLog)};invoke(&c);if(c.fault){recordError("vendor log handler installation fault");return false;}}
-        }
-        log::info("capture-audio-vendor",std::format("component root=\"{}\" required exports={}",narrow(root),api.size()));return true;
-    }
-    bool setup(){
-        {std::lock_guard lock(mutex);state.starting=true;state.error.clear();}
-        {std::lock_guard lock(decodeMutex);tearingDown=false;carrier=std::make_unique<AverMediaAudioCarrier>(onPcm,onBurst);}
-        storage.fill(0);constructed=call(Ctor,nullptr,nullptr,false);
-        if(!constructed){recordError("vendor AudioDevice constructor failed");return false;}
-        std::vector<avermedia::DeviceInfo> devices;if(!call(DeviceList,&devices,nullptr,false))return false;
-        const auto selected=avermedia::selectDevice(devices,preferName,preferPath);
-        if(!selected){recordError("selected AVerMedia audio device not found or ambiguous; refusing another card");return false;}
-        const auto& chosen=devices[*selected];
-        // AudioDevice only drives the capture graph. As in the public OBS
-        // Activate path, DeviceOpener must also arm/monitor non-PCM on this
-        // exact card. Keep its potentially slow SDK initialization on our STA.
-        if(!nonPcmSwitch.apply(chosen.friendlyName,chosen.devicePath,false))
-            log::warn("capture-audio-vendor",std::string("non-PCM switch unavailable; PCM capture remains possible: ")+nonPcmSwitch.status().detail);
-        else nonPcmSwitch.alignPassthroughOnce();
-        if(stopRequested)return false;
-        if(!call(Reset)){recordError("vendor ResetGraph failed");return false;}
-        if(!call(Update,const_cast<std::wstring*>(&chosen.friendlyName),const_cast<std::wstring*>(&chosen.devicePath))
-            ||!call(Connect)||!call(SetCallback,&dealer)||!call(Start)){
-            recordError("vendor audio graph setup/start failed");return false;
-        }
-        nonPcmSwitch.startMonitoring();
-        // The watchdog begins after Start, not during its 5-13 second preroll.
-        lastCallbackAt=nowSeconds();
-        {std::lock_guard lock(mutex);state.device=chosen.friendlyName;state.starting=false;state.started=state.running=true;}
-        changed.notify_all();log::info("capture-audio-vendor",std::format("vendor graph started device=\"{}\"",narrow(chosen.friendlyName)));return true;
-    }
-    void teardown(){
-        // Stop joins the vendor callback; never hold decodeMutex across it.
-        {std::lock_guard lock(decodeMutex);tearingDown=true;if(carrier)carrier->reset();carrier.reset();}
-        if(constructed){
-            // A failed external Stop cannot prove its callback thread joined.
-            // Retain this one opaque graph/module until process exit instead
-            // of unloading code underneath that thread or reusing its storage.
-            if(!call(Stop)){
-                quarantine=true;recordError("vendor Stop failed; graph quarantined until process exit");
-            }else{
-                call(SetCallback,nullptr);
-                if(!call(Dtor,nullptr,nullptr,false))quarantine=true;
+
+    int onAudioData(avermedia::SampleInfo info, unsigned char* data, long length) noexcept override {
+        if (!data || length <= 0 || stopping) return TRUE;
+        try {
+            std::lock_guard guard(inputLock);
+            if (!carrier || stopping) return TRUE;
+            const auto now = nowSeconds();
+            lastPacket = now;
+            const bool ok = carrier->feed({data, size_t(length)}, info, now);
+            const auto& decoded = carrier->state();
+            {
+                std::lock_guard lock(stateLock);
+                ++status.callbacks;
+                status.carrierBytes += length;
+                status.bitstream = decoded.bitstream;
+                status.channels = decoded.channels;
+                status.sampleRate = decoded.rate;
+                status.carrier = decoded.codec;
+                status.bursts = decoded.bursts;
+                status.decodedFrames = decoded.decodedFrames;
+                status.pcmFrames = decoded.pcmFrames;
+                status.error.assign(decoded.error.begin(), decoded.error.end());
             }
-            constructed=false;
+            if (ok) return TRUE;
+        } catch (...) {
+            try { error("vendor callback exception"); } catch (...) {}
         }
-        {std::lock_guard lock(mutex);state.started=state.running=false;}
+        retry = true;
+        return FALSE;
     }
-    bool onCarrier(avermedia::SampleInfo info,const uint8_t* data,size_t bytes){
-        std::lock_guard lock(decodeMutex);if(tearingDown||stopRequested)return true;
-        const double now=nowSeconds();lastCallbackAt=now;
-        const bool ok=carrier->feed({data,bytes},info,now);const auto& decoded=carrier->state();
-        {std::lock_guard guard(mutex);++state.callbacks;state.carrierBytes+=bytes;
-            state.bitstream=decoded.bitstream;state.channels=decoded.channels;state.sampleRate=decoded.rate;
-            state.carrier=decoded.codec;state.bursts=decoded.bursts;state.decodedFrames=decoded.decodedFrames;state.pcmFrames=decoded.pcmFrames;
-            if(!decoded.error.empty())state.error.assign(decoded.error.begin(),decoded.error.end());else state.error.clear();
+
+    bool connect() {
+        {
+            std::lock_guard lock(stateLock);
+            status.starting = true;
+            status.error.clear();
         }
-        if(!ok)restartRequested=true;return ok;
+        retry = false;
+        std::vector<Device> devices;
+        if (!graph.devices(devices)) return error("vendor device enumeration failed");
+        const auto found = avermedia::selectDevice(devices, requested.friendlyName, requested.devicePath);
+        if (!found) return error("selected AVerMedia device not found or ambiguous");
+        const auto& card = devices[*found];
+        if (audioSwitch.apply(card.friendlyName, card.devicePath, false)) audioSwitch.alignPassthroughOnce();
+        else log::warn(tag, "passthrough unavailable; trying PCM");
+        if (stopping) return false;
+        {
+            std::lock_guard guard(inputLock);
+            carrier = std::make_unique<AverMediaAudioCarrier>(output, tap);
+        }
+        if (!graph.run(card, this)) return error("vendor audio graph setup/start failed");
+        audioSwitch.startMonitoring();
+        lastPacket = nowSeconds();
+        {
+            std::lock_guard lock(stateLock);
+            status.device = card.friendlyName;
+            status.starting = false;
+            status.running = status.started = true;
+        }
+        settled.notify_all();
+        return true;
     }
-    void run(){
-        const HRESULT co=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);bool ok=false;
-        try{
-            if(FAILED(co))recordError(std::format("vendor STA init failed hr=0x{:08X}",unsigned(co)));
-            else if(load()&&setup()){
-                ok=true;unsigned attempts=0;
-                while(!stopRequested){
-                    if(stopEvent)MsgWaitForMultipleObjects(1,&stopEvent,FALSE,20,QS_ALLINPUT);
-                    else std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                    MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
-                    if(stopRequested)break;
-                    const bool stalled=(nowSeconds()-lastCallbackAt.load())*1000.0>stallMs;
-                    if(stalled||restartRequested.exchange(false)){
-                        if(attempts>=maxRestarts){recordError("vendor audio recovery limit reached; falling back to DirectShow");ok=false;break;}
-                        ++attempts;{std::lock_guard lock(mutex);++state.losses;state.starting=true;}
-                        teardown();if(quarantine){ok=false;break;}if(stopRequested)break;if(!setup()){ok=false;break;}
-                        {std::lock_guard lock(mutex);++state.restarts;}
-                    }
-                }
+
+    bool disconnect() {
+        std::unique_ptr<AverMediaAudioCarrier> previous;
+        {
+            std::lock_guard guard(inputLock);
+            previous = std::move(carrier);
+        }
+        // Never hold the callback lock while asking the SDK to join its worker.
+        if (previous) {
+            try { previous->reset(); } catch (...) { log::warn(tag, "audio discontinuity callback failed"); }
+        }
+        const bool closed = graph.close();
+        {
+            std::lock_guard lock(stateLock);
+            status.started = status.running = false;
+        }
+        return closed || error("vendor Stop failed; keeping the graph isolated");
+    }
+
+    bool capture(const fs::path& root) {
+        if (!graph.open(root)) return error("cannot load vendor audio graph or required exports");
+        if (!connect()) return false;
+        unsigned attempts = 0;
+        while (!stopping) {
+            if (wake) MsgWaitForMultipleObjects(1, &wake, FALSE, 20, QS_ALLINPUT);
+            else std::this_thread::sleep_for(20ms);
+            MSG message{};
+            while (!stopping && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
             }
-        }catch(...){recordError("vendor audio worker exception");ok=false;}
-        try{teardown();}catch(...){ok=false;}
-        nonPcmSwitch.stop();
-        if(module&&!quarantine){FreeLibrary(module);module=nullptr;}
-        for(auto cookie:directories)RemoveDllDirectory(cookie);directories.clear();api.fill(nullptr);
-        {std::lock_guard lock(mutex);state.starting=state.started=state.running=false;state.failed=!ok&&!stopRequested;
-            if(state.failed&&state.error.empty())state.error=L"vendor audio graph unavailable";}
-        changed.notify_all();if(SUCCEEDED(co))CoUninitialize();
+            if (stopping) break;
+            const bool lost = retry.exchange(false) || (nowSeconds() - lastPacket.load()) * 1000 > stallMs;
+            if (!lost) continue;
+            if (attempts == maxRestarts) return error("vendor audio recovery limit reached; falling back to DirectShow");
+            {
+                std::lock_guard lock(stateLock);
+                status.starting = true;
+                ++status.losses;
+            }
+            if (!disconnect() || stopping || !connect()) return false;
+            std::lock_guard lock(stateLock);
+            status.restarts = ++attempts;
+        }
+        return true;
+    }
+
+    void run(const std::wstring& root) {
+        const auto apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        bool ok = false;
+        try {
+            if (FAILED(apartment)) error("cannot initialize vendor STA");
+            else ok = capture(root);
+        } catch (...) {
+            error("vendor audio worker exception");
+        }
+        if (!disconnect()) ok = false;
+        audioSwitch.stop();
+        graph.release();
+        if (SUCCEEDED(apartment)) CoUninitialize();
+        {
+            std::lock_guard lock(stateLock);
+            status.starting = false;
+            status.failed = !ok && !stopping;
+            if (status.failed && status.error.empty()) status.error = L"vendor audio graph unavailable";
+        }
+        settled.notify_all();
     }
 };
 
-AverMediaVendorAudio::AverMediaVendorAudio(unsigned stallMs,unsigned maxRestarts):p_(std::make_unique<Impl>()){
-    p_->stallMs=std::max(50u,stallMs);p_->maxRestarts=maxRestarts;
+AverMediaVendorAudio::AverMediaVendorAudio(unsigned stallMs, unsigned maxRestarts)
+    : p_(std::make_unique<Impl>(stallMs, maxRestarts)) {}
+
+AverMediaVendorAudio::~AverMediaVendorAudio() {
+    stop();
+    if (p_->graph.quarantined) p_.release();
 }
-AverMediaVendorAudio::~AverMediaVendorAudio(){stop();if(p_->quarantine)p_.release();}
-bool AverMediaVendorAudio::start(PcmCallback callback,const std::wstring& name,const std::wstring& path,AverMediaAudioCarrier::BurstCallback burst){
-    if(p_->worker.joinable()){const auto s=state();return !s.failed&&(s.starting||s.running);}
-    if(p_->quarantine)return false;
-    if(!avermedia::eligible(name,path,0)){p_->recordError("selected input is not an AVerMedia capture device");return false;}
-    if(AverMediaAudioSwitch::locateComponentRoot().empty()){p_->recordError("AVerMedia Multichannel Audio component not installed");return false;}
-    p_->onPcm=std::move(callback);p_->onBurst=std::move(burst);p_->preferName=name;p_->preferPath=path;p_->stopRequested=false;p_->restartRequested=false;
-    if(p_->stopEvent)ResetEvent(p_->stopEvent);
-    {std::lock_guard lock(p_->mutex);p_->state={};p_->state.starting=true;}
-    try{p_->worker=std::thread([this]{p_->run();});}
-    catch(...){p_->recordError("cannot start vendor audio worker");std::lock_guard lock(p_->mutex);p_->state.starting=false;p_->state.failed=true;return false;}
-    std::unique_lock lock(p_->mutex);
-    p_->changed.wait_for(lock,std::chrono::milliseconds(150),[this]{return !p_->state.starting;});
-    // Pending Start is asynchronous startup, not proof that PCM exists.
-    return !p_->state.failed&&(p_->state.starting||p_->state.running);
+
+bool AverMediaVendorAudio::start(PcmCallback callback, const std::wstring& name,
+        const std::wstring& path, AverMediaAudioCarrier::BurstCallback burst) {
+    auto& input = *p_;
+    if (input.worker.joinable()) {
+        auto previous = state();
+        return !previous.failed && (previous.starting || previous.running);
+    }
+    if (input.graph.quarantined) return false;
+    if (!avermedia::eligible(name, path, 0)) return input.error("selected input is not an AVerMedia capture device");
+    const auto root = AverMediaAudioSwitch::locateComponentRoot();
+    if (root.empty()) return input.error("AVerMedia Multichannel Audio component not installed");
+
+    input.requested = {name, path};
+    input.output = std::move(callback);
+    input.tap = std::move(burst);
+    input.stopping = false;
+    if (input.wake) ResetEvent(input.wake);
+    std::unique_lock lock(input.stateLock);
+    auto& s = input.status;
+    s = {};
+    s.starting = true;
+    try {
+        input.worker = std::thread(&Impl::run, &input, root);
+    } catch (...) {
+        s.starting = false;
+        s.failed = true;
+        s.error = L"cannot start vendor audio worker";
+        return false;
+    }
+    input.settled.wait_for(lock, 150ms, [&] { return !s.starting; });
+    return !s.failed && (s.starting || s.running);
 }
-void AverMediaVendorAudio::stop(){
-    if(!p_||!p_->worker.joinable())return;p_->stopRequested=true;if(p_->stopEvent)SetEvent(p_->stopEvent);p_->worker.join();
+
+void AverMediaVendorAudio::stop() {
+    if (!p_->worker.joinable()) return;
+    p_->stopping = true;
+    if (p_->wake) SetEvent(p_->wake);
+    p_->worker.join();
+    p_->output = {};
+    p_->tap = {};
 }
-bool AverMediaVendorAudio::running()const{std::lock_guard lock(p_->mutex);return p_->state.running;}
-AverMediaVendorAudioState AverMediaVendorAudio::state()const{std::lock_guard lock(p_->mutex);return p_->state;}
+
+bool AverMediaVendorAudio::running() const {
+    std::lock_guard lock(p_->stateLock);
+    return p_->status.running;
+}
+
+AverMediaVendorAudioState AverMediaVendorAudio::state() const {
+    std::lock_guard lock(p_->stateLock);
+    return p_->status;
+}
+
 } // namespace framedoubler::source

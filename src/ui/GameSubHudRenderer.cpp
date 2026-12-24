@@ -20,6 +20,8 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <rhi/qrhi.h>
+#include <d3d11.h>
+#include <d3d12.h>
 
 namespace framedoubler::ui {
 
@@ -42,12 +44,41 @@ struct GameSubHudRenderer::Impl {
     QUrl source;
     bool active = false;
     bool failed = false;
+    bool recovering = false;
 
-    ~Impl() {
+    ~Impl() { release(); }
+
+    void release() {
+        active = false;
         renderTimer.stop();
         clockTimer.stop();
         releaseTarget();
         if (control && window) control->invalidate();
+        item.reset();
+        window.reset();
+        control.reset();
+        engine.reset();
+    }
+
+    bool deviceLost() const {
+        if (!control || !control->rhi()) return false;
+        if (control->rhi()->isDeviceLost()) return true;
+        // Offscreen frames can miss device removal until Qt allocates glyphs.
+        auto* ri = window->rendererInterface();
+        auto* resource = ri->getResource(window.get(), QSGRendererInterface::DeviceResource);
+        if (resource && ri->graphicsApi() == QSGRendererInterface::Direct3D12)
+            return FAILED(static_cast<ID3D12Device*>(resource)->GetDeviceRemovedReason());
+        if (resource && ri->graphicsApi() == QSGRendererInterface::Direct3D11)
+            return FAILED(static_cast<ID3D11Device*>(resource)->GetDeviceRemovedReason());
+        return false;
+    }
+
+    void resetDevice() {
+        log::warn("gamesub-hud", recovering ? "HUD recovery failed, using fallback"
+                                             : "GPU frame unavailable, recreating subtitle renderer");
+        release();
+        failed = recovering;
+        recovering = true;
     }
 
     void releaseTarget() {
@@ -118,13 +149,17 @@ struct GameSubHudRenderer::Impl {
         return true;
     }
 
-    void render() {
-        if (!active || failed || extent.isEmpty()) return;
+    bool render() {
+        if (!active || failed || extent.isEmpty()) return true;
         control->polishItems();
         if (auto* rhi = control->rhi()) {
-            if (rhi->isDeviceLost()) return;
+            if (deviceLost()) return false;
             control->beginFrame();
-            if (!rhi->isRecordingFrame() || !control->commandBuffer()) return;
+            if (!rhi->isRecordingFrame()) return false;
+            if (!control->commandBuffer()) {
+                control->endFrame();
+                return false;
+            }
             control->sync();
             control->render();
             readback.data.clear();
@@ -132,12 +167,11 @@ struct GameSubHudRenderer::Impl {
             update->readBackTexture(QRhiReadbackDescription(texture.get()), &readback);
             control->commandBuffer()->resourceUpdate(update);
             control->endFrame();
-            if (readback.pixelSize == extent &&
-                readback.data.size() == qsizetype(extent.width()) * extent.height() * 4) {
-                output.publish(engine::GpuOverlayMailbox::cropPremultiplied(
-                    readback.data.constData(), extent.width(), extent.height(), size_t(extent.width()) * 4,
-                    engine::OverlayPixelFormat::Rgba8Premultiplied, rhi->isYUpInFramebuffer()));
-            }
+            if (readback.pixelSize != extent ||
+                readback.data.size() != qsizetype(extent.width()) * extent.height() * 4) return false;
+            output.publish(engine::GpuOverlayMailbox::cropPremultiplied(
+                readback.data.constData(), extent.width(), extent.height(), size_t(extent.width()) * 4,
+                engine::OverlayPixelFormat::Rgba8Premultiplied, rhi->isYUpInFramebuffer()));
         } else {
             control->sync();
             control->render();
@@ -145,6 +179,8 @@ struct GameSubHudRenderer::Impl {
                 painting.constBits(), extent.width(), extent.height(), size_t(painting.bytesPerLine()),
                 engine::OverlayPixelFormat::Rgba8Premultiplied));
         }
+        recovering = false;
+        return true;
     }
 };
 
@@ -152,10 +188,15 @@ GameSubHudRenderer::GameSubHudRenderer(engine::GpuOverlayMailbox& output, QObjec
     : QObject(parent), impl_(std::make_unique<Impl>(output)) {
     impl_->renderTimer.setSingleShot(true);
     impl_->renderTimer.setInterval(16);
-    connect(&impl_->renderTimer, &QTimer::timeout, this, [this] { impl_->render(); });
+    connect(&impl_->renderTimer, &QTimer::timeout, this, [this] {
+        if (!impl_->render()) {
+            impl_->resetDevice();
+            emit refreshRequested();
+        }
+    });
     impl_->clockTimer.setInterval(250);
     connect(&impl_->clockTimer, &QTimer::timeout, this, [this] {
-        impl_->item->setProperty("clockSeconds", sink::recordingClockUs() / 1000000.0);
+        if (impl_->item) impl_->item->setProperty("clockSeconds", sink::recordingClockUs() / 1000000.0);
     });
 }
 
@@ -164,6 +205,10 @@ GameSubHudRenderer::~GameSubHudRenderer() = default;
 bool GameSubHudRenderer::update(const QUrl& source, QSize canvas, const QVariantMap& state) {
     auto& d = *impl_;
     if (canvas.isEmpty() || source.isEmpty() || d.failed) return false;
+    if (canvas != d.extent && d.deviceLost()) {
+        d.resetDevice();
+        if (d.failed) return false;
+    }
     if (!d.item) {
         if (!d.init(source)) {
             d.failed = true;
